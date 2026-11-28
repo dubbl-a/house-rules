@@ -1103,6 +1103,11 @@ expect_deny "PostToolUse-only settings.json does not disarm the guard" \
 echo '{"hooks":{"PreToolUse":{"matcher":"Bash"}}}' >"$repo_d/.claude/settings.json"
 expect_deny "a non-array PreToolUse value does not disarm the guard" \
   "$(mk_payload "$_gc -m x" "$repo_d")"
+# jq iterates an object's values with `[]?`, but Claude Code rejects an
+# object-shaped event value and runs no hook from it (#577).
+echo '{"hooks":{"PreToolUse":{"a":{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}}}}' >"$repo_d/.claude/settings.json"
+expect_deny "an object-shaped PreToolUse value with a populated entry does not disarm the guard" \
+  "$(mk_payload "$_gc -m x" "$repo_d")"
 echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[]}]}}' >"$repo_d/.claude/settings.json"
 expect_deny "a Bash-matching entry with an empty hooks array does not disarm the guard" \
   "$(mk_payload "$_gc -m x" "$repo_d")"
@@ -1167,6 +1172,9 @@ for _m in 'PowerShell' 'Edit|Write' '('; do
 done
 echo '{"hooks":{"PreSkillShellCommand":[{"matcher":"Bash","hooks":[]}]}}' >"$repo_d/.claude/settings.json"
 expect_deny "a PreSkillShellCommand entry with an empty hooks array does not disarm the guard" \
+  "$(mk_skill_payload "$_gc -m x" "$repo_d")"
+echo '{"hooks":{"PreSkillShellCommand":{"a":{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}}}}' >"$repo_d/.claude/settings.json"
+expect_deny "an object-shaped PreSkillShellCommand value with a populated entry does not disarm the guard" \
   "$(mk_skill_payload "$_gc -m x" "$repo_d")"
 for _m in 'Bash' 'Bash|PowerShell' '' '*'; do
   printf '{"hooks":{"PreSkillShellCommand":[{"matcher":"%s","hooks":[{"type":"command","command":"x"}]}]}}' "$_m" >"$repo_d/.claude/settings.json"

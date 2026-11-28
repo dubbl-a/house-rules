@@ -2085,8 +2085,10 @@ decide_for_target() {
     # name, Bash or Monitor: a CLI before 2.1.314 runs no Bash-matched hook
     # for a Monitor command, so an entry matched on Bash alone may never see
     # it. A matcher jq cannot read fails the test, leaving THIS hook armed:
-    # the safe way.
-    if jq -e --arg tn "$tool_name" --arg ev "$hook_event" '[.hooks[$ev][]? | objects
+    # the safe way. The event's value must itself be an array: Claude Code
+    # rejects any other shape and runs no hook from it, while jq's `[]?` would
+    # iterate an object's values and count one.
+    if jq -e --arg tn "$tool_name" --arg ev "$hook_event" '[(.hooks[$ev] | select(type == "array"))[]? | objects
                | select((.hooks | type) == "array" and (.hooks | length) > 0)
                | . as $e | select(($e.matcher // "") == "" or $e.matcher == "*" or ($tn | test($e.matcher)))]
               | length > 0' "$toplevel/.claude/settings.json" >/dev/null 2>&1; then
