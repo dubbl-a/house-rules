@@ -68,7 +68,7 @@ Loop: orchestrate, builder, refuter (when sent), orchestrate.
 
 ## Delegation
 
-- Spawn for: multi-file changes, sweeps, large reads, independent review, parallel research.
+- Spawn for: multi-file changes, sweeps, large reads, independent review, research past one quick page visit (`house-rules:researcher`, never chained `web-fetch`).
 - Batch related fixes into one brief so large files are read once.
 - Subagents commit; the session pushes and opens the PR. On the user's "merge" it waits for green
   checks (`gh pr checks <n> --watch`), reporting a red or stuck one instead of merging, then merges
