@@ -3850,11 +3850,11 @@ function guardRecord(d) {
   return g;
 }
 
-// #27: the hook defers to a repo-local guard file, and this certified one by
-// bare existsSync -- so an empty or `exit 0` stub disarmed the plugin hook AND
-// was reported here as protection. The two must agree, so this mirrors the
-// hook's `local_hook_is_substantive`: a line that is not blank, not a comment
-// or shebang, and not a bare `exit 0`. Unreadable counts as NOT substantive,
+// #27: this certified a repo-local guard file by bare existsSync, so an empty
+// or `exit 0` stub was reported here as protection. A line that is not blank,
+// not a comment or shebang, and not a bare `exit 0` makes it substantive. The
+// plugin hook no longer defers to such a file (#580), so this only decides
+// whether the checker certifies one. Unreadable counts as NOT substantive,
 // which warns rather than certifies.
 function localGuardHookIsSubstantive(repoRoot) {
   const p = join(repoRoot, '.claude', 'hooks', 'no-direct-master.sh');
@@ -4127,7 +4127,7 @@ function checkGuard(ctx) {
   // the git hooks answer different questions and a repo needs both.
   if (stubHook && !settingsPreHook && !guardRecord(d)) {
     warnings.push(mk('guard', '.claude/hooks/no-direct-master.sh', null, 'guard',
-      'branchPolicy is "pr" and this repo-local guard file exists but does nothing: every line is blank, a comment, or a bare `exit 0`. It is not a guard, and until this was fixed it also disarmed the plugin\'s hook by its mere presence, so the repo reported protection while enforcing none. Either give the file a real guard body, or delete it so the plugin\'s hook applies.'));
+      'branchPolicy is "pr" and this repo-local guard file exists but does nothing: every line is blank, a comment, or a bare `exit 0`. It is not a guard; the plugin\'s hook enforces the policy whether or not it exists. Either give the file a real guard body, or delete it.'));
   } else if (!repoHook && !settingsPreHook && !guardRecord(d)) {
     warnings.push(mk('guard', 'house.json', null, 'guard',
       'branchPolicy is "pr" but no reachable branch guard was found in the repo: no `.claude/hooks/no-direct-master.sh`, no PreToolUse hook in `.claude/settings.json`, and no recorded guard choice. Wire a PreToolUse hook, vendor the hook file, or record the guard with a dated why: `"guard": {"by": "plugin", "decided": "YYYY-MM-DD", "why": "..."}` in house.json. "plugin" fits a solo repo; a team repo where the plugin is not installed for everyone records "floor" (the vendored git hooks plus remote branch protection; the checker then requires the floor to be vendored) or "remote" (the server alone; the checker cannot verify it). `house doctor` shows whether the choice is recorded. The session-time scan is only half of it: the git-hook floor under `.githooks/` is what holds when no session is in the loop, and it is reported separately below.'));

@@ -14,12 +14,12 @@
 #
 # Since #58 (ADR 0013) the hook is no longer the branch guard: the git-hook
 # floor is. So the suite is in six parts:
-#   - the ADR 0002 adoption gates and the deference matrix
+#   - the ADR 0002 adoption gates and the no-deference matrix (#580)
 #   - the policy source: house.json as it is on HEAD, not in the working tree,
 #     and not through a replace ref either
 #   - the disable list: every literal that turns the floor off, each next to
 #     an innocent neighbour that must still pass, and the proof that the list
-#     applies in a `direct` repo and in one that defers its branch decision
+#     applies in a `direct` repo and in one with its own repo-local guard
 #   - the branch refusals, run four ways: against a fixture where the floor is
 #     ARMED (only a commit and a send-pack are refused, the rest is the
 #     floor's), one where core.hooksPath is unset, one where the floor is
@@ -464,26 +464,25 @@ git -C "$r" checkout -q -b main
 expect_allow "house.json branchPolicy direct, commit on main" \
   "$(mk_payload "git commit -m x" "$r")"
 
-# --- 3. repo-local .claude/settings.json with a PreToolUse hook: ALLOW ---
+# --- 3. repo-local .claude/settings.json with a PreToolUse hook: still DENY (#580) ---
 r="$TMP_ROOT/case03"; new_repo "$r"
 echo '{"branchPolicy":"pr"}' >"$r/house.json"
 mkdir -p "$r/.claude"
 echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$r/.claude/settings.json"
 git -C "$r" add house.json .claude/settings.json && git -C "$r" commit -q -m house
-expect_allow "repo-local settings.json PreToolUse hook defers, on master" \
-  "$(mk_payload "git commit -m x" "$r")"
+expect_deny "repo-local settings.json PreToolUse hook does not stand the guard down, on master" \
+  "$(mk_payload "git commit -m x" "$r")" "feature branch"
 
-# --- 4. repo-local .claude/hooks/no-direct-master.sh: only a SUBSTANTIVE one defers ---
-# #27: deference used to be by mere file existence, so a no-op `exit 0` stub
-# disarmed this hook entirely while the checker still reported the repo as
-# guarded. The predicate fails toward DENY.
+# --- 4. repo-local .claude/hooks/no-direct-master.sh: no variant stands the guard down (#580) ---
+# Deference once keyed on the file (#27: a no-op `exit 0` stub disarmed this
+# hook while the checker certified the repo). It keys on nothing now.
 r="$TMP_ROOT/case04"; new_repo "$r"
 echo '{"branchPolicy":"pr"}' >"$r/house.json"
 mkdir -p "$r/.claude/hooks"
 printf '#!/usr/bin/env bash\n# a real guard\nexit 2\n' >"$r/.claude/hooks/no-direct-master.sh"
 git -C "$r" add house.json .claude/hooks/no-direct-master.sh && git -C "$r" commit -q -m house
-expect_allow "a substantive repo-local hooks/no-direct-master.sh defers, on master" \
-  "$(mk_payload "git commit -m x" "$r")"
+expect_deny "a substantive repo-local hooks/no-direct-master.sh does not stand the guard down, on master" \
+  "$(mk_payload "git commit -m x" "$r")" "feature branch"
 
 # --- 4b. the no-op stub cases: each must NOT disarm the guard ---
 i=0
@@ -1040,10 +1039,10 @@ _alias_cases "$g6" "direct on a feature-branch commit, floor armed"
 g8="$TMP_ROOT/gh-off-broken"; new_repo "$g8"; adopt "$g8" "$_gh_on"; install_floor "$g8"
 git -C "$g8" checkout -q -b feat; adopt "$g8" "$_gh_off"; arm_hookspath "$g8"
 echo '# edited' >>"$g8/.githooks/pre-push"
-g9="$TMP_ROOT/defer-inline"; new_repo "$g9"; mkdir -p "$g9/.claude"
-echo '{"branchPolicy":"pr"}' >"$g9/house.json"
+g9="$TMP_ROOT/defer-inline"; new_repo "$g9"; adopt "$g9"; install_floor "$g9"
+git -C "$g9" checkout -q -b feat; mkdir -p "$g9/.claude"
 echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$g9/.claude/settings.json"
-git -C "$g9" add house.json .claude/settings.json && git -C "$g9" commit -q -m house
+git -C "$g9" add .claude/settings.json && git -C "$g9" commit -q -m guard; arm_hookspath "$g9"
 _ur="update-ref refs/heads/master HEAD"
 _inline_cases() { # <repo> <label>
   expect_deny "$2: an inline alias body skipping the hooks is refused by the disable list" \
@@ -1067,8 +1066,8 @@ _inline_cases "$g" "github off at HEAD, no floor"
 _inline_cases "$g2" "github off on a feature-branch commit, floor armed"
 _inline_cases "$g8" "github off on a feature-branch commit, floor broken"
 _inline_cases "$g6" "direct on a feature-branch commit, floor armed"
-_inline_cases "$g9" "a repo deferring to its own guard"
-_alias_cases "$g9" "a repo deferring to its own guard"
+_inline_cases "$g9" "a repo with its own guard entry"
+_alias_cases "$g9" "a repo with its own guard entry"
 # The switch is the jq pass's FIRST field, a fixed token, but nothing pins
 # that order: the control-character refusal below already keeps every value
 # on its own line, so no string can reach another field whatever the order.
@@ -1092,67 +1091,29 @@ done
 
 fi
 if part_on 1; then
-# ── the deference matrix: only a PreToolUse entry that can SEE the call ───
+# ── no deference: a repo-local guard never stands this one down (#580) ────
+# Claude Code 2.1.332 drops the whole settings.json on any schema error, so
+# neither an entry nor a vendored script proves a repo guard runs; every
+# matching hook runs and the strictest wins, so two guards are safe.
 repo_d="$TMP_ROOT/defer"; new_repo "$repo_d"; adopt "$repo_d"
 mkdir -p "$repo_d/.claude"
 _gc="git"" commit"
 
-echo '{"hooks":{"PostToolUse":[{"matcher":"Bash","hooks":[]}]}}' >"$repo_d/.claude/settings.json"
-expect_deny "PostToolUse-only settings.json does not disarm the guard" \
-  "$(mk_payload "$_gc -m x" "$repo_d")"
-echo '{"hooks":{"PreToolUse":{"matcher":"Bash"}}}' >"$repo_d/.claude/settings.json"
-expect_deny "a non-array PreToolUse value does not disarm the guard" \
-  "$(mk_payload "$_gc -m x" "$repo_d")"
-# jq iterates an object's values with `[]?`, but Claude Code rejects an
-# object-shaped event value and runs no hook from it (#577).
-echo '{"hooks":{"PreToolUse":{"a":{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}}}}' >"$repo_d/.claude/settings.json"
-expect_deny "an object-shaped PreToolUse value with a populated entry does not disarm the guard" \
-  "$(mk_payload "$_gc -m x" "$repo_d")"
-# One invalid element makes Claude Code drop the whole event's array, valid
-# entries included, so a valid entry beside a bad one never runs.
-echo '{"hooks":{"PreToolUse":[1,{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_deny "a PreToolUse array holding a non-object element does not disarm the guard" \
-  "$(mk_payload "$_gc -m x" "$repo_d")"
-echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{}]},{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_deny "a PreToolUse array holding a hook with no type does not disarm the guard" \
-  "$(mk_payload "$_gc -m x" "$repo_d")"
-echo '{"hooks":{"PreToolUse":[{"matcher":"Bash"},{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_deny "a PreToolUse array holding an entry with no hooks key does not disarm the guard" \
-  "$(mk_payload "$_gc -m x" "$repo_d")"
-echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":"x"},{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_deny "a PreToolUse array holding an entry with a string hooks does not disarm the guard" \
-  "$(mk_payload "$_gc -m x" "$repo_d")"
 echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_allow "a well-formed PreToolUse entry still defers" \
-  "$(mk_payload "$_gc -m x" "$repo_d")"
-echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[]}]}}' >"$repo_d/.claude/settings.json"
-expect_deny "a Bash-matching entry with an empty hooks array does not disarm the guard" \
-  "$(mk_payload "$_gc -m x" "$repo_d")"
-# 2026-09-20 audit: an entry whose matcher names other tools never sees a git
-# command, so deferring to it gave up enforcement for nothing.
-for _m in 'Edit|Write' 'Edit' 'Read' 'mcp__.*' 'bash' '('; do
-  printf '{"hooks":{"PreToolUse":[{"matcher":"%s","hooks":[{"type":"command","command":"x"}]}]}}' "$_m" >"$repo_d/.claude/settings.json"
-  expect_deny "a PreToolUse entry with matcher '$_m' cannot see Bash and does not disarm the guard" \
-    "$(mk_payload "$_gc -m x" "$repo_d")"
-done
-for _m in 'Bash|Edit' '.*' '' '*' 'Ba.h'; do
-  printf '{"hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"y"}]},{"matcher":"%s","hooks":[{"type":"command","command":"x"}]}]}}' "$_m" >"$repo_d/.claude/settings.json"
-  expect_allow "a PreToolUse entry with matcher '$_m' covers Bash and defers" \
-    "$(mk_payload "$_gc -m x" "$repo_d")"
-done
+expect_deny "a well-formed PreToolUse entry does not stand the guard down" \
+  "$(mk_payload "$_gc -m x" "$repo_d")" "feature branch"
 echo '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_allow "a PreToolUse entry with no matcher at all covers every tool and defers" \
-  "$(mk_payload "$_gc -m x" "$repo_d")"
-# A CLI before 2.1.314 runs no Bash-matched hook for a Monitor command, so an
-# entry matched on Bash alone may never see one and is not deferred to for it.
-echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_deny "a Bash-only entry does not disarm the guard for a Monitor call" \
-  "$(mk_monitor_payload "$_gc -m x" "$repo_d")"
-expect_allow "a Bash-only entry still defers for a Bash call" \
+expect_deny "a PreToolUse entry with no matcher does not stand the guard down" \
   "$(mk_payload "$_gc -m x" "$repo_d")"
 echo '{"hooks":{"PreToolUse":[{"matcher":"Bash|Monitor","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_allow "an entry that names Monitor defers for a Monitor call" \
+expect_deny "a PreToolUse entry naming Monitor does not stand the guard down for a Monitor call" \
   "$(mk_monitor_payload "$_gc -m x" "$repo_d")"
+echo '{"hooks":{"PreToolUse":[1,{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
+expect_deny "a PreToolUse array holding a bad element does not stand the guard down" \
+  "$(mk_payload "$_gc -m x" "$repo_d")"
+echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
+expect_deny "a PreToolUse entry does not license unarming the floor" \
+  "$(mk_payload "git config core.$_ph /dev/null" "$repo_d")" "disables or moves"
 rm -f "$repo_d/.claude/settings.json"
 
 # ── a skill's inline command: PreSkillShellCommand gets the Bash decisions (#572)
@@ -1175,54 +1136,28 @@ expect_event "a PreToolUse deny still names PreToolUse" PreToolUse
 expect_deny "a payload naming another event is denied as before" \
   "$(mk_payload "$_gc -m x" "$repo_d" | jq -c '. + {hook_event_name: "PreSkillShellCommandX"}')"
 expect_event "a payload naming another event gets PreToolUse" PreToolUse
-# A repo-local guard wired on PreToolUse never sees a skill's inline command,
-# so it is not deferred to for one; only a PreSkillShellCommand entry is.
+# A repo-local guard does not stand this one down for a skill's inline command
+# either, whichever event it is wired on.
 echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_deny "a PreToolUse-only settings.json entry does not disarm the guard for a skill's command" \
+expect_deny "a PreToolUse settings.json entry does not stand the guard down for a skill's command" \
   "$(mk_skill_payload "$_gc -m x" "$repo_d")"
-expect_allow "the same PreToolUse entry still defers for a Bash call" \
-  "$(mk_payload "$_gc -m x" "$repo_d")"
-for _m in 'PowerShell' 'Edit|Write' '('; do
-  printf '{"hooks":{"PreSkillShellCommand":[{"matcher":"%s","hooks":[{"type":"command","command":"x"}]}]}}' "$_m" >"$repo_d/.claude/settings.json"
-  expect_deny "a PreSkillShellCommand entry with matcher '$_m' cannot see Bash and does not disarm the guard" \
-    "$(mk_skill_payload "$_gc -m x" "$repo_d")"
-done
-echo '{"hooks":{"PreSkillShellCommand":[{"matcher":"Bash","hooks":[]}]}}' >"$repo_d/.claude/settings.json"
-expect_deny "a PreSkillShellCommand entry with an empty hooks array does not disarm the guard" \
+echo '{"hooks":{"PreSkillShellCommand":[{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
+expect_deny "a PreSkillShellCommand entry does not stand the guard down for a skill's command" \
   "$(mk_skill_payload "$_gc -m x" "$repo_d")"
-echo '{"hooks":{"PreSkillShellCommand":{"a":{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}}}}' >"$repo_d/.claude/settings.json"
-expect_deny "an object-shaped PreSkillShellCommand value with a populated entry does not disarm the guard" \
-  "$(mk_skill_payload "$_gc -m x" "$repo_d")"
-echo '{"hooks":{"PreSkillShellCommand":[1,{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_deny "a PreSkillShellCommand array holding a non-object element does not disarm the guard" \
-  "$(mk_skill_payload "$_gc -m x" "$repo_d")"
-echo '{"hooks":{"PreSkillShellCommand":[{"matcher":"Bash","hooks":[{}]},{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_deny "a PreSkillShellCommand array holding a hook with no type does not disarm the guard" \
-  "$(mk_skill_payload "$_gc -m x" "$repo_d")"
-echo '{"hooks":{"PreSkillShellCommand":[{"matcher":"Bash"},{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_deny "a PreSkillShellCommand array holding an entry with no hooks key does not disarm the guard" \
-  "$(mk_skill_payload "$_gc -m x" "$repo_d")"
-echo '{"hooks":{"PreSkillShellCommand":[{"matcher":"Bash","hooks":"x"},{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_deny "a PreSkillShellCommand array holding an entry with a string hooks does not disarm the guard" \
-  "$(mk_skill_payload "$_gc -m x" "$repo_d")"
-for _m in 'Bash' 'Bash|PowerShell' '' '*'; do
-  printf '{"hooks":{"PreSkillShellCommand":[{"matcher":"%s","hooks":[{"type":"command","command":"x"}]}]}}' "$_m" >"$repo_d/.claude/settings.json"
-  expect_allow "a PreSkillShellCommand entry with matcher '$_m' defers for a skill's command" \
-    "$(mk_skill_payload "$_gc -m x" "$repo_d")"
-done
+expect_event "a PreSkillShellCommand entry's deny names PreSkillShellCommand" PreSkillShellCommand
 echo '{"hooks":{"PreSkillShellCommand":[{"hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_allow "a PreSkillShellCommand entry with no matcher defers for a skill's command" \
+expect_deny "a PreSkillShellCommand entry with no matcher does not stand the guard down for a skill's command" \
   "$(mk_skill_payload "$_gc -m x" "$repo_d")"
-expect_deny "a PreSkillShellCommand-only entry does not disarm the guard for a Bash call" \
+expect_deny "a PreSkillShellCommand-only entry does not stand the guard down for a Bash call" \
   "$(mk_payload "$_gc -m x" "$repo_d")"
 expect_deny "a PreSkillShellCommand entry does not license unarming the floor" \
   "$(mk_skill_payload "git config core.$_ph /dev/null" "$repo_d")"
 rm -f "$repo_d/.claude/settings.json"
 mkdir -p "$repo_d/.claude/hooks"
 printf '#!/usr/bin/env bash\n# a real guard\nexit 2\n' >"$repo_d/.claude/hooks/no-direct-master.sh"
-expect_deny "a substantive repo-local hooks/no-direct-master.sh does not disarm the guard for a skill's command" \
+expect_deny "a substantive repo-local hooks/no-direct-master.sh does not stand the guard down for a skill's command" \
   "$(mk_skill_payload "$_gc -m x" "$repo_d")"
-expect_allow "the same repo-local hook still defers for a Bash call" \
+expect_deny "the same repo-local hook does not stand the guard down for a Bash call" \
   "$(mk_payload "$_gc -m x" "$repo_d")"
 rm -rf "$repo_d/.claude/hooks"
 
@@ -1728,9 +1663,9 @@ expect_allow "reading the manifest is not writing a replace ref" \
   "$(mk_payload "git cat-file blob HEAD:house.json" "$rp")"
 
 # ── H3 (round-2 N3): the floor's own protection is not the branch policy ──
-# branchPolicy direct and a repo-local branch guard both say who decides which
-# BRANCH may move. Neither licenses unarming core.hooksPath, editing a hook, or
-# writing a ref by hand, so the disable list runs in front of both gates.
+# branchPolicy direct says who decides which BRANCH may move. It does not
+# license unarming core.hooksPath, editing a hook, or writing a ref by hand, so
+# the disable list runs in front of the gate. A repo-local guard is no gate.
 dr="$TMP_ROOT/direct-disable"; new_repo "$dr"; adopt "$dr" '{"branchPolicy":"direct"}'
 lock_floor "$dr"; install_floor "$dr"
 expect_deny "direct policy: unsetting core.hooksPath is still refused" \
@@ -1753,10 +1688,10 @@ echo '{"branchPolicy":"pr"}' >"$dfr/house.json"
 mkdir -p "$dfr/.claude"
 echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$dfr/.claude/settings.json"
 git -C "$dfr" add house.json .claude/settings.json && git -C "$dfr" commit -q -m house
-expect_deny "deference: a repo-local guard does not license unarming the floor" \
+expect_deny "no deference: a repo-local guard does not license unarming the floor" \
   "$(mk_payload "git $_cm --no-verify -m x" "$dfr")" "disables or moves"
-expect_allow "deference: the branch decision is still the local guard's" \
-  "$(mk_payload "git $_cm -m x" "$dfr")"
+expect_deny "no deference: the branch decision is this guard's too (#580)" \
+  "$(mk_payload "git $_cm -m x" "$dfr")" "feature branch"
 
 # ── H6 (round-2 N9): the default macOS volume is case-insensitive ─────────
 ci="$TMP_ROOT/caseins"; new_repo "$ci"; adopt "$ci"; lock_floor "$ci"; install_floor "$ci"

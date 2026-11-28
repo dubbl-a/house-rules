@@ -70,10 +70,9 @@
 #      anyone else is holding
 #
 # A and B and D run in EVERY repo that has house.json on HEAD, before the
-# policy and deference gates below: `branchPolicy: direct` and a repo-local
-# branch guard each say who decides which BRANCH may move, and neither is a
-# reason to let a session unarm core.hooksPath or edit a vendored hook. Only C
-# and E sit behind those gates.
+# policy gate below: `branchPolicy: direct` says who decides which BRANCH may
+# move, and is no reason to let a session unarm core.hooksPath or edit a
+# vendored hook. Only C and E sit behind that gate.
 #
 # The github module off (ADR 0017): when `modules.github.enabled` is the JSON
 # literal false in the same house.json the policy is read from, C and the
@@ -114,15 +113,10 @@
 # LEFTHOOK text at all; the target is not inside a git repo; house.json is absent from HEAD and
 # from the working tree (the repo has not adopted house); it sets
 # "branchPolicy": "direct" (for the BRANCH refusals only, see A/B/D above); it
-# turns the github module off (for C only, see above); or
-# the target repo has its own substantive
-# .claude/hooks/no-direct-master.sh or a .claude/settings.json PreToolUse entry
-# whose matcher can see Bash (the repo-local guard wins during migration onto
-# house; an entry scoped to other tools, or carrying only other events, is not
-# a branch guard and does not defer this one; for a skill's inline command only
-# a PreSkillShellCommand entry does, since neither of the others sees one). Deference is a deliberate choice
-# here, not something the harness requires: every matching PreToolUse hook runs
-# and the most restrictive decision wins. It also fails open silently wherever
+# turns the github module off (for C only, see above). A repo-local branch
+# guard no longer makes it stand down (#580, ADR 0020): Claude Code runs every
+# matching PreToolUse hook and the most restrictive decision wins, so two
+# guards are safe. It also fails open silently wherever
 # it never runs at all, which a bare, safe or restricted session, Cowork, and
 # a cloud session (which loads no plugin from repo or user settings) do. That
 # gap is why the floor exists. Native floor beside it: the protected-path
@@ -187,13 +181,12 @@
 #  10. a commit, push, send-pack or history verb under GIT_DIR=,
 #      GIT_WORK_TREE=, GIT_COMMON_DIR=, --git-dir or --work-tree, even when
 #      the target is this very checkout
-#  11. in a repo on `branchPolicy: direct`, or one deferring to a repo-local
-#      guard, the whole disable list still applies (an Edit under .githooks, a
-#      hooksPath write, a replace ref)
+#  11. in a repo on `branchPolicy: direct` the whole disable list still
+#      applies (an Edit under .githooks, a hooksPath write, a replace ref)
 #  12. an Edit or Write of ~/.gitconfig or $XDG_CONFIG_HOME/git/config from
 #      inside an adopted checkout, whatever the edit was for
 #  13. a configured `!shell` alias is refused on sight in every adopted
-#      repo, armed or not, `direct` or deferring or with the github module
+#      repo, armed or not, `direct` or with the github module
 #      off, since its body is a script this hook cannot read
 #  14. on git older than 2.28 an armed floor reads as unarmed, so every
 #      unarmed refusal above applies in a repo that looks fully armed
@@ -432,8 +425,8 @@ GIT_VERBS="${GIT_VERBS//$'\n'/ }"
 # call with no `command` key is a WebSocket watch (a `ws` input), which runs
 # nothing in a shell; one whose `command` is present but not a string, or
 # whose tool_input is not an object, is flagged like Bash's.
-# hook_event_name is read only to name the event a deny answers and to pick
-# what deference counts: a skill's inline `!` command arrives as
+# hook_event_name is read only to name the event a deny answers: a skill's
+# inline `!` command arrives as
 # PreSkillShellCommand (Claude Code 2.1.332, #572) with the Bash payload
 # fields, and is decided as a Bash call. jq reduces it to one of two words, so
 # no value of it can hold a newline that would shift the command's line.
@@ -801,26 +794,6 @@ carve_out_satisfied() {
     [[ "$ok" -ne 0 ]] && return 1
   done <<<"$diff_paths"
   return 0
-}
-
-# True when a repo-local guard file has a line that is not blank, a comment,
-# or a bare `exit`/`exit 0`. #1: deference used to be by mere file EXISTENCE,
-# so a no-op stub disarmed this hook while the checker certified the repo as
-# protected. The predicate fails toward DENY: a local guard whose shape we do
-# not recognize leaves THIS hook armed, which costs a branch, never a miss.
-local_hook_is_substantive() {
-  local f="$1" line
-  [[ -s "$f" ]] || return 1
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    line="${line#"${line%%[![:space:]]*}"}"   # ltrim
-    line="${line%"${line##*[![:space:]]}"}"   # rtrim
-    [[ -z "$line" ]] && continue              # blank
-    [[ "$line" == '#'* ]] && continue         # comment, shebang included
-    [[ "$line" == 'exit' ]] && continue       # bare no-op
-    [[ "$line" =~ ^exit[[:space:]]+0$ ]] && continue
-    return 0
-  done < "$f"
-  return 1
 }
 
 # ── Reading one clause ───────────────────────────────────────────────────
@@ -1501,7 +1474,7 @@ push_decision() {
 
 # E. Branching in the main checkout: a workspace rule, not a floor protection
 # (git state is shared across every peer session and the user holding this
-# checkout), so it sits behind the same policy and deference gates as C and
+# checkout), so it sits behind the same policy gate as C and
 # only fires on the MAIN checkout, never in a linked worktree. A command that
 # branches in a linked worktree from the main checkout is let through only in
 # the exact shapes e_worktree_shape reads (#112).
@@ -1880,21 +1853,6 @@ decide_file_mode() {
   fi
   run_file_scan
 }
-# The jq call below finds a deferring entry only under the key $2 (PreToolUse,
-# or PreSkillShellCommand for a skill's command), and
-# a JSON key is either spelled out or written with a unicode escape (a
-# backslash, u and four hex digits; no other escape yields a letter), so a file
-# with neither the word nor a backslash-u cannot hold one and jq is not started
-# for it. Bytewise (LC_ALL=C), so a byte that is not UTF-8 cannot hide
-# the word from the match. A file that cannot be read cannot defer either, as
-# jq would find.
-settings_may_defer() {
-  local LC_ALL=C s
-  [[ -r "$1" ]] || return 1
-  s=$(<"$1")
-  case "$s" in *"$2"*|*\\u*) return 0 ;; esac
-  return 1
-}
 decide_for_target() {
   local dir="${1/#\~/$HOME}"
   CAND_TEXT="${2:-}"
@@ -2051,9 +2009,8 @@ decide_for_target() {
   fi
 
   # A. The floor's OWN protection runs in any adopted repo, before the policy
-  # and deference gates below: `branchPolicy: direct` and a repo-local branch
-  # guard both say who decides which BRANCH may move, and neither of them is a
-  # reason to let a session unarm core.hooksPath, edit a vendored hook, write a
+  # gate below: `branchPolicy: direct` says who decides which BRANCH may
+  # move, and is no reason to let a session unarm core.hooksPath, edit a vendored hook, write a
   # replace ref or commit into a repository it names rather than enters. A repo
   # is adopted for this purpose whenever house.json is on HEAD at all.
   if [[ "$MODE" != bash ]]; then
@@ -2063,49 +2020,14 @@ decide_for_target() {
   run_early_scans
   alias_body_scans
 
-  # B and C, the BRANCH refusals, are what the policy and the repo-local guard
-  # speak to.
+  # B and C, the BRANCH refusals, are what the policy speaks to.
   [[ "$branch_policy" == "direct" ]] && return 0
 
-  # Repo-local guard present: defer to it during migration onto house. A
-  # skill's inline command fires PreSkillShellCommand only, so a guard wired
-  # on PreToolUse (the vendored script or a settings entry) never sees it and
-  # is not deferred to for one; only a PreSkillShellCommand entry is.
-  local local_hook="$toplevel/.claude/hooks/no-direct-master.sh"
-  if [[ "$hook_event" == PreToolUse && -f "$local_hook" ]] \
-     && local_hook_is_substantive "$local_hook"; then return 0; fi
-  if [[ -f "$toplevel/.claude/settings.json" ]] && settings_may_defer "$toplevel/.claude/settings.json" "$hook_event"; then
-    # Defer only to an entry under this payload's event that can SEE the
-    # call: a settings.json
-    # carrying only PostToolUse is not a branch guard, `length > 0` alone is
-    # satisfied by any non-empty value (a malformed file Claude Code itself
-    # ignores), and an entry whose matcher names other tools guards something
-    # else. So an entry counts only when its own hooks array is non-empty and
-    # its matcher is absent, empty, `*`, or a regex matching this call's tool
-    # name, Bash or Monitor: a CLI before 2.1.314 runs no Bash-matched hook
-    # for a Monitor command, so an entry matched on Bash alone may never see
-    # it. A matcher jq cannot read fails the test, leaving THIS hook armed:
-    # the safe way. The event's value must itself be an array: Claude Code
-    # rejects any other shape and runs no hook from it, while jq's `[]?` would
-    # iterate an object's values and count one. One bad element makes Claude
-    # Code drop the whole event's array, valid entries included, so every
-    # element must be an object with a hooks array, and every element of that
-    # array an object whose type is one Claude Code knows. The check covers
-    # structure only, not the fields each hook type needs.
-    if jq -e --arg tn "$tool_name" --arg ev "$hook_event" '[(.hooks[$ev]
-               | select(type == "array" and all(.[]; type == "object"
-                   and (.hooks | type) == "array"
-                   and all(.hooks[]; type == "object"
-                           and (.type | IN("command", "prompt", "agent", "http", "mcp_tool"))))))[]? | objects
-               | select((.hooks | type) == "array" and (.hooks | length) > 0)
-               | . as $e | select(($e.matcher // "") == "" or $e.matcher == "*" or ($tn | test($e.matcher)))]
-              | length > 0' "$toplevel/.claude/settings.json" >/dev/null 2>&1; then
-      return 0
-    fi
-  fi
-
-  # The repo has adopted house, wants "pr", and has no repo-local guard taking
-  # precedence.
+  # No deference to a repo-local guard (the vendored script or a settings
+  # entry). Claude Code 2.1.332 drops the whole settings.json on any schema
+  # error, so neither the file nor the entry proves a repo guard runs, and
+  # every matching PreToolUse hook runs with the strictest decision winning, so
+  # two guards are safe (#580, ADR 0020).
   run_branch_scans
   return 0
 }
