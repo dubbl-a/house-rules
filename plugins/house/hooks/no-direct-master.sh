@@ -2087,8 +2087,15 @@ decide_for_target() {
     # it. A matcher jq cannot read fails the test, leaving THIS hook armed:
     # the safe way. The event's value must itself be an array: Claude Code
     # rejects any other shape and runs no hook from it, while jq's `[]?` would
-    # iterate an object's values and count one.
-    if jq -e --arg tn "$tool_name" --arg ev "$hook_event" '[(.hooks[$ev] | select(type == "array"))[]? | objects
+    # iterate an object's values and count one. One bad element makes Claude
+    # Code drop the whole event's array, valid entries included, so every
+    # element must be an object and every element of an entry's hooks array an
+    # object whose type is one Claude Code knows.
+    if jq -e --arg tn "$tool_name" --arg ev "$hook_event" '[(.hooks[$ev]
+               | select(type == "array" and all(.[]; type == "object"
+                   and ((.hooks | type) != "array"
+                        or all(.hooks[]; type == "object"
+                               and (.type | IN("command", "prompt", "agent", "http", "mcp_tool")))))))[]? | objects
                | select((.hooks | type) == "array" and (.hooks | length) > 0)
                | . as $e | select(($e.matcher // "") == "" or $e.matcher == "*" or ($tn | test($e.matcher)))]
               | length > 0' "$toplevel/.claude/settings.json" >/dev/null 2>&1; then
