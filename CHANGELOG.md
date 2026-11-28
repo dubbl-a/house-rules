@@ -12,6 +12,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Fixed
 
+- **The branch guard no longer steps aside for a repo-local hook entry Claude Code would reject.** A `.claude/settings.json` whose `hooks.PreToolUse` or `hooks.PreSkillShellCommand` was an object instead of an array, or an array holding a non-object element, an entry with no `hooks` array, or a hook with no valid `type`, counted as a repo-local guard, so the plugin guard deferred to a hook that never runs: Claude Code drops the whole event's hooks when any element is invalid. Only a structurally valid array now counts; the check does not read the fields each hook type needs (#577).
 - **`unfrozen-install` no longer warns on a lockfile-gated install in a workflow that quotes a value in a flow mapping.** A line such as `with: { python-version: "3.14" }` made the checker stop reading the file's plain values, so every `if:` gate was ignored, including the scaffold's lockfile-absent gate. Same-line quoted scalars in a one-level flow collection now read as plain (#564).
 
 ### Changed
