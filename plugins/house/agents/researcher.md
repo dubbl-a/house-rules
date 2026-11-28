@@ -1,6 +1,6 @@
 ---
 name: researcher
-description: Reads source, docs or specs and reports facts with citations. Marks anything it could not verify as UNVERIFIED. Use to answer "how does X actually work" without pulling the files into the main context.
+description: Reads source, docs or specs and reports facts with citations. Marks anything it could not verify as UNVERIFIED. Use to answer "how does X actually work" without pulling the files into the main context, and for any web research beyond one quick page visit (several pages, a search, or a cited answer), in place of web-fetch.
 model: sonnet
 effort: medium
 tools: Read, Grep, Glob, WebFetch, WebSearch
