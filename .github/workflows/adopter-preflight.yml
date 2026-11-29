@@ -8,7 +8,7 @@ name: adopter-preflight
 # merge. Read it as a release gate by hand: a release PR shows it green first.
 #
 # Needs the ADOPTER_READ_TOKEN secret: a fine-grained PAT with contents:read on
-# the five adopters and nothing else. Set it with
+# every adopter in the matrix below and nothing else. Set it with
 #   gh secret set ADOPTER_READ_TOKEN -R dubbl-a/house-rules
 # It is read only by the adopter checkout step's `with:`, so the PR's code in
 # the later steps never has it in its environment. A fork PR or a Dependabot PR
@@ -44,6 +44,7 @@ jobs:
           - { repo: aaron-personal, branch: main }
           - { repo: torrance-watch, branch: master }
           - { repo: sb-takeover, branch: master }
+          - { repo: arohi-campaign-site, branch: main }
     env:
       REPO: dubbl-a/${{ matrix.repo }}
     steps:
@@ -53,7 +54,7 @@ jobs:
           TOKEN_SET: ${{ secrets.ADOPTER_READ_TOKEN != '' }}
         run: |
           if [ "$TOKEN_SET" != true ]; then
-            echo "::error::ADOPTER_READ_TOKEN is not set, so ${REPO} cannot be read. Add a fine-grained PAT with contents:read on the five adopters: gh secret set ADOPTER_READ_TOKEN -R dubbl-a/house-rules"
+            echo "::error::ADOPTER_READ_TOKEN is not set, so ${REPO} cannot be read. Add a fine-grained PAT with contents:read on every adopter in the matrix: gh secret set ADOPTER_READ_TOKEN -R dubbl-a/house-rules"
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,7 +73,7 @@ jobs:
       - name: Explain a failed clone
         if: steps.adopter.outcome == 'failure'
         run: |
-          echo "::error::could not clone ${REPO}: ADOPTER_READ_TOKEN may be expired, or missing ${REPO} in its repository access. Regenerate it with contents:read on all five adopters, then: gh secret set ADOPTER_READ_TOKEN -R dubbl-a/house-rules"
+          echo "::error::could not clone ${REPO}: ADOPTER_READ_TOKEN may be expired, or missing ${REPO} in its repository access. Regenerate it with contents:read on every adopter in the matrix, then: gh secret set ADOPTER_READ_TOKEN -R dubbl-a/house-rules"
           exit 1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version-file: house-rules/.nvmrc }
