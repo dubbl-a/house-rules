@@ -13,6 +13,8 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 - **`node .house/check.mjs --coload-floor=<n>` lists every co-load set of `n` lines or more.** With it, the second-worst set shows while the worst sits at the ceiling, so a session can choose which lever to pull. `--json` now carries the sets as `coloadSets`. Without the flag, output and exit codes are unchanged (#566).
 
+- **The plugin manifest declares a Claude Code floor, and `house doctor` checks it.** `plugins/house/.claude-plugin/plugin.json` sets `engines["claude-code"]` to `>=2.1.314`, and doctor prints a `claude-code floor` line (`--json` adds `claudeFloor`) comparing it with `claude --version`, or `not checked` when `claude` is not on PATH. Whether Claude Code enforces `engines` at install or load is undocumented (#586).
+
 ### Fixed
 
 - **`house doctor` no longer reports `effective branch guard: repo` for a no-op `exit 0` stub, and says what a real repo guard still depends on.** A vendored `no-direct-master.sh` script now counts as `repo` only when it has a substantive line, the checker's own rule; a stub falls through to the `branchPolicy` result and doctor names it as doing nothing (`--json` adds `stubGuardScript`). A real repo guard prints a caveat that the plugin hook also enforces when installed and enabled, and that Claude Code drops the whole `settings.json` on any schema error (#583).

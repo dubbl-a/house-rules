@@ -73,6 +73,7 @@ const documented = (under, doc) => SECTIONS.some((s) => s.heading.includes(under
 const GUARD = 'effective branch guard: plugin | repo | NONE';
 const FLOOR = 'git-hook floor';
 const RELEASE = 'latest release';
+const CLAUDE_FLOOR = 'claude-code floor';
 const FORK = 'deep-research fork';
 const RULE_LOAD = 'rule-load positive control';
 const ADOPT = 'at-adoption steps';
@@ -118,6 +119,10 @@ const CATALOGUE = [
   { re: /^latest release v\S+; installed v\S+ is ahead of it \(unreleased\)$/, under: RELEASE, doc: 'latest release vX; installed vY is ahead of it (unreleased)' },
   { re: /^latest release v\S+; installed \S+ is not a release version$/, under: RELEASE, doc: 'latest release vX; installed Y is not a release version' },
   { re: /^latest release: not checked \(.+\)$/, under: RELEASE, doc: 'latest release: not checked (<reason>)' },
+  { re: /^claude-code floor >=\S+: running \S+ meets it$/, under: CLAUDE_FLOOR, doc: 'claude-code floor >=X: running Y meets it' },
+  { re: /^claude-code floor >=\S+: running \S+ is BELOW it \(/, under: CLAUDE_FLOOR, doc: 'claude-code floor >=X: running Y is BELOW it (...)' },
+  { re: /^claude-code floor \S+: (not checked \((claude is not on PATH|could not read a version)|running \S+; not checked \(only a >=X\.Y\.Z)/, under: CLAUDE_FLOOR, doc: 'claude-code floor >=X: not checked (...)' },
+  { re: /^claude-code floor: none declared in the plugin manifest$/, under: CLAUDE_FLOOR, doc: 'claude-code floor: none declared in the plugin manifest' },
   { re: /^deep-research fork: current \(/, under: FORK, doc: 'deep-research fork: current' },
   { re: /^deep-research fork: STALE \(.+\); rebuild with: node .+ --install$/, under: FORK, doc: 'STALE (<why>); rebuild with: <command>' },
   { re: /^deep-research fork: not installed \(.+\); install with: node .+ --install$/, under: FORK, doc: 'not installed ...' },
@@ -144,7 +149,7 @@ const CATALOGUE = [
 
 // Lines in cmdDoctor that are written from a variable, whose text is built
 // elsewhere. The fixtures reach what each one holds.
-const PRODUCERS = new Set(['pinStatus', 'latestRelease.line', 'deepResearchFork.line', 'line']);
+const PRODUCERS = new Set(['pinStatus', 'latestRelease.line', 'claudeFloor.line', 'deepResearchFork.line', 'line']);
 
 // ── fixtures: the real CLI over throwaway repos ──────────────────────────
 
@@ -310,6 +315,26 @@ function driveDoctor() {
 
   // No jq and no bash.
   doctor('no jq, no bash', base, { env: { PATH: gitOnlyPath() } });
+
+  // The Claude Code floor (#586): met, not met, claude absent, an unreadable
+  // version, a range that is not >=X.Y.Z, and no floor declared.
+  const claudeOn = (out) => {
+    const dir = scratch('doctor-skill-claude-');
+    symlinkSync(join(gitOnlyPath(), 'git'), join(dir, 'git'));
+    writeFileSync(join(dir, 'claude'), `#!/bin/sh\necho "${out}"\n`, { mode: 0o755 });
+    return { PATH: dir };
+  };
+  doctor('claude meets the floor', base, { env: claudeOn('99.0.0 (Claude Code)') });
+  doctor('claude below the floor', base, { env: claudeOn('2.0.0 (Claude Code)') });
+  doctor('claude version unreadable', base, { env: claudeOn('banana') });
+  const withEngines = (engines) => pluginCopy((dir) => {
+    const p = join(dir, '.claude-plugin/plugin.json');
+    const j = JSON.parse(readFileSync(p, 'utf8'));
+    if (engines) j.engines = engines; else delete j.engines;
+    writeFileSync(p, JSON.stringify(j));
+  });
+  doctor('claude floor not a >= range', base, { cli: withEngines({ 'claude-code': '^2.1.0' }), env: claudeOn('99.0.0') });
+  doctor('claude floor not declared', base, { cli: withEngines(null) });
 
   // The deep-research fork, in each state a file at its path can be in.
   const forkRepo = repo();

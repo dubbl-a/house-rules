@@ -1374,8 +1374,15 @@ Added 2026-11-11 (#534): a consumer incident, not reproduced; the audit that fou
 
 Added 2026-11-11 (#535): one incident, not reproduced, where a live customer-facing system showed OFF in one place and ON in another. The ask-the-user clause is session judgment, not tested against transcripts. "Hand off through the repo, not a standing issue" already keeps uncommitted state in one `CURRENT.md` per workstream but does not say what to do when two sources disagree.
 
+## Declare the Claude Code floor in the plugin manifest
+
+`plugins/house/.claude-plugin/plugin.json` sets `engines["claude-code"]` to `>=2.1.314` (#586). The docs define `engines` as "the Claude Code versions that the plugin works on, as a semver range", and the field itself needs v2.1.323 (code.claude.com/docs/en/plugins-reference, fetched 2026-11-28). The same page says to omit `engines` to keep a plugin working on v2.0.15 through v2.1.75, which reject the manifest with an `Unrecognized key` error; from v2.1.76 an unrecognized top-level key is stripped and the plugin loads. So on a CLI older than v2.1.323 the floor is inert, not enforced.
+
+Why 2.1.314: `onFailure: "block"` on a hook needs v2.1.295 (code.claude.com/docs/en/hooks, fetched 2026-11-28), and hooks matched on Bash cover Monitor commands from v2.1.314, which the same page states. The `PreSkillShellCommand` hook needs v2.1.332; on an older CLI skill inline shell stays unguarded, as `docs/handbook/github.md` says under "The branch guard's reach". Not documented: whether `engines` is enforced at install or at load, and whether a mismatch is a warning or a refusal. `house doctor` prints a `claude-code floor` line comparing the floor with `claude --version`; it reads `not checked` when `claude` is not on PATH.
+
 ## Sources
 
+- code.claude.com/docs/en/plugins-reference
 - code.claude.com/docs/en/best-practices
 - code.claude.com/docs/en/hooks
 - code.claude.com/docs/en/features-overview

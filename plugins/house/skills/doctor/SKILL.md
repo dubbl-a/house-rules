@@ -47,6 +47,10 @@ On Codex, where `${CLAUDE_PLUGIN_ROOT}` is likewise unconfirmed and the plugin's
   - `(N behind)`: the install is older than the newest release. Next: `house upgrade` (prints the plan, writes nothing), then `house upgrade --apply`, then restart Claude Code and re-run doctor. See "When `house upgrade` refuses" below.
   - `is the latest release`: nothing to do. `ahead` is a local or unreleased plugin build; `not a release version` is the same with no release to compare.
   - `not checked`: offline, rate-limited or an unexpected response. Advisory only, never a failure; retry later.
+- **`claude-code floor >=X: running Y meets it` | `claude-code floor >=X: running Y is BELOW it (...)` | `claude-code floor >=X: not checked (...)` | `claude-code floor: none declared in the plugin manifest`.** The `engines["claude-code"]` floor in the plugin's `plugin.json` against `claude --version` (#586). Advisory only, never a failure.
+  - `meets it`: nothing to do.
+  - `BELOW it`: the running Claude Code is older than the floor the plugin's hooks and branch guard need. Next: update Claude Code, restart, re-run doctor.
+  - `not checked`: `claude` is not on PATH, `--version` failed or printed no version, or the floor is a range other than `>=X.Y.Z`. Nothing to do from here.
 - **`deep-research fork: current | STALE (<why>); rebuild with: <command> | not installed ... | not checked (...)`.** The `/deep-research` fork under `~/.claude/workflows/` (or `CLAUDE_CONFIG_DIR`). `current`: nothing to do. `STALE` or `not installed`: run the `--install` command the line prints. It builds the fork from the loaded plugin's script, so when the plugin is behind, move to the new plugin first and run it after. Advisory only.
 - **`npm wiring (.house/check.mjs referenced by): <scripts> | none found`.** Expect a `check:docs` script invoking `.house/check.mjs --only=drift,todo` and a `check:house` script invoking the full `.house/check.mjs`. When either is missing, print this snippet for the user instead of editing `package.json`:
   ```

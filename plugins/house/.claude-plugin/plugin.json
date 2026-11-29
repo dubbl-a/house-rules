@@ -7,6 +7,9 @@
   },
   "repository": "https://github.com/dubbl-a/house-rules",
   "license": "MIT",
+  "engines": {
+    "claude-code": ">=2.1.314"
+  },
   "keywords": [
     "conventions",
     "documentation",

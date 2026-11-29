@@ -4596,6 +4596,26 @@ async function deepResearchForkStatus() {
   return status('current', null, `current (${forkPath} matches this plugin's build)`);
 }
 
+// #586: the manifest's engines["claude-code"] floor, checked against the
+// running `claude --version`. Diagnostic only: a missing CLI or an
+// unreadable version reports as not checked, never as a failure.
+function claudeFloorStatus() {
+  let range = null;
+  try {
+    const j = JSON.parse(readFileSync(path.join(__dirname, '..', '.claude-plugin', 'plugin.json'), 'utf8'));
+    if (j.engines && typeof j.engines['claude-code'] === 'string') range = j.engines['claude-code'];
+  } catch { /* reported below as no floor declared */ }
+  if (!range) return { floor: null, running: null, meets: null, line: 'claude-code floor: none declared in the plugin manifest' };
+  const m = /^>=\s*(\d+\.\d+\.\d+)$/.exec(range.trim());
+  const res = spawnSync('claude', ['--version'], { encoding: 'utf8', timeout: 10000 });
+  if (res.error || res.status !== 0) return { floor: range, running: null, meets: null, line: `claude-code floor ${range}: not checked (claude is not on PATH or --version failed)` };
+  const v = /\d+\.\d+\.\d+/.exec(res.stdout || '');
+  if (!v) return { floor: range, running: null, meets: null, line: `claude-code floor ${range}: not checked (could not read a version from claude --version)` };
+  if (!m) return { floor: range, running: v[0], meets: null, line: `claude-code floor ${range}: running ${v[0]}; not checked (only a >=X.Y.Z range is compared here)` };
+  const meets = compareSemver(v[0], m[1]) >= 0;
+  return { floor: range, running: v[0], meets, line: meets ? `claude-code floor ${range}: running ${v[0]} meets it` : `claude-code floor ${range}: running ${v[0]} is BELOW it (update Claude Code; the plugin's hooks and branch guard need the floor)` };
+}
+
 async function cmdDoctor(args) {
   const repoRoot = resolveRepoRoot(args);
   const pluginVersion = readPluginVersion();
@@ -4682,13 +4702,14 @@ async function cmdDoctor(args) {
 
   const targets = targetLines(houseTargets(houseData), ruleLoadProbe, gitHookFloor);
   const latestRelease = await latestReleaseStatus(pluginVersion);
+  const claudeFloor = claudeFloorStatus();
   // #375: only a repo that targets Claude Code has a use for the fork.
   const deepResearchFork = houseTargets(houseData).includes('claude-code') ? await deepResearchForkStatus() : null;
 
   const result = {
     effectiveBranchGuard: guard, guardRecorded, caveat, stubGuardScript, jqOnPath, pluginVersion,
     housePin: houseData && houseData.version ? houseData.version : null,
-    pinStatus, latestRelease, deepResearchFork, npmWiring, settingsLocalExists, ruleLoadProbe, ignoredDests, gitHookFloor, targets,
+    pinStatus, latestRelease, claudeFloor, deepResearchFork, npmWiring, settingsLocalExists, ruleLoadProbe, ignoredDests, gitHookFloor, targets,
     atAdoption, houseJsonPresent: houseExists, houseJsonParseError: houseParseError,
   };
 
@@ -4703,6 +4724,7 @@ async function cmdDoctor(args) {
     console.log(`plugin version: ${pluginVersion}`);
     console.log(pinStatus);
     console.log(latestRelease.line);
+    console.log(claudeFloor.line);
     if (deepResearchFork) console.log(deepResearchFork.line);
     console.log(`npm wiring (.house/check.mjs referenced by): ${npmWiring.length ? npmWiring.join(', ') : 'none found'}`);
     console.log(`.claude/settings.local.json: ${settingsLocalExists ? 'present' : 'absent'}`);

@@ -77,7 +77,7 @@ of `plugins/house/payload/check.mjs` says, the docs gate checks `npm run` tokens
 
 ## Adopting house-rules in a repo
 
-Install the plugin once per machine, pinned to a release tag:
+Install the plugin once per machine, pinned to a release tag, on Claude Code v2.1.314 or later (`engines["claude-code"]`, checked by `house doctor`; why in `docs/handbook/claude-code.md`, "Declare the Claude Code floor in the plugin manifest"):
 
     claude plugin install house-rules --marketplace dubbl-a/house-rules#v0.24.0 --scope user
 
