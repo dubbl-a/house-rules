@@ -988,6 +988,27 @@ planning has real overhead; and `/clear` after two failed corrections on the sam
 "context polluted with failed approaches loses to a clean session with a better prompt"
 (code.claude.com/docs/en/best-practices, items 5 and 7).
 
+For a failed attempt, Anthropic's session-management guidance says to use `/rewind` (double Esc) to
+return to just after the useful file reads and re-prompt with what was learned, rather than append
+corrections (https://claude.com/blog/using-claude-code-session-management-and-1m-context). The
+rewind menu offers Restore code and conversation, Restore conversation, Restore code, Summarize
+from here, and Summarize up to here. Every prompt creates a checkpoint; checkpoints track Claude's
+file-tool edits, and Bash changes only to files Claude already edited with its file tools
+(code.claude.com checkpointing docs, recorded in `research/harness/2026-11-03/facts.json`).
+
+Three studies point the same way. None is verified in this repo, and all use non-Claude models and
+short contexts, so treat the figures as direction, not measurement; the vendor guidance itself is
+unmeasured.
+
+- Across 15 LLMs, a wrong turn in a multi-turn conversation is rarely recovered; most of the 39%
+  multi-turn drop is unreliability (https://arxiv.org/abs/2505.06120).
+- 70 to 90% of multi-turn errors trace to the model's own earlier responses
+  (https://arxiv.org/html/2603.04783).
+- Resetting to a written spec beat continuing in 33 of 36 paired chat comparisons (a figure from
+  #598 that the paper's abstract does not show); in tool-using
+  agents a reset that drops tool results hurt badly, hence rewind to after the useful reads rather
+  than to the start (https://arxiv.org/html/2611.00518).
+
 ## Keep a session to one task, and start fresh rather than resume a large idle one
 
 Anthropic's cost and prompt-caching documentation (code.claude.com/docs/en/costs and
