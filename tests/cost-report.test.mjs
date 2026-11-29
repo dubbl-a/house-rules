@@ -9,7 +9,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnCpuSync } from './spawn-cpu.mjs';
-import { advise, patternRows, usageSummary, formatAdvice, scan } from '../plugins/house/scripts/cost-report.mjs';
+import { advise, patternRows, NEXT_CLEAR, usageSummary, formatAdvice, scan } from '../plugins/house/scripts/cost-report.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(ROOT, 'plugins/house/scripts/cost-report.mjs');
@@ -621,6 +621,48 @@ test('advise: every row carries id, usd, text and next, and the next step is exa
   assert.match(rows['price-premiums'].text, /fast mode/);
   assert.match(rows['short-ttl-rebuilds'].next, /promptCacheTtl: "1h"/);
   assert.match(rows['avoidable-rebuilds'].text, /7 rebuilds/);
+});
+
+// #595: the context row offers autoCompactWindow below the default as the fallback when
+// auto-compact is off or no window is set; the state is an input, so patternRows stays pure.
+const contextNext = (autoCompact) => patternRows({ ...advisable(), autoCompact }).find((r) => r.id === 'context-over-200k').next;
+
+test('patternRows: the context row adds the auto-compact fallback when auto-compact is off', () => {
+  const next = contextNext({ enabled: false, window: null });
+  assert.match(next, /\/house-rules:wrap-up.*\/clear.*finished work/, 'the wrap-up and /clear step stays first');
+  assert.match(next, /Auto-compact is off/);
+  assert.match(next, /autoCompactWindow below the default/);
+  assert.equal(contextNext({ enabled: false, window: 500000 }), next, 'off wins over a window that is set');
+});
+
+test('patternRows: the context row adds the fallback when auto-compact is on with no window', () => {
+  const next = contextNext({ enabled: true, window: null });
+  assert.match(next, /No autoCompactWindow is set/);
+  assert.match(next, /autoCompactWindow below the default/);
+  assert.doesNotMatch(next, /Auto-compact is off/);
+});
+
+test('patternRows: a window set, or no state given, leaves the context row as it was (negative control)', () => {
+  assert.equal(contextNext({ enabled: true, window: 500000 }), NEXT_CLEAR);
+  assert.equal(contextNext({ enabled: true, window: '300k' }), NEXT_CLEAR);
+  assert.equal(contextNext(undefined), NEXT_CLEAR, 'a caller that reads no settings, the hooks, gets the plain step');
+  assert.doesNotMatch(contextNext({ enabled: false, window: null }), /\b(100000|200000|300000|500000|1000000)\b/, 'no token figure is recommended');
+});
+
+test('--advise reads the user settings and the environment for the context row', () => {
+  const d = tmp();
+  put(d, 'p/s.jsonl', [dollars(12)]);
+  const config = tmp();
+  const base = { CLAUDE_CONFIG_DIR: config, HOME: tmp(), DISABLE_AUTO_COMPACT: '', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '' };
+  const settings = (o) => writeFileSync(join(config, 'settings.json'), JSON.stringify(o));
+  settings({ autoCompactEnabled: false });
+  assert.match(advised(d, [], base).stdout, /Auto-compact is off/);
+  settings({ autoCompactWindow: 500000 });
+  assert.doesNotMatch(advised(d, [], base).stdout, /Auto-compact is off|No autoCompactWindow/);
+  settings({});
+  assert.match(advised(d, [], base).stdout, /No autoCompactWindow is set/);
+  assert.match(advised(d, [], { ...base, DISABLE_AUTO_COMPACT: '1' }).stdout, /Auto-compact is off/);
+  assert.doesNotMatch(advised(d, [], { ...base, CLAUDE_CODE_AUTO_COMPACT_WINDOW: '300k' }).stdout, /No autoCompactWindow|Auto-compact is off/);
 });
 
 test('advise: the premium next step follows the largest premium', () => {

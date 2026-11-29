@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.25.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=f2f5bc6ea3f57dee009e111674911ddc815bf5526aafcaa132df8b8eddd6bc71 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=974140ecd91ce94fb3b01685f074ef3c0cca3ed231f6a071cee11700a306a74c DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code conventions
 
@@ -128,8 +128,9 @@ Keep a session to one task and `/clear` between unrelated tasks, which costs not
 When stepping away from a session whose context has grown large, leave a handoff in the repo and start fresh rather than resume; resume only when the history itself is the work.
 Compact at a natural break while the cache is warm, never right after an idle gap, since `/compact` is itself a request that reads everything it summarizes.
 Watch `/context` or the status line for size, and the prompt-cache line in `/usage` for misses.
+Keep auto-compact on, with `autoCompactWindow` set below the default, as the backstop for a session nobody wrapped up.
 Correcting a failed approach is the section above's; the handoff's shape is the section below's.
-Anchor: Claude Code's native resume dialog is the floor, but it appears only on Pro, Max and Ultra plans; the `plugins/house/hooks/resume-cost.mjs` SessionStart hook states the rewrite cost in dollars on resume and also covers API-key and cloud-provider billing, where the dialog does not appear, and the `plugins/house/hooks/idle-cache-hold.mjs` UserPromptSubmit hook holds the first prompt after an idle gap once.
+Anchor: `house doctor` prints an `auto-compact:` line saying whether it is on and where its window comes from, information only, and never a failure; Claude Code's native resume dialog is the floor, but it appears only on Pro, Max and Ultra plans; the `plugins/house/hooks/resume-cost.mjs` SessionStart hook states the rewrite cost in dollars on resume and also covers API-key and cloud-provider billing, where the dialog does not appear, and the `plugins/house/hooks/idle-cache-hold.mjs` UserPromptSubmit hook holds the first prompt after an idle gap once.
 Receipts: `docs/handbook/claude-code.md#keep-a-session-to-one-task-and-start-fresh-rather-than-resume-a-large-idle-one`
 
 ## Treat git state as shared across sessions

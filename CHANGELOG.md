@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Added
+
+- **`house doctor` and the cost advisor now read the auto-compact settings, and the claude-code rule names auto-compact as the backstop (#595, #597).** Doctor prints an `auto-compact:` line (`--json` adds `autoCompact`) saying whether it is on, which of `DISABLE_AUTO_COMPACT` or `autoCompactEnabled: false` turned it off (idle compaction goes with it), and where `autoCompactWindow` or `CLAUDE_CODE_AUTO_COMPACT_WINDOW` sets the window; it is information, and the exit code is unchanged. `cost-report.mjs --advise` reads the same state from the user settings and the environment, and when auto-compact is off or no window is set, the `context-over-200k` next step also offers `autoCompactWindow` below the default, with no token figure. One reader (`plugins/house/scripts/auto-compact.mjs`) serves both. The "Keep a session to one task" section gains one sentence: keep auto-compact on, with `autoCompactWindow` below the default, as the backstop for a session nobody wrapped up. Run `house render --apply` to take the rule. The weekly notice and the session line are unchanged.
+
 ### Fixed
 
 - **`cleanup-worktree.sh` now finds the merged PR of a branch pushed under another name.** A builder's `worktree-agent-<id>` branch shipped with `git push origin HEAD:<name>` has no PR under its local name, so the lookup by branch found nothing and the script refused even when the PR had merged at exactly the worktree's `HEAD`. It now also asks GitHub for the PRs of the `HEAD` commit; that lookup only adds evidence, so a failure of it refuses nothing new, and the pass condition (a merged PR whose head equals `HEAD`) is unchanged. When that lookup alone passes the check, the worktree and local branch are removed and no remote branch is deleted (a note names the PR's head ref), since a worktree at another branch's tip (such as `develop`) would match that branch's merged PR and a remote branch of the local name may hold other commits; a pass by branch name still deletes the remote branch as before (#593).

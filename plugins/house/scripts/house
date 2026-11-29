@@ -4616,6 +4616,23 @@ function claudeFloorStatus() {
   return { floor: range, running: v[0], meets, line: meets ? `claude-code floor ${range}: running ${v[0]} meets it` : `claude-code floor ${range}: running ${v[0]} is BELOW it (update Claude Code; the plugin's hooks and branch guard need the floor)` };
 }
 
+// #595: whether auto-compact is on and where its window comes from. Information only,
+// never a failure. The reader is shared with the cost advisor (scripts/auto-compact.mjs), so
+// a plugin copy without it reports not checked.
+const AUTO_COMPACT_RULE = 'the claude-code rule "Keep a session to one task"';
+async function autoCompactDoctorStatus(repoRoot) {
+  let s;
+  try { s = (await import(pathToFileURL(path.join(__dirname, 'auto-compact.mjs')).href)).autoCompactStatus({ repoRoot }); } catch {
+    return { enabled: null, line: 'auto-compact: not checked (this plugin install has no auto-compact.mjs)' };
+  }
+  let line;
+  if (!s.enabled) line = `auto-compact: off (${s.offBy}); idle compaction is off too, so only a manual /compact shrinks a session nobody wrapped up; ${AUTO_COMPACT_RULE} says to keep it on`;
+  else if (s.window !== null) line = `auto-compact: on, window ${s.window} (${s.windowSource})`;
+  else if (s.ignored) line = `auto-compact: on, no window set (${s.ignored} is not a whole number from 100000 to 1000000, so it is ignored); it fires near the full model window; ${AUTO_COMPACT_RULE} says to set autoCompactWindow below the default`;
+  else line = `auto-compact: on, no window set; it fires near the full model window, the default; ${AUTO_COMPACT_RULE} says to set autoCompactWindow below the default`;
+  return { ...s, line };
+}
+
 async function cmdDoctor(args) {
   const repoRoot = resolveRepoRoot(args);
   const pluginVersion = readPluginVersion();
@@ -4703,13 +4720,14 @@ async function cmdDoctor(args) {
   const targets = targetLines(houseTargets(houseData), ruleLoadProbe, gitHookFloor);
   const latestRelease = await latestReleaseStatus(pluginVersion);
   const claudeFloor = claudeFloorStatus();
+  const autoCompact = await autoCompactDoctorStatus(repoRoot);
   // #375: only a repo that targets Claude Code has a use for the fork.
   const deepResearchFork = houseTargets(houseData).includes('claude-code') ? await deepResearchForkStatus() : null;
 
   const result = {
     effectiveBranchGuard: guard, guardRecorded, caveat, stubGuardScript, jqOnPath, pluginVersion,
     housePin: houseData && houseData.version ? houseData.version : null,
-    pinStatus, latestRelease, claudeFloor, deepResearchFork, npmWiring, settingsLocalExists, ruleLoadProbe, ignoredDests, gitHookFloor, targets,
+    pinStatus, latestRelease, claudeFloor, autoCompact, deepResearchFork, npmWiring, settingsLocalExists, ruleLoadProbe, ignoredDests, gitHookFloor, targets,
     atAdoption, houseJsonPresent: houseExists, houseJsonParseError: houseParseError,
   };
 
@@ -4725,6 +4743,7 @@ async function cmdDoctor(args) {
     console.log(pinStatus);
     console.log(latestRelease.line);
     console.log(claudeFloor.line);
+    console.log(autoCompact.line);
     if (deepResearchFork) console.log(deepResearchFork.line);
     console.log(`npm wiring (.house/check.mjs referenced by): ${npmWiring.length ? npmWiring.join(', ') : 'none found'}`);
     console.log(`.claude/settings.local.json: ${settingsLocalExists ? 'present' : 'absent'}`);
