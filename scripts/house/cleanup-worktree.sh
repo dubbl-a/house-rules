@@ -6,10 +6,14 @@
 #   a. the branch's PR is MERGED and its head commit equals the worktree's
 #      HEAD, read from `gh pr list --head <branch> --state all` (merge
 #      detection in git lies under squash merging, so the platform is the
-#      source of truth). No PR, only OPEN or CLOSED PRs, local commits made
-#      after the merge, or a missing or failing `gh` all refuse, since the
-#      state cannot be verified. --allow-unmerged skips this check only, for
-#      work a person has decided is abandoned;
+#      source of truth) and, because a branch may be pushed under another
+#      name (`git push origin HEAD:<name>`), also from the PRs GitHub lists
+#      for the HEAD commit (`gh api repos/{owner}/{repo}/commits/<sha>/pulls`).
+#      That second lookup only adds evidence of a merge: if it fails it adds
+#      nothing and refuses nothing. No PR, only OPEN or CLOSED PRs, local
+#      commits made after the merge, or a missing or failing `gh pr list` all
+#      refuse, since the state cannot be verified. --allow-unmerged skips this
+#      check only, for work a person has decided is abandoned;
 #   b. nothing local would be lost: `git status --porcelain` shows no
 #      tracked modification and no untracked file, other than untracked
 #      paths under `node_modules/`; an unreadable status, or a skip-worktree
@@ -32,7 +36,10 @@
 #      after checks a and b pass;
 #   3. `git branch -D` the branch the worktree had checked out, which is
 #      now unpinned;
-#   4. delete the remote branch via `gh api` (a direct-push-block hook can
+#   4. delete the remote branch via `gh api`. The branch is the head ref of
+#      the merged same-repository PR that check a matched (it may differ
+#      from the local branch name), else the local branch name, and never a
+#      ref named by a cross-repository PR. (A direct-push-block hook can
 #      intercept `git push origin --delete` when it runs from the default
 #      branch, so this uses the GitHub API instead, which such a hook
 #      does not intercept; the harness's auto-mode classifier can still
@@ -207,20 +214,36 @@ fi
 refusals=()
 
 # a. The branch's PR must be merged, and the merge must be what the worktree
-# holds. `--jq` has gh print "STATE HEAD_SHA" per PR, so no jq is needed here.
+# holds. `--jq` has gh print "STATE HEAD_SHA HEAD_REF CROSS_REPO" per PR, so no
+# jq is needed here. Two lookups feed one list: by branch name, then by the
+# worktree's HEAD commit, because a session may push the branch under another
+# name (`git push origin HEAD:<name>`), and then the PR's head ref is not
+# $BRANCH. The commit lookup can only add evidence of a merge, so a failure of
+# it (a commit that was never pushed answers 422) adds nothing and refuses
+# nothing. REMOTE_REF is the remote branch the delete step targets: the head
+# ref of the matching merged same-repository PR, else $BRANCH.
+REMOTE_REF="$BRANCH"
 if [[ $ALLOW_UNMERGED -eq 0 ]]; then
   if ! command -v gh >/dev/null 2>&1; then
     refusals+=("gh is not installed, so the PR state of $BRANCH cannot be verified (--allow-unmerged skips this check)")
-  elif ! pr_lines="$(gh pr list --head "$BRANCH" --state all --limit 200 --json number,state,headRefOid --jq '.[] | "\(.state) \(.headRefOid)"' 2>/dev/null)"; then
+  elif ! pr_lines="$(gh pr list --head "$BRANCH" --state all --limit 200 --json number,state,headRefOid,headRefName,isCrossRepository --jq '.[] | "\(.state) \(.headRefOid) \(.headRefName) \(.isCrossRepository)"' 2>/dev/null)"; then
     refusals+=("gh pr list failed for $BRANCH, so its PR state cannot be verified (--allow-unmerged skips this check)")
   else
     local_head="$(git -C "$ABS_WT" rev-parse HEAD)"
+    commit_lines="$(gh api "repos/{owner}/{repo}/commits/$local_head/pulls" --jq '.[] | "\(if .merged_at != null then "MERGED" else (.state | ascii_upcase) end) \(.head.sha) \(.head.ref) \(if .head.repo == null or .head.repo.full_name != .base.repo.full_name then "true" else "false" end)"' 2>/dev/null || true)"
+    pr_lines="$(printf '%s\n%s\n' "$pr_lines" "$commit_lines")"
     merged_heads="$(printf '%s\n' "$pr_lines" | awk '$1=="MERGED" {print $2}')"
     if [[ -z "$merged_heads" ]]; then
       found_states="$(printf '%s\n' "$pr_lines" | awk 'NF {print $1}' | sort -u | tr '\n' ' ')"
-      refusals+=("no merged PR for $BRANCH (PR states found: ${found_states:-none})")
+      refusals+=("no merged PR for $BRANCH or for commit $local_head (PR states found: ${found_states:-none})")
     elif ! printf '%s\n' "$merged_heads" | grep -qFx "$local_head"; then
       refusals+=("local HEAD $local_head differs from the merged PR head $(printf '%s\n' "$merged_heads" | head -n 1): commits were made after the merge")
+    else
+      # Never a ref named by a cross-repository PR: that name is the fork's.
+      merged_ref="$(printf '%s\n' "$pr_lines" | awk -v h="$local_head" '$1=="MERGED" && $2==h && $4=="false" && $3!="" {print $3; exit}')"
+      if [[ -n "$merged_ref" ]]; then
+        REMOTE_REF="$merged_ref"
+      fi
     fi
   fi
 fi
@@ -333,9 +356,9 @@ git branch -D "$BRANCH"
 # for an absent ref, and a 404 or 422 from the DELETE means the same. Missing
 # `gh` is non-fatal: the local cleanup still succeeded.
 ls_status=0
-git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1 || ls_status=$?
+git ls-remote --exit-code --heads origin "$REMOTE_REF" >/dev/null 2>&1 || ls_status=$?
 if [[ $ls_status -eq 2 ]]; then
-  echo "→ remote branch already deleted ($BRANCH)"
+  echo "→ remote branch already deleted ($REMOTE_REF)"
 elif command -v gh >/dev/null 2>&1; then
   REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || true)"
   if [[ -n "$REPO" ]]; then
@@ -347,23 +370,23 @@ elif command -v gh >/dev/null 2>&1; then
       echo "→ note: $REPO has automatic head-branch deletion OFF, so every merged PR leaves a remote branch behind;"
       echo "    the owner can turn it on with: gh repo edit $REPO --delete-branch-on-merge"
     fi
-    echo "→ gh api DELETE repos/$REPO/git/refs/heads/$BRANCH"
+    echo "→ gh api DELETE repos/$REPO/git/refs/heads/$REMOTE_REF"
     delete_out=""
-    if delete_out="$(gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" 2>&1)"; then
+    if delete_out="$(gh api -X DELETE "repos/$REPO/git/refs/heads/$REMOTE_REF" 2>&1)"; then
       echo "  remote branch deleted"
     elif [[ "$delete_out" == *"HTTP 404"* || "$delete_out" == *"HTTP 422"* ]]; then
       echo "  remote branch already deleted"
     else
       echo "  remote branch not deleted: the call was refused (the harness's classifier may have blocked it)."
       echo "  If it is still there, run this yourself:"
-      echo "    gh api -X DELETE repos/$REPO/git/refs/heads/$BRANCH"
+      echo "    gh api -X DELETE repos/$REPO/git/refs/heads/$REMOTE_REF"
     fi
   else
     echo "→ skipping remote delete (could not resolve repo via gh)"
   fi
 else
   echo "→ skipping remote delete (gh not installed); run manually:"
-  echo "    gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/$BRANCH"
+  echo "    gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/$REMOTE_REF"
 fi
 
 echo "✓ cleaned up worktree and branch ($BRANCH)"
