@@ -77,6 +77,13 @@ of `plugins/house/payload/check.mjs` says, the docs gate checks `npm run` tokens
 
 ## Adopting house-rules in a repo
 
+Requires Claude Code v2.1.314 or later: the plugin manifest sets `engines["claude-code"]` to `>=2.1.314`
+(`onFailure: "block"` hooks need v2.1.295, https://code.claude.com/docs/en/hooks; hooks matched on Bash cover
+Monitor commands from v2.1.314; the `PreSkillShellCommand` guard needs v2.1.332, and on an older CLI skill inline
+shell stays unguarded). The docs do not say whether `engines` is enforced at install or load, or as a warning or a
+refusal (https://code.claude.com/docs/en/plugins-reference). `house doctor` prints a `claude-code floor` line
+comparing it with `claude --version`. Receipt: `docs/handbook/claude-code.md`, section "Declare the Claude Code floor in the plugin manifest".
+
 Install the plugin once per machine, pinned to a release tag:
 
     claude plugin install house-rules --marketplace dubbl-a/house-rules#v0.24.0 --scope user

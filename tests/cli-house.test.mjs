@@ -575,6 +575,28 @@ test('#305 doctor: prints how many releases the installed plugin is behind', () 
   assert.equal(j.latestRelease.behind, 1);
 });
 
+function fakeClaudeOnPath(out) {
+  const bin = mkdtempSync(join(tmpdir(), 'house-claudebin-'));
+  CLEANUP_DIRS.push(bin);
+  writeFileSync(join(bin, 'claude'), `#!/bin/sh\necho "${out}"\n`, { mode: 0o755 });
+  return `${bin}:${process.env.PATH}`;
+}
+
+test('#586 doctor: reports the claude-code floor against the running claude --version', () => {
+  const { dir, cliPath } = buildFixturePlugin();
+  writeFileSync(join(dir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'house', version: '9.9.9', engines: { 'claude-code': '>=2.1.314' } }));
+  const repo = buildTargetRepo();
+  const ok = runCli(cliPath, ['doctor', '--repo', repo], { PATH: fakeClaudeOnPath('2.1.340 (Claude Code)') });
+  assert.match(ok.out, /^claude-code floor >=2\.1\.314: running 2\.1\.340 meets it$/m);
+  const low = runCli(cliPath, ['doctor', '--repo', repo], { PATH: fakeClaudeOnPath('2.1.300 (Claude Code)') });
+  assert.match(low.out, /^claude-code floor >=2\.1\.314: running 2\.1\.300 is BELOW it/m);
+  const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json'], { PATH: fakeClaudeOnPath('2.1.300') }).out);
+  assert.equal(j.claudeFloor.meets, false);
+  const none = runCli(cliPath, ['doctor', '--repo', repo], { PATH: '/nonexistent' });
+  assert.equal(none.code, 0);
+  assert.match(none.out, /^claude-code floor >=2\.1\.314: not checked \(claude is not on PATH/m);
+});
+
 test('#305 doctor: says so when the installed plugin is the latest release', () => {
   const { cliPath } = buildFixturePlugin();
   const repo = buildTargetRepo();
