@@ -4,10 +4,13 @@
 // unreadable or unparseable settings file counts as one that sets nothing.
 //
 // Precedence, from the settings reference (research/harness/2026-10-21/gap/facts.json):
-//   off:    DISABLE_AUTO_COMPACT (env) over autoCompactEnabled (local > project > user)
-//   window: CLAUDE_CODE_AUTO_COMPACT_WINDOW (env) over autoCompactWindow (local > project > user)
-// Not read: managed settings, --autocompact and /autocompact, and a per-model
-// autoCompactWindow under modelSettings, any of which can still change the window.
+//   off:    DISABLE_AUTO_COMPACT over autoCompactEnabled (local > project > user)
+//   window: CLAUDE_CODE_AUTO_COMPACT_WINDOW over a modelSettings.<model>.autoCompactWindow
+//           over the top-level autoCompactWindow (local > project > user)
+// The environment variables come from the process environment, and failing that from
+// the `env` block of the settings files, local > project > user.
+// Not read: managed settings, --autocompact and /autocompact, and which model is
+// running, so a per-model window is reported as set but never resolved to a number.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -25,11 +28,22 @@ function readSettings(file) {
   } catch { return {}; }
 }
 
+// A window as the env var takes it: a bare number is tokens (so "200" is 200 tokens, not
+// 200k), and a k or M suffix scales it. Returns tokens, or null when it is not a size.
+function envWindowTokens(text) {
+  const m = /^(\d+(?:\.\d+)?)([kKmM]?)$/.exec(text);
+  if (!m) return null;
+  return Number(m[1]) * ({ k: 1e3, m: 1e6 }[m[2].toLowerCase()] || 1);
+}
+
 /**
- * @returns {{ enabled: boolean, offBy: string|null, window: string|number|null, windowSource: string|null, ignored: string|null }}
- *   `offBy` names what turned it off; `window` is the value as set (the env var is
- *   kept as typed, since it takes a k or M suffix) and `windowSource` says where it
- *   came from; `ignored` names a window setting that is out of range, so no window is set.
+ * @returns {{ enabled: boolean, offBy: string|null, window: string|number|null, windowSource: string|null,
+ *   perModel: string|null, pctOverride: { value: string, source: string }|null, ignored: string|null }}
+ *   `offBy` names what turned it off; `window` is the value as set (the env var is kept as
+ *   typed) and `windowSource` says where it came from; `perModel` names the settings scope
+ *   holding a modelSettings window (window stays null: no model is resolved); `pctOverride`
+ *   is a valid CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, which lowers the trigger; `ignored` names a
+ *   window that is not a size from 100000 to 1000000 tokens, so no window is set.
  */
 export function autoCompactStatus({ env = process.env, repoRoot = null, configDir } = {}) {
   const cfg = configDir || env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
@@ -38,10 +52,22 @@ export function autoCompactStatus({ env = process.env, repoRoot = null, configDi
   scopes.push(['user', join(cfg, 'settings.json')]);
   const files = scopes.map(([scope, file]) => [scope, readSettings(file)]);
 
-  const out = { enabled: true, offBy: null, window: null, windowSource: null, ignored: null };
-  if (envOn(env.DISABLE_AUTO_COMPACT)) {
+  // The process environment first, then the settings env blocks. Empty counts as unset.
+  const envVar = (name) => {
+    const own = typeof env[name] === 'string' ? env[name].trim() : '';
+    if (own) return { value: own, source: 'in the environment' };
+    for (const [scope, o] of files) {
+      const v = isObject(o.env) ? o.env[name] : undefined;
+      if ((typeof v === 'string' || typeof v === 'number') && String(v).trim()) return { value: String(v).trim(), source: `from env in ${scope} settings` };
+    }
+    return null;
+  };
+
+  const out = { enabled: true, offBy: null, window: null, windowSource: null, perModel: null, pctOverride: null, ignored: null };
+  const disable = envVar('DISABLE_AUTO_COMPACT');
+  if (disable && envOn(disable.value)) {
     out.enabled = false;
-    out.offBy = 'DISABLE_AUTO_COMPACT in the environment';
+    out.offBy = `DISABLE_AUTO_COMPACT ${disable.source}`;
   } else {
     const hit = files.find(([, o]) => typeof o.autoCompactEnabled === 'boolean');
     if (hit && hit[1].autoCompactEnabled === false) {
@@ -50,19 +76,33 @@ export function autoCompactStatus({ env = process.env, repoRoot = null, configDi
     }
   }
 
-  const envWindow = typeof env.CLAUDE_CODE_AUTO_COMPACT_WINDOW === 'string' ? env.CLAUDE_CODE_AUTO_COMPACT_WINDOW.trim() : '';
-  if (envWindow) {
-    out.window = envWindow;
-    out.windowSource = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW in the environment';
-  } else {
-    const hit = files.find(([, o]) => 'autoCompactWindow' in o);
-    if (hit) {
-      const v = hit[1].autoCompactWindow;
-      if (Number.isInteger(v) && v >= WINDOW_MIN && v <= WINDOW_MAX) {
-        out.window = v;
-        out.windowSource = `autoCompactWindow in ${hit[0]} settings`;
-      } else out.ignored = `autoCompactWindow in ${hit[0]} settings`;
-    }
+  const pct = envVar('CLAUDE_AUTOCOMPACT_PCT_OVERRIDE');
+  if (pct && /^\d+$/.test(pct.value) && Number(pct.value) >= 1 && Number(pct.value) <= 100) out.pctOverride = { value: pct.value, source: pct.source };
+
+  const sizeOk = (n) => n >= WINDOW_MIN && n <= WINDOW_MAX;
+  const window = envVar('CLAUDE_CODE_AUTO_COMPACT_WINDOW');
+  const tokens = window ? envWindowTokens(window.value) : null;
+  if (window && tokens !== null && sizeOk(tokens)) {
+    out.window = window.value;
+    out.windowSource = `CLAUDE_CODE_AUTO_COMPACT_WINDOW ${window.source}`;
+    return out;
+  }
+  if (window) out.ignored = `CLAUDE_CODE_AUTO_COMPACT_WINDOW=${window.value} ${window.source}`;
+
+  const perModel = files.find(([, o]) => isObject(o.modelSettings) && Object.values(o.modelSettings).some((m) => isObject(m) && 'autoCompactWindow' in m));
+  if (perModel) {
+    out.perModel = `${perModel[0]} settings`;
+    out.ignored = null;
+    return out;
+  }
+  const hit = files.find(([, o]) => 'autoCompactWindow' in o);
+  if (hit) {
+    const v = hit[1].autoCompactWindow;
+    if (Number.isInteger(v) && sizeOk(v)) {
+      out.window = v;
+      out.windowSource = `autoCompactWindow in ${hit[0]} settings`;
+      out.ignored = null;
+    } else if (!out.ignored) out.ignored = `autoCompactWindow in ${hit[0]} settings`;
   }
   return out;
 }

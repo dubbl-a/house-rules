@@ -124,11 +124,13 @@ const CATALOGUE = [
   { re: /^claude-code floor >=\S+: running \S+ is BELOW it \(/, under: CLAUDE_FLOOR, doc: 'claude-code floor >=X: running Y is BELOW it (...)' },
   { re: /^claude-code floor \S+: (not checked \((claude is not on PATH|could not read a version)|running \S+; not checked \(only a >=X\.Y\.Z)/, under: CLAUDE_FLOOR, doc: 'claude-code floor >=X: not checked (...)' },
   { re: /^claude-code floor: none declared in the plugin manifest$/, under: CLAUDE_FLOOR, doc: 'claude-code floor: none declared in the plugin manifest' },
-  { re: /^auto-compact: off \(DISABLE_AUTO_COMPACT in the environment\); idle compaction is off too, /, under: AUTO_COMPACT, doc: 'off (...)' },
+  { re: /^auto-compact: off \(DISABLE_AUTO_COMPACT (in the environment|from env in (local|project|user) settings)\); idle compaction is off too, /, under: AUTO_COMPACT, doc: 'off (...)' },
   { re: /^auto-compact: off \(autoCompactEnabled false in (local|project|user) settings\); idle compaction is off too, /, under: AUTO_COMPACT, doc: 'off (...)' },
-  { re: /^auto-compact: on, window \S+ \(.+\)$/, under: AUTO_COMPACT, doc: 'on, window <n> (...)' },
+  { re: /^auto-compact: on, window \S+ \(.+\)/, under: AUTO_COMPACT, doc: 'on, window <n> (...)' },
+  { re: /^auto-compact: on, window set per model under modelSettings in (local|project|user) settings \(not resolved for the running model\)/, under: AUTO_COMPACT, doc: 'on, window set per model under modelSettings' },
+  { re: /^auto-compact: on, no window set; CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=\d+ .+ lowers the trigger to that percent of the window; /, under: AUTO_COMPACT, doc: 'on, no window set' },
   { re: /^auto-compact: on, no window set; it fires near the full model window, the default; /, under: AUTO_COMPACT, doc: 'on, no window set' },
-  { re: /^auto-compact: on, no window set \(.+ is not a whole number from 100000 to 1000000, so it is ignored\); /, under: AUTO_COMPACT, doc: 'on, no window set' },
+  { re: /^auto-compact: on, no window set \(.+ is not a size from 100000 to 1000000 tokens, so it is ignored\); /, under: AUTO_COMPACT, doc: 'on, no window set' },
   { re: /^auto-compact: not checked \(this plugin install has no auto-compact\.mjs\)$/, under: AUTO_COMPACT, doc: 'not checked (...)' },
   { re: /^deep-research fork: current \(/, under: FORK, doc: 'deep-research fork: current' },
   { re: /^deep-research fork: STALE \(.+\); rebuild with: node .+ --install$/, under: FORK, doc: 'STALE (<why>); rebuild with: <command>' },
@@ -202,7 +204,7 @@ function pluginCopy(edit) {
 // that refuses the connection, so no run reads the machine or the network.
 const BASE_ENV = (() => {
   const env = { ...process.env, HOUSE_RELEASES_URL: 'http://127.0.0.1:1/' };
-  for (const k of ['GITHUB_TOKEN', 'HOUSE_RELEASES_FIXTURE', 'HOUSE_RELEASES_SEND_TOKEN', 'CLAUDE_CODE_PROJECT_DIR_NAME', 'DISABLE_AUTO_COMPACT', 'CLAUDE_CODE_AUTO_COMPACT_WINDOW']) delete env[k];
+  for (const k of ['GITHUB_TOKEN', 'HOUSE_RELEASES_FIXTURE', 'HOUSE_RELEASES_SEND_TOKEN', 'CLAUDE_CODE_PROJECT_DIR_NAME', 'DISABLE_AUTO_COMPACT', 'CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'CLAUDE_AUTOCOMPACT_PCT_OVERRIDE']) delete env[k];
   return env;
 })();
 
@@ -355,6 +357,9 @@ function driveDoctor() {
   doctor('auto-compact window in settings', base, { env: withSettings({ autoCompactWindow: 500000 }) });
   doctor('auto-compact window in the environment', base, { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '300k' } });
   doctor('auto-compact window out of range', base, { env: withSettings({ autoCompactWindow: 5 }) });
+  doctor('auto-compact off from a settings env block', base, { env: withSettings({ env: { DISABLE_AUTO_COMPACT: '1' } }) });
+  doctor('auto-compact window per model', base, { env: withSettings({ modelSettings: { m: { autoCompactWindow: 400000 } } }) });
+  doctor('auto-compact percent override', base, { env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '60' } });
   doctor('auto-compact reader absent', base, { cli: pluginCopy((dir) => rmSync(join(dir, 'scripts/auto-compact.mjs'))) });
 
   // The deep-research fork, in each state a file at its path can be in.

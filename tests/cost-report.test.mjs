@@ -637,9 +637,15 @@ test('patternRows: the context row adds the auto-compact fallback when auto-comp
 
 test('patternRows: the context row adds the fallback when auto-compact is on with no window', () => {
   const next = contextNext({ enabled: true, window: null });
-  assert.match(next, /No autoCompactWindow is set/);
+  assert.match(next, /No autoCompactWindow is set in the user settings/);
   assert.match(next, /autoCompactWindow below the default/);
   assert.doesNotMatch(next, /Auto-compact is off/);
+});
+
+test('patternRows: a per-model window or a percent override already moves the trigger, so the row stays plain (negative control)', () => {
+  assert.equal(contextNext({ enabled: true, window: null, perModel: 'user settings' }), NEXT_CLEAR);
+  assert.equal(contextNext({ enabled: true, window: null, perModel: null, pctOverride: { value: '60', source: 'in the environment' } }), NEXT_CLEAR);
+  assert.match(contextNext({ enabled: false, window: null, perModel: 'user settings' }), /Auto-compact is off/, 'off still wins');
 });
 
 test('patternRows: a window set, or no state given, leaves the context row as it was (negative control)', () => {
@@ -653,14 +659,19 @@ test('--advise reads the user settings and the environment for the context row',
   const d = tmp();
   put(d, 'p/s.jsonl', [dollars(12)]);
   const config = tmp();
-  const base = { CLAUDE_CONFIG_DIR: config, HOME: tmp(), DISABLE_AUTO_COMPACT: '', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '' };
+  const base = { CLAUDE_CONFIG_DIR: config, HOME: tmp(), DISABLE_AUTO_COMPACT: '', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '', CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '' };
   const settings = (o) => writeFileSync(join(config, 'settings.json'), JSON.stringify(o));
   settings({ autoCompactEnabled: false });
   assert.match(advised(d, [], base).stdout, /Auto-compact is off/);
   settings({ autoCompactWindow: 500000 });
   assert.doesNotMatch(advised(d, [], base).stdout, /Auto-compact is off|No autoCompactWindow/);
   settings({});
-  assert.match(advised(d, [], base).stdout, /No autoCompactWindow is set/);
+  assert.match(advised(d, [], base).stdout, /No autoCompactWindow is set in the user settings/);
+  settings({ modelSettings: { 'claude-opus-5-5': { autoCompactWindow: 400000 } } });
+  assert.doesNotMatch(advised(d, [], base).stdout, /Auto-compact is off|No autoCompactWindow/);
+  settings({ env: { DISABLE_AUTO_COMPACT: '1' } });
+  assert.match(advised(d, [], base).stdout, /Auto-compact is off/);
+  settings({});
   assert.match(advised(d, [], { ...base, DISABLE_AUTO_COMPACT: '1' }).stdout, /Auto-compact is off/);
   assert.doesNotMatch(advised(d, [], { ...base, CLAUDE_CODE_AUTO_COMPACT_WINDOW: '300k' }).stdout, /No autoCompactWindow|Auto-compact is off/);
 });

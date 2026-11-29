@@ -1061,10 +1061,15 @@ turns idle compaction off. A session with auto-compact off therefore has no back
 one with no window set compacts only near the full model window. `house doctor` prints an
 `auto-compact:` line and the cost advisor's `context-over-200k` row reads the same state
 (`plugins/house/scripts/auto-compact.mjs`, one reader for both). Doctor reads the user, project and
-local settings and the advisor the user settings only, since it has no repo; both read the two
-environment variables, and neither reads managed settings,
-`--autocompact`, `/autocompact` or a per-model `modelSettings` entry, any of which can still
-decide the window. The rule recommends no token figure: how far below the default depends on the
+local settings and the advisor the user settings only, since it has no repo. Both read
+`DISABLE_AUTO_COMPACT`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`
+from the process environment, and failing that from the `env` block of the settings they read.
+A `modelSettings.<model>.autoCompactWindow` beats the top-level setting in the same file
+(`/autocompact` saves there); the reader never works out the running model, so it reports a
+per-model window as set and prints no number. A bare `CLAUDE_CODE_AUTO_COMPACT_WINDOW=200` is 200
+tokens, so it counts as ignored, and a set percent override lowers the trigger, so neither tool
+says it fires near the full window. Neither reads managed settings, `--autocompact` or
+`/autocompact`, any of which can still decide the window. The rule recommends no token figure: how far below the default depends on the
 model and the work. Issues #595 and #597 cite benchmark and system-card figures for why a
 smaller window helps; those are not verified in this repo, and #595's triage says to check them
 before they enter a receipt. One adopter chose 500000 as a judgment, not a measurement.

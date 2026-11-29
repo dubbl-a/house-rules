@@ -272,7 +272,9 @@ export const NEXT_CLEAR = 'Run /house-rules:wrap-up then /clear when most of it 
 function contextNext(autoCompact) {
   if (!autoCompact || typeof autoCompact !== 'object') return NEXT_CLEAR;
   if (autoCompact.enabled === false) return `${NEXT_CLEAR} Auto-compact is off here, so nothing compacts a session nobody wrapped up: turn it back on and set autoCompactWindow below the default.`;
-  if (autoCompact.enabled === true && (autoCompact.window === null || autoCompact.window === undefined)) return `${NEXT_CLEAR} No autoCompactWindow is set, so auto-compact fires near the full model window: set autoCompactWindow below the default as the backstop.`;
+  const unset = (v) => v === null || v === undefined;
+  // A per-model window, or a percent override, already moves the trigger; the model is not resolved here.
+  if (autoCompact.enabled === true && unset(autoCompact.window) && unset(autoCompact.perModel) && unset(autoCompact.pctOverride)) return `${NEXT_CLEAR} No autoCompactWindow is set in the user settings or the environment, so auto-compact fires near the full model window: set autoCompactWindow below the default as the backstop.`;
   return NEXT_CLEAR;
 }
 const PREMIUM_NEXT = {

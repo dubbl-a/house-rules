@@ -33,7 +33,7 @@ function repo() {
 
 const cleanEnv = (extra = {}) => {
   const env = { ...process.env, HOUSE_RELEASES_URL: 'http://127.0.0.1:1/', HOME: scratch('auto-compact-home-'), ...extra };
-  for (const k of ['DISABLE_AUTO_COMPACT', 'CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'GITHUB_TOKEN', 'HOUSE_RELEASES_FIXTURE']) if (!(k in extra)) delete env[k];
+  for (const k of ['DISABLE_AUTO_COMPACT', 'CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'CLAUDE_AUTOCOMPACT_PCT_OVERRIDE', 'GITHUB_TOKEN', 'HOUSE_RELEASES_FIXTURE']) if (!(k in extra)) delete env[k];
   return env;
 };
 
@@ -51,7 +51,7 @@ function doctor(repoDir, { settings, env = {} } = {}) {
 
 test('autoCompactStatus: nothing set means on, with no window', () => {
   const s = autoCompactStatus({ env: {}, configDir: configWith(null) });
-  assert.deepEqual(s, { enabled: true, offBy: null, window: null, windowSource: null, ignored: null });
+  assert.deepEqual(s, { enabled: true, offBy: null, window: null, windowSource: null, perModel: null, pctOverride: null, ignored: null });
 });
 
 test('autoCompactStatus: DISABLE_AUTO_COMPACT beats autoCompactEnabled true, and a falsy value does not count', () => {
@@ -141,4 +141,73 @@ test('doctor --json carries the same facts', () => {
   const j = JSON.parse(r.stdout);
   assert.equal(j.autoCompact.enabled, false);
   assert.match(j.autoCompact.line, /^auto-compact: off/);
+});
+
+// ── per-model windows, settings env blocks, bare env sizes, the percent override ──
+
+const perModelSettings = (n = 400000) => ({ modelSettings: { 'claude-opus-5-5': { autoCompactWindow: n } } });
+
+test('autoCompactStatus: a modelSettings window is recorded as per-model and not resolved, and beats the top-level one', () => {
+  const s = autoCompactStatus({ env: {}, configDir: configWith({ ...perModelSettings(), autoCompactWindow: 300000 }) });
+  assert.equal(s.perModel, 'user settings');
+  assert.equal(s.window, null, 'no model is resolved, so no number is claimed');
+  assert.equal(s.ignored, null);
+  const root = repo();
+  writeJson(join(root, '.claude/settings.local.json'), perModelSettings());
+  assert.equal(autoCompactStatus({ env: {}, repoRoot: root, configDir: configWith(null) }).perModel, 'local settings');
+  assert.equal(autoCompactStatus({ env: {}, configDir: configWith({ modelSettings: { m: { effortLevel: 'high' } } }) }).perModel, null, 'a model entry without a window is no window (negative control)');
+  assert.equal(autoCompactStatus({ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '300k' }, configDir: configWith(perModelSettings()) }).window, '300k', 'the env var still wins');
+});
+
+test('autoCompactStatus: the env block of a settings file stands in for a missing process variable', () => {
+  const off = autoCompactStatus({ env: {}, configDir: configWith({ env: { DISABLE_AUTO_COMPACT: '1' } }) });
+  assert.equal(off.enabled, false);
+  assert.equal(off.offBy, 'DISABLE_AUTO_COMPACT from env in user settings');
+  const win = autoCompactStatus({ env: {}, configDir: configWith({ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '400k' }, autoCompactWindow: 200000 }) });
+  assert.equal(win.window, '400k');
+  assert.equal(win.windowSource, 'CLAUDE_CODE_AUTO_COMPACT_WINDOW from env in user settings');
+  const own = autoCompactStatus({ env: { DISABLE_AUTO_COMPACT: '0' }, configDir: configWith({ env: { DISABLE_AUTO_COMPACT: '1' } }) });
+  assert.equal(own.enabled, true, 'a process variable that is set wins over the settings block');
+  const root = repo();
+  writeJson(join(root, '.claude/settings.json'), { env: { DISABLE_AUTO_COMPACT: '1' } });
+  assert.equal(autoCompactStatus({ env: {}, repoRoot: root, configDir: configWith(null) }).offBy, 'DISABLE_AUTO_COMPACT from env in project settings');
+});
+
+test('autoCompactStatus: a bare env size below 100000 is tokens and is ignored, a suffix scales it (negative control)', () => {
+  for (const bad of ['200', '99999', '2M', 'big', '50k']) {
+    const s = autoCompactStatus({ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: bad }, configDir: configWith(null) });
+    assert.equal(s.window, null, bad);
+    assert.equal(s.ignored, `CLAUDE_CODE_AUTO_COMPACT_WINDOW=${bad} in the environment`, bad);
+  }
+  for (const good of ['100000', '200k', '1M', '0.5M']) assert.equal(autoCompactStatus({ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: good }, configDir: configWith(null) }).window, good, good);
+  assert.equal(autoCompactStatus({ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200' }, configDir: configWith({ autoCompactWindow: 300000 }) }).window, 300000, 'an ignored env size falls through to the setting');
+});
+
+test('autoCompactStatus: CLAUDE_AUTOCOMPACT_PCT_OVERRIDE counts from 1 to 100, from the environment or a settings env block', () => {
+  assert.deepEqual(autoCompactStatus({ env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '60' }, configDir: configWith(null) }).pctOverride, { value: '60', source: 'in the environment' });
+  assert.deepEqual(autoCompactStatus({ env: {}, configDir: configWith({ env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: 40 } }) }).pctOverride, { value: '40', source: 'from env in user settings' });
+  for (const bad of ['0', '101', 'half', '5.5']) assert.equal(autoCompactStatus({ env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: bad }, configDir: configWith(null) }).pctOverride, null, bad);
+});
+
+test('doctor: a per-model window is reported as set per model, never as no window', () => {
+  const line = doctor(repo(), { settings: perModelSettings() });
+  assert.match(line, /^auto-compact: on, window set per model under modelSettings in user settings \(not resolved for the running model\)$/);
+});
+
+test('doctor: DISABLE_AUTO_COMPACT in the env block of settings says off, naming the block', () => {
+  const line = doctor(repo(), { settings: { env: { DISABLE_AUTO_COMPACT: '1' } } });
+  assert.match(line, /^auto-compact: off \(DISABLE_AUTO_COMPACT from env in user settings\); idle compaction is off too/);
+  assert.match(doctor(repo(), { settings: { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '400k' } } }), /^auto-compact: on, window 400k \(CLAUDE_CODE_AUTO_COMPACT_WINDOW from env in user settings\)$/);
+});
+
+test('doctor: a bare env size below 100000 is named as ignored', () => {
+  const line = doctor(repo(), { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200' } });
+  assert.match(line, /^auto-compact: on, no window set \(CLAUDE_CODE_AUTO_COMPACT_WINDOW=200 in the environment is not a size from 100000 to 1000000 tokens, so it is ignored\); /);
+});
+
+test('doctor: a percent override says it lowers the trigger and drops the full-window wording', () => {
+  const line = doctor(repo(), { env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '60' } });
+  assert.match(line, /^auto-compact: on, no window set; CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=60 in the environment lowers the trigger to that percent of the window; /);
+  assert.doesNotMatch(line, /full model window/);
+  assert.match(doctor(repo(), { settings: { autoCompactWindow: 500000, env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '60' } } }), /^auto-compact: on, window 500000 \(autoCompactWindow in user settings\); CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=60 from env in user settings lowers the trigger further$/);
 });
