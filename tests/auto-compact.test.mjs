@@ -158,7 +158,9 @@ test('autoCompactStatus: a modelSettings window is recorded as per-model and not
   assert.equal(autoCompactStatus({ env: {}, configDir: configWith({ modelSettings: { m: { effortLevel: 'high' } } }) }).perModel, null, 'a model entry without a window is no window (negative control)');
   assert.equal(autoCompactStatus({ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '300k' }, configDir: configWith(perModelSettings()) }).window, '300k', 'the env var still wins');
   for (const v of ['auto', 50000, '400000']) {
-    assert.equal(autoCompactStatus({ env: {}, configDir: configWith(perModelSettings(v)) }).perModel, null, `per-model ${JSON.stringify(v)} is the default window or not a window (negative control)`);
+    const s = autoCompactStatus({ env: {}, configDir: configWith({ ...perModelSettings(v), autoCompactWindow: 300000 }) });
+    assert.equal(s.perModel, 'user settings', `per-model ${JSON.stringify(v)} still beats the top-level window for that model`);
+    assert.equal(s.window, null, `per-model ${JSON.stringify(v)} beside a top-level window prints no number (negative control)`);
   }
 });
 
@@ -194,7 +196,8 @@ test('autoCompactStatus: CLAUDE_AUTOCOMPACT_PCT_OVERRIDE counts from 1 to 99 (10
 
 test('doctor: a per-model window is reported as set per model, never as no window', () => {
   const line = doctor(repo(), { settings: perModelSettings() });
-  assert.match(line, /^auto-compact: on, window set per model under modelSettings in user settings \(not resolved for the running model\)$/);
+  assert.match(line, /^auto-compact: on, window not resolved: modelSettings in user settings holds a per-model autoCompactWindow, which beats a top-level one, and doctor does not know the running model; if no window below the default applies to the model you run, .+ says to set autoCompactWindow below the default$/);
+  assert.doesNotMatch(line, /window \d/, 'no number is printed for an unresolved per-model window');
 });
 
 test('doctor: DISABLE_AUTO_COMPACT in the env block of settings says off, naming the block', () => {

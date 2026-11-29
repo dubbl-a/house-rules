@@ -4632,7 +4632,7 @@ async function autoCompactDoctorStatus(repoRoot) {
   let line;
   if (!s.enabled) line = `auto-compact: off (${s.offBy}); idle compaction is off too, so only a manual /compact shrinks a session nobody wrapped up; ${AUTO_COMPACT_RULE} says to keep it on`;
   else if (s.window !== null) line = `auto-compact: on, window ${s.window} (${s.windowSource})${further}`;
-  else if (s.perModel) line = `auto-compact: on, window set per model under modelSettings in ${s.perModel} (not resolved for the running model)${further}`;
+  else if (s.perModel) line = `auto-compact: on, window not resolved: modelSettings in ${s.perModel} holds a per-model autoCompactWindow, which beats a top-level one, and doctor does not know the running model${further}; if no window below the default applies to the model you run, ${advice}`;
   else if (s.ignored) line = `auto-compact: on, no window set (${s.ignored} is not a size from 100000 to 1000000 tokens, so it is ignored); ${trigger}; ${advice}`;
   else line = `auto-compact: on, no window set; ${trigger}; ${advice}`;
   return { ...s, line };

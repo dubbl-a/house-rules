@@ -1065,8 +1065,8 @@ local settings and the advisor the user settings only, since it has no repo. Bot
 `DISABLE_AUTO_COMPACT`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`
 from the process environment, and failing that from the `env` block of the settings they read.
 A `modelSettings.<model>.autoCompactWindow` beats the top-level setting in the same file
-(`/autocompact` saves there); the reader never works out the running model, so it reports a
-per-model window as set and prints no number. A bare `CLAUDE_CODE_AUTO_COMPACT_WINDOW=200` is 200
+(`/autocompact` saves there); the reader never works out the running model, so any per-model
+entry, `"auto"` included, leaves the window unresolved and it prints no number. A bare `CLAUDE_CODE_AUTO_COMPACT_WINDOW=200` is 200
 tokens, so it counts as ignored, and a set percent override lowers the trigger, so neither tool
 says it fires near the full window. Neither reads managed settings, `--autocompact` or
 `/autocompact`, any of which can still decide the window. The rule recommends no token figure: how far below the default depends on the

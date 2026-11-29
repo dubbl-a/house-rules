@@ -273,7 +273,9 @@ function contextNext(autoCompact) {
   if (!autoCompact || typeof autoCompact !== 'object') return NEXT_CLEAR;
   if (autoCompact.enabled === false) return `${NEXT_CLEAR} Auto-compact is off here, so nothing compacts a session nobody wrapped up: turn it back on and set autoCompactWindow below the default.`;
   const unset = (v) => v === null || v === undefined;
-  // A per-model window, or a percent override, already moves the trigger; the model is not resolved here.
+  // A per-model entry leaves the window unknown here (the model is not resolved), so the advice is conditional.
+  if (autoCompact.enabled === true && unset(autoCompact.window) && !unset(autoCompact.perModel) && unset(autoCompact.pctOverride)) return `${NEXT_CLEAR} A per-model autoCompactWindow is set under modelSettings in the user settings; if none below the default applies to the model you run, set one as the fallback for a session nobody wrapped up.`;
+  // A percent override already moves the trigger.
   if (autoCompact.enabled === true && unset(autoCompact.window) && unset(autoCompact.perModel) && unset(autoCompact.pctOverride)) return `${NEXT_CLEAR} No autoCompactWindow is set in the user settings or the environment, so auto-compact fires near the full model window: set autoCompactWindow below the default as the backstop.`;
   return NEXT_CLEAR;
 }

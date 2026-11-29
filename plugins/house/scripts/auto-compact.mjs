@@ -90,8 +90,10 @@ export function autoCompactStatus({ env = process.env, repoRoot = null, configDi
   }
   if (window) out.ignored = `CLAUDE_CODE_AUTO_COMPACT_WINDOW=${window.value} ${window.source}`;
 
-  // "auto" is the model's default window, and an out-of-range value is not a window, so neither counts as set.
-  const perModel = files.find(([, o]) => isObject(o.modelSettings) && Object.values(o.modelSettings).some((m) => isObject(m) && Number.isInteger(m.autoCompactWindow) && sizeOk(m.autoCompactWindow)));
+  // Any modelSettings autoCompactWindow, whatever its value ("auto" is the model's default),
+  // beats a top-level window for that model, and the running model is not resolved here. So the
+  // window is unknown: report that, never a number that may be false for the model in use.
+  const perModel = files.find(([, o]) => isObject(o.modelSettings) && Object.values(o.modelSettings).some((m) => isObject(m) && 'autoCompactWindow' in m));
   if (perModel) {
     out.perModel = `${perModel[0]} settings`;
     out.ignored = null;

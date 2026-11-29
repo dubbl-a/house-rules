@@ -642,8 +642,11 @@ test('patternRows: the context row adds the fallback when auto-compact is on wit
   assert.doesNotMatch(next, /Auto-compact is off/);
 });
 
-test('patternRows: a per-model window or a percent override already moves the trigger, so the row stays plain (negative control)', () => {
-  assert.equal(contextNext({ enabled: true, window: null, perModel: 'user settings' }), NEXT_CLEAR);
+test('patternRows: a per-model window gets conditional advice; a percent override already moves the trigger, so the row stays plain (negative control)', () => {
+  const pm = contextNext({ enabled: true, window: null, perModel: 'user settings' });
+  assert.match(pm, /A per-model autoCompactWindow is set under modelSettings/);
+  assert.match(pm, /if none below the default applies to the model you run/);
+  assert.doesNotMatch(pm, /No autoCompactWindow is set/);
   assert.equal(contextNext({ enabled: true, window: null, perModel: null, pctOverride: { value: '60', source: 'in the environment' } }), NEXT_CLEAR);
   assert.match(contextNext({ enabled: false, window: null, perModel: 'user settings' }), /Auto-compact is off/, 'off still wins');
 });
