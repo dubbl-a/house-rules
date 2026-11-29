@@ -44,12 +44,22 @@ already out of date, and a late write lands on a branch the report said was clea
 
 ## 2. Save and push
 
-For each worktree of this repo (`git worktree list`), not only the one the session is in:
+For each worktree this session created or worked in, not only the one it is standing in (read
+`git worktree list`, then keep the ones this session's work touched). Another live session or
+builder may be writing in its own worktree (`.claude/worktrees/agent-*` is the usual place), and
+committing and pushing its half-written tree would publish work its owner has not finished: report
+any other dirty worktree by path and leave it untouched.
 
 - Read `git status --short` for tracked and untracked changes, and `git stash list`. A stash is
-  never pushed and is shared by every worktree on the machine, so it is invisible to the next
-  session: turn each stash that belongs to this work into a commit on its branch, or report it by
-  name as left behind.
+  never pushed and is shared by every worktree and session on the machine, so it is invisible to
+  the next session: turn each stash that belongs to this work into a commit by running
+  `git stash apply <sha>` on the right branch (the sha from `git stash list --format='%H %gs'`),
+  then drop it by its re-found `stash@{n}`. Never `git stash pop`, since the stack moves under
+  concurrent sessions and a pop can take someone else's entry; report a stash that is not this
+  work's by name.
+- If the main checkout is dirty on the default branch, move the changes to a new branch in a
+  worktree and commit there. Never commit on the default branch: the branch guard refuses it, and
+  it publishes unreviewed work.
 - Commit with a descriptive message that says what changed and why. A work-in-progress commit is
   fine when the repo squash-merges, because the history collapses and the message is what the next
   session reads on the branch. Stage explicit paths, never `git add -A` blindly, so a secret or a
@@ -108,17 +118,24 @@ request this session owns, decide by what the owner said and what the pull reque
   (`gh pr diff <N>` on the changed `plugin.json` files) is a release, and the release workflow
   (`release.yml`) syncs adopters within minutes of the merge, so a merged release reaches other
   repos before anyone can stop it. Ask the owner, even under "wrap up and merge", and in the same
-  question ask whether to hold that adopter sync first. Merge only on a yes.
+  question ask whether to hold that adopter sync first. On a hold, use the repo's hold mechanism
+  (in house-rules, the `hold-sync` label, which `release.yml` reads from the merged pull request
+  and so must be on before the merge): run `gh pr edit <N> --add-label hold-sync` and confirm the
+  label is on (`gh pr view <N> --json labels`) before merging. A repo with no such mechanism has
+  nothing to hold; say so rather than promise a hold. Merge only on a yes.
 
 ## 6. Merge
 
 Only on a yes or "wrap up and merge". The risk is merging unproven work.
 
 - Mark it ready if it is a draft (`gh pr ready <N>`), then wait for the checks:
-  `gh pr checks <N> --watch`. Merge only when they are green.
-- A red or stuck check means no merge. Say which check, fall back to the continuing path (step 9),
-  and record the failure, with its exact error, in the handoff. Do not retry the merge, bypass the
-  check, or merge past it.
+  `gh pr checks <N> --watch`. Green means every required check reported and passed. No checks at
+  all is not green: on a pull request it usually means a conflict with the default branch or CI
+  disabled at the repo, so rebase, or report it, and never merge on silence.
+- A red or stuck check means no merge. Stuck means a check still pending well past its usual
+  time; report it instead of watching forever. Say which check, fall back to the continuing path
+  (step 9), and record the failure, with its exact error, in the handoff. Do not retry the merge,
+  bypass the check, or merge past it.
 - Merge with the repo's method (house squash-merges), and never pass a delete-branch flag from the
   worktree holding the branch: the branch is pinned there, and the flag fails noisily. The rules
   "Never delete the branch from the worktree being merged" and "Close an issue only on purpose, and
@@ -147,7 +164,8 @@ Only on a yes or "wrap up and merge". The risk is merging unproven work.
 ## 8. Worktree cleanup
 
 Run from the main checkout, which stays on the default branch for reading, merging, and cleanup.
-For each worktree:
+For each worktree this session created or worked in (another session's worktree is its owner's to
+remove):
 
 - **Its pull request merged.** The session must leave a worktree before it is removed: if it is
   standing in this one, leave it with ExitWorktree, or name its path in the report for the harness
@@ -193,11 +211,16 @@ take. A merged and finished pull request needs none; say so in the report.
 - One concrete next step.
 - Resume checks: the commands the next session runs first and the result to expect, since notes
   describe a past tree and the baseline is what it can verify.
-- Worktree path, and the `CURRENT.md` path if any.
+- Worktree path, and the `CURRENT.md` path if any. In a public repo give the worktree path
+  relative to the repo (such as `.claude/worktrees/<name>`), never an absolute home path.
 - The staleness disclaimer: "Verify anything here before relying on it, this is a snapshot and the
   repo moves."
 
-Write no secret, token, or private URL in a public repo's pull request; those go in `CURRENT.md`.
+Write no secret, token, or private URL in any public surface, whether a pull request, an issue, or
+a tracker comment, since the comment handoff is as public as the description; those go in
+`CURRENT.md`. Write no closing keyword beside an issue ID anywhere in the handoff: the platform
+parses it on merge whatever the sentence around it says, so refer to an issue as "see #N" or
+`Part of #N`.
 
 ### Keep uncommittable detail in one live file
 

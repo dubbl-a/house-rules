@@ -91,7 +91,7 @@ test('names each open PR with a handoff heading, with its worktree or none', () 
 
 test('asks gh for the open PRs authored by the user, with the fields it reads', () => {
   const args = spawnSync('cat', [join(root, 'gh-args')], { encoding: 'utf8' }).stdout;
-  assert.match(args, /pr list --author @me --state open --json number,title,headRefName,body/);
+  assert.match(args, /pr list --author @me --state open --json number,title,headRefName,body --limit 100$/m);
 });
 
 test('works from the main checkout and from a linked worktree', () => {

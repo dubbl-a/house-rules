@@ -27,6 +27,7 @@ import { spawnSync } from 'node:child_process';
 
 const MAX_LINES = 5;
 const DEFAULT_TIMEOUT_MS = 3000;
+const GIT_TIMEOUT_MS = 1500; // git 1.5 s plus gh 3 s stays inside the hook's 5 s
 const HANDOFF_HEADING = /^## Handoff[ \t]*$/m;
 
 function run(cmd, args, cwd, timeout) {
@@ -56,11 +57,11 @@ try {
       if (input && typeof input.cwd === 'string' && input.cwd) cwd = input.cwd;
     } catch { /* no payload: the process's own directory */ }
     const override = Number.parseInt(process.env.HOUSE_HANDOFF_POINTER_TIMEOUT_MS, 10);
-    const ghTimeout = override > 0 ? override : DEFAULT_TIMEOUT_MS;
+    const ghTimeout = override > 0 ? Math.min(override, DEFAULT_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS;
 
-    const worktrees = worktreesByBranch(run('git', ['worktree', 'list', '--porcelain'], cwd, 2000));
+    const worktrees = worktreesByBranch(run('git', ['worktree', 'list', '--porcelain'], cwd, GIT_TIMEOUT_MS));
     const prs = JSON.parse(run('gh', ['pr', 'list', '--author', '@me', '--state', 'open',
-      '--json', 'number,title,headRefName,body', '--limit', '30'], cwd, ghTimeout));
+      '--json', 'number,title,headRefName,body', '--limit', '100'], cwd, ghTimeout));
     const withHandoff = Array.isArray(prs)
       ? prs.filter((pr) => pr && Number.isInteger(pr.number) && typeof pr.body === 'string' && HANDOFF_HEADING.test(pr.body))
       : [];
