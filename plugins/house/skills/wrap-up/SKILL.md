@@ -16,7 +16,8 @@ The handoff stands alone for a fresh session after `/clear`, which is the normal
 large idle session resumed with --continue or --resume pays to rewrite its whole history into the
 cache and carries its failed approaches with it. Resume is the exception, for picking up mid-step
 on the same machine within the cache lifetime. So the handoff carries what a fresh session cannot
-get from the repo or machine-local auto memory: state, decisions, and the next step, where another
+get from the repo or machine-local auto memory: state, findings, what was tried and failed,
+decisions, and the next step, where another
 machine or person will find them. Gate verdicts and count tables stay out of it when they re-run in
 seconds, and a re-run number cannot be fabricated the way a copied one can; what is costly to
 re-derive goes in Findings.

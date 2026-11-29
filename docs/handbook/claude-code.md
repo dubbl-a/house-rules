@@ -1004,7 +1004,8 @@ unmeasured.
   multi-turn drop is unreliability (https://arxiv.org/abs/2505.06120).
 - 70 to 90% of multi-turn errors trace to the model's own earlier responses
   (https://arxiv.org/html/2603.04783).
-- Resetting to a written spec beat continuing in 33 of 36 paired chat comparisons; in tool-using
+- Resetting to a written spec beat continuing in 33 of 36 paired chat comparisons (a figure from
+  #598 that the paper's abstract does not show); in tool-using
   agents a reset that drops tool results hurt badly, hence rewind to after the useful reads rather
   than to the start (https://arxiv.org/html/2611.00518).
 

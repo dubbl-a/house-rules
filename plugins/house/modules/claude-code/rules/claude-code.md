@@ -110,8 +110,9 @@ Receipts: `docs/handbook/claude-code.md#run-adversarial-review-in-a-fresh-subage
 ## Plan when the approach is uncertain, and clear the context after two failed corrections
 
 Plan first when the approach is uncertain or the change spans files, and skip it when you could describe the diff in one sentence, since planning has real overhead.
-After a failed attempt, `/rewind` to just after the reads that were useful and re-prompt with what was learned, rather than correcting on top of it; a reset that drops tool results loses those reads, and rewind restores the conversation but code only for edits the checkpoints tracked.
-Clear the context after two failed corrections on the same issue; a context full of failed approaches loses to a clean session with a better prompt.
+After a failed attempt, `/rewind` to just after the reads that were useful and re-prompt with what was learned, rather than correcting on top of it, since a reset that drops tool results loses those reads.
+Choose Restore code and conversation, then check `git status` and `git log` and undo with git what the checkpoints did not track (Bash changes to files Claude never edited with its file tools, commits, a background review's fixes), so the re-prompted conversation does not build on changes it no longer knows about.
+Clear the context after two failed corrections on the same issue, counting a rewound re-prompt that fails as one; a context full of failed approaches loses to a clean session with a better prompt.
 Re-read the source of a ruling immediately before you act on it, not once at session start, since a ruling can land mid-session.
 Anchor: none (because the harness cannot see that a correction failed; the second failed attempt is the signal).
 Receipts: `docs/handbook/claude-code.md#plan-when-the-approach-is-uncertain-and-clear-the-context-after-two-failed-corrections`
