@@ -212,6 +212,7 @@ jobs:
           - { repo: aaron-personal, branch: main, protect: '' }
           - { repo: torrance-watch, branch: master, protect: torrance-city-meetings-data }
           - { repo: sb-takeover, branch: master, protect: '' }
+          - { repo: arohi-campaign-site, branch: main, protect: '' }
     env:
       VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || needs.release.outputs.version }}
       REPO: dubbl-a/${{ matrix.repo }}

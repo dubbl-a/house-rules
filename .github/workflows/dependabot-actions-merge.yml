@@ -1,6 +1,7 @@
-# Merges Dependabot pull requests that only bump GitHub Actions in the four
-# adopters, once every check on them passes (#199). A person still reads
-# everything else: major bumps, npm updates, and any PR a human touched.
+# Merges Dependabot pull requests that only bump GitHub Actions in the
+# adopters in the matrix below, once every check on them passes (#199). A
+# person still reads everything else: major bumps, npm updates, and any PR a
+# human touched.
 #
 # The eligibility rules live in scripts/dependabot-actions-merge.mjs, which
 # prints `merge <sha>` or `skip: <reason>` for one PR; this file only gathers
@@ -67,6 +68,7 @@ jobs:
           - { repo: aaron-personal, branch: main }
           - { repo: torrance-watch, branch: master }
           - { repo: sb-takeover, branch: master }
+          - { repo: arohi-campaign-site, branch: main }
     env:
       REPO: dubbl-a/${{ matrix.repo }}
       BASE: ${{ matrix.branch }}
