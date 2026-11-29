@@ -4,7 +4,7 @@
       "path": ".claude/rules/house/claude-code.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code.md",
-      "bodySha256": "a8a35c41bc2b2108e678a1cb1fdee18edc7926a3fadb56588df32674ab10082e"
+      "bodySha256": "9de723f469ba7210cbbdb85f3e00d9e9478591b4b11ce2bf7b11be0b7251d104"
     },
     {
       "path": "scripts/house/check-deep-research-upstream.mjs",
