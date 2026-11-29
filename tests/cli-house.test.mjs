@@ -489,7 +489,7 @@ test('render --apply is idempotent: a second run changes no file content or mtim
 test('doctor: prints the effective branch guard in each of the three states, and exits 0 always', () => {
   const { cliPath } = buildFixturePlugin();
 
-  // 1) A repo-local hook wins regardless of house.json.
+  // 1) A repo-local hook is reported as the repo guard regardless of house.json.
   const repoA = buildTargetRepo();
   mkdirSync(join(repoA, '.claude', 'hooks'), { recursive: true });
   writeFileSync(join(repoA, '.claude', 'hooks', 'no-direct-master.sh'), '#!/usr/bin/env bash\nexit 0\n');
@@ -498,9 +498,8 @@ test('doctor: prints the effective branch guard in each of the three states, and
   assert.match(a.out, /effective branch guard:\s*repo/);
 
   // 1b) A settings.json with a non-empty PreToolUse hook counts as "repo";
-  // a bare `hooks` key, or a PostToolUse-only block, does NOT (that is the
-  // hook's own deferral rule, and doctor must not report a guard the hook
-  // would not defer to).
+  // a bare `hooks` key, or a PostToolUse-only block, does NOT (doctor must
+  // not report a repo guard that is not one).
   const repoA2 = buildTargetRepo();
   writeHouseJson(repoA2, { ...BASE_HOUSE_JSON, modules: {} });
   mkdirSync(join(repoA2, '.claude'), { recursive: true });

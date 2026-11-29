@@ -852,9 +852,10 @@ hook whose matcher also names `Monitor` fired once for the same call, as `"tool_
 a `ws` input in place of `command` (same page), so it runs nothing in a shell. That a CLI before
 2.1.314 sends a Monitor call only under its own name is inferred from the changelog line and the
 second observation, not observed on an older CLI. The branch guard names Monitor in its matcher
-and reads its command as Bash's, so it reads both observed shapes, and it defers to a repo-local
-guard for a Monitor call only when that guard's matcher reaches Monitor. `tests/hooks/run.sh` pins
-two denies, two allows, the WebSocket watch, two unreadable payloads, and that deference. A plugin
+and reads its command as Bash's, so it reads both observed shapes, and it enforces for a Monitor
+call whatever repo-local guard the repo has (#580). `tests/hooks/run.sh` pins
+two denies, two allows, the WebSocket watch, two unreadable payloads, and that a repo-local guard
+entry naming Monitor does not stand it down. A plugin
 monitor, which a plugin starts on its own, is not a tool call, so no PreToolUse hook is expected
 to see it; that is not verified.
 

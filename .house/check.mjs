@@ -3796,10 +3796,10 @@ function checkLockfile(ctx) {
 // NONE of the first two is present, the repo is relying on the plugin being
 // installed and enabled in every session, which the repo alone cannot verify;
 // that is a warning, not a hard finding, because a correctly-installed plugin
-// really does guard it. "Reachable guard" means exactly what the hook's own
-// deferral means (plugins/house/hooks/no-direct-master.sh): a PreToolUse
-// entry in .claude/settings.json whose matcher covers Bash and whose hooks
-// array is non-empty. A hooks key alone, a PostToolUse logging hook, or a
+// really does guard it. "Reachable guard" means a PreToolUse entry in
+// .claude/settings.json whose matcher covers Bash and whose hooks array is
+// non-empty. The plugin hook no longer defers to it (#580); this family only
+// reports whether the repo carries a guard of its own. A hooks key alone, a PostToolUse logging hook, or a
 // PreToolUse hook matching only other tools is not a branch guard, and settings.local.json is
 // per-machine and gitignored, so the hook never reads it and neither does
 // this; a guard that does not travel with the repo is not the repo's guard.
@@ -3815,9 +3815,8 @@ function settingsHasPreToolUseHook(repoRoot) {
 // non-empty and its matcher is absent, empty, `*`, or a regex matching `Bash`.
 // A hook scoped to other tools (`Edit|Write`) guards something else, and
 // certifying it reported protection the repo did not have (2026-09-20 audit).
-// The plugin hook applies the same test with jq; a matcher that is not a
-// readable regex fails it in both, which is the direction that leaves the
-// plugin hook armed and this family warning.
+// A matcher that is not a readable regex fails the test, so this family
+// warns.
 function preToolUseEntryCoversBash(e) {
   if (!isPlainObject(e) || !Array.isArray(e.hooks) || e.hooks.length === 0) return false;
   const m = e.matcher;
@@ -3850,11 +3849,11 @@ function guardRecord(d) {
   return g;
 }
 
-// #27: the hook defers to a repo-local guard file, and this certified one by
-// bare existsSync -- so an empty or `exit 0` stub disarmed the plugin hook AND
-// was reported here as protection. The two must agree, so this mirrors the
-// hook's `local_hook_is_substantive`: a line that is not blank, not a comment
-// or shebang, and not a bare `exit 0`. Unreadable counts as NOT substantive,
+// #27: this certified a repo-local guard file by bare existsSync, so an empty
+// or `exit 0` stub was reported here as protection. A line that is not blank,
+// not a comment or shebang, and not a bare `exit 0` makes it substantive. The
+// plugin hook no longer defers to such a file (#580), so this only decides
+// whether the checker certifies one. Unreadable counts as NOT substantive,
 // which warns rather than certifies.
 function localGuardHookIsSubstantive(repoRoot) {
   const p = join(repoRoot, '.claude', 'hooks', 'no-direct-master.sh');
@@ -4127,7 +4126,7 @@ function checkGuard(ctx) {
   // the git hooks answer different questions and a repo needs both.
   if (stubHook && !settingsPreHook && !guardRecord(d)) {
     warnings.push(mk('guard', '.claude/hooks/no-direct-master.sh', null, 'guard',
-      'branchPolicy is "pr" and this repo-local guard file exists but does nothing: every line is blank, a comment, or a bare `exit 0`. It is not a guard, and until this was fixed it also disarmed the plugin\'s hook by its mere presence, so the repo reported protection while enforcing none. Either give the file a real guard body, or delete it so the plugin\'s hook applies.'));
+      'branchPolicy is "pr" and this repo-local guard file exists but does nothing: every line is blank, a comment, or a bare `exit 0`. It is not a guard; the plugin\'s hook enforces the policy whether or not it exists. Either give the file a real guard body, or delete it.'));
   } else if (!repoHook && !settingsPreHook && !guardRecord(d)) {
     warnings.push(mk('guard', 'house.json', null, 'guard',
       'branchPolicy is "pr" but no reachable branch guard was found in the repo: no `.claude/hooks/no-direct-master.sh`, no PreToolUse hook in `.claude/settings.json`, and no recorded guard choice. Wire a PreToolUse hook, vendor the hook file, or record the guard with a dated why: `"guard": {"by": "plugin", "decided": "YYYY-MM-DD", "why": "..."}` in house.json. "plugin" fits a solo repo; a team repo where the plugin is not installed for everyone records "floor" (the vendored git hooks plus remote branch protection; the checker then requires the floor to be vendored) or "remote" (the server alone; the checker cannot verify it). `house doctor` shows whether the choice is recorded. The session-time scan is only half of it: the git-hook floor under `.githooks/` is what holds when no session is in the loop, and it is reported separately below.'));

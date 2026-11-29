@@ -6,6 +6,8 @@ date: 2026-08-24
 # Hook fails open without a manifest, and the repo hook wins during migration
 
 > Amended by [0018](0018-the-guard-blocks-when-it-cannot-decide-in-time.md) on 2026-10-08: a guard that cannot start, outlasts its timeout, or exits unexpectedly refuses the call in every repo, a repo with no manifest included. The branches below stand for every decision the guard makes.
+>
+> Amended by [0020](0020-the-guard-no-longer-defers-to-a-repo-local-hook.md) on 2026-11-28: the repo-local-hook branch is gone. Under `branchPolicy: "pr"` the guard enforces whatever repo-local hooks exist.
 
 ## Context and problem statement
 

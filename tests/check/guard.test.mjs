@@ -4,9 +4,10 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { sandbox, run, houseJson, CHECK_SRC } from './helpers.mjs';
 
-// The guard family warns when branchPolicy "pr" has no repo-local guard the
-// HOOK would defer to. "Reachable guard" must mean exactly what the hook
-// means (plugins/house/hooks/no-direct-master.sh): a repo-local
+// The guard family warns when branchPolicy "pr" has no reachable repo-local
+// guard. The plugin hook no longer defers to one (#580); "reachable guard"
+// still means what the hook once counted
+// (plugins/house/hooks/no-direct-master.sh): a repo-local
 // .claude/hooks/no-direct-master.sh, or a NON-EMPTY PreToolUse array in
 // .claude/settings.json. settings.local.json is per-machine and gitignored, so
 // it cannot be a repo guard; a hooks key alone, or PostToolUse only, is not a

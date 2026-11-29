@@ -456,11 +456,11 @@ function unseenVendoredSuffix(probe) {
   return `; not seen in this log: ${names}`;
 }
 
-// A repo-local guard the hook would actually defer to: a NON-EMPTY PreToolUse
-// array in .claude/settings.json (the hook's own rule; a hooks key alone or a
-// PostToolUse-only block is not a branch guard). doctor must never report
-// `repo` for a settings file the hook would not defer to, or an operator
-// could uninstall the plugin believing the repo protects itself.
+// A repo-local guard that runs beside the plugin hook: a NON-EMPTY PreToolUse
+// array in .claude/settings.json (a hooks key alone or a PostToolUse-only
+// block is not a branch guard). The plugin hook no longer defers to it (#580),
+// but doctor must never report `repo` for a settings file with no such entry,
+// or an operator could uninstall the plugin believing the repo protects itself.
 function repoSettingsHasHooksBlock(repoRoot) {
   const p = path.join(repoRoot, '.claude', 'settings.json');
   if (!existsSync(p)) return false;
