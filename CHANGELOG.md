@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Fixed
+
+- **`cleanup-worktree.sh` now finds the merged PR of a branch pushed under another name.** A builder's `worktree-agent-<id>` branch shipped with `git push origin HEAD:<name>` has no PR under its local name, so the lookup by branch found nothing and the script refused even when the PR had merged at exactly the worktree's `HEAD`. It now also asks GitHub for the PRs of the `HEAD` commit; that lookup only adds evidence, so a failure of it refuses nothing new, and the pass condition (a merged PR whose head equals `HEAD`) is unchanged. When that lookup alone passes the check, the worktree and local branch are removed and no remote branch is deleted (a note names the PR's head ref), since a worktree at another branch's tip (such as `develop`) would match that branch's merged PR and a remote branch of the local name may hold other commits; a pass by branch name still deletes the remote branch as before (#593).
+
 ## [0.25.0] - 2026-11-28
 
 A minor release under ADR 0012: it carries two changes to what the branch guard denies (#572, #580), which are the breaking class (ADR 0011), so below 1.0 the release takes the minor. It also records the Claude Code 2.1.331 and 2.1.332 survey and carries the entries below. Upgrading from 0.24.0: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`. The guard sees a skill's inline shell command only on Claude Code 2.1.332 or later; 2.1.331 and older ignore that entry and load the plugin's other hooks as before.

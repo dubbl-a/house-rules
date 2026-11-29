@@ -744,7 +744,14 @@ test('cleanup-worktree.sh: reports head-branch deletion off and hands a refused 
 // 'merged' (PR head is the worktree HEAD as it is before `dirty` runs), 'open',
 // 'none', or 'fail' (gh errors); `noGh` leaves gh off PATH. `commit` runs
 // before that HEAD is read, `dirty` after.
-function runCleanupWithFakeGh({ pushBranch = false, ghDeletes = false, pr = 'merged', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false } = {}) {
+// #593: `commitPr` picks the answer to the by-commit lookup (`gh api
+// repos/{owner}/{repo}/commits/<sha>/pulls`): 'none', 'fail' (gh errors),
+// 'body' (a 422 JSON body on stdout, exit 1), 'other' (merged at HEAD under
+// the head ref `commitRef`), 'stale' (merged, but at another head). `pushRef`
+// pushes the worktree HEAD to that remote ref name; a fake DELETE removes the
+// ref it names. `otherRemote` puts a commit the worktree does not hold on the
+// remote `feat/x`, as when an open PR's branch shares the local branch's name.
+function runCleanupWithFakeGh({ pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false } = {}) {
   const made = makeRepoWithOrigin('main');
   const { base, origin } = made;
   let work = made.work;
@@ -758,9 +765,24 @@ function runCleanupWithFakeGh({ pushBranch = false, ghDeletes = false, pr = 'mer
   execFileSync('git', ['-C', wt, 'config', 'user.name', 'House Test']);
   if (commit) commit(wt);
   if (pushBranch) execFileSync('git', ['-C', work, 'push', '-q', 'origin', 'feat/x']);
+  if (pushRef) execFileSync('git', ['-C', wt, 'push', '-q', 'origin', `HEAD:refs/heads/${pushRef}`]);
+  if (otherRemote) {
+    const tree = execFileSync('git', ['-C', work, 'rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim();
+    const other = execFileSync('git', ['-C', work, 'commit-tree', '-p', 'HEAD', '-m', 'other', tree], { encoding: 'utf8' }).trim();
+    execFileSync('git', ['-C', work, 'push', '-q', 'origin', `${other}:refs/heads/feat/x`]);
+  }
   const head = execFileSync('git', ['-C', wt, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   if (dirty) dirty(wt);
+  // Lines are the shape the script's --jq prints: STATE SHA, and STATE SHA REF for the commit lookup.
   const prLines = { merged: `MERGED ${head}`, open: `OPEN ${head}`, none: '', fail: '' }[pr];
+  const commitLines = {
+    none: '',
+    fail: '',
+    body: '{"message":"No commit found for SHA","status":"422"}',
+    other: `MERGED ${head} ${commitRef}`,
+    stale: `MERGED ${'0'.repeat(40)} ${commitRef}`,
+  }[commitPr];
+  const commitFails = commitPr === 'fail' || commitPr === 'body';
   const bin = join(base, 'bin');
   mkdirSync(bin);
   let env;
@@ -779,7 +801,8 @@ function runCleanupWithFakeGh({ pushBranch = false, ghDeletes = false, pr = 'mer
       `  "pr list"*) ${pr === 'fail' ? 'echo "gh: boom" >&2; exit 1' : `echo "${prLines}"`} ;;`,
       '  "repo view --json nameWithOwner"*) echo o/r ;;',
       '  "repo view --json deleteBranchOnMerge"*) echo true ;;',
-      `  "api -X DELETE"*) ${ghDeletes ? `git -C "${origin}" branch -D feat/x >/dev/null` : 'echo "gh: Forbidden (HTTP 403)" >&2; exit 1'} ;;`,
+      `  "api repos/"*"/commits/"*"/pulls"*) ${commitFails ? `${commitLines ? `echo '${commitLines}'; ` : ''}echo "gh: No commit found (HTTP 422)" >&2; exit 1` : `echo "${commitLines}"`} ;;`,
+      '  "api -X DELETE"*) ' + (ghDeletes ? `git -C "${origin}" branch -D "\${4#*/git/refs/heads/}" >/dev/null` : 'echo "gh: Forbidden (HTTP 403)" >&2; exit 1') + ' ;;',
       'esac',
       '',
     ].join('\n'), { mode: 0o755 });
@@ -831,6 +854,69 @@ test('cleanup-worktree.sh: a merged PR whose head is the worktree HEAD is remove
   assert.equal(res.status, 0, res.stderr);
   assert.ok(!existsSync(res.wt));
   assert.ok(!res.branchPresent);
+});
+
+// #593: the session pushes `HEAD:<readable-name>`, so the PR's head ref is not
+// the local worktree branch and `gh pr list --head` finds nothing. The commit
+// lookup finds the PR by the worktree's HEAD instead.
+const originBranches = (res) => execFileSync('git', ['-C', join(res.base, 'origin.git'), 'branch', '--list'], { encoding: 'utf8' });
+const ghLog = (res) => readFileSync(join(res.base, 'gh-args.log'), 'utf8');
+
+// A pass found only by commit says nothing about any remote branch, so the
+// worktree and local branch go and the remote step is skipped whole: no DELETE.
+const NOTE_BY_COMMIT = /note: the merged PR was found by commit, not by branch name \(head ref %REF%\); no remote branch is deleted/;
+
+test('cleanup-worktree.sh: a PR merged under another branch name is found by HEAD commit, noted, and no remote branch is deleted', () => {
+  const res = runCleanupWithFakeGh({ pr: 'none', commitPr: 'other', pushRef: 'readable/name', ghDeletes: true });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+  assert.ok(!res.branchPresent);
+  assert.match(res.stdout, new RegExp(NOTE_BY_COMMIT.source.replace('%REF%', 'readable\\/name')));
+  assert.doesNotMatch(ghLog(res), /api -X DELETE/);
+  assert.match(originBranches(res), /readable\/name/);
+});
+
+// The refuter's case: a worktree made at `develop`'s tip with no commits matches
+// the merged PR from `develop`.
+test('cleanup-worktree.sh: a worktree at another branch tip deletes no remote branch', () => {
+  const res = runCleanupWithFakeGh({ pr: 'none', commitPr: 'other', commitRef: 'develop', pushRef: 'develop', ghDeletes: true });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+  assert.doesNotMatch(ghLog(res), /api -X DELETE/);
+  assert.match(originBranches(res), /develop/);
+});
+
+// The second refuter's case: local feat/x sits at develop's merged tip while the
+// remote feat/x holds other commits behind an open PR. That branch is not ours.
+test('cleanup-worktree.sh: a same-named remote branch with other commits is not deleted on a pass found by commit', () => {
+  const res = runCleanupWithFakeGh({ pr: 'none', commitPr: 'other', commitRef: 'develop', pushRef: 'develop', otherRemote: true, ghDeletes: true });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+  assert.ok(!res.branchPresent);
+  assert.doesNotMatch(ghLog(res), /api -X DELETE/);
+  assert.match(originBranches(res), /feat\/x/);
+});
+
+test('cleanup-worktree.sh: a pass found by the branch lookup still deletes the remote branch of that name', () => {
+  const res = runCleanupWithFakeGh({ pr: 'merged', commitPr: 'other', pushBranch: true, ghDeletes: true });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(ghLog(res), /api -X DELETE repos\/o\/r\/git\/refs\/heads\/feat\/x$/m);
+  assert.doesNotMatch(originBranches(res), /feat\/x/);
+  assert.doesNotMatch(res.stdout, /found by commit/);
+});
+
+test('cleanup-worktree.sh: a commit-lookup PR merged at a different head than the worktree HEAD is refused', () => {
+  assertKept(runCleanupWithFakeGh({ pr: 'none', commitPr: 'stale' }), /differs from the merged PR head/);
+});
+
+test('cleanup-worktree.sh: a failing commit lookup adds no evidence, so a branch with no PR is still refused', () => {
+  assertKept(runCleanupWithFakeGh({ pr: 'none', commitPr: 'fail' }), /no merged PR/);
+});
+
+test('cleanup-worktree.sh: an error body from the commit lookup never reaches the refusal message', () => {
+  const res = runCleanupWithFakeGh({ pr: 'none', commitPr: 'body' });
+  assertKept(res, /no merged PR/);
+  assert.doesNotMatch(res.stderr, /\{"message"/);
 });
 
 test('cleanup-worktree.sh: an open PR is refused with exit 3 and the worktree is kept', () => {

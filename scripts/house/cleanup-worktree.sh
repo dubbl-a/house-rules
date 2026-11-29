@@ -6,10 +6,18 @@
 #   a. the branch's PR is MERGED and its head commit equals the worktree's
 #      HEAD, read from `gh pr list --head <branch> --state all` (merge
 #      detection in git lies under squash merging, so the platform is the
-#      source of truth). No PR, only OPEN or CLOSED PRs, local commits made
-#      after the merge, or a missing or failing `gh` all refuse, since the
-#      state cannot be verified. --allow-unmerged skips this check only, for
-#      work a person has decided is abandoned;
+#      source of truth) and, because a branch may be pushed under another
+#      name (`git push origin HEAD:<name>`), also from the PRs GitHub lists
+#      for the HEAD commit (`gh api repos/{owner}/{repo}/commits/<sha>/pulls`).
+#      That second lookup only adds evidence of a merge: if it fails it adds
+#      nothing and refuses nothing. When it alone passes the check, the
+#      worktree and local branch are removed but no remote branch is
+#      deleted (a note names the PR's head ref), since a worktree can sit at
+#      the tip of a ref (`develop`) that is not its own, and a remote branch
+#      of the local name may hold other commits. No PR, only OPEN or CLOSED PRs, local
+#      commits made after the merge, or a missing or failing `gh pr list` all
+#      refuse, since the state cannot be verified. --allow-unmerged skips this
+#      check only, for work a person has decided is abandoned;
 #   b. nothing local would be lost: `git status --porcelain` shows no
 #      tracked modification and no untracked file, other than untracked
 #      paths under `node_modules/`; an unreadable status, or a skip-worktree
@@ -32,7 +40,9 @@
 #      after checks a and b pass;
 #   3. `git branch -D` the branch the worktree had checked out, which is
 #      now unpinned;
-#   4. delete the remote branch via `gh api` (a direct-push-block hook can
+#   4. delete the remote branch of that same name via `gh api`, never a
+#      differently named ref, and not at all when check a passed only through
+#      the commit lookup (a direct-push-block hook can
 #      intercept `git push origin --delete` when it runs from the default
 #      branch, so this uses the GitHub API instead, which such a hook
 #      does not intercept; the harness's auto-mode classifier can still
@@ -208,6 +218,18 @@ refusals=()
 
 # a. The branch's PR must be merged, and the merge must be what the worktree
 # holds. `--jq` has gh print "STATE HEAD_SHA" per PR, so no jq is needed here.
+# A second lookup asks for the PRs of the worktree's HEAD commit, because a
+# session may push the branch under another name (`git push origin
+# HEAD:<name>`), and then no PR has $BRANCH as its head ref. It prints "STATE
+# HEAD_SHA HEAD_REF" and can only add evidence of a merge, so a failure of it
+# (a commit that was never pushed answers 422) adds nothing and refuses
+# nothing; only lines of exactly that shape are kept, so an error body never
+# reaches a message. A pass that only it provides (commit_ref is set) proves
+# nothing about any remote branch: a worktree created at `develop`'s tip
+# matches a PR from `develop`, and a remote branch named $BRANCH may hold
+# other commits behind an open PR. So the worktree and local branch are
+# removed and the remote step is skipped whole, with a note.
+commit_ref=""
 if [[ $ALLOW_UNMERGED -eq 0 ]]; then
   if ! command -v gh >/dev/null 2>&1; then
     refusals+=("gh is not installed, so the PR state of $BRANCH cannot be verified (--allow-unmerged skips this check)")
@@ -215,12 +237,16 @@ if [[ $ALLOW_UNMERGED -eq 0 ]]; then
     refusals+=("gh pr list failed for $BRANCH, so its PR state cannot be verified (--allow-unmerged skips this check)")
   else
     local_head="$(git -C "$ABS_WT" rev-parse HEAD)"
-    merged_heads="$(printf '%s\n' "$pr_lines" | awk '$1=="MERGED" {print $2}')"
+    commit_lines="$(gh api "repos/{owner}/{repo}/commits/$local_head/pulls" --jq '.[] | "\(if .merged_at != null then "MERGED" else (.state | ascii_upcase) end) \(.head.sha) \(.head.ref)"' 2>/dev/null | grep -E '^[A-Z]+ [0-9a-f]{40} [^ ]+$' || true)"
+    all_lines="$(printf '%s\n%s\n' "$pr_lines" "$commit_lines")"
+    merged_heads="$(printf '%s\n' "$all_lines" | awk '$1=="MERGED" {print $2}')"
     if [[ -z "$merged_heads" ]]; then
-      found_states="$(printf '%s\n' "$pr_lines" | awk 'NF {print $1}' | sort -u | tr '\n' ' ')"
-      refusals+=("no merged PR for $BRANCH (PR states found: ${found_states:-none})")
+      found_states="$(printf '%s\n' "$all_lines" | awk 'NF {print $1}' | sort -u | tr '\n' ' ')"
+      refusals+=("no merged PR for $BRANCH or for commit $local_head (PR states found: ${found_states:-none})")
     elif ! printf '%s\n' "$merged_heads" | grep -qFx "$local_head"; then
       refusals+=("local HEAD $local_head differs from the merged PR head $(printf '%s\n' "$merged_heads" | head -n 1): commits were made after the merge")
+    elif ! printf '%s\n' "$pr_lines" | grep -qFx "MERGED $local_head"; then
+      commit_ref="$(printf '%s\n' "$commit_lines" | awk -v h="$local_head" '$1=="MERGED" && $2==h {print $3; exit}')"
     fi
   fi
 fi
@@ -276,6 +302,10 @@ if [[ ${#refusals[@]} -gt 0 ]]; then
   exit 3
 fi
 
+if [[ -n "$commit_ref" ]]; then
+  echo "→ note: the merged PR was found by commit, not by branch name (head ref $commit_ref); no remote branch is deleted"
+fi
+
 # Ignored files other than node_modules/ go with the worktree; list them so
 # the caller sees what is about to be deleted.
 ignored="$(git -C "$ABS_WT" status --porcelain --ignored | grep -E '^!! ' | grep -v -E '^!! node_modules/' || true)"
@@ -321,6 +351,13 @@ git worktree remove --force "$ABS_WT"
 
 echo "→ git branch -D $BRANCH"
 git branch -D "$BRANCH"
+
+# A pass found only by commit (see check a) deletes no remote branch: skip the
+# remote step whole, ls-remote and the head-branch report included.
+if [[ -n "$commit_ref" ]]; then
+  echo "✓ cleaned up worktree and branch ($BRANCH); remote branches untouched"
+  exit 0
+fi
 
 # Delete the remote branch via the GitHub API rather than `git push origin
 # --delete`, which a direct-push-block hook can intercept when run from the
