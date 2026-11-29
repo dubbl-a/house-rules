@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.24.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=8a8cc29efed66d17e04fb83a10ea507bfbdb861cc175d069f4ce7014e361727b DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=f2f5bc6ea3f57dee009e111674911ddc815bf5526aafcaa132df8b8eddd6bc71 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code conventions
 
@@ -136,7 +136,7 @@ Receipts: `docs/handbook/claude-code.md#keep-a-session-to-one-task-and-start-fre
 
 Assume another checkout, or a cloud session such as auto-fix on the pull request, can move your branch mid-run and strand uncommitted work; ask before switching and commit early.
 Enter a worktree before the first edit or branch as the first step of every plan, preferring the harness's worktree tool, which applies its base-branch, include, and isolation defaults, over a manual `git worktree add -b <branch> <path> origin/<default>`, which skips them and fails read-only inside the Bash sandbox on macOS and Linux; the main checkout is what every peer and the user hold.
-After a branch is pushed and the tree is clean, run `git fetch`, then start the session's next branch inside the same worktree (`git switch -c <branch> origin/<default>`) instead of opening another, since each new worktree path reloads every path-scoped rule; open a second worktree only for a parallel writer. Where the permission layer refuses the switch, or a sandboxed switch fails to update protected files such as those under `.claude`, open the next worktree through the harness tool instead, and do not retry the switch another way.
+After a branch is pushed and the tree is clean, run `git fetch`, then start the session's next branch inside the same worktree (`git switch -c <branch> origin/<default>`) instead of opening another, since a new worktree starts with a cold prompt cache and can reload the path-scoped rules the session already holds; open a second worktree only for a parallel writer. Where the permission layer refuses the switch, or a sandboxed switch fails to update protected files such as those under `.claude`, open the next worktree through the harness tool instead, and do not retry the switch another way.
 Never create a branch in the main checkout, not even for a one-commit change: the rubric that would license an exception is one every session answers in its own favor, and a worktree costs one command.
 Leave the main checkout on the default branch for reading, merging, and cleanup.
 Read the current branch immediately before every commit and push, not what it was at session start.
