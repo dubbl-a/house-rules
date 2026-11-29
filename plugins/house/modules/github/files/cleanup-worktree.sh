@@ -246,7 +246,18 @@ else
     refusals+=("gh pr list failed for $BRANCH, so its PR state cannot be verified (--allow-unmerged skips this check)")
   else
     local_head="$(git -C "$ABS_WT" rev-parse HEAD)"
-    commit_lines="$(gh api "repos/{owner}/{repo}/commits/$local_head/pulls" --jq '.[] | "\(if .merged_at != null then "MERGED" else (.state | ascii_upcase) end) \(.head.sha) \(.head.ref)"' 2>/dev/null | grep -E '^[A-Z]+ [0-9a-f]{40}([0-9a-f]{24})? [^ ]+$' || true)"
+    # GitHub's commit-to-PR association lags a few seconds behind a merge, so
+    # when neither lookup has found any PR, ask the commit lookup again, up
+    # to 2 more times, HOUSE_CLEANUP_LOOKUP_DELAY seconds apart (default 3).
+    lookup_attempt=0
+    while :; do
+      commit_lines="$(gh api "repos/{owner}/{repo}/commits/$local_head/pulls" --jq '.[] | "\(if .merged_at != null then "MERGED" else (.state | ascii_upcase) end) \(.head.sha) \(.head.ref)"' 2>/dev/null | grep -E '^[A-Z]+ [0-9a-f]{40}([0-9a-f]{24})? [^ ]+$' || true)"
+      if [[ -n "$commit_lines" || -n "$pr_lines" || $lookup_attempt -ge 2 ]]; then
+        break
+      fi
+      lookup_attempt=$((lookup_attempt + 1))
+      sleep "${HOUSE_CLEANUP_LOOKUP_DELAY:-3}"
+    done
     all_lines="$(printf '%s\n%s\n' "$pr_lines" "$commit_lines")"
     merged_heads="$(printf '%s\n' "$all_lines" | awk '$1=="MERGED" {print $2}')"
     if [[ -z "$merged_heads" ]]; then
