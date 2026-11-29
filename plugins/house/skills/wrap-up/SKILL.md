@@ -25,7 +25,7 @@ word to merge, per the rules below.
 
 ## Default path
 
-1. Stop whatever is still writing.
+1. Wait for whatever is still writing (stop it only on the owner's yes).
 2. Save and push every worktree of this repo.
 3. Finish the docs inside the pull request.
 4. Set the tracker links before any merge.
@@ -38,9 +38,15 @@ word to merge, per the rules below.
 
 ## 1. Stop
 
-Wait for or stop (TaskStop) running subagents and background jobs, and end any dev server or
-watcher you started. Handing off a tree something is still writing records a state that is
-already out of date, and a late write lands on a branch the report said was clean.
+Wait for this session's running subagents and background jobs to report, and end any dev
+server or watcher you started. Handing off a tree something is still writing records a state
+that is already out of date, and a late write lands on a branch the report said was clean.
+
+Wrap-up never cuts an agent off on its own: a stopped agent sends no final report, and its tree
+may be half-edited. When one is still running and would hold the wrap-up up, ask the owner
+whether to keep waiting or stop it. Only on a yes, stop it (TaskStop), and say in the handoff
+that its tree may be half-edited and its tests must be rerun. Never stop or message another
+session's agents, and never end the session itself; the owner closes it.
 
 ## 2. Save and push
 
