@@ -12,11 +12,14 @@ an unpushed branch. The next session may be a different person, a cloud run, or 
 saved and pushed, the docs and tracker match what changed, finished worktrees are gone, and work
 that continues carries one handoff note in the place its setup decides.
 
-The harness already resumes a session's full history with --continue or --resume and keeps
-machine-local auto memory, so the handoff carries only what those cannot: state, decisions, and
-the next step, where another machine or person will find them. Gate verdicts and count tables stay
-out of it: they re-run in seconds, and a re-run number cannot be fabricated the way a copied one
-can.
+The handoff stands alone for a fresh session after `/clear`, which is the normal next start: a
+large idle session resumed with --continue or --resume pays to rewrite its whole history into the
+cache and carries its failed approaches with it. Resume is the exception, for picking up mid-step
+on the same machine within the cache lifetime. So the handoff carries what a fresh session cannot
+get from the repo or machine-local auto memory: state, decisions, and the next step, where another
+machine or person will find them. Gate verdicts and count tables stay out of it when they re-run in
+seconds, and a re-run number cannot be fabricated the way a copied one can; what is costly to
+re-derive goes in Findings.
 
 This skill pushes branches, opens draft PRs, edits PR descriptions, files issues, merges, and
 removes worktrees, so it never fires on its own. Run it only when asked, and only when a session is
@@ -214,6 +217,8 @@ take. A merged and finished pull request needs none; say so in the report.
 - State: what works, what is broken, and the exact error text (including a failed check).
 - Tried and failed, so the next session does not repeat it.
 - Decisions, each with where it is recorded.
+- Findings: facts the work established that a re-run would not cheaply reproduce, each with its
+  source (`file:line`, URL, or the command that showed it).
 - One concrete next step.
 - Resume checks: the commands the next session runs first and the result to expect, since notes
   describe a past tree and the baseline is what it can verify.
@@ -224,8 +229,8 @@ take. A merged and finished pull request needs none; say so in the report.
 
 When this session's context began from a compaction summary, say so in the handoff. Check State
 and each recorded Decision against the repo, the pull request, and the tracker before writing
-them, since a summary keeps the gist and drops exact values. Carry Tried and failed and any
-findings forward from the summary, which may be the only place they survive, and mark them as
+them, since a summary keeps the gist and drops exact values. Carry Tried and failed and the Findings
+field forward from the summary, which may be the only place they survive, and mark them as
 from the summary. A wrap-up before a planned break beats letting auto-compact summarize.
 
 Write no secret, token, or private URL in any public surface, whether a pull request, an issue, or
