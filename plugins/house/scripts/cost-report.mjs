@@ -27,6 +27,7 @@ import { createInterface } from 'node:readline';
 import { homedir } from 'node:os';
 import { join, relative, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { autoCompactStatus } from './auto-compact.mjs';
 
 // Per MTok: [input, 5m cache write, 1h cache write, cache read, output].
 // Source: https://platform.claude.com/docs/en/about-claude/pricing (verified 2026-11-09).
@@ -265,6 +266,19 @@ export function advisorLimit({ notice = false, env = process.env } = {}) {
 export const advisorOff = (env = process.env) => String(env.HOUSE_COST_ADVISOR || '').toLowerCase() === 'off';
 
 export const NEXT_CLEAR = 'Run /house-rules:wrap-up then /clear when most of it is finished work.';
+// #595: for a session nobody wrapped up, auto-compact is the backstop. The context row adds
+// it when auto-compact is off or no window is set. No token figure: how far below the default
+// is the user's call, and the claude-code rule's receipt says why none is recommended.
+function contextNext(autoCompact) {
+  if (!autoCompact || typeof autoCompact !== 'object') return NEXT_CLEAR;
+  if (autoCompact.enabled === false) return `${NEXT_CLEAR} Auto-compact is off here, so nothing compacts a session nobody wrapped up: turn it back on and set autoCompactWindow below the default.`;
+  const unset = (v) => v === null || v === undefined;
+  // A per-model entry leaves the window unknown here (the model is not resolved), so the advice is conditional.
+  if (autoCompact.enabled === true && unset(autoCompact.window) && !unset(autoCompact.perModel) && unset(autoCompact.pctOverride)) return `${NEXT_CLEAR} A per-model autoCompactWindow is set under modelSettings in the user settings; if none below the default applies to the model you run, set one as the fallback for a session nobody wrapped up.`;
+  // A percent override already moves the trigger.
+  if (autoCompact.enabled === true && unset(autoCompact.window) && unset(autoCompact.perModel) && unset(autoCompact.pctOverride)) return `${NEXT_CLEAR} No autoCompactWindow is set in the user settings or the environment, so auto-compact fires near the full model window: set autoCompactWindow below the default as the backstop.`;
+  return NEXT_CLEAR;
+}
 const PREMIUM_NEXT = {
   'fast mode': 'Run /fast to turn fast mode off when nothing is waiting on the answer.',
   'US-only inference': 'Turn off US-only inference unless a data-residency requirement needs it.',
@@ -273,14 +287,15 @@ const PREMIUM_NEXT = {
 
 // The pattern table: every row above $0, largest first. Every row keeps the
 // work unchanged, so none suggests a cheaper model or a lower effort. A field
-// that is missing or not a number is no row, never a $0 row.
+// that is missing or not a number is no row, never a $0 row. A caller may pass
+// `d.autoCompact` ({ enabled, window }); it only changes the context row's next step.
 export function patternRows(d) {
   if (!d || typeof d !== 'object') return [];
   const rows = [];
   const add = (id, usd, text, next) => { if (Number.isFinite(usd) && usd > 0) rows.push({ id, usd, text, next }); };
   const bands = d.contextBands || {};
   const over = [bands['200k-500k'], bands['500k and over']].map((b) => b && b.usd);
-  add('context-over-200k', over.every(Number.isFinite) ? over[0] + over[1] : NaN, 'main-thread turns over 200k context', NEXT_CLEAR);
+  add('context-over-200k', over.every(Number.isFinite) ? over[0] + over[1] : NaN, 'main-thread turns over 200k context', contextNext(d.autoCompact));
   add('avoidable-rebuilds', d.avoidableUsd, `cache rebuilds after idle gaps or model switches${Number.isFinite(d.avoidableCount) ? ` (${d.avoidableCount} rebuilds)` : ''}`,
     'Before a break longer than the cache lifetime, run /house-rules:wrap-up then /clear, and settle on a model before the context grows.');
   const prem = d.premiums || {};
@@ -490,7 +505,7 @@ async function main() {
     // Release the hook's spawn lock (see session-start.mjs) now the result is in place.
     try { unlinkSync(join(dirname(o.state), 'cost-check.lock')); } catch { /* none */ }
   } else if (o.advise) {
-    process.stdout.write(formatAdvice(d, `since ${o.since}`, advisorLimit({ notice: true }), o.project));
+    process.stdout.write(formatAdvice({ ...d, autoCompact: autoCompactStatus() }, `since ${o.since}`, advisorLimit({ notice: true }), o.project));
   } else if (o.json) {
     process.stdout.write(JSON.stringify({ since: o.since, ...d }, null, 2) + '\n');
   } else {

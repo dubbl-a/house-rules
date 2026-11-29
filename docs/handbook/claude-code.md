@@ -1049,6 +1049,31 @@ is not resubmitted and a loop would lose its run. Only the terminal client (entr
 `CLAUDE_CODE_ENTRYPOINT`, since `--continue` can follow an interactive transcript. It prices from a dated table of
 cache-write list prices and says nothing for a model the table lacks.
 
+Auto-compact is the backstop for the session nobody wrapped up (#595, #597). Anthropic's settings
+reference and model configuration page (code.claude.com/docs/en/settings-reference,
+code.claude.com/docs/en/model-config; recorded in `research/harness/2026-10-21/gap/facts.json`)
+say: `autoCompactWindow` takes 100000 to 1000000 and is capped at the model window; the
+environment variable `CLAUDE_CODE_AUTO_COMPACT_WINDOW` overrides `--autocompact` and
+`/autocompact` (which saves per model under `modelSettings`), which override the
+`autoCompactWindow` setting; `DISABLE_AUTO_COMPACT=1` turns off automatic and idle compaction (a
+manual `/compact` stays) and overrides `autoCompactEnabled`; and `autoCompactEnabled: false` also
+turns idle compaction off. A session with auto-compact off therefore has no backstop at all, and
+one with no window set compacts only near the full model window. `house doctor` prints an
+`auto-compact:` line and the cost advisor's `context-over-200k` row reads the same state
+(`plugins/house/scripts/auto-compact.mjs`, one reader for both). Doctor reads the user, project and
+local settings and the advisor the user settings only, since it has no repo. Both read
+`DISABLE_AUTO_COMPACT`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`
+from the process environment, and failing that from the `env` block of the settings they read.
+A `modelSettings.<model>.autoCompactWindow` beats the top-level setting in the same file
+(`/autocompact` saves there); the reader never works out the running model, so any per-model
+entry, `"auto"` included, leaves the window unresolved and it prints no number. A bare `CLAUDE_CODE_AUTO_COMPACT_WINDOW=200` is 200
+tokens, so it counts as ignored, and a set percent override lowers the trigger, so neither tool
+says it fires near the full window. Neither reads managed settings, `--autocompact` or
+`/autocompact`, any of which can still decide the window. The rule recommends no token figure: how far below the default depends on the
+model and the work. Issues #595 and #597 cite benchmark and system-card figures for why a
+smaller window helps; those are not verified in this repo, and #595's triage says to check them
+before they enter a receipt. One adopter chose 500000 as a judgment, not a measurement.
+
 Two gaps the existing tools leave are covered by `plugins/house/scripts/cost-report.mjs`: list-price
 cost by model split between the main thread and subagents, and the cause of each main-thread
 cache rebuild (a write over 50k tokens that is not a file's first request, attributed in order to a
