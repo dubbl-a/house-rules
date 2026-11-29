@@ -1109,9 +1109,21 @@ goal and state, findings a re-run would not cheaply reproduce, approaches reject
 one next step, a line saying a compaction happened so a later wrap-up checks state against the
 repo and carries the findings and rejected approaches forward, a rule that secrets are never kept
 verbatim, and a line that the user's own `/compact` instructions take precedence. It never blocks: it prints no decision field, exits 0 on every path including bad stdin, and
-reads no transcript, writes no file and keeps no state. Nothing measures steered against
-unsteered compaction on Claude: the A/B in #596 is open, so the text is a documented mechanism
-and not a measured improvement.
+reads no transcript, writes no file and keeps no state. The A/B in #608 (2026-11-29, Claude Code
+2.1.332, Opus, 5 runs per arm) found no recall difference: one seeded session of about 78k
+conversation tokens, holding 8 planted items (a path, an issue number, a SHA, a command, an exact
+error string, a finding with its source, a rejected approach with its reason, a decision with
+where it is recorded), was forked into a hook-enabled arm and a plugin-disabled arm, each ran
+`/compact` and then a no-tools recall, and every run in both arms recalled 8 of 8 (a script
+scored the 5 exact items, a blind Opus judge the other 3), with all exact values verbatim in every
+summary. That is a ceiling: the items sat in two salient early turns of a short session, so the
+unsteered summary kept them too, and the test cannot show a gain the hook might give on longer or
+noisier sessions. The one difference it did show is the hook's own line: all 5 steered summaries
+told the next session to check the current state against the repo before trusting the summary,
+and none of the 5 unsteered ones did. A first attempt was discarded because restricting the seed
+to `--tools Read` made each turn about 490k tokens and auto-compacted the seed 11 times under the
+hook before the fork; a seed for a run like this is checked for zero `compact_boundary` entries
+before it is forked.
 
 Two gaps the existing tools leave are covered by `plugins/house/scripts/cost-report.mjs`: list-price
 cost by model split between the main thread and subagents, and the cause of each main-thread
