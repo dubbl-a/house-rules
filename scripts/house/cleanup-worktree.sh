@@ -10,10 +10,11 @@
 #      name (`git push origin HEAD:<name>`), also from the PRs GitHub lists
 #      for the HEAD commit (`gh api repos/{owner}/{repo}/commits/<sha>/pulls`).
 #      That second lookup only adds evidence of a merge: if it fails it adds
-#      nothing and refuses nothing. It is detection only: when it alone
-#      passes the check, the PR's head ref is printed as a note and never
-#      deleted, since a worktree can sit at the tip of a ref (`develop`) that
-#      is not its own. No PR, only OPEN or CLOSED PRs, local
+#      nothing and refuses nothing. When it alone passes the check, the
+#      worktree and local branch are removed but no remote branch is
+#      deleted (a note names the PR's head ref), since a worktree can sit at
+#      the tip of a ref (`develop`) that is not its own, and a remote branch
+#      of the local name may hold other commits. No PR, only OPEN or CLOSED PRs, local
 #      commits made after the merge, or a missing or failing `gh pr list` all
 #      refuse, since the state cannot be verified. --allow-unmerged skips this
 #      check only, for work a person has decided is abandoned;
@@ -40,7 +41,8 @@
 #   3. `git branch -D` the branch the worktree had checked out, which is
 #      now unpinned;
 #   4. delete the remote branch of that same name via `gh api`, never a
-#      differently named ref (a direct-push-block hook can
+#      differently named ref, and not at all when check a passed only through
+#      the commit lookup (a direct-push-block hook can
 #      intercept `git push origin --delete` when it runs from the default
 #      branch, so this uses the GitHub API instead, which such a hook
 #      does not intercept; the harness's auto-mode classifier can still
@@ -222,11 +224,12 @@ refusals=()
 # HEAD_SHA HEAD_REF" and can only add evidence of a merge, so a failure of it
 # (a commit that was never pushed answers 422) adds nothing and refuses
 # nothing; only lines of exactly that shape are kept, so an error body never
-# reaches a message. It is detection only: a ref such a PR names is not
-# $BRANCH, so it is reported further down and never deleted. Its name is
-# arbitrary (a worktree created at `develop`'s tip matches a PR from
-# `develop`), and nothing here can tell that from a ref only this worktree used.
-other_ref=""
+# reaches a message. A pass that only it provides (commit_ref is set) proves
+# nothing about any remote branch: a worktree created at `develop`'s tip
+# matches a PR from `develop`, and a remote branch named $BRANCH may hold
+# other commits behind an open PR. So the worktree and local branch are
+# removed and the remote step is skipped whole, with a note.
+commit_ref=""
 if [[ $ALLOW_UNMERGED -eq 0 ]]; then
   if ! command -v gh >/dev/null 2>&1; then
     refusals+=("gh is not installed, so the PR state of $BRANCH cannot be verified (--allow-unmerged skips this check)")
@@ -243,7 +246,7 @@ if [[ $ALLOW_UNMERGED -eq 0 ]]; then
     elif ! printf '%s\n' "$merged_heads" | grep -qFx "$local_head"; then
       refusals+=("local HEAD $local_head differs from the merged PR head $(printf '%s\n' "$merged_heads" | head -n 1): commits were made after the merge")
     elif ! printf '%s\n' "$pr_lines" | grep -qFx "MERGED $local_head"; then
-      other_ref="$(printf '%s\n' "$commit_lines" | awk -v h="$local_head" -v b="$BRANCH" '$1=="MERGED" && $2==h && $3!=b {print $3; exit}')"
+      commit_ref="$(printf '%s\n' "$commit_lines" | awk -v h="$local_head" '$1=="MERGED" && $2==h {print $3; exit}')"
     fi
   fi
 fi
@@ -299,8 +302,8 @@ if [[ ${#refusals[@]} -gt 0 ]]; then
   exit 3
 fi
 
-if [[ -n "$other_ref" ]]; then
-  echo "→ note: the merged PR for this commit has head ref $other_ref, not $BRANCH; this script does not delete it (automatic head-branch deletion, or the repository owner, removes it)"
+if [[ -n "$commit_ref" ]]; then
+  echo "→ note: the merged PR was found by commit, not by branch name (head ref $commit_ref); no remote branch is deleted"
 fi
 
 # Ignored files other than node_modules/ go with the worktree; list them so
@@ -348,6 +351,13 @@ git worktree remove --force "$ABS_WT"
 
 echo "→ git branch -D $BRANCH"
 git branch -D "$BRANCH"
+
+# A pass found only by commit (see check a) deletes no remote branch: skip the
+# remote step whole, ls-remote and the head-branch report included.
+if [[ -n "$commit_ref" ]]; then
+  echo "✓ cleaned up worktree and branch ($BRANCH); remote branches untouched"
+  exit 0
+fi
 
 # Delete the remote branch via the GitHub API rather than `git push origin
 # --delete`, which a direct-push-block hook can intercept when run from the
