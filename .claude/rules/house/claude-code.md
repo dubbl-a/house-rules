@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.25.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=b5272eaa8b6e036cee454ae7e4a0aa1ea954d518ea87ec0170fa00e0bae7d99e DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=91c48bc041ef9a9b3c6e37a5b83303e4d591eb15be39158e7a0f1bb2e318b765 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code conventions
 
@@ -117,10 +117,10 @@ Receipts: `docs/handbook/claude-code.md#run-adversarial-review-in-a-fresh-subage
 
 Plan first when the approach is uncertain or the change spans files, and skip it when you could describe the diff in one sentence, since planning has real overhead.
 After a failed attempt, `/rewind` to just after the reads that were useful and re-prompt with what was learned, rather than correcting on top of it, since a reset that drops tool results loses those reads.
-Choose Restore code and conversation, then check `git status` and `git log` and undo with git what the checkpoints did not track (Bash changes to files Claude never edited with its file tools, commits, a background review's fixes), so the re-prompted conversation does not build on changes it no longer knows about.
+Choose Restore code and conversation, then check `git status` and `git log` for what the failed attempt itself made after the rewind point and the checkpoints did not track (Bash changes to files Claude never edited with its file tools, its own commits), and undo only those with git, so the re-prompted conversation does not build on changes it no longer knows about; leave the user's edits and other sessions' commits alone, and ask the user when you cannot tell who made a change.
 Clear the context after two failed corrections on the same issue, counting a rewound re-prompt that fails as one; a context full of failed approaches loses to a clean session with a better prompt.
 Re-read the source of a ruling immediately before you act on it, not once at session start, since a ruling can land mid-session.
-Anchor: none (because the harness cannot see that a correction failed; the second failed attempt is the signal).
+Anchor: none (because the harness cannot see that a correction failed; the second failed correction is the signal).
 Receipts: `docs/handbook/claude-code.md#plan-when-the-approach-is-uncertain-and-clear-the-context-after-two-failed-corrections`
 
 ## Keep a session to one task, and start fresh rather than resume a large idle one
