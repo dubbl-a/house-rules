@@ -996,6 +996,32 @@ test('cleanup-worktree.sh: an assume-unchanged entry is refused', () => {
   assertKept(res, /skip-worktree or assume-unchanged/);
 });
 
+test('cleanup-worktree.sh: a non-cone sparse checkout does not count as a hidden edit', () => {
+  const res = runCleanupWithFakeGh({
+    commit: (wt) => {
+      mkdirSync(join(wt, 'd'));
+      writeFileSync(join(wt, 'd', 'a'), '1\n');
+      execFileSync('git', ['-C', wt, 'add', 'd/a']);
+      execFileSync('git', ['-C', wt, 'commit', '-q', '-m', 'd']);
+    },
+    dirty: (wt) => execFileSync('git', ['-C', wt, 'sparse-checkout', 'set', '--no-cone', 'd'], { stdio: 'ignore' }),
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: an untracked node_modules holding a path git quotes does not block removal', () => {
+  const res = runCleanupWithFakeGh({
+    dirty: (wt) => {
+      mkdirSync(join(wt, 'node_modules'));
+      writeFileSync(join(wt, 'node_modules', 'sp ace.js'), '1\n');
+      writeFileSync(join(wt, 'node_modules', 'x.js'), '1\n');
+    },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+});
+
 test('cleanup-worktree.sh: gh pr list is asked for more than its default 30 PRs', () => {
   const res = runCleanupWithFakeGh();
   assert.equal(res.status, 0, res.stderr);

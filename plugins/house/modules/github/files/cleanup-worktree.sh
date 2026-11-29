@@ -229,11 +229,13 @@ fi
 # untracked or modified is not.
 # --untracked-files=all so a status.showUntrackedFiles=no config cannot hide
 # a file. Only untracked lines under node_modules/ are exempt: a tracked
-# modification or a rename out of it is real work.
+# modification or a rename out of it is real work. The exemption allows an
+# opening quote because git quotes a path with a space or other unusual
+# character; the text format keeps a rename on one line, so it never matches.
 if ! status_out="$(git -C "$ABS_WT" status --porcelain --untracked-files=all 2>/dev/null)"; then
   refusals+=("could not read worktree status, so lost work cannot be ruled out")
 else
-  lost="$(printf '%s\n' "$status_out" | grep -v -E '^\?\? node_modules/' | grep -v -E '^$' || true)"
+  lost="$(printf '%s\n' "$status_out" | grep -v -E '^\?\? "?node_modules/' | grep -v -E '^$' || true)"
   if [[ -n "$lost" ]]; then
     refusals+=("uncommitted changes would be lost:")
     while IFS= read -r line; do
@@ -243,16 +245,28 @@ else
 fi
 
 # status cannot see an edit to a skip-worktree or assume-unchanged entry
-# (`git ls-files -v` marks them with a lowercase letter or S).
+# (`git ls-files -v` marks them with a lowercase letter or S). A sparse
+# checkout also marks the paths it leaves out with S, and those are absent,
+# so an S entry counts only when its path exists (a quoted path cannot be
+# checked, so it counts).
 if ! flagged_out="$(git -C "$ABS_WT" ls-files -v 2>/dev/null)"; then
   refusals+=("could not list the worktree's files, so hidden edits cannot be ruled out")
 else
-  flagged="$(printf '%s\n' "$flagged_out" | grep -E '^[[:lower:]S] ' || true)"
-  if [[ -n "$flagged" ]]; then
+  flagged=()
+  while IFS= read -r line; do
+    case "$line" in
+      "S "*)
+        entry_path="${line#S }"
+        if [[ "$entry_path" == \"* || -e "$ABS_WT/$entry_path" || -L "$ABS_WT/$entry_path" ]]; then
+          flagged+=("  $line")
+        fi
+        ;;
+      [[:lower:]]" "*) flagged+=("  $line") ;;
+    esac
+  done <<< "$flagged_out"
+  if [[ ${#flagged[@]} -gt 0 ]]; then
     refusals+=("skip-worktree or assume-unchanged entries hide edits from git status:")
-    while IFS= read -r line; do
-      refusals+=("  $line")
-    done <<< "$flagged"
+    refusals+=("${flagged[@]}")
   fi
 fi
 
