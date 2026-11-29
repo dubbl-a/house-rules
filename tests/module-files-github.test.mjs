@@ -12,7 +12,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, copyFileSync, rmSync, readFileSync, symlinkSync, statSync } from 'node:fs';
+import { mkdirSync, writeFileSync, copyFileSync, rmSync, readFileSync, symlinkSync, statSync, existsSync, renameSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { ROOT, mktemp, makeRepoWithOrigin } from './module-files-helpers.mjs';
@@ -739,28 +739,55 @@ test('cleanup-worktree.sh: reports head-branch deletion off and hands a refused 
 // #252: `gh pr merge --delete-branch` already removed the remote branch, so the
 // script must say "already deleted" and not hand over a manual command. A fake
 // `gh` on PATH stands in for the API; a local bare repo is the real origin.
-function runCleanupWithFakeGh({ pushBranch, ghDeletes }) {
-  const { base, work, origin } = makeRepoWithOrigin('main');
+// #584: the fake also answers `gh pr list`, since the script now refuses to
+// remove a worktree whose branch is not provably merged. `pr` picks the answer:
+// 'merged' (PR head is the worktree HEAD as it is before `dirty` runs), 'open',
+// 'none', or 'fail' (gh errors); `noGh` leaves gh off PATH. `commit` runs
+// before that HEAD is read, `dirty` after.
+function runCleanupWithFakeGh({ pushBranch = false, ghDeletes = false, pr = 'merged', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false } = {}) {
+  const made = makeRepoWithOrigin('main');
+  const { base, origin } = made;
+  let work = made.work;
+  if (spaceInPath) {
+    work = join(base, 'my work');
+    renameSync(made.work, work);
+  }
   const wt = join(base, 'wt');
   execFileSync('git', ['-C', work, 'worktree', 'add', '-q', '-b', 'feat/x', wt]);
+  execFileSync('git', ['-C', wt, 'config', 'user.email', 'test@example.com']);
+  execFileSync('git', ['-C', wt, 'config', 'user.name', 'House Test']);
+  if (commit) commit(wt);
   if (pushBranch) execFileSync('git', ['-C', work, 'push', '-q', 'origin', 'feat/x']);
+  const head = execFileSync('git', ['-C', wt, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  if (dirty) dirty(wt);
+  const prLines = { merged: `MERGED ${head}`, open: `OPEN ${head}`, none: '', fail: '' }[pr];
   const bin = join(base, 'bin');
   mkdirSync(bin);
-  const gh = join(bin, 'gh');
-  writeFileSync(gh, [
-    '#!/usr/bin/env bash',
-    'case "$*" in',
-    '  "repo view --json nameWithOwner"*) echo o/r ;;',
-    '  "repo view --json deleteBranchOnMerge"*) echo true ;;',
-    `  "api -X DELETE"*) ${ghDeletes ? `git -C "${origin}" branch -D feat/x >/dev/null` : 'echo "gh: Forbidden (HTTP 403)" >&2; exit 1'} ;;`,
-    'esac',
-    '',
-  ].join('\n'), { mode: 0o755 });
-  return spawnSync('bash', [CLEANUP_SH, wt], {
-    encoding: 'utf8',
-    cwd: work,
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
-  });
+  let env;
+  if (noGh) {
+    // Only the tools the script reaches before its refusal, so `command -v gh` fails.
+    for (const tool of ['git', 'awk', 'grep', 'sort']) {
+      const found = execFileSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim();
+      symlinkSync(found, join(bin, tool));
+    }
+    env = { ...process.env, PATH: bin };
+  } else {
+    writeFileSync(join(bin, 'gh'), [
+      '#!/usr/bin/env bash',
+      `echo "$*" >> "${base}/gh-args.log"`,
+      'case "$*" in',
+      `  "pr list"*) ${pr === 'fail' ? 'echo "gh: boom" >&2; exit 1' : `echo "${prLines}"`} ;;`,
+      '  "repo view --json nameWithOwner"*) echo o/r ;;',
+      '  "repo view --json deleteBranchOnMerge"*) echo true ;;',
+      `  "api -X DELETE"*) ${ghDeletes ? `git -C "${origin}" branch -D feat/x >/dev/null` : 'echo "gh: Forbidden (HTTP 403)" >&2; exit 1'} ;;`,
+      'esac',
+      '',
+    ].join('\n'), { mode: 0o755 });
+    env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+  }
+  const res = spawnSync('/bin/bash', [CLEANUP_SH, ...args, targetMain ? work : wt], { encoding: 'utf8', cwd: work, env });
+  const branchPresent = spawnSync('git', ['-C', work, 'rev-parse', '--verify', '-q', 'refs/heads/feat/x']).status === 0;
+  return { ...res, wt, work, base, branchPresent };
 }
 
 test('cleanup-worktree.sh: a remote branch the merge already deleted is reported gone, with no manual command', () => {
@@ -782,6 +809,241 @@ test('cleanup-worktree.sh: a present remote branch that gh refuses to delete pri
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /not deleted: the call was refused/);
   assert.match(res.stdout, /run this yourself/);
+});
+
+// #584: nothing is removed unless the branch's work is provably merged and
+// nothing local would be lost. Refusal is exit 3 with every reason on stderr.
+function assertKept(res, reasonPattern) {
+  assert.equal(res.status, 3, res.stdout + res.stderr);
+  assert.match(res.stderr, reasonPattern);
+  assert.ok(existsSync(res.wt), 'the worktree must still exist');
+  assert.ok(res.branchPresent, 'the local branch must still exist');
+}
+
+const commitFile = (wt) => {
+  writeFileSync(join(wt, 'g'), 'y\n');
+  execFileSync('git', ['-C', wt, 'add', 'g']);
+  execFileSync('git', ['-C', wt, 'commit', '-q', '-m', 'work']);
+};
+
+test('cleanup-worktree.sh: a merged PR whose head is the worktree HEAD is removed', () => {
+  const res = runCleanupWithFakeGh({ commit: commitFile });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+  assert.ok(!res.branchPresent);
+});
+
+test('cleanup-worktree.sh: an open PR is refused with exit 3 and the worktree is kept', () => {
+  assertKept(runCleanupWithFakeGh({ pr: 'open' }), /no merged PR/);
+});
+
+test('cleanup-worktree.sh: no PR for the branch is refused with exit 3', () => {
+  assertKept(runCleanupWithFakeGh({ pr: 'none' }), /no merged PR/);
+});
+
+test('cleanup-worktree.sh: local commits after the merged PR head are refused', () => {
+  assertKept(runCleanupWithFakeGh({ dirty: commitFile }), /differs from the merged PR head/);
+});
+
+test('cleanup-worktree.sh: a modified tracked file is refused', () => {
+  const res = runCleanupWithFakeGh({ dirty: (wt) => writeFileSync(join(wt, 'f'), 'changed\n') });
+  assertKept(res, /uncommitted changes/);
+  assert.match(res.stderr, /M f/);
+});
+
+test('cleanup-worktree.sh: an untracked file is refused', () => {
+  const res = runCleanupWithFakeGh({ dirty: (wt) => writeFileSync(join(wt, 'scratch.txt'), 'z\n') });
+  assertKept(res, /uncommitted changes/);
+  assert.match(res.stderr, /scratch\.txt/);
+});
+
+test('cleanup-worktree.sh: every refusal reason is printed on stderr', () => {
+  const res = runCleanupWithFakeGh({ pr: 'open', dirty: (wt) => writeFileSync(join(wt, 'scratch.txt'), 'z\n') });
+  assertKept(res, /no merged PR/);
+  assert.match(res.stderr, /uncommitted changes/);
+});
+
+test('cleanup-worktree.sh: an untracked node_modules alone does not block removal', () => {
+  const res = runCleanupWithFakeGh({
+    dirty: (wt) => {
+      mkdirSync(join(wt, 'node_modules'));
+      writeFileSync(join(wt, 'node_modules', 'x.js'), '1\n');
+    },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: ignored files other than node_modules are listed as a warning and do not block', () => {
+  const res = runCleanupWithFakeGh({
+    commit: (wt) => {
+      writeFileSync(join(wt, '.gitignore'), '*.log\nnode_modules/\n');
+      execFileSync('git', ['-C', wt, 'add', '.gitignore']);
+      execFileSync('git', ['-C', wt, 'commit', '-q', '-m', 'ignore']);
+    },
+    dirty: (wt) => {
+      writeFileSync(join(wt, 'keep-me.log'), 'precious\n');
+      mkdirSync(join(wt, 'node_modules'));
+      writeFileSync(join(wt, 'node_modules', 'x.js'), '1\n');
+    },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /keep-me\.log/);
+  assert.doesNotMatch(res.stdout, /x\.js|node_modules\/$/m);
+  assert.ok(!existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: --dry-run on a passing case exits 0 and changes nothing', () => {
+  const res = runCleanupWithFakeGh({ args: ['--dry-run'] });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /dry run/);
+  assert.ok(existsSync(res.wt));
+  assert.ok(res.branchPresent);
+});
+
+test('cleanup-worktree.sh: --dry-run on a refused case still exits 3', () => {
+  assertKept(runCleanupWithFakeGh({ pr: 'open', args: ['--dry-run'] }), /no merged PR/);
+});
+
+test('cleanup-worktree.sh: --allow-unmerged removes a clean worktree whose PR is open', () => {
+  const res = runCleanupWithFakeGh({ pr: 'open', args: ['--allow-unmerged'] });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: --allow-unmerged still refuses a dirty worktree', () => {
+  const res = runCleanupWithFakeGh({
+    pr: 'none',
+    args: ['--allow-unmerged'],
+    dirty: (wt) => writeFileSync(join(wt, 'scratch.txt'), 'z\n'),
+  });
+  assertKept(res, /uncommitted changes/);
+});
+
+test('cleanup-worktree.sh: a failing gh is refused, since the PR state cannot be verified', () => {
+  assertKept(runCleanupWithFakeGh({ pr: 'fail' }), /cannot be verified/);
+});
+
+test('cleanup-worktree.sh: a missing gh is refused with exit 3', () => {
+  assertKept(runCleanupWithFakeGh({ noGh: true }), /cannot be verified/);
+});
+
+// #584 refuter findings: each of these let lost work through.
+test('cleanup-worktree.sh: an untracked file is still refused when status.showUntrackedFiles is no', () => {
+  const res = runCleanupWithFakeGh({
+    dirty: (wt) => {
+      execFileSync('git', ['-C', wt, 'config', 'status.showUntrackedFiles', 'no']);
+      writeFileSync(join(wt, 'scratch.txt'), 'z\n');
+    },
+  });
+  assertKept(res, /uncommitted changes/);
+  assert.match(res.stderr, /scratch\.txt/);
+});
+
+test('cleanup-worktree.sh: a worktree whose status cannot be read is refused', () => {
+  const res = runCleanupWithFakeGh({
+    dirty: (wt) => {
+      const index = execFileSync('git', ['-C', wt, 'rev-parse', '--absolute-git-dir'], { encoding: 'utf8' }).trim();
+      writeFileSync(join(index, 'index'), 'not an index\n');
+    },
+  });
+  assertKept(res, /could not read worktree status/);
+});
+
+const trackNodeModules = (wt) => {
+  mkdirSync(join(wt, 'node_modules'));
+  writeFileSync(join(wt, 'node_modules', 't.js'), '1\n');
+  execFileSync('git', ['-C', wt, 'add', '-f', 'node_modules/t.js']);
+  execFileSync('git', ['-C', wt, 'commit', '-q', '-m', 'track']);
+};
+
+test('cleanup-worktree.sh: a tracked file modified under node_modules is refused', () => {
+  const res = runCleanupWithFakeGh({
+    commit: trackNodeModules,
+    dirty: (wt) => writeFileSync(join(wt, 'node_modules', 't.js'), '2\n'),
+  });
+  assertKept(res, /uncommitted changes/);
+});
+
+test('cleanup-worktree.sh: a rename out of node_modules is refused', () => {
+  const res = runCleanupWithFakeGh({
+    commit: trackNodeModules,
+    dirty: (wt) => {
+      mkdirSync(join(wt, 'src'));
+      execFileSync('git', ['-C', wt, 'mv', 'node_modules/t.js', 'src/t.js']);
+    },
+  });
+  assertKept(res, /uncommitted changes/);
+});
+
+test('cleanup-worktree.sh: a skip-worktree entry is refused, since status cannot see edits to it', () => {
+  const res = runCleanupWithFakeGh({
+    dirty: (wt) => {
+      execFileSync('git', ['-C', wt, 'update-index', '--skip-worktree', 'f']);
+      writeFileSync(join(wt, 'f'), 'hidden edit\n');
+    },
+  });
+  assertKept(res, /skip-worktree or assume-unchanged/);
+});
+
+test('cleanup-worktree.sh: an assume-unchanged entry is refused', () => {
+  const res = runCleanupWithFakeGh({
+    dirty: (wt) => {
+      execFileSync('git', ['-C', wt, 'update-index', '--assume-unchanged', 'f']);
+      writeFileSync(join(wt, 'f'), 'hidden edit\n');
+    },
+  });
+  assertKept(res, /skip-worktree or assume-unchanged/);
+});
+
+test('cleanup-worktree.sh: a non-cone sparse checkout does not count as a hidden edit', () => {
+  const res = runCleanupWithFakeGh({
+    commit: (wt) => {
+      mkdirSync(join(wt, 'd'));
+      writeFileSync(join(wt, 'd', 'a'), '1\n');
+      execFileSync('git', ['-C', wt, 'add', 'd/a']);
+      execFileSync('git', ['-C', wt, 'commit', '-q', '-m', 'd']);
+    },
+    dirty: (wt) => execFileSync('git', ['-C', wt, 'sparse-checkout', 'set', '--no-cone', 'd'], { stdio: 'ignore' }),
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: an untracked node_modules holding a path git quotes does not block removal', () => {
+  const res = runCleanupWithFakeGh({
+    dirty: (wt) => {
+      mkdirSync(join(wt, 'node_modules'));
+      writeFileSync(join(wt, 'node_modules', 'sp ace.js'), '1\n');
+      writeFileSync(join(wt, 'node_modules', 'x.js'), '1\n');
+    },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: gh pr list is asked for more than its default 30 PRs', () => {
+  const res = runCleanupWithFakeGh();
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(readFileSync(join(res.base, 'gh-args.log'), 'utf8'), /pr list .*--limit [0-9]{3,}/);
+});
+
+test('cleanup-worktree.sh: the main worktree is refused when its path has a space', () => {
+  const res = runCleanupWithFakeGh({ spaceInPath: true, targetMain: true });
+  assert.equal(res.status, 1, res.stdout + res.stderr);
+  assert.match(res.stderr, /refusing to clean up the main worktree/);
+});
+
+test('cleanup-worktree.sh: a linked worktree is still removed when the main checkout path has a space', () => {
+  const res = runCleanupWithFakeGh({ spaceInPath: true });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: an unknown flag is a usage error', () => {
+  const res = runCleanupWithFakeGh({ args: ['--nope'] });
+  assert.equal(res.status, 2, res.stderr);
+  assert.match(res.stderr, /usage:/);
 });
 
 test('cleanup-worktree.sh: refuses to operate on the current (main) checkout', () => {
