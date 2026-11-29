@@ -222,6 +222,12 @@ take. A merged and finished pull request needs none; say so in the report.
 - The staleness disclaimer: "Verify anything here before relying on it, this is a snapshot and the
   repo moves."
 
+When this session's context began from a compaction summary, say so in the handoff. Check State
+and each recorded Decision against the repo, the pull request, and the tracker before writing
+them, since a summary keeps the gist and drops exact values. Carry Tried and failed and any
+findings forward from the summary, which may be the only place they survive, and mark them as
+from the summary. A wrap-up before a planned break beats letting auto-compact summarize.
+
 Write no secret, token, or private URL in any public surface, whether a pull request, an issue, or
 a tracker comment, since the comment handoff is as public as the description; those go in
 `CURRENT.md`. Write no closing keyword beside an issue ID anywhere in the handoff: the platform

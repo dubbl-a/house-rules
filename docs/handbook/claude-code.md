@@ -1074,6 +1074,24 @@ model and the work. Issues #595 and #597 cite benchmark and system-card figures 
 smaller window helps; those are not verified in this repo, and #595's triage says to check them
 before they enter a receipt. One adopter chose 500000 as a judgment, not a measurement.
 
+Steering the summary (#596, part of #599). The hooks reference (https://code.claude.com/docs/en/hooks)
+says of `PreCompact` that "your stdout becomes instructions for the compaction summary"; its
+matchers are `manual` and `auto`, where `auto` covers auto-compact and idle compaction; exit 2 or
+`decision: "block"` blocks compaction; plain stdout is capped at 10,000 characters and cut with a
+marker; and the input carries `trigger` and `custom_instructions`. A "Compact Instructions"
+section is documented only for CLAUDE.md (https://code.claude.com/docs/en/how-claude-code-works),
+and whether it is honored from a `.claude/rules/` file is unverified, so the package ships a
+plugin hook, which reaches every adopter without a per-repo edit. `plugins/house/hooks/pre-compact.mjs`
+registers with no matcher and prints one fixed text, matching the fields of the wrap-up handoff
+(step 9 of the skill): exact paths, IDs, SHAs, numbers, commands and error text kept verbatim, the
+goal and state, findings a re-run would not cheaply reproduce, approaches rejected, decisions, the
+one next step, a line saying a compaction happened so a later wrap-up checks state against the
+repo and carries the findings and rejected approaches forward, a rule that secrets are never kept
+verbatim, and a line that the user's own `/compact` instructions take precedence. It never blocks: it prints no decision field, exits 0 on every path including bad stdin, and
+reads no transcript, writes no file and keeps no state. Nothing measures steered against
+unsteered compaction on Claude: the A/B in #596 is open, so the text is a documented mechanism
+and not a measured improvement.
+
 Two gaps the existing tools leave are covered by `plugins/house/scripts/cost-report.mjs`: list-price
 cost by model split between the main thread and subagents, and the cause of each main-thread
 cache rebuild (a write over 50k tokens that is not a file's first request, attributed in order to a
