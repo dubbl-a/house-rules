@@ -12,7 +12,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, copyFileSync, rmSync, readFileSync, symlinkSync, statSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, copyFileSync, rmSync, readFileSync, symlinkSync, statSync, existsSync, renameSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { ROOT, mktemp, makeRepoWithOrigin } from './module-files-helpers.mjs';
@@ -744,8 +744,14 @@ test('cleanup-worktree.sh: reports head-branch deletion off and hands a refused 
 // 'merged' (PR head is the worktree HEAD as it is before `dirty` runs), 'open',
 // 'none', or 'fail' (gh errors); `noGh` leaves gh off PATH. `commit` runs
 // before that HEAD is read, `dirty` after.
-function runCleanupWithFakeGh({ pushBranch = false, ghDeletes = false, pr = 'merged', args = [], commit, dirty, noGh = false } = {}) {
-  const { base, work, origin } = makeRepoWithOrigin('main');
+function runCleanupWithFakeGh({ pushBranch = false, ghDeletes = false, pr = 'merged', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false } = {}) {
+  const made = makeRepoWithOrigin('main');
+  const { base, origin } = made;
+  let work = made.work;
+  if (spaceInPath) {
+    work = join(base, 'my work');
+    renameSync(made.work, work);
+  }
   const wt = join(base, 'wt');
   execFileSync('git', ['-C', work, 'worktree', 'add', '-q', '-b', 'feat/x', wt]);
   execFileSync('git', ['-C', wt, 'config', 'user.email', 'test@example.com']);
@@ -768,6 +774,7 @@ function runCleanupWithFakeGh({ pushBranch = false, ghDeletes = false, pr = 'mer
   } else {
     writeFileSync(join(bin, 'gh'), [
       '#!/usr/bin/env bash',
+      `echo "$*" >> "${base}/gh-args.log"`,
       'case "$*" in',
       `  "pr list"*) ${pr === 'fail' ? 'echo "gh: boom" >&2; exit 1' : `echo "${prLines}"`} ;;`,
       '  "repo view --json nameWithOwner"*) echo o/r ;;',
@@ -778,9 +785,9 @@ function runCleanupWithFakeGh({ pushBranch = false, ghDeletes = false, pr = 'mer
     ].join('\n'), { mode: 0o755 });
     env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
   }
-  const res = spawnSync('/bin/bash', [CLEANUP_SH, ...args, wt], { encoding: 'utf8', cwd: work, env });
+  const res = spawnSync('/bin/bash', [CLEANUP_SH, ...args, targetMain ? work : wt], { encoding: 'utf8', cwd: work, env });
   const branchPresent = spawnSync('git', ['-C', work, 'rev-parse', '--verify', '-q', 'refs/heads/feat/x']).status === 0;
-  return { ...res, wt, work, branchPresent };
+  return { ...res, wt, work, base, branchPresent };
 }
 
 test('cleanup-worktree.sh: a remote branch the merge already deleted is reported gone, with no manual command', () => {
@@ -919,6 +926,92 @@ test('cleanup-worktree.sh: a failing gh is refused, since the PR state cannot be
 
 test('cleanup-worktree.sh: a missing gh is refused with exit 3', () => {
   assertKept(runCleanupWithFakeGh({ noGh: true }), /cannot be verified/);
+});
+
+// #584 refuter findings: each of these let lost work through.
+test('cleanup-worktree.sh: an untracked file is still refused when status.showUntrackedFiles is no', () => {
+  const res = runCleanupWithFakeGh({
+    dirty: (wt) => {
+      execFileSync('git', ['-C', wt, 'config', 'status.showUntrackedFiles', 'no']);
+      writeFileSync(join(wt, 'scratch.txt'), 'z\n');
+    },
+  });
+  assertKept(res, /uncommitted changes/);
+  assert.match(res.stderr, /scratch\.txt/);
+});
+
+test('cleanup-worktree.sh: a worktree whose status cannot be read is refused', () => {
+  const res = runCleanupWithFakeGh({
+    dirty: (wt) => {
+      const index = execFileSync('git', ['-C', wt, 'rev-parse', '--absolute-git-dir'], { encoding: 'utf8' }).trim();
+      writeFileSync(join(index, 'index'), 'not an index\n');
+    },
+  });
+  assertKept(res, /could not read worktree status/);
+});
+
+const trackNodeModules = (wt) => {
+  mkdirSync(join(wt, 'node_modules'));
+  writeFileSync(join(wt, 'node_modules', 't.js'), '1\n');
+  execFileSync('git', ['-C', wt, 'add', '-f', 'node_modules/t.js']);
+  execFileSync('git', ['-C', wt, 'commit', '-q', '-m', 'track']);
+};
+
+test('cleanup-worktree.sh: a tracked file modified under node_modules is refused', () => {
+  const res = runCleanupWithFakeGh({
+    commit: trackNodeModules,
+    dirty: (wt) => writeFileSync(join(wt, 'node_modules', 't.js'), '2\n'),
+  });
+  assertKept(res, /uncommitted changes/);
+});
+
+test('cleanup-worktree.sh: a rename out of node_modules is refused', () => {
+  const res = runCleanupWithFakeGh({
+    commit: trackNodeModules,
+    dirty: (wt) => {
+      mkdirSync(join(wt, 'src'));
+      execFileSync('git', ['-C', wt, 'mv', 'node_modules/t.js', 'src/t.js']);
+    },
+  });
+  assertKept(res, /uncommitted changes/);
+});
+
+test('cleanup-worktree.sh: a skip-worktree entry is refused, since status cannot see edits to it', () => {
+  const res = runCleanupWithFakeGh({
+    dirty: (wt) => {
+      execFileSync('git', ['-C', wt, 'update-index', '--skip-worktree', 'f']);
+      writeFileSync(join(wt, 'f'), 'hidden edit\n');
+    },
+  });
+  assertKept(res, /skip-worktree or assume-unchanged/);
+});
+
+test('cleanup-worktree.sh: an assume-unchanged entry is refused', () => {
+  const res = runCleanupWithFakeGh({
+    dirty: (wt) => {
+      execFileSync('git', ['-C', wt, 'update-index', '--assume-unchanged', 'f']);
+      writeFileSync(join(wt, 'f'), 'hidden edit\n');
+    },
+  });
+  assertKept(res, /skip-worktree or assume-unchanged/);
+});
+
+test('cleanup-worktree.sh: gh pr list is asked for more than its default 30 PRs', () => {
+  const res = runCleanupWithFakeGh();
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(readFileSync(join(res.base, 'gh-args.log'), 'utf8'), /pr list .*--limit [0-9]{3,}/);
+});
+
+test('cleanup-worktree.sh: the main worktree is refused when its path has a space', () => {
+  const res = runCleanupWithFakeGh({ spaceInPath: true, targetMain: true });
+  assert.equal(res.status, 1, res.stdout + res.stderr);
+  assert.match(res.stderr, /refusing to clean up the main worktree/);
+});
+
+test('cleanup-worktree.sh: a linked worktree is still removed when the main checkout path has a space', () => {
+  const res = runCleanupWithFakeGh({ spaceInPath: true });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
 });
 
 test('cleanup-worktree.sh: an unknown flag is a usage error', () => {

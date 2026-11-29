@@ -11,8 +11,10 @@
 #      state cannot be verified. --allow-unmerged skips this check only, for
 #      work a person has decided is abandoned;
 #   b. nothing local would be lost: `git status --porcelain` shows no
-#      tracked modification and no untracked file, other than under
-#      `node_modules/`. Ignored files other than `node_modules/` are listed
+#      tracked modification and no untracked file, other than untracked
+#      paths under `node_modules/`; an unreadable status, or a skip-worktree
+#      or assume-unchanged entry (which status cannot see), also refuses.
+#      Ignored files other than `node_modules/` are listed
 #      as a warning on stdout and do not refuse. --allow-unmerged does not
 #      skip this check.
 # Exit 0: removed (with --dry-run, would remove; nothing changed). Exit 3:
@@ -183,7 +185,7 @@ ABS_WT="$(cd "$WT_PATH" && pwd -P)"
 # `git worktree list --porcelain` lists the main worktree first; using
 # --show-toplevel would return whichever worktree the script is *invoked*
 # from, which is wrong when the user runs it from a sibling.
-MAIN_WT="$(git worktree list --porcelain | awk '/^worktree /{print $2; exit}')"
+MAIN_WT="$(git worktree list --porcelain | awk '/^worktree /{sub(/^worktree /, ""); print; exit}')"
 if [[ "$ABS_WT" == "$MAIN_WT" ]]; then
   echo "refusing to clean up the main worktree ($MAIN_WT)" >&2
   exit 1
@@ -209,7 +211,7 @@ refusals=()
 if [[ $ALLOW_UNMERGED -eq 0 ]]; then
   if ! command -v gh >/dev/null 2>&1; then
     refusals+=("gh is not installed, so the PR state of $BRANCH cannot be verified (--allow-unmerged skips this check)")
-  elif ! pr_lines="$(gh pr list --head "$BRANCH" --state all --json number,state,headRefOid --jq '.[] | "\(.state) \(.headRefOid)"' 2>/dev/null)"; then
+  elif ! pr_lines="$(gh pr list --head "$BRANCH" --state all --limit 200 --json number,state,headRefOid --jq '.[] | "\(.state) \(.headRefOid)"' 2>/dev/null)"; then
     refusals+=("gh pr list failed for $BRANCH, so its PR state cannot be verified (--allow-unmerged skips this check)")
   else
     local_head="$(git -C "$ABS_WT" rev-parse HEAD)"
@@ -225,12 +227,33 @@ fi
 
 # b. Nothing local may be lost. node_modules/ is disposable; anything else
 # untracked or modified is not.
-lost="$(git -C "$ABS_WT" status --porcelain | grep -v -E '^.. node_modules/' || true)"
-if [[ -n "$lost" ]]; then
-  refusals+=("uncommitted changes would be lost:")
-  while IFS= read -r line; do
-    refusals+=("  $line")
-  done <<< "$lost"
+# --untracked-files=all so a status.showUntrackedFiles=no config cannot hide
+# a file. Only untracked lines under node_modules/ are exempt: a tracked
+# modification or a rename out of it is real work.
+if ! status_out="$(git -C "$ABS_WT" status --porcelain --untracked-files=all 2>/dev/null)"; then
+  refusals+=("could not read worktree status, so lost work cannot be ruled out")
+else
+  lost="$(printf '%s\n' "$status_out" | grep -v -E '^\?\? node_modules/' | grep -v -E '^$' || true)"
+  if [[ -n "$lost" ]]; then
+    refusals+=("uncommitted changes would be lost:")
+    while IFS= read -r line; do
+      refusals+=("  $line")
+    done <<< "$lost"
+  fi
+fi
+
+# status cannot see an edit to a skip-worktree or assume-unchanged entry
+# (`git ls-files -v` marks them with a lowercase letter or S).
+if ! flagged_out="$(git -C "$ABS_WT" ls-files -v 2>/dev/null)"; then
+  refusals+=("could not list the worktree's files, so hidden edits cannot be ruled out")
+else
+  flagged="$(printf '%s\n' "$flagged_out" | grep -E '^[[:lower:]S] ' || true)"
+  if [[ -n "$flagged" ]]; then
+    refusals+=("skip-worktree or assume-unchanged entries hide edits from git status:")
+    while IFS= read -r line; do
+      refusals+=("  $line")
+    done <<< "$flagged"
+  fi
 fi
 
 if [[ ${#refusals[@]} -gt 0 ]]; then
