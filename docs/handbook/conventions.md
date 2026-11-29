@@ -99,7 +99,14 @@ prior-art survey as the mechanism that makes a common package survivable.
 
 ## The handoff snapshot form
 
-The `handoff` skill prints a fixed-shape snapshot in the session at the end of a session rather
+Superseded in part, dated 2026-11-28: the skill is now `wrap-up`, and the handoff it writes for
+continuing work lives in the pull request description (or on the tracker issue), not only in the
+session. Its fields are in `plugins/house/skills/wrap-up/SKILL.md` (date and SHA, goal, state,
+tried and failed, decisions with where each is recorded, one next step, resume checks, worktree
+path, the staleness disclaimer); the form below is what it replaced, kept for the reasoning on
+gate verdicts, issues, and deferred-by-decision items, which still holds.
+
+The `handoff` skill printed a fixed-shape snapshot in the session at the end of a session rather
 than filing it anywhere. Its body, in order: a staleness disclaimer ("Verify anything here before
 relying on it, this is a snapshot and the repo moves"), the tree state (exact SHA, working-tree
 cleanliness, worktree count, open PR count), every PR that shipped since the last release tag,
@@ -197,7 +204,7 @@ model, not the rule.
 - Don't edit a superseded decision record or design doc in place; head it with the banner and
   leave the text.
 - Don't let a `house.json` deviation exist without its mirror in `CLAUDE.md`, or the reverse.
-- Don't record a gate verdict or a counts table in the handoff snapshot at all; re-run them from
+- Don't record a gate verdict or a counts table in a handoff at all; re-run them from
   the recorded SHA, and don't open an issue for a next-cycle item without checking for one that
   already covers it.
 - Don't leave a memory entry as full prose once its practice ships as a house rule; cut it to a

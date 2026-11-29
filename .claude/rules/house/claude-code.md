@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.24.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=1827691e06159d5fb58ffb126a3c27080bd8e98d6bf48a9b97214a4cc36cc83b DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.24.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=8a8cc29efed66d17e04fb83a10ea507bfbdb861cc175d069f4ce7014e361727b DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code conventions
 
@@ -165,7 +165,7 @@ Receipts: `docs/handbook/claude-code.md#keep-the-committed-settings-narrow-and-t
 
 Treat a checkpoint file the harness writes as a record of where a session stopped, not a protocol the next session follows.
 It carries a session id, a snapshot ref, and a resume command, not state anyone can diff, and it is stale the moment the tree moves.
-Anchor: the `/house-rules:handoff` skill, which produces the handoff artifact so a checkpoint file is never mistaken for one.
+Anchor: the `/house-rules:wrap-up` skill, which produces the handoff artifact so a checkpoint file is never mistaken for one.
 Receipts: `docs/handbook/claude-code.md#read-a-resume-file-as-a-harness-artifact-not-a-handoff`
 
 ## Hand off through the repo, not a standing issue
@@ -173,10 +173,10 @@ Receipts: `docs/handbook/claude-code.md#read-a-resume-file-as-a-harness-artifact
 Open an issue or ticket only for work someone will do; a standing one with nothing to act on is noise in the tracker, not a handoff.
 Auto memory is the harness's own place for ongoing work, but it is machine-local and never reaches another machine or a cloud session, and the docs promise it to no subagent but a fork (plugin subagents were observed getting it anyway), so it cannot be the channel the next session reads.
 Turn each next-cycle item into its own issue or ticket, after checking that an open one does not already cover it, so the tracker stays a list of work, not snapshots.
-Record a thing deferred by decision, with its reason, where the decision already lives (the CHANGELOG, a decision record, a code comment), and file an issue closed as not planned only when no such place exists; the rest is re-derivable from the default branch and merged PRs, except detail that cannot be committed or tracked (record IDs, rollback snapshot paths), which the handoff skill keeps in one gitignored `CURRENT.md` per workstream.
-Print the handoff's snapshot in the session rather than filing it anywhere. Gate verdicts and counts are re-run from the recorded commit, never copied in, since a copied number goes stale and a re-run one cannot be fabricated.
+Record a thing deferred by decision, with its reason, where the decision already lives (the CHANGELOG, a decision record, a code comment), and file an issue closed as not planned only when no such place exists; the rest is re-derivable from the default branch and merged PRs, except detail that cannot be committed or tracked (record IDs, rollback snapshot paths), which the wrap-up skill keeps in one gitignored `CURRENT.md` per workstream.
+Before ending, save every worktree (commit, push, confirm nothing ahead of upstream, a draft pull request if there is none), since a stash, an unpushed commit and the chat reach no one else, then write a handoff for work that continues where the repo's setup puts it and replace it on each wrap-up rather than appending: a `## Handoff` section in the pull request description, a comment on the Linear issue with a one-line pointer in that section for a Linear repo, or a comment on the tracker issue when no pull request exists. Keep it to goal, state, what failed, decisions with where each is recorded, one next step, and resume checks the next session runs before trusting it, since it describes a past tree. Gate verdicts and counts are re-run from the recorded commit, never copied in, since a copied number goes stale and a re-run one cannot be fabricated.
 State measurements in a hand-off with their sample and run count, label estimates, put your own interpretations in a section marked unverified, and link the prior research, so the next session tests the mechanism an issue names against saved evidence before building from it.
-Anchor: the `/house-rules:handoff` skill, whose required sections are that shape.
+Anchor: the `/house-rules:wrap-up` skill, whose steps are that shape, and the `plugins/house/hooks/handoff-pointer.mjs` SessionStart hook, which names a user's open pull requests carrying a `## Handoff` section to a new session.
 Receipts: `docs/handbook/claude-code.md#hand-off-through-the-repo-not-a-standing-issue`
 
 ## Check for a peer session before driving shared external state

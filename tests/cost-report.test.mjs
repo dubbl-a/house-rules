@@ -254,7 +254,7 @@ test('hook: over threshold prints one line once, then marks it shown', () => {
   const first = hook(cfg).out;
   assert.ok(!first.systemMessage.includes('\n'));
   assert.match(first.systemMessage, /cache rebuilds after idle gaps or model switches \(5 rebuilds\) cost about \$35 at list price/);
-  assert.match(first.systemMessage, /\/house-rules:handoff/);
+  assert.match(first.systemMessage, /\/house-rules:wrap-up/);
   assert.match(first.systemMessage, /\/house-rules:cost-advisor/);
   assert.match(first.systemMessage, /HOUSE_COST_ADVISOR=off/);
   assert.ok(first.hookSpecificOutput.additionalContext);
@@ -617,7 +617,7 @@ test('advise: context cost counts the two bands over 200k and never the band und
 test('advise: every row carries id, usd, text and next, and the next step is exact', () => {
   const rows = Object.fromEntries(advise(advisable(), 1).map((r) => [r.id, r]));
   for (const r of Object.values(rows)) for (const k of ['id', 'usd', 'text', 'next']) assert.ok(r[k], `${r.id}: ${k}`);
-  assert.match(rows['context-over-200k'].next, /\/house-rules:handoff.*\/clear.*finished work/);
+  assert.match(rows['context-over-200k'].next, /\/house-rules:wrap-up.*\/clear.*finished work/);
   assert.match(rows['price-premiums'].text, /fast mode/);
   assert.match(rows['short-ttl-rebuilds'].next, /promptCacheTtl: "1h"/);
   assert.match(rows['avoidable-rebuilds'].text, /7 rebuilds/);
@@ -811,7 +811,7 @@ test('--advise prints the qualifying rows, the limit with its source, the baseli
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, new RegExp(`\\$${total.replace('.', '\\.')} at list price`));
   assert.match(r.stdout, /context-over-200k: \$12\.00/);
-  assert.match(r.stdout, /\/house-rules:handoff/);
+  assert.match(r.stdout, /\/house-rules:wrap-up/);
   assert.match(r.stdout, /Limit: \$5\.00 \(default\)/);
   assert.match(r.stdout, /account: 1 sessions?, p50 \$12\.00/);
 });

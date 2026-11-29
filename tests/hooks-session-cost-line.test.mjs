@@ -87,7 +87,7 @@ test('says the dollars, the scope, the next step, the skill and the off switch, 
   assert.match(m, /^house: this conversation's main thread has cost about/);
   assert.doesNotMatch(m, /this session/, 'a resumed transcript holds the whole conversation, so the figure is not this session\'s');
   assert.match(m, /unusual for this account/);
-  assert.match(m, /\/house-rules:handoff/);
+  assert.match(m, /\/house-rules:wrap-up/);
   assert.match(m, /\/clear/);
   assert.match(m, /\/house-rules:cost-advisor/);
   assert.match(m, /HOUSE_COST_ADVISOR=off/);

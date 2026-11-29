@@ -1315,7 +1315,7 @@ Added from an adopter, dated 2026-10-25 (#488): a repo whose handoff carried wor
 record IDs, and rollback snapshot paths, none of which can go in an issue, a tracker, or a
 commit, so none is re-derivable from main. Sessions wrote dated handoff files to a gitignored
 folder that reached 19 files across 3 workstreams, 8 for one workstream where only the newest
-counted. The repo's fix, which the handoff skill now documents: one live `CURRENT.md` per
+counted. The repo's fix, which the wrap-up skill now documents: one live `CURRENT.md` per
 workstream, older ones in `archive/` renamed by date, the start prompt always naming it, and
 status and decisions still going to the tracker or spec.
 
@@ -1334,6 +1334,21 @@ already lives, and becomes an issue closed as not planned only when no such plac
 that reason is still the one line the next session cannot reconstruct on its own. Auto memory
 stays machine-local and out of cloud sessions and subagents, so it still is not the channel (as
 of 2026-09-02, above).
+
+Reworked, dated 2026-11-28: the skill is renamed `wrap-up` (`/house-rules:wrap-up`, no stub left
+under the old name) and the snapshot is no longer print-only. The owner's decision, from the
+research in `research/wrap-up/2026-11-28.md`: state lives in files, not chat, so a session ends
+with every worktree's work committed and pushed (a stash is never pushed and is shared across
+worktrees, so it is turned into a commit or reported), docs and tracker updated, and merged
+worktrees that pass the cleanup script's checks removed. A handoff for work that continues goes
+where the setup puts it: a `## Handoff` section in the pull request description (replaced on each
+wrap-up) in a GitHub-only repo; a comment on the Linear issue, with only a one-line pointer in
+that section, in a Linear repo; a comment on the tracker issue when there is no pull request.
+Gate verdicts and counts stay out, for the reason above. The `handoff-pointer.mjs` SessionStart
+hook (`plugins/house/hooks/`) finds those sections on the user's open pull requests and names
+them to a new session, which verifies the baseline with the note's resume checks before trusting
+it; the research found that step sourced, while the placement per setup, the hook, and the
+wording of the steps are inference from it (its gaps are listed in the note).
 
 Added from aaron-gtm, dated 2026-10-19 (#279): a session deferring a model-choice decision first wrote its issue with its own reading stated as findings, resting on three failures from two single runs it never inspected, with a 35 h build time estimated from parameter count sitting unlabelled beside measured numbers. Aaron's correction was to let a new session reach independent conclusions and to share the earlier research passes. The issue was rewritten into Measured (with n and run count), Estimates (labelled), Limits of these numbers, One session's interpretations (unverified), Prior research, and Where things are. The evals rule covers the ratio and the sample, and research covers UNVERIFIED marks; neither covers the hand-off framing, which is what the sentence adds.
 

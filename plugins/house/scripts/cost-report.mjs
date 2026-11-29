@@ -264,7 +264,7 @@ export function advisorLimit({ notice = false, env = process.env } = {}) {
 
 export const advisorOff = (env = process.env) => String(env.HOUSE_COST_ADVISOR || '').toLowerCase() === 'off';
 
-export const NEXT_CLEAR = 'Run /house-rules:handoff then /clear when most of it is finished work.';
+export const NEXT_CLEAR = 'Run /house-rules:wrap-up then /clear when most of it is finished work.';
 const PREMIUM_NEXT = {
   'fast mode': 'Run /fast to turn fast mode off when nothing is waiting on the answer.',
   'US-only inference': 'Turn off US-only inference unless a data-residency requirement needs it.',
@@ -282,7 +282,7 @@ export function patternRows(d) {
   const over = [bands['200k-500k'], bands['500k and over']].map((b) => b && b.usd);
   add('context-over-200k', over.every(Number.isFinite) ? over[0] + over[1] : NaN, 'main-thread turns over 200k context', NEXT_CLEAR);
   add('avoidable-rebuilds', d.avoidableUsd, `cache rebuilds after idle gaps or model switches${Number.isFinite(d.avoidableCount) ? ` (${d.avoidableCount} rebuilds)` : ''}`,
-    'Before a break longer than the cache lifetime, run /house-rules:handoff then /clear, and settle on a model before the context grows.');
+    'Before a break longer than the cache lifetime, run /house-rules:wrap-up then /clear, and settle on a model before the context grows.');
   const prem = d.premiums || {};
   const largest = [['fast mode', prem.fastUsd], ['US-only inference', prem.usOnlyUsd], ['legacy models', prem.legacyModelUsd]]
     .filter(([, v]) => Number.isFinite(v)).reduce((a, b) => (!a || b[1] > a[1] ? b : a), null);
