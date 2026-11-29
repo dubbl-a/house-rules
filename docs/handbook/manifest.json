@@ -1103,7 +1103,7 @@
       "notes": "disable-model-invocation: true (writes a branch, spends agents). Frontmatter name must equal the directory. One-sentence third-person description carrying its trigger phrases. Runs test-audit.js, beside it, as a Workflow from the session scratchpad with args root, rules, scratch, date; ends in a review-and-rework loop of at most 2 rounds; pushes and opens a PR only on ACCEPT and never merges. Applies the testing module's rule text from the plugin, not the repo's vendored copy."
     },
     {
-      "path": "plugins/house/skills/handoff/SKILL.md",
+      "path": "plugins/house/skills/wrap-up/SKILL.md",
       "kind": "skill",
       "module": "core",
       "budgetLines": 500,
@@ -1111,7 +1111,7 @@
         "TW-063"
       ],
       "crossRefs": [],
-      "notes": "disable-model-invocation: true (side effects). Frontmatter name must equal the directory. One-sentence third-person description carrying its trigger phrases. The handoff snapshot shape; the sections come from TW-062."
+      "notes": "disable-model-invocation: true (side effects). Frontmatter name must equal the directory. One-sentence third-person description carrying its trigger phrases. Renamed from handoff; the handoff fields descend from the snapshot shape of TW-062 and TW-063."
     },
     {
       "path": "plugins/house/templates/CLAUDE.md.skeleton",
