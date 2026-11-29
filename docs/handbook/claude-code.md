@@ -1120,7 +1120,9 @@ summary. That is a ceiling: the items sat in two salient early turns of a short 
 unsteered summary kept them too, and the test cannot show a gain the hook might give on longer or
 noisier sessions. The one difference it did show is the hook's own line: all 5 steered summaries
 told the next session to check the current state against the repo before trusting the summary,
-and none of the 5 unsteered ones did. A first attempt was discarded because restricting the seed
+and none of the 5 unsteered ones did. The hook is kept (owner decision, 2026-11-29): a tie at the
+ceiling is not evidence of no effect, and the check-before-trusting line is a measured difference; a
+discriminating test needs a longer session, items spread through it, and similar decoy values. A first attempt was discarded because restricting the seed
 to `--tools Read` made each turn about 490k tokens and auto-compacted the seed 11 times under the
 hook before the fork; a seed for a run like this is checked for zero `compact_boundary` entries
 before it is forked.

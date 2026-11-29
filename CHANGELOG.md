@@ -8,7 +8,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Changed
 
-- **The `PreCompact` hook's A/B is recorded; nothing in the hook changed (#608).** Five runs per arm, steered against plugin-disabled, all recalled 8 of 8 planted items: a ceiling, so the test shows no recall gain and cannot rule one out on longer sessions. Every steered summary carried the hook's check-before-trusting line and no unsteered one did. Whether to keep, retune or remove the hook is open on #608. The result is in the "Steering the summary" paragraph of `docs/handbook/claude-code.md`.
+- **The `PreCompact` hook's A/B is recorded; nothing in the hook changed (#608).** Five runs per arm, steered against plugin-disabled, all recalled 8 of 8 planted items: a ceiling, so the test shows no recall gain and cannot rule one out on longer sessions. Every steered summary carried the hook's check-before-trusting line and no unsteered one did. The hook is kept: a tie at the ceiling is not evidence of no effect. The result is in the "Steering the summary" paragraph of `docs/handbook/claude-code.md`.
 
 ## [0.25.1] - 2026-11-29
 
