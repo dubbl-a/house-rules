@@ -44,8 +44,9 @@
 #   3. `git branch -D` the branch the worktree had checked out, which is
 #      now unpinned;
 #   4. delete the remote branch of that same name via `gh api`, never a
-#      differently named ref, and not at all unless head_pass is set, that is,
-#      when check a passed only through the commit lookup (a direct-push-block hook can
+#      differently named ref, and only when head_pass is set (an exact
+#      branch-lookup match or --allow-unmerged); a check a that passed only
+#      through the commit lookup skips this step (a direct-push-block hook can
 #      intercept `git push origin --delete` when it runs from the default
 #      branch, so this uses the GitHub API instead, which such a hook
 #      does not intercept; the harness's auto-mode classifier can still
@@ -313,7 +314,11 @@ if [[ ${#refusals[@]} -gt 0 ]]; then
 fi
 
 if [[ $head_pass -eq 0 ]]; then
-  echo "→ note: the merged PR was found by commit, not by branch name (head ref ${commit_ref:-unknown}); no remote branch is deleted"
+  if [[ -n "$commit_ref" ]]; then
+    echo "→ note: the merged PR was found by commit, not by branch name (head ref $commit_ref); no remote branch is deleted"
+  else
+    echo "→ note: no exact branch-name match for a PR merged at HEAD; no remote branch is deleted"
+  fi
 fi
 
 # Ignored files other than node_modules/ go with the worktree; list them so
