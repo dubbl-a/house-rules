@@ -751,8 +751,19 @@ test('cleanup-worktree.sh: reports head-branch deletion off and hands a refused 
 // pushes the worktree HEAD to that remote ref name; a fake DELETE removes the
 // ref it names. `otherRemote` puts a commit the worktree does not hold on the
 // remote `feat/x`, as when an open PR's branch shares the local branch's name.
-function runCleanupWithFakeGh({ pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false } = {}) {
-  const made = makeRepoWithOrigin('main');
+// #602: `pr` also takes 'stale' (merged, but at another head) and 'spaced'
+// (merged at HEAD with a trailing space, a line the script's awk match takes
+// but its exact match rejects); `sha256` makes the repos SHA-256 ones.
+function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false } = {}) {
+  const priorHash = process.env.GIT_DEFAULT_HASH;
+  if (sha256) process.env.GIT_DEFAULT_HASH = 'sha256';
+  let made;
+  try {
+    made = makeRepoWithOrigin('main');
+  } finally {
+    if (priorHash === undefined) delete process.env.GIT_DEFAULT_HASH;
+    else process.env.GIT_DEFAULT_HASH = priorHash;
+  }
   const { base, origin } = made;
   let work = made.work;
   if (spaceInPath) {
@@ -774,7 +785,7 @@ function runCleanupWithFakeGh({ pushBranch = false, pushRef, otherRemote = false
   const head = execFileSync('git', ['-C', wt, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   if (dirty) dirty(wt);
   // Lines are the shape the script's --jq prints: STATE SHA, and STATE SHA REF for the commit lookup.
-  const prLines = { merged: `MERGED ${head}`, open: `OPEN ${head}`, none: '', fail: '' }[pr];
+  const prLines = { merged: `MERGED ${head}`, open: `OPEN ${head}`, stale: `MERGED ${'0'.repeat(40)}`, spaced: `MERGED ${head} `, none: '', fail: '' }[pr];
   const commitLines = {
     none: '',
     fail: '',
@@ -903,6 +914,48 @@ test('cleanup-worktree.sh: a pass found by the branch lookup still deletes the r
   assert.match(ghLog(res), /api -X DELETE repos\/o\/r\/git\/refs\/heads\/feat\/x$/m);
   assert.doesNotMatch(originBranches(res), /feat\/x/);
   assert.doesNotMatch(res.stdout, /found by commit/);
+});
+
+// #602: the branch lookup answers MERGED at an older sha (a PR since extended by
+// more commits) while the commit lookup finds a merged PR at HEAD under another
+// ref. That is a pass found only by commit, so remote feat/x must survive.
+test('cleanup-worktree.sh: a stale branch-lookup PR plus a merged PR at HEAD under another ref deletes no remote branch', () => {
+  const res = runCleanupWithFakeGh({ pr: 'stale', commitPr: 'other', commitRef: 'other', pushBranch: true, ghDeletes: true });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+  assert.ok(!res.branchPresent);
+  assert.match(res.stdout, new RegExp(NOTE_BY_COMMIT.source.replace('%REF%', 'other')));
+  assert.doesNotMatch(ghLog(res), /api -X DELETE/);
+  assert.match(originBranches(res), /feat\/x/);
+});
+
+// The remote step needs an explicit branch-lookup pass. A line the awk match
+// accepts but the exact match rejects (trailing space) is no such pass, even
+// with no commit-lookup evidence to name a ref.
+test('cleanup-worktree.sh: a branch-lookup line that only loosely matches HEAD does not delete the remote branch', () => {
+  const res = runCleanupWithFakeGh({ pr: 'spaced', pushBranch: true, ghDeletes: true });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+  assert.doesNotMatch(ghLog(res), /api -X DELETE/);
+  assert.match(originBranches(res), /feat\/x/);
+});
+
+// A SHA-256 repo has 64-hex shas; the commit lookup must accept them.
+const sha256Supported = (() => {
+  try {
+    execFileSync('git', ['init', '-q', '--object-format=sha256', mktemp('house-sha256-')]);
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+test('cleanup-worktree.sh: a 64-hex sha from the commit lookup is accepted in a SHA-256 repo', { skip: sha256Supported ? false : 'git cannot make a SHA-256 repo here' }, () => {
+  const res = runCleanupWithFakeGh({ sha256: true, pr: 'none', commitPr: 'other', pushRef: 'readable/name', ghDeletes: true });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+  assert.match(res.stdout, new RegExp(NOTE_BY_COMMIT.source.replace('%REF%', 'readable\\/name')));
+  assert.doesNotMatch(ghLog(res), /api -X DELETE/);
 });
 
 test('cleanup-worktree.sh: a commit-lookup PR merged at a different head than the worktree HEAD is refused', () => {

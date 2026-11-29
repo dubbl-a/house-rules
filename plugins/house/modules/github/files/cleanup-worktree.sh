@@ -10,7 +10,10 @@
 #      name (`git push origin HEAD:<name>`), also from the PRs GitHub lists
 #      for the HEAD commit (`gh api repos/{owner}/{repo}/commits/<sha>/pulls`).
 #      That second lookup only adds evidence of a merge: if it fails it adds
-#      nothing and refuses nothing. When it alone passes the check, the
+#      nothing and refuses nothing. Only an exact match from the branch lookup
+#      (MERGED at HEAD) or --allow-unmerged sets head_pass, the one thing
+#      that lets step 4 delete a remote branch. When the commit lookup alone
+#      passes the check, or the branch lookup does not match exactly, the
 #      worktree and local branch are removed but no remote branch is
 #      deleted (a note names the PR's head ref), since a worktree can sit at
 #      the tip of a ref (`develop`) that is not its own, and a remote branch
@@ -41,8 +44,9 @@
 #   3. `git branch -D` the branch the worktree had checked out, which is
 #      now unpinned;
 #   4. delete the remote branch of that same name via `gh api`, never a
-#      differently named ref, and not at all when check a passed only through
-#      the commit lookup (a direct-push-block hook can
+#      differently named ref, and only when head_pass is set (an exact
+#      branch-lookup match or --allow-unmerged); a check a that passed only
+#      through the commit lookup skips this step (a direct-push-block hook can
 #      intercept `git push origin --delete` when it runs from the default
 #      branch, so this uses the GitHub API instead, which such a hook
 #      does not intercept; the harness's auto-mode classifier can still
@@ -224,20 +228,25 @@ refusals=()
 # HEAD_SHA HEAD_REF" and can only add evidence of a merge, so a failure of it
 # (a commit that was never pushed answers 422) adds nothing and refuses
 # nothing; only lines of exactly that shape are kept, so an error body never
-# reaches a message. A pass that only it provides (commit_ref is set) proves
-# nothing about any remote branch: a worktree created at `develop`'s tip
-# matches a PR from `develop`, and a remote branch named $BRANCH may hold
-# other commits behind an open PR. So the worktree and local branch are
-# removed and the remote step is skipped whole, with a note.
+# reaches a message. A pass that only it provides proves nothing about any
+# remote branch: a worktree created at `develop`'s tip matches a PR from
+# `develop`, and a remote branch named $BRANCH may hold other commits behind
+# an open PR. So the remote step runs only when head_pass=1, set on the exact
+# branch-lookup match (MERGED at HEAD) or by --allow-unmerged; any other pass
+# removes the worktree and local branch and skips the remote step whole, with
+# a note.
+head_pass=0
 commit_ref=""
-if [[ $ALLOW_UNMERGED -eq 0 ]]; then
+if [[ $ALLOW_UNMERGED -eq 1 ]]; then
+  head_pass=1
+else
   if ! command -v gh >/dev/null 2>&1; then
     refusals+=("gh is not installed, so the PR state of $BRANCH cannot be verified (--allow-unmerged skips this check)")
   elif ! pr_lines="$(gh pr list --head "$BRANCH" --state all --limit 200 --json number,state,headRefOid --jq '.[] | "\(.state) \(.headRefOid)"' 2>/dev/null)"; then
     refusals+=("gh pr list failed for $BRANCH, so its PR state cannot be verified (--allow-unmerged skips this check)")
   else
     local_head="$(git -C "$ABS_WT" rev-parse HEAD)"
-    commit_lines="$(gh api "repos/{owner}/{repo}/commits/$local_head/pulls" --jq '.[] | "\(if .merged_at != null then "MERGED" else (.state | ascii_upcase) end) \(.head.sha) \(.head.ref)"' 2>/dev/null | grep -E '^[A-Z]+ [0-9a-f]{40} [^ ]+$' || true)"
+    commit_lines="$(gh api "repos/{owner}/{repo}/commits/$local_head/pulls" --jq '.[] | "\(if .merged_at != null then "MERGED" else (.state | ascii_upcase) end) \(.head.sha) \(.head.ref)"' 2>/dev/null | grep -E '^[A-Z]+ [0-9a-f]{40}([0-9a-f]{24})? [^ ]+$' || true)"
     all_lines="$(printf '%s\n%s\n' "$pr_lines" "$commit_lines")"
     merged_heads="$(printf '%s\n' "$all_lines" | awk '$1=="MERGED" {print $2}')"
     if [[ -z "$merged_heads" ]]; then
@@ -245,7 +254,9 @@ if [[ $ALLOW_UNMERGED -eq 0 ]]; then
       refusals+=("no merged PR for $BRANCH or for commit $local_head (PR states found: ${found_states:-none})")
     elif ! printf '%s\n' "$merged_heads" | grep -qFx "$local_head"; then
       refusals+=("local HEAD $local_head differs from the merged PR head $(printf '%s\n' "$merged_heads" | head -n 1): commits were made after the merge")
-    elif ! printf '%s\n' "$pr_lines" | grep -qFx "MERGED $local_head"; then
+    elif printf '%s\n' "$pr_lines" | grep -qFx "MERGED $local_head"; then
+      head_pass=1
+    else
       commit_ref="$(printf '%s\n' "$commit_lines" | awk -v h="$local_head" '$1=="MERGED" && $2==h {print $3; exit}')"
     fi
   fi
@@ -302,8 +313,12 @@ if [[ ${#refusals[@]} -gt 0 ]]; then
   exit 3
 fi
 
-if [[ -n "$commit_ref" ]]; then
-  echo "→ note: the merged PR was found by commit, not by branch name (head ref $commit_ref); no remote branch is deleted"
+if [[ $head_pass -eq 0 ]]; then
+  if [[ -n "$commit_ref" ]]; then
+    echo "→ note: the merged PR was found by commit, not by branch name (head ref $commit_ref); no remote branch is deleted"
+  else
+    echo "→ note: no exact branch-name match for a PR merged at HEAD; no remote branch is deleted"
+  fi
 fi
 
 # Ignored files other than node_modules/ go with the worktree; list them so
@@ -352,9 +367,10 @@ git worktree remove --force "$ABS_WT"
 echo "→ git branch -D $BRANCH"
 git branch -D "$BRANCH"
 
-# A pass found only by commit (see check a) deletes no remote branch: skip the
-# remote step whole, ls-remote and the head-branch report included.
-if [[ -n "$commit_ref" ]]; then
+# Only an explicit branch-lookup pass (head_pass=1, see check a) deletes a
+# remote branch: otherwise skip the remote step whole, ls-remote and the
+# head-branch report included.
+if [[ $head_pass -eq 0 ]]; then
   echo "✓ cleaned up worktree and branch ($BRANCH); remote branches untouched"
   exit 0
 fi
