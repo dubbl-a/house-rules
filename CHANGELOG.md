@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **The `PreCompact` hook's A/B is recorded; nothing in the hook changed (#608).** Five runs per arm, steered against plugin-disabled, all recalled 8 of 8 planted items: a ceiling, so the test shows no recall gain and cannot rule one out on longer sessions. Every steered summary carried the hook's check-before-trusting line and no unsteered one did. The hook is kept: a tie at the ceiling is not evidence of no effect. The result is in the "Steering the summary" paragraph of `docs/handbook/claude-code.md`.
+
 ## [0.25.1] - 2026-11-29
 
 A patch release under ADR 0012: it changes rule prose with no heading renamed, adds a `PreCompact` hook that never blocks, and changes nothing the branch guard denies, so nothing here is the breaking class (ADR 0011). Upgrading from 0.25.0: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`. The `PreCompact` hook ships unmeasured; the steered against unsteered A/B is #608.
