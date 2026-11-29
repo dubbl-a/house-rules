@@ -6,7 +6,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
-## [0.25.1] - 2026-11-28
+## [0.25.1] - 2026-11-29
 
 A patch release under ADR 0012: it changes rule prose with no heading renamed, adds a `PreCompact` hook that never blocks, and changes nothing the branch guard denies, so nothing here is the breaking class (ADR 0011). Upgrading from 0.25.0: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`. The `PreCompact` hook ships unmeasured; the steered against unsteered A/B is #608.
 
