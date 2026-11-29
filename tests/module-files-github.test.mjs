@@ -754,7 +754,7 @@ test('cleanup-worktree.sh: reports head-branch deletion off and hands a refused 
 // #602: `pr` also takes 'stale' (merged, but at another head) and 'spaced'
 // (merged at HEAD with a trailing space, a line the script's awk match takes
 // but its exact match rejects); `sha256` makes the repos SHA-256 ones.
-function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false } = {}) {
+function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0 } = {}) {
   const priorHash = process.env.GIT_DEFAULT_HASH;
   if (sha256) process.env.GIT_DEFAULT_HASH = 'sha256';
   let made;
@@ -812,12 +812,12 @@ function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, oth
       `  "pr list"*) ${pr === 'fail' ? 'echo "gh: boom" >&2; exit 1' : `echo "${prLines}"`} ;;`,
       '  "repo view --json nameWithOwner"*) echo o/r ;;',
       '  "repo view --json deleteBranchOnMerge"*) echo true ;;',
-      `  "api repos/"*"/commits/"*"/pulls"*) ${commitFails ? `${commitLines ? `echo '${commitLines}'; ` : ''}echo "gh: No commit found (HTTP 422)" >&2; exit 1` : `echo "${commitLines}"`} ;;`,
+      `  "api repos/"*"/commits/"*"/pulls"*) ${commitEmptyFirst ? `n=$(cat "${base}/commit-calls" 2>/dev/null || echo 0); echo $((n + 1)) > "${base}/commit-calls"; [ "$n" -lt ${commitEmptyFirst} ] && exit 0; ` : ''}${commitFails ? `${commitLines ? `echo '${commitLines}'; ` : ''}echo "gh: No commit found (HTTP 422)" >&2; exit 1` : `echo "${commitLines}"`} ;;`,
       '  "api -X DELETE"*) ' + (ghDeletes ? `git -C "${origin}" branch -D "\${4#*/git/refs/heads/}" >/dev/null` : 'echo "gh: Forbidden (HTTP 403)" >&2; exit 1') + ' ;;',
       'esac',
       '',
     ].join('\n'), { mode: 0o755 });
-    env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+    env = { ...process.env, HOUSE_CLEANUP_LOOKUP_DELAY: '0', PATH: `${bin}:${process.env.PATH}` };
   }
   const res = spawnSync('/bin/bash', [CLEANUP_SH, ...args, targetMain ? work : wt], { encoding: 'utf8', cwd: work, env });
   const branchPresent = spawnSync('git', ['-C', work, 'rev-parse', '--verify', '-q', 'refs/heads/feat/x']).status === 0;
@@ -964,6 +964,23 @@ test('cleanup-worktree.sh: a commit-lookup PR merged at a different head than th
 
 test('cleanup-worktree.sh: a failing commit lookup adds no evidence, so a branch with no PR is still refused', () => {
   assertKept(runCleanupWithFakeGh({ pr: 'none', commitPr: 'fail' }), /no merged PR/);
+});
+
+// #605: GitHub's commit-to-PR association lags a few seconds behind a merge,
+// so an empty commit lookup is asked again before the script refuses.
+const commitLookups = (res) => ghLog(res).split('\n').filter((l) => /commits\/.*\/pulls/.test(l)).length;
+
+test('cleanup-worktree.sh: a commit lookup that is empty at first and finds the merged PR on a later attempt passes', () => {
+  const res = runCleanupWithFakeGh({ pr: 'none', commitPr: 'other', commitEmptyFirst: 2, pushRef: 'readable/name' });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+  assert.equal(commitLookups(res), 3);
+});
+
+test('cleanup-worktree.sh: a commit lookup that stays empty is retried a bounded number of times, then refused', () => {
+  const res = runCleanupWithFakeGh({ pr: 'none', commitPr: 'none' });
+  assertKept(res, /PR states found: none/);
+  assert.equal(commitLookups(res), 3);
 });
 
 test('cleanup-worktree.sh: an error body from the commit lookup never reaches the refusal message', () => {
