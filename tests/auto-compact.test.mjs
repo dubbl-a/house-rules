@@ -157,6 +157,9 @@ test('autoCompactStatus: a modelSettings window is recorded as per-model and not
   assert.equal(autoCompactStatus({ env: {}, repoRoot: root, configDir: configWith(null) }).perModel, 'local settings');
   assert.equal(autoCompactStatus({ env: {}, configDir: configWith({ modelSettings: { m: { effortLevel: 'high' } } }) }).perModel, null, 'a model entry without a window is no window (negative control)');
   assert.equal(autoCompactStatus({ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '300k' }, configDir: configWith(perModelSettings()) }).window, '300k', 'the env var still wins');
+  for (const v of ['auto', 50000, '400000']) {
+    assert.equal(autoCompactStatus({ env: {}, configDir: configWith(perModelSettings(v)) }).perModel, null, `per-model ${JSON.stringify(v)} is the default window or not a window (negative control)`);
+  }
 });
 
 test('autoCompactStatus: the env block of a settings file stands in for a missing process variable', () => {
@@ -183,10 +186,10 @@ test('autoCompactStatus: a bare env size below 100000 is tokens and is ignored, 
   assert.equal(autoCompactStatus({ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200' }, configDir: configWith({ autoCompactWindow: 300000 }) }).window, 300000, 'an ignored env size falls through to the setting');
 });
 
-test('autoCompactStatus: CLAUDE_AUTOCOMPACT_PCT_OVERRIDE counts from 1 to 100, from the environment or a settings env block', () => {
+test('autoCompactStatus: CLAUDE_AUTOCOMPACT_PCT_OVERRIDE counts from 1 to 99 (100 lowers nothing), from the environment or a settings env block', () => {
   assert.deepEqual(autoCompactStatus({ env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '60' }, configDir: configWith(null) }).pctOverride, { value: '60', source: 'in the environment' });
   assert.deepEqual(autoCompactStatus({ env: {}, configDir: configWith({ env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: 40 } }) }).pctOverride, { value: '40', source: 'from env in user settings' });
-  for (const bad of ['0', '101', 'half', '5.5']) assert.equal(autoCompactStatus({ env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: bad }, configDir: configWith(null) }).pctOverride, null, bad);
+  for (const bad of ['0', '100', '101', 'half', '5.5']) assert.equal(autoCompactStatus({ env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: bad }, configDir: configWith(null) }).pctOverride, null, bad);
 });
 
 test('doctor: a per-model window is reported as set per model, never as no window', () => {
