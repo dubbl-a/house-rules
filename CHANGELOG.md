@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-11-28
+
+A patch release under ADR 0012: it changes rule prose with no heading renamed, adds a `PreCompact` hook that never blocks, and changes nothing the branch guard denies, so nothing here is the breaking class (ADR 0011). Upgrading from 0.25.0: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`. The `PreCompact` hook ships unmeasured; the steered against unsteered A/B is #608.
+
 ### Changed
 
 - **The rewind line stops or waits for the failed attempt's background review before the git check (#612).** A review still running after the rewind could apply fixes after the `git status` check and leave the re-prompted conversation building on changes it does not know about. Run `house render --apply` to take the rule.
