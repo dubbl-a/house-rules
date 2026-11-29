@@ -1,14 +1,33 @@
 #!/usr/bin/env bash
 # Tear down a sibling worktree after its PR has merged.
 #
-# Runs the canonical cleanup tail in order:
+# Refuses first, removes second. Before anything is killed or removed it
+# checks, and prints every failing reason to stderr, one per line:
+#   a. the branch's PR is MERGED and its head commit equals the worktree's
+#      HEAD, read from `gh pr list --head <branch> --state all` (merge
+#      detection in git lies under squash merging, so the platform is the
+#      source of truth). No PR, only OPEN or CLOSED PRs, local commits made
+#      after the merge, or a missing or failing `gh` all refuse, since the
+#      state cannot be verified. --allow-unmerged skips this check only, for
+#      work a person has decided is abandoned;
+#   b. nothing local would be lost: `git status --porcelain` shows no
+#      tracked modification and no untracked file, other than under
+#      `node_modules/`. Ignored files other than `node_modules/` are listed
+#      as a warning on stdout and do not refuse. --allow-unmerged does not
+#      skip this check.
+# Exit 0: removed (with --dry-run, would remove; nothing changed). Exit 3:
+# refused, worktree kept, nothing killed. Exit 1 or 2: a pre-flight or
+# usage error.
+#
+# After the checks pass, runs the canonical cleanup tail in order:
 #   1. kill any process from the configured kill list (house.json's
 #      github.worktreeKillProcesses slot, default node/npm) whose cwd is
 #      inside the worktree (typically a forgotten dev server);
 #   2. `git worktree remove --force` the worktree path; --force is
 #      required because every worktree carries an untracked
 #      `node_modules/` (each worktree gets its own install), and the
-#      post-merge contract treats those as disposable;
+#      post-merge contract treats those as disposable. It is reached only
+#      after checks a and b pass;
 #   3. `git branch -D` the branch the worktree had checked out, which is
 #      now unpinned;
 #   4. delete the remote branch via `gh api` (a direct-push-block hook can
@@ -26,7 +45,7 @@
 # that isn't a registered worktree of this repo.
 #
 # Usage (from the default-branch checkout):
-#   scripts/house/cleanup-worktree.sh ../<repo>-feat-foo
+#   scripts/house/cleanup-worktree.sh [--dry-run] [--allow-unmerged] ../<repo>-feat-foo
 #   npm run cleanup-worktree -- ../<repo>-feat-foo
 
 set -euo pipefail
@@ -125,12 +144,30 @@ if [[ "${DEPLOY_FROM:-}" != "any" ]]; then
   fi
 fi
 
-if [[ $# -ne 1 ]]; then
-  echo "usage: $0 <worktree-path>" >&2
+DRY_RUN=0
+ALLOW_UNMERGED=0
+WT_PATH=""
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=1 ;;
+    --allow-unmerged) ALLOW_UNMERGED=1 ;;
+    -*)
+      echo "usage: $0 [--dry-run] [--allow-unmerged] <worktree-path>" >&2
+      exit 2
+      ;;
+    *)
+      if [[ -n "$WT_PATH" ]]; then
+        echo "usage: $0 [--dry-run] [--allow-unmerged] <worktree-path>" >&2
+        exit 2
+      fi
+      WT_PATH="$arg"
+      ;;
+  esac
+done
+if [[ -z "$WT_PATH" ]]; then
+  echo "usage: $0 [--dry-run] [--allow-unmerged] <worktree-path>" >&2
   exit 2
 fi
-
-WT_PATH="$1"
 
 if [[ ! -d "$WT_PATH" ]]; then
   echo "not a directory: $WT_PATH" >&2
@@ -161,6 +198,58 @@ BRANCH="$(git -C "$ABS_WT" branch --show-current)"
 if [[ -z "$BRANCH" ]]; then
   echo "$ABS_WT has no branch checked out (detached HEAD); aborting" >&2
   exit 1
+fi
+
+# Refuse before touching anything. Every failing check adds a reason; all of
+# them print together, one per line, so the caller sees the whole picture.
+refusals=()
+
+# a. The branch's PR must be merged, and the merge must be what the worktree
+# holds. `--jq` has gh print "STATE HEAD_SHA" per PR, so no jq is needed here.
+if [[ $ALLOW_UNMERGED -eq 0 ]]; then
+  if ! command -v gh >/dev/null 2>&1; then
+    refusals+=("gh is not installed, so the PR state of $BRANCH cannot be verified (--allow-unmerged skips this check)")
+  elif ! pr_lines="$(gh pr list --head "$BRANCH" --state all --json number,state,headRefOid --jq '.[] | "\(.state) \(.headRefOid)"' 2>/dev/null)"; then
+    refusals+=("gh pr list failed for $BRANCH, so its PR state cannot be verified (--allow-unmerged skips this check)")
+  else
+    local_head="$(git -C "$ABS_WT" rev-parse HEAD)"
+    merged_heads="$(printf '%s\n' "$pr_lines" | awk '$1=="MERGED" {print $2}')"
+    if [[ -z "$merged_heads" ]]; then
+      found_states="$(printf '%s\n' "$pr_lines" | awk 'NF {print $1}' | sort -u | tr '\n' ' ')"
+      refusals+=("no merged PR for $BRANCH (PR states found: ${found_states:-none})")
+    elif ! printf '%s\n' "$merged_heads" | grep -qFx "$local_head"; then
+      refusals+=("local HEAD $local_head differs from the merged PR head $(printf '%s\n' "$merged_heads" | head -n 1): commits were made after the merge")
+    fi
+  fi
+fi
+
+# b. Nothing local may be lost. node_modules/ is disposable; anything else
+# untracked or modified is not.
+lost="$(git -C "$ABS_WT" status --porcelain | grep -v -E '^.. node_modules/' || true)"
+if [[ -n "$lost" ]]; then
+  refusals+=("uncommitted changes would be lost:")
+  while IFS= read -r line; do
+    refusals+=("  $line")
+  done <<< "$lost"
+fi
+
+if [[ ${#refusals[@]} -gt 0 ]]; then
+  echo "refusing to remove $ABS_WT ($BRANCH):" >&2
+  printf '%s\n' "${refusals[@]}" >&2
+  exit 3
+fi
+
+# Ignored files other than node_modules/ go with the worktree; list them so
+# the caller sees what is about to be deleted.
+ignored="$(git -C "$ABS_WT" status --porcelain --ignored | grep -E '^!! ' | grep -v -E '^!! node_modules/' || true)"
+if [[ -n "$ignored" ]]; then
+  echo "→ warning: these ignored files will be deleted with the worktree:"
+  printf '%s\n' "${ignored//\!\! /    }"
+fi
+
+if [[ $DRY_RUN -eq 1 ]]; then
+  echo "→ dry run: would remove $ABS_WT and delete branch $BRANCH; nothing changed"
+  exit 0
 fi
 
 # Stop dev/build processes still living inside the worktree. We look up
