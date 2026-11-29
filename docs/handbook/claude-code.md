@@ -1085,8 +1085,9 @@ plugin hook, which reaches every adopter without a per-repo edit. `plugins/house
 registers with no matcher and prints one fixed text, matching the fields of the wrap-up handoff
 (step 9 of the skill): exact paths, IDs, SHAs, numbers, commands and error text kept verbatim, the
 goal and state, findings a re-run would not cheaply reproduce, approaches rejected, decisions, the
-one next step, and a line saying a compaction happened so a later wrap-up rebuilds state from the
-repo. It never blocks: it prints no decision field, exits 0 on every path including bad stdin, and
+one next step, a line saying a compaction happened so a later wrap-up checks state against the
+repo and carries the findings and rejected approaches forward, a rule that secrets are never kept
+verbatim, and a line that the user's own `/compact` instructions take precedence. It never blocks: it prints no decision field, exits 0 on every path including bad stdin, and
 reads no transcript, writes no file and keeps no state. Nothing measures steered against
 unsteered compaction on Claude: the A/B in #596 is open, so the text is a documented mechanism
 and not a measured improvement.

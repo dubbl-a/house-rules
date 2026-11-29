@@ -15,13 +15,14 @@
 import { readFileSync } from 'node:fs';
 
 const INSTRUCTIONS = [
-  'When you write the compaction summary, keep these verbatim and do not paraphrase them: exact file paths, IDs, SHAs, pull request and issue numbers, commands, and error text.',
+  'When you write the compaction summary, keep these verbatim and do not paraphrase them: exact file paths, IDs, SHAs, pull request and issue numbers, commands, and error text. Never keep a secret, token, or password verbatim; write [redacted] in its place.',
   'State the goal and the current state: what works, what is broken, and the exact error text of anything failing.',
   'Keep every finding the work established that a re-run would not cheaply reproduce, each with its source.',
   'Keep the approaches tried and rejected, and why each was rejected, so they are not repeated.',
   'Keep the decisions made, and where each is recorded.',
   'End with the one next step.',
-  'Say in the summary that a compaction happened, so a later wrap-up knows to rebuild state from the repo, the pull request and the tracker and not from this summary.',
+  'Say in the summary that a compaction happened, so a later wrap-up checks the current state against the repo, the pull request and the tracker before trusting this summary, and carries the findings and rejected approaches forward from it.',
+  'Where the user gave their own /compact instructions, those take precedence over these.',
 ].join('\n');
 
 let trigger = '';

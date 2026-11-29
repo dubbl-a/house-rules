@@ -34,6 +34,9 @@ const FIELD_PHRASES = [
   /decisions/i,
   /one next step/i,
   /compaction happened/i,
+  /carries the findings and rejected approaches forward/i,
+  /Never keep a secret/i,
+  /own \/compact instructions, those take precedence/i,
 ];
 
 function assertSteers(r) {
