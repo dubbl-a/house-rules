@@ -1,5 +1,7 @@
 # house-rules versus Claude Code harness: disposition report
 
+> **Superseded in part.** The items describing the branch guard's deference to a repo-local guard are superseded by [ADR 0020](../../docs/decisions/0020-the-guard-no-longer-defers-to-a-repo-local-hook.md) (#580): the guard no longer defers. The text below is the 2026-09-02 record and is unchanged.
+
 **Date:** 2026-09-02
 **Scope:** 9 module rule files plus the package's own mechanisms (branch guard, five skills, ten checker families, render and vendor, lock file, deviations and ratchets, upstream-first sync, carryover handoff, eval suite)
 **Items classified:** 133

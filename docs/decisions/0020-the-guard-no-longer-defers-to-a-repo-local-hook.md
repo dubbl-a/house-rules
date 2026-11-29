@@ -59,3 +59,41 @@ paying (the strictest decision wins) while a wrongly judged deference costs the 
 `tests/hooks/run.sh` asserts a deny for the protected-branch action with a substantive vendored
 script, a valid `PreToolUse` entry, and a valid `PreSkillShellCommand` entry present, for a Bash
 call, a Monitor call and a skill's inline command.
+
+## Pros and cons of the options
+
+### Keep deferring and keep tightening the test
+
+* Good, because a repo migrating onto house never runs two disagreeing guards, which is what ADR 0002
+  protected.
+* Bad, because the accepted shape moves with the CLI, and a miss is a repo with no guard and no sign
+  of it.
+* Bad, because each fix to the test (#27, the 2026-09-20 audit, #577) added code to a path that can
+  only fail open.
+
+### Defer only when the repo records a guard in `house.json`
+
+* Good, because the repo states its own guard instead of the hook inferring it from file shape.
+* Bad, because it adds a second source of truth to a path ADR 0009 keeps checker-only.
+* Bad, because a recorded guard still does not prove it runs: a dropped `settings.json` runs nothing.
+
+### Never defer
+
+* Good, because the guard's decision no longer depends on a repo file's shape or a CLI version.
+* Good, because two guards are safe: Claude Code runs every matching PreToolUse hook and the
+  strictest decision wins.
+* Good, because `branchPolicy: "direct"` stays the opt-out for a repo that wants no plugin refusals.
+* Bad, because a repo that runs its own guard in place of the plugin's now sees both, and a looser
+  repo guard no longer relaxes anything.
+
+## More information
+
+The evidence is a probe on Claude Code 2.1.332 (#580): 13 headless sessions
+(`claude -p --model haiku --allowedTools Bash`) in a scratch repo, each `.claude/settings.json`
+holding one bad item beside a valid PreToolUse hook that touched a marker file, with a control that
+had no bad item. Any schema error anywhere in the file, not only a bad hook field, dropped the whole
+file and the valid guard did not run; a bad PostToolUse hook skipped that entry alone. The probe is
+recorded in [the comment on #580](https://github.com/dubbl-a/house-rules/issues/580#issuecomment-7247312134),
+and the issue is [#580](https://github.com/dubbl-a/house-rules/issues/580). The supersession of
+ADR 0002's migration clause is stated at the top of this record and in
+[0002](0002-hook-fails-open-without-a-manifest.md).

@@ -87,6 +87,8 @@ const CATALOGUE = [
   { re: /^effective branch guard: remote \(recorded \d{4}-\d\d-\d\d; /, under: 'effective branch guard', doc: 'remote (...)' },
   { re: /^effective branch guard: NONE \((branchPolicy direct|fail-open: no house\.json)\)$/, under: 'effective branch guard', doc: GUARD },
   { re: /^ {2}caveat: assumes the house plugin is installed and enabled in this session /, under: 'effective branch guard', doc: 'caveat: assumes the house plugin is installed and enabled ...' },
+  { re: /^ {2}caveat: the plugin hook also enforces under branchPolicy "pr" when it is installed and enabled; /, under: 'effective branch guard', doc: 'caveat: the plugin hook also enforces under branchPolicy "pr" ...' },
+  { re: /^ {2}caveat: \.claude\/hooks\/no-direct-master\.sh has no substantive line /, under: 'effective branch guard', doc: 'caveat: .claude/hooks/no-direct-master.sh has no substantive line ...' },
 
   { re: /^git-hook floor: armed \(core\.hooksPath=/, under: FLOOR, doc: 'armed (...)' },
   { re: /^git-hook floor: NOT armed -- core\.hooksPath is unset in this clone; /, under: FLOOR, doc: 'NOT armed -- core.hooksPath is unset in this clone' },
@@ -258,12 +260,17 @@ function driveDoctor() {
   doctor('direct policy', direct);
 
   // The repo's own guard, wiring facts, and the rule-load line that reads the repo.
-  const own = repo({ 'README.md': '# hi\n', '.claude/hooks/no-direct-master.sh': '#!/bin/sh\n', 'package.json': JSON.stringify({ scripts: { 'check:house': 'node .house/check.mjs' } }) });
+  const own = repo({ 'README.md': '# hi\n', '.claude/hooks/no-direct-master.sh': '#!/bin/sh\necho blocked >&2\nexit 2\n', 'package.json': JSON.stringify({ scripts: { 'check:house': 'node .house/check.mjs' } }) });
   writeHouse(own, houseJson());
   mkdirSync(join(own, '.claude'), { recursive: true });
   writeFileSync(join(own, '.claude/settings.local.json'), '{}\n');
   writeFileSync(join(own, '.claude/settings.json'), JSON.stringify({ hooks: { InstructionsLoaded: [{ hooks: [{ type: 'command', command: 'node y' }] }] } }));
   doctor('repo guard, repo rule-load', own);
+
+  // A stub guard script is not a repo guard; doctor names it (#583).
+  const stub = repo({ '.claude/hooks/no-direct-master.sh': '#!/bin/sh\nexit 0\n' });
+  writeHouse(stub, houseJson());
+  doctor('stub guard script', stub);
 
   // The guard decision records, and the caveat that goes with the plugin one.
   const decided = repo();

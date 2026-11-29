@@ -470,6 +470,21 @@ function repoSettingsHasHooksBlock(repoRoot) {
   } catch { return false; }
 }
 
+// #583: a vendored no-direct-master.sh counts as a repo guard only when it has
+// a line that is not blank, a comment or shebang, or a bare `exit`/`exit 0`.
+// Mirrors localGuardHookIsSubstantive in plugins/house/payload/check.mjs, so
+// doctor and the checker agree; unreadable counts as NOT substantive.
+function repoGuardScriptIsSubstantive(repoRoot) {
+  const p = path.join(repoRoot, '.claude', 'hooks', 'no-direct-master.sh');
+  let body;
+  try { body = readFileSync(p, 'utf8'); } catch { return false; }
+  return body.split('\n').some((raw) => {
+    const line = raw.trim();
+    if (!line || line.startsWith('#') || line === 'exit') return false;
+    return !/^exit\s+0$/.test(line);
+  });
+}
+
 function probeRepo(repoRoot, fileDests = []) {
   const tracked = gitLsFiles(repoRoot);
   const topDirs = [...new Set(tracked.filter((f) => f.includes('/')).map((f) => f.slice(0, f.indexOf('/'))))].sort();
@@ -4051,6 +4066,7 @@ function guardRecordIsWellFormed(houseData) {
 // and the rule-load probe's "plugin" source): neither is verifiable from the
 // repo alone, so one caveat covers both. The text output prints it once, under
 // the first of the two lines that prints.
+const REPO_GUARD_CAVEAT = 'the plugin hook also enforces under branchPolicy "pr" when it is installed and enabled; the strictest decision wins. Claude Code drops the whole .claude/settings.json on any schema error, so a settings entry runs only when the file loads.';
 const PLUGIN_ENABLEMENT_CAVEAT = 'assumes the house plugin is installed and enabled in this session (user-scope install) -- doctor cannot verify plugin enablement from the repo alone.';
 
 // #58: the floor's state as prose, from the probe the arming script prints.
@@ -4593,13 +4609,16 @@ async function cmdDoctor(args) {
 
   const repoHookExists = existsSync(path.join(repoRoot, '.claude', 'hooks', 'no-direct-master.sh'));
   const settingsHooksBlock = repoSettingsHasHooksBlock(repoRoot);
+  const repoHookSubstantive = repoHookExists && repoGuardScriptIsSubstantive(repoRoot);
+  const stubGuardScript = repoHookExists && !repoHookSubstantive;
 
   let guard;
   let caveat = null;
   let guardRecorded = false;
   const gitHookFloor = gitHookFloorProbe(repoRoot);
-  if (repoHookExists || settingsHooksBlock) {
+  if (repoHookSubstantive || settingsHooksBlock) {
     guard = 'repo';
+    caveat = REPO_GUARD_CAVEAT;
   } else if (houseData && houseData.branchPolicy === 'pr') {
     guardRecorded = guardRecordIsWellFormed(houseData);
     const by = guardRecorded ? houseData.guard.by : 'plugin';
@@ -4618,6 +4637,11 @@ async function cmdDoctor(args) {
     guard = 'NONE (branchPolicy direct)';
   } else {
     guard = 'NONE (fail-open: no house.json)';
+  }
+
+  if (stubGuardScript) {
+    const stubNote = '.claude/hooks/no-direct-master.sh has no substantive line (blank, comments, or exit 0 only), so it does nothing and is not counted as a repo guard.';
+    caveat = caveat ? `${stubNote} ${caveat}` : stubNote;
   }
 
   const jqOnPath = probeJqOnPath();
@@ -4662,7 +4686,7 @@ async function cmdDoctor(args) {
   const deepResearchFork = houseTargets(houseData).includes('claude-code') ? await deepResearchForkStatus() : null;
 
   const result = {
-    effectiveBranchGuard: guard, guardRecorded, caveat, jqOnPath, pluginVersion,
+    effectiveBranchGuard: guard, guardRecorded, caveat, stubGuardScript, jqOnPath, pluginVersion,
     housePin: houseData && houseData.version ? houseData.version : null,
     pinStatus, latestRelease, deepResearchFork, npmWiring, settingsLocalExists, ruleLoadProbe, ignoredDests, gitHookFloor, targets,
     atAdoption, houseJsonPresent: houseExists, houseJsonParseError: houseParseError,

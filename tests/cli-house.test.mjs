@@ -489,13 +489,29 @@ test('render --apply is idempotent: a second run changes no file content or mtim
 test('doctor: prints the effective branch guard in each of the three states, and exits 0 always', () => {
   const { cliPath } = buildFixturePlugin();
 
-  // 1) A repo-local hook is reported as the repo guard regardless of house.json.
+  // 1) A substantive repo-local hook is reported as the repo guard, with the
+  // caveat that the plugin hook also enforces (#583).
   const repoA = buildTargetRepo();
   mkdirSync(join(repoA, '.claude', 'hooks'), { recursive: true });
-  writeFileSync(join(repoA, '.claude', 'hooks', 'no-direct-master.sh'), '#!/usr/bin/env bash\nexit 0\n');
+  writeFileSync(join(repoA, '.claude', 'hooks', 'no-direct-master.sh'), '#!/usr/bin/env bash\necho blocked >&2\nexit 2\n');
   const a = runCli(cliPath, ['doctor', '--repo', repoA]);
   assert.equal(a.code, 0);
   assert.match(a.out, /effective branch guard:\s*repo/);
+  assert.match(a.out, /caveat: the plugin hook also enforces under branchPolicy "pr"/);
+  assert.match(a.out, /drops the whole \.claude\/settings\.json/);
+
+  // 1a) An `exit 0` stub does nothing: not `repo`, falls through to the policy,
+  // and doctor names the stub (#583). The same file the checker calls a stub.
+  const repoA0 = buildTargetRepo();
+  writeHouseJson(repoA0, { ...BASE_HOUSE_JSON, modules: {} });
+  mkdirSync(join(repoA0, '.claude', 'hooks'), { recursive: true });
+  writeFileSync(join(repoA0, '.claude', 'hooks', 'no-direct-master.sh'), '#!/usr/bin/env bash\nexit 0\n');
+  const a0 = runCli(cliPath, ['doctor', '--repo', repoA0]);
+  assert.equal(a0.code, 0);
+  assert.doesNotMatch(a0.out, /effective branch guard:\s*repo/);
+  assert.match(a0.out, /effective branch guard:\s*plugin/);
+  assert.match(a0.out, /no-direct-master\.sh has no substantive line/);
+  assert.equal(JSON.parse(runCli(cliPath, ['doctor', '--json', '--repo', repoA0]).out).stubGuardScript, true);
 
   // 1b) A settings.json with a non-empty PreToolUse hook counts as "repo";
   // a bare `hooks` key, or a PostToolUse-only block, does NOT (doctor must
