@@ -52,7 +52,7 @@
       "path": "scripts/house/cleanup-worktree.sh",
       "module": "github",
       "source": "modules/github/files/cleanup-worktree.sh",
-      "bodySha256": "14cbd61e1dd7180fe6f18d1ea15210493f00c15bb83f4327d94f81e3f91feea7"
+      "bodySha256": "74ab42de5d457f2108ed154f2e8dd667f4708c205c9cdf79637d141e599325c0"
     },
     {
       "path": "scripts/house/arm-git-hooks.sh",

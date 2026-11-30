@@ -8,6 +8,8 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Changed
 
+- **Post-merge cleanup is one call, and `house doctor` reports the live head-branch-deletion setting (#617).** `scripts/house/cleanup-worktree.sh <worktree>` now fetches and fast-forwards a clean default-branch checkout first (re-running itself once if that updated the script), then removes the worktree and branches, then prunes the deleted remote ref; `--dry-run` stays read-only. The wrap-up skill's section 8 and the orchestration defaults name that single call. Doctor prints `head-branch deletion: on | OFF | unknown` from `gh repo view` when the github module is on. Run `house render --apply` to take the script.
+
 - **The `PreCompact` hook's A/B is recorded; nothing in the hook changed (#608).** Five runs per arm, steered against plugin-disabled, all recalled 8 of 8 planted items: a ceiling, so the test shows no recall gain and cannot rule one out on longer sessions. Every steered summary carried the hook's check-before-trusting line and no unsteered one did. The hook is kept: a tie at the ceiling is not evidence of no effect. The result is in the "Steering the summary" paragraph of `docs/handbook/claude-code.md`.
 
 ## [0.25.1] - 2026-11-29

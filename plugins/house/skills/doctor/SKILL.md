@@ -58,6 +58,10 @@ On Codex, where `${CLAUDE_PLUGIN_ROOT}` is likewise unconfirmed and the plugin's
   - `on, window <n> (...)`: a window is set, and the parentheses say where. When the line ends `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=<n> ... lowers the trigger further`, that variable also applies. Nothing to do.
   - `not checked (...)`: this plugin copy has no `auto-compact.mjs`. Update the plugin.
 - **`deep-research fork: current | STALE (<why>); rebuild with: <command> | not installed ... | not checked (...)`.** The `/deep-research` fork under `~/.claude/workflows/` (or `CLAUDE_CONFIG_DIR`). `current`: nothing to do. `STALE` or `not installed`: run the `--install` command the line prints. It builds the fork from the loaded plugin's script, so when the plugin is behind, move to the new plugin first and run it after. Advisory only.
+- **`head-branch deletion: on` | `head-branch deletion: OFF for <owner/repo>, ...` | `head-branch deletion: unknown (...)`.** Whether the repository deletes a PR's head branch when it merges (#617), read live from `gh repo view --json deleteBranchOnMerge`; printed only when the `github` module is on. Information only, never a failure, and doctor never changes the setting.
+  - `on`: nothing to do.
+  - `OFF`: every merged PR leaves a remote branch behind. Next: tell the owner the command the line prints, `gh repo edit <owner/repo> --delete-branch-on-merge`; turning it on is the owner's call. `cleanup-worktree.sh` deletes the branch it cleans up either way.
+  - `unknown`: `gh` is missing, not signed in, or could not read this repository. Next: check `gh auth status`, then re-run doctor.
 - **`npm wiring (.house/check.mjs referenced by): <scripts> | none found`.** Expect a `check:docs` script invoking `.house/check.mjs --only=drift,todo` and a `check:house` script invoking the full `.house/check.mjs`. When either is missing, print this snippet for the user instead of editing `package.json`:
   ```
   "check:docs": "node .house/check.mjs --only=drift,todo"

@@ -597,6 +597,45 @@ test('#586 doctor: reports the claude-code floor against the running claude --ve
   assert.match(none.out, /^claude-code floor >=2\.1\.314: not checked \(claude is not on PATH/m);
 });
 
+function fakeGhOnPath(body) {
+  const bin = mkdtempSync(join(tmpdir(), 'house-ghbin-'));
+  CLEANUP_DIRS.push(bin);
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\n[ "$1 $2" = "repo view" ] || exit 1\n${body}\n`, { mode: 0o755 });
+  return `${bin}:${process.env.PATH}`;
+}
+
+test('#617 doctor: reports the live head-branch deletion setting when the github module is on', () => {
+  const { cliPath } = buildFixturePlugin();
+  const repo = buildTargetRepo();
+  writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { github: { enabled: true } } });
+  const on = runCli(cliPath, ['doctor', '--repo', repo], { PATH: fakeGhOnPath(`echo '{"deleteBranchOnMerge":true,"nameWithOwner":"o/r"}'`) });
+  assert.equal(on.code, 0);
+  assert.match(on.out, /^head-branch deletion: on \(o\/r\)$/m);
+  const off = runCli(cliPath, ['doctor', '--repo', repo], { PATH: fakeGhOnPath(`echo '{"deleteBranchOnMerge":false,"nameWithOwner":"o/r"}'`) });
+  assert.match(off.out, /^head-branch deletion: OFF for o\/r, .*gh repo edit o\/r --delete-branch-on-merge$/m);
+  const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json'], { PATH: fakeGhOnPath(`echo '{"deleteBranchOnMerge":false,"nameWithOwner":"o/r"}'`) }).out);
+  assert.equal(j.headBranchDeletion.state, 'off');
+  assert.equal(j.headBranchDeletion.repo, 'o/r');
+  const failed = runCli(cliPath, ['doctor', '--repo', repo], { PATH: fakeGhOnPath('echo boom >&2; exit 1') });
+  assert.equal(failed.code, 0);
+  assert.match(failed.out, /^head-branch deletion: unknown \(/m);
+  const missing = runCli(cliPath, ['doctor', '--repo', repo], { PATH: '/nonexistent' });
+  assert.match(missing.out, /^head-branch deletion: unknown \(/m);
+});
+
+test('#617 doctor: prints no head-branch deletion line when the github module is off or house.json is absent', () => {
+  const { cliPath } = buildFixturePlugin();
+  const gh = fakeGhOnPath(`echo '{"deleteBranchOnMerge":false,"nameWithOwner":"o/r"}'`);
+  const noModule = buildTargetRepo();
+  writeHouseJson(noModule, BASE_HOUSE_JSON);
+  assert.doesNotMatch(runCli(cliPath, ['doctor', '--repo', noModule], { PATH: gh }).out, /head-branch deletion/);
+  const off = buildTargetRepo();
+  writeHouseJson(off, { ...BASE_HOUSE_JSON, modules: { github: { enabled: false } } });
+  const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', off, '--json'], { PATH: gh }).out);
+  assert.equal(j.headBranchDeletion, null);
+  assert.doesNotMatch(runCli(cliPath, ['doctor', '--repo', buildTargetRepo()], { PATH: gh }).out, /head-branch deletion/);
+});
+
 test('#305 doctor: says so when the installed plugin is the latest release', () => {
   const { cliPath } = buildFixturePlugin();
   const repo = buildTargetRepo();

@@ -754,7 +754,10 @@ test('cleanup-worktree.sh: reports head-branch deletion off and hands a refused 
 // #602: `pr` also takes 'stale' (merged, but at another head) and 'spaced'
 // (merged at HEAD with a trailing space, a line the script's awk match takes
 // but its exact match rejects); `sha256` makes the repos SHA-256 ones.
-function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0 } = {}) {
+// #617: `beforeWorktree` runs on the main checkout before the worktree is made,
+// `extraEnv` adds to the script's environment, `script` swaps the script run
+// (a path, or a function of {work}), and `gitShim` logs the script's `git fetch` and `git merge` calls.
+function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false } = {}) {
   const priorHash = process.env.GIT_DEFAULT_HASH;
   if (sha256) process.env.GIT_DEFAULT_HASH = 'sha256';
   let made;
@@ -771,6 +774,7 @@ function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, oth
     renameSync(made.work, work);
   }
   const wt = join(base, 'wt');
+  if (beforeWorktree) beforeWorktree({ work, origin, base });
   execFileSync('git', ['-C', work, 'worktree', 'add', '-q', '-b', 'feat/x', wt]);
   execFileSync('git', ['-C', wt, 'config', 'user.email', 'test@example.com']);
   execFileSync('git', ['-C', wt, 'config', 'user.name', 'House Test']);
@@ -819,7 +823,16 @@ function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, oth
     ].join('\n'), { mode: 0o755 });
     env = { ...process.env, HOUSE_CLEANUP_LOOKUP_DELAY: '0', PATH: `${bin}:${process.env.PATH}` };
   }
-  const res = spawnSync('/bin/bash', [CLEANUP_SH, ...args, targetMain ? work : wt], { encoding: 'utf8', cwd: work, env });
+  if (gitShim) {
+    const realGit = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    writeFileSync(join(bin, 'git'), [
+      '#!/usr/bin/env bash',
+      `case "$1" in fetch|merge) echo "$*" >> "${base}/git-calls.log" ;; esac`,
+      `exec "${realGit}" "$@"`,
+      '',
+    ].join('\n'), { mode: 0o755 });
+  }
+  const res = spawnSync('/bin/bash', [typeof script === 'function' ? script({ work }) : script, ...args, targetMain ? work : wt], { encoding: 'utf8', cwd: work, env: { ...env, ...extraEnv } });
   const branchPresent = spawnSync('git', ['-C', work, 'rev-parse', '--verify', '-q', 'refs/heads/feat/x']).status === 0;
   return { ...res, wt, work, base, branchPresent };
 }
@@ -843,6 +856,107 @@ test('cleanup-worktree.sh: a present remote branch that gh refuses to delete pri
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /not deleted: the call was refused/);
   assert.match(res.stdout, /run this yourself/);
+});
+
+// #617: one call does the whole post-merge cleanup. Run from the default branch,
+// the script first brings that checkout up to origin (so it is the current copy
+// of itself that runs), and at the end prunes the deleted remote branch's ref.
+// `originMovesOn` is a second clone pushing a commit to origin's main, which
+// leaves the main checkout behind; the new tip is read back from origin.
+const originMovesOn = ({ base, origin }) => {
+  const other = join(base, 'other');
+  execFileSync('git', ['clone', '-q', origin, other]);
+  execFileSync('git', ['-C', other, 'config', 'user.email', 'test@example.com']);
+  execFileSync('git', ['-C', other, 'config', 'user.name', 'House Test']);
+  writeFileSync(join(other, 'n'), 'new\n');
+  execFileSync('git', ['-C', other, 'add', 'n']);
+  execFileSync('git', ['-C', other, 'commit', '-q', '-m', 'merged elsewhere']);
+  execFileSync('git', ['-C', other, 'push', '-q', 'origin', 'main']);
+};
+const headOf = (dir) => execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+const originMain = (res) => execFileSync('git', ['-C', join(res.base, 'origin.git'), 'rev-parse', 'main'], { encoding: 'utf8' }).trim();
+const gitCalls = (res) => (existsSync(join(res.base, 'git-calls.log')) ? readFileSync(join(res.base, 'git-calls.log'), 'utf8').trim().split('\n') : []);
+
+test('cleanup-worktree.sh: a default-branch checkout behind origin is fast-forwarded before the worktree is removed', () => {
+  const res = runCleanupWithFakeGh({ beforeWorktree: originMovesOn });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(headOf(res.work), originMain(res));
+  assert.match(res.stdout, /fast-forwarded main/);
+  assert.ok(!existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: a default-branch checkout with uncommitted tracked changes is not fast-forwarded, a note says why, and removal still proceeds', () => {
+  const res = runCleanupWithFakeGh({
+    beforeWorktree: (ctx) => {
+      originMovesOn(ctx);
+      writeFileSync(join(ctx.work, 'f'), 'edited\n');
+    },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.notEqual(headOf(res.work), originMain(res));
+  assert.match(res.stdout, /not fast-forwarded: .*uncommitted/);
+  assert.ok(!existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: a checkout on another branch (DEPLOY_FROM=any) is not fetched or fast-forwarded at the start, a note says so, and removal still proceeds', () => {
+  const res = runCleanupWithFakeGh({
+    gitShim: true,
+    extraEnv: { DEPLOY_FROM: 'any' },
+    beforeWorktree: (ctx) => {
+      originMovesOn(ctx);
+      execFileSync('git', ['-C', ctx.work, 'checkout', '-q', '-b', 'other-work']);
+    },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.notEqual(headOf(res.work), originMain(res));
+  assert.match(res.stdout, /on other-work, not main; not fast-forwarded/);
+  assert.deepEqual(gitCalls(res), ['fetch --prune origin'], 'only the closing prune runs');
+  assert.ok(!existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: --dry-run does no fetch and no merge, and leaves a behind checkout behind', () => {
+  const res = runCleanupWithFakeGh({ gitShim: true, args: ['--dry-run'], beforeWorktree: originMovesOn });
+  assert.equal(res.status, 0, res.stderr);
+  assert.deepEqual(gitCalls(res), []);
+  assert.notEqual(headOf(res.work), originMain(res));
+  assert.ok(existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: the remote branch it deleted leaves no tracking ref behind', () => {
+  const res = runCleanupWithFakeGh({ pushBranch: true, ghDeletes: true });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /remote branch deleted/);
+  const tracking = spawnSync('git', ['-C', res.work, 'rev-parse', '--verify', '-q', 'refs/remotes/origin/feat/x']);
+  assert.notEqual(tracking.status, 0, 'refs/remotes/origin/feat/x must be pruned');
+});
+
+test('cleanup-worktree.sh: the closing prune also runs on the exit that deletes no remote branch', () => {
+  const res = runCleanupWithFakeGh({ gitShim: true, pr: 'none', commitPr: 'other' });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /remote branches untouched/);
+  assert.deepEqual(gitCalls(res), ['fetch --prune origin', 'fetch --prune origin']);
+});
+
+test('cleanup-worktree.sh: a copy changed by the fast-forward is re-run once, and the new copy finishes the job', () => {
+  const real = readFileSync(CLEANUP_SH, 'utf8');
+  const res = runCleanupWithFakeGh({
+    script: ({ work }) => join(work, 'scripts/house/cleanup-worktree.sh'),
+    beforeWorktree: ({ work }) => {
+      mkdirSync(join(work, 'scripts/house'), { recursive: true });
+      const copy = join(work, 'scripts/house/cleanup-worktree.sh');
+      writeFileSync(copy, `${real}\n# stale copy\n`, { mode: 0o755 });
+      execFileSync('git', ['-C', work, 'add', '.']);
+      execFileSync('git', ['-C', work, 'commit', '-q', '-m', 'stale script']);
+      writeFileSync(copy, real, { mode: 0o755 });
+      execFileSync('git', ['-C', work, 'commit', '-q', '-am', 'current script']);
+      execFileSync('git', ['-C', work, 'push', '-q', 'origin', 'main']);
+      execFileSync('git', ['-C', work, 'reset', '-q', '--hard', 'HEAD~1']);
+    },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout.match(/re-running the updated copy/g).length, 1);
+  assert.ok(!existsSync(res.wt));
+  assert.equal(readFileSync(join(res.work, 'scripts/house/cleanup-worktree.sh'), 'utf8'), real);
 });
 
 // #584: nothing is removed unless the branch's work is provably merged and

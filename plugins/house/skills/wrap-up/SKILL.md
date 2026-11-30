@@ -180,21 +180,20 @@ remove):
 - **Its pull request merged.** The session must leave a worktree before it is removed: if it is
   standing in this one, leave it with ExitWorktree, or name its path in the report for the harness
   to remove on exit, because removing the directory under a running shell breaks the session. Then
-  run `scripts/house/cleanup-worktree.sh --dry-run <worktree-path>`. On exit 0, run the same
-  command without `--dry-run`; it removes the worktree, then the local branch, then the remote
-  branch. On exit 3 the script refused and kept the worktree: report its reasons from stderr and
-  leave it. `git worktree remove` checks only for dirtiness, and a squash merge leaves the branch
-  looking unmerged to git, so the script's check against the PR's state is what makes removal safe.
+  run `scripts/house/cleanup-worktree.sh <worktree-path>` once. It first brings the main checkout
+  up to origin (so the current copy of the script runs), then removes the worktree, the local
+  branch, and the remote branch, then prunes the deleted remote ref. Exit 3 means it refused and
+  changed nothing: report its reasons from stderr and leave the worktree. It refuses before it
+  removes, so a dry run adds a step and no safety. `git worktree remove` checks only for
+  dirtiness, and a squash merge leaves the branch looking unmerged to git, so the script's check
+  against the PR's state is what makes removal safe.
 - **Open or draft pull request, or work continuing.** Keep it, and name its path in the handoff.
 - **Pull request closed unmerged.** Ask the user before running the script with `--allow-unmerged`,
   since removal throws away work that never landed.
 - **Where the script is absent** (a repo not on the github module), make the same checks by hand:
   clean tree, nothing ahead of upstream, PR state merged. Never use `--force`; it overrides the
-  one check that protects uncommitted work.
-
-After a removal, run `git fetch --prune` and pull the default branch in the main checkout
-(`git pull --ff-only`), so the next session starts from the merged state and a deleted remote
-branch does not linger as a stale ref.
+  one check that protects uncommitted work. Then run `git fetch --prune` and `git pull --ff-only`
+  in the main checkout, so the next session starts from the merged state.
 
 ## 9. Handoff
 
