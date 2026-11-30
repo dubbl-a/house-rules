@@ -183,10 +183,14 @@ remove):
   run `scripts/house/cleanup-worktree.sh <worktree-path>` once. It first brings the main checkout
   up to origin (so the current copy of the script runs), then removes the worktree, the local
   branch, and the remote branch, then prunes the deleted remote ref. Exit 3 means it refused and
-  left the worktree and branches untouched: report its reasons from stderr and leave the worktree. It refuses before it
-  removes, so a dry run adds a step and no safety. `git worktree remove` checks only for
-  dirtiness, and a squash merge leaves the branch looking unmerged to git, so the script's check
-  against the PR's state is what makes removal safe.
+  left the worktree and branches untouched: report its reasons from stderr and leave the
+  worktree. It refuses before it removes, so a dry run adds a step and no safety.
+  `git worktree remove` checks only for dirtiness, and a squash merge leaves the branch looking
+  unmerged to git, so the script's check against the PR's state is what makes removal safe.
+- **Merged, but the owner keeps it for continued work.** When the owner says to keep it, or the
+  next branch starts there, skip the script: keep the worktree, pull the main checkout
+  (`git pull --ff-only`), and name the path in the handoff. The next branch starts in it from
+  `origin/<default>` per the worktree rule.
 - **Open or draft pull request, or work continuing.** Keep it, and name its path in the handoff.
 - **Pull request closed unmerged.** Ask the user before running the script with `--allow-unmerged`,
   since removal throws away work that never landed.

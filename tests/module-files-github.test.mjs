@@ -865,7 +865,9 @@ test('cleanup-worktree.sh: a present remote branch that gh refuses to delete pri
 // leaves the main checkout behind; the new tip is read back from origin.
 const originMovesOn = ({ base, origin }) => {
   const other = join(base, 'other');
-  execFileSync('git', ['clone', '-q', origin, other]);
+  // -b main: on a runner whose git defaults to master, origin's HEAD names an
+  // unborn master, so a plain clone has no local main to push (CI, PR #618).
+  execFileSync('git', ['clone', '-q', '-b', 'main', origin, other]);
   execFileSync('git', ['-C', other, 'config', 'user.email', 'test@example.com']);
   execFileSync('git', ['-C', other, 'config', 'user.name', 'House Test']);
   writeFileSync(join(other, 'n'), 'new\n');
