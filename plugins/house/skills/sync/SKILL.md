@@ -186,7 +186,7 @@ For `branchPolicy: pr`, from the worktree (the split ORCHESTRATION.md draws: a s
 1. A subagent stages by path as in step 4b and commits with the subject `house sync vOLD to vNEW` and the `house changes` output as the body (write the subject, a blank line and the output to a file, then `git commit -F <file>`).
 2. The session pushes the branch and opens the PR against `defaultBranch` with the same body.
 3. Wait with `gh pr checks <n> --watch`. On a red or stuck check, report it instead of merging.
-4. Merge only on the user's word. Then clean up: remove the worktree, delete the local branch, `git fetch --prune`.
+4. Merge only on the user's word. Then clean up from the main checkout with `scripts/house/cleanup-worktree.sh <worktree-path>`, which removes the worktree and both branches, prunes, and pulls; without that script, remove the worktree, delete the local branch, `git fetch --prune`.
 
 For `branchPolicy: direct`, commit on the current branch with the same subject and body, and push only when the user asks. No worktree and no PR.
 
