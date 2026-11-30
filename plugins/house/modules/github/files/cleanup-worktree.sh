@@ -57,6 +57,18 @@
 #      head-branch deletion off, the setting that makes this step
 #      unnecessary; turning it on is the owner's call, not this script's.
 #
+# One call is the whole post-merge cleanup. Two extra steps bracket the above:
+#   - Before the checks (never under --dry-run), when this checkout is on the
+#     default branch: `git fetch --prune origin`, then, if the tracked files
+#     are clean and the branch is behind origin and can fast-forward,
+#     `git merge --ff-only`. If that changed this script's own file, the new
+#     copy is re-run once (HOUSE_CLEANUP_REEXEC guards the loop), so the
+#     current script does the removing. A failed fetch, a dirty or diverged
+#     checkout, or another branch (DEPLOY_FROM=any) prints one note and the
+#     run continues.
+#   - On every exit-0 removal path, `git fetch --prune origin` once more, so
+#     the deleted remote branch's tracking ref goes too. A failure is a note.
+#
 # Refuses to operate on the main worktree. Refuses to operate on a path
 # that isn't a registered worktree of this repo.
 #
@@ -129,6 +141,53 @@ resolve_kill_list() {
     fi
   fi
   printf '%s\n' node npm
+}
+
+# sync_default_checkout: bring this checkout up to origin before anything is
+# checked or removed, so the script that runs is the current one. Every case it
+# cannot or should not act on prints one note and returns, never fails the run.
+# Takes the script's own arguments for the one re-run after a changed copy.
+sync_default_checkout() {
+  local current behind before after
+  current="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+  if [[ "$current" != "$DEFAULT_BRANCH" ]]; then
+    echo "→ note: this checkout is on ${current:-a detached HEAD}, not $DEFAULT_BRANCH; not fast-forwarded"
+    return 0
+  fi
+  if ! git fetch --prune origin >/dev/null 2>&1; then
+    echo "→ note: git fetch --prune origin failed; $DEFAULT_BRANCH not fast-forwarded, and remote refs may be stale"
+    return 0
+  fi
+  if ! behind="$(git rev-list --count "HEAD..origin/$DEFAULT_BRANCH" 2>/dev/null)"; then
+    echo "→ note: origin/$DEFAULT_BRANCH not found; $DEFAULT_BRANCH not fast-forwarded"
+    return 0
+  fi
+  if [[ "$behind" -eq 0 ]]; then
+    return 0
+  fi
+  if [[ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
+    echo "→ note: $DEFAULT_BRANCH is $behind behind origin but not fast-forwarded: uncommitted changes in tracked files"
+    return 0
+  fi
+  before="$(cksum < "$0" 2>/dev/null || true)"
+  if ! git merge --ff-only -q "origin/$DEFAULT_BRANCH" >/dev/null 2>&1; then
+    echo "→ note: $DEFAULT_BRANCH is $behind behind origin but not fast-forwarded: it holds commits origin lacks, or git refused the merge"
+    return 0
+  fi
+  echo "→ fast-forwarded $DEFAULT_BRANCH to origin/$DEFAULT_BRANCH ($behind behind)"
+  after="$(cksum < "$0" 2>/dev/null || true)"
+  if [[ "$before" != "$after" && -z "${HOUSE_CLEANUP_REEXEC:-}" ]]; then
+    echo "→ this script changed in the fast-forward; re-running the updated copy"
+    export HOUSE_CLEANUP_REEXEC=1
+    exec bash "$0" "$@"
+  fi
+}
+
+# prune_remote_refs: drop the tracking ref of a remote branch that is gone.
+prune_remote_refs() {
+  if ! git fetch --prune origin >/dev/null 2>&1; then
+    echo "→ note: git fetch --prune origin failed; a deleted remote branch may linger as a stale ref"
+  fi
 }
 
 # Let a test `source` this script and call resolve_default_branch /
@@ -214,6 +273,10 @@ BRANCH="$(git -C "$ABS_WT" branch --show-current)"
 if [[ -z "$BRANCH" ]]; then
   echo "$ABS_WT has no branch checked out (detached HEAD); aborting" >&2
   exit 1
+fi
+
+if [[ $DRY_RUN -eq 0 ]]; then
+  sync_default_checkout "$@"
 fi
 
 # Refuse before touching anything. Every failing check adds a reason; all of
@@ -382,6 +445,7 @@ git branch -D "$BRANCH"
 # remote branch: otherwise skip the remote step whole, ls-remote and the
 # head-branch report included.
 if [[ $head_pass -eq 0 ]]; then
+  prune_remote_refs
   echo "✓ cleaned up worktree and branch ($BRANCH); remote branches untouched"
   exit 0
 fi
@@ -430,4 +494,5 @@ else
   echo "    gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/$BRANCH"
 fi
 
+prune_remote_refs
 echo "✓ cleaned up worktree and branch ($BRANCH)"

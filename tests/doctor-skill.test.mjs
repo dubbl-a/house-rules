@@ -76,6 +76,7 @@ const RELEASE = 'latest release';
 const CLAUDE_FLOOR = 'claude-code floor';
 const AUTO_COMPACT = 'auto-compact';
 const FORK = 'deep-research fork';
+const HEAD_DELETION = 'head-branch deletion';
 const RULE_LOAD = 'rule-load positive control';
 const ADOPT = 'at-adoption steps';
 const ADOPT_DOC = 'at-adoption steps not confirmed | declined | deferred for <module>: ...';
@@ -136,6 +137,9 @@ const CATALOGUE = [
   { re: /^deep-research fork: STALE \(.+\); rebuild with: node .+ --install$/, under: FORK, doc: 'STALE (<why>); rebuild with: <command>' },
   { re: /^deep-research fork: not installed \(.+\); install with: node .+ --install$/, under: FORK, doc: 'not installed ...' },
   { re: /^deep-research fork: not checked \(.+\)$/, under: FORK, doc: 'not checked (...)' },
+  { re: /^head-branch deletion: on( \(\S+\))?$/, under: HEAD_DELETION, doc: 'head-branch deletion: on' },
+  { re: /^head-branch deletion: OFF( for \S+)?, so every merged PR leaves a remote branch behind; the owner can turn it on with: gh repo edit \S+ --delete-branch-on-merge$/, under: HEAD_DELETION, doc: 'head-branch deletion: OFF' },
+  { re: /^head-branch deletion: unknown \(/, under: HEAD_DELETION, doc: 'head-branch deletion: unknown' },
   { re: /^npm wiring \(\.house\/check\.mjs referenced by\): (none found|\S.*)$/, under: 'npm wiring', doc: 'npm wiring (.house/check.mjs referenced by): <scripts> | none found' },
   { re: /^\.claude\/settings\.local\.json: (present|absent)$/, under: '.claude/settings.local.json', doc: '.claude/settings.local.json: present | absent' },
   { re: /^rule-load positive control: repo \(\.claude\/settings\.json\)$/, under: RULE_LOAD, doc: 'repo (.claude/settings.json)' },
@@ -158,7 +162,7 @@ const CATALOGUE = [
 
 // Lines in cmdDoctor that are written from a variable, whose text is built
 // elsewhere. The fixtures reach what each one holds.
-const PRODUCERS = new Set(['pinStatus', 'latestRelease.line', 'claudeFloor.line', 'autoCompact.line', 'deepResearchFork.line', 'line']);
+const PRODUCERS = new Set(['pinStatus', 'latestRelease.line', 'claudeFloor.line', 'autoCompact.line', 'deepResearchFork.line', 'headBranchDeletion.line', 'line']);
 
 // ── fixtures: the real CLI over throwaway repos ──────────────────────────
 
@@ -380,6 +384,18 @@ function driveDoctor() {
   doctor('fork body differs', forkRepo, { env: forkAt((f) => writeFileSync(f, marker(sha12(readFileSync(FORK_SCRIPT)), '0'.repeat(12)) + body)) });
   doctor('fork unreadable', forkRepo, { env: forkAt((f) => mkdirSync(f)) });
   doctor('fork builder absent', forkRepo, { cli: pluginCopy((dir) => rmSync(join(dir, 'modules/claude-code/files/check-deep-research-upstream.mjs'))) });
+
+  // Head-branch deletion (#617): the github module's live setting, as gh answers it.
+  // `rendered()` repos have the module on and no remote, so the real gh says unknown.
+  const ghAnswering = (body) => {
+    const dir = scratch('doctor-skill-gh-');
+    writeFileSync(join(dir, 'gh'), `#!/bin/sh\necho '${body}'\n`, { mode: 0o755 });
+    return { PATH: `${dir}${delimiter}${process.env.PATH}` };
+  };
+  const ghRepo = rendered();
+  doctor('head-branch deletion on', ghRepo, { env: ghAnswering('{"deleteBranchOnMerge":true,"nameWithOwner":"o/r"}') });
+  doctor('head-branch deletion off', ghRepo, { env: ghAnswering('{"deleteBranchOnMerge":false,"nameWithOwner":"o/r"}') });
+  doctor('head-branch deletion unreadable', ghRepo, { env: ghAnswering('not json') });
 
   // The rule-load line from the plugin's hook, a log that saw some rules, and the
   // legacy worktree logs pooled in; and the target lines of every agent.

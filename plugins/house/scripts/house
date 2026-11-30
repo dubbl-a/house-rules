@@ -4638,6 +4638,24 @@ async function autoCompactDoctorStatus(repoRoot) {
   return { ...s, line };
 }
 
+// #617: the live head-branch-deletion setting, which no repo file shows and only
+// the platform answers. Information only, never a failure; reported, never changed.
+// A repo with the github module off has no use for it, so it gets no line.
+function headBranchDeletionStatus(repoRoot, houseData) {
+  if (!moduleEnabled(houseData, 'github')) return null;
+  const res = spawnSync('gh', ['repo', 'view', '--json', 'deleteBranchOnMerge,nameWithOwner'], { cwd: repoRoot, encoding: 'utf8', timeout: 15000 });
+  let info = null;
+  if (!res.error && res.status === 0) {
+    try { info = JSON.parse(res.stdout); } catch { /* reported below as unknown */ }
+  }
+  if (!isPlainObject(info) || typeof info.deleteBranchOnMerge !== 'boolean') {
+    return { state: 'unknown', repo: null, line: 'head-branch deletion: unknown (gh is not installed, not signed in, or could not read this repository)' };
+  }
+  const repo = typeof info.nameWithOwner === 'string' && /^[\w.-]+\/[\w.-]+$/.test(info.nameWithOwner) ? info.nameWithOwner : null;
+  if (info.deleteBranchOnMerge) return { state: 'on', repo, line: `head-branch deletion: on${repo ? ` (${repo})` : ''}` };
+  return { state: 'off', repo, line: `head-branch deletion: OFF${repo ? ` for ${repo}` : ''}, so every merged PR leaves a remote branch behind; the owner can turn it on with: gh repo edit ${repo || '<owner/repo>'} --delete-branch-on-merge` };
+}
+
 async function cmdDoctor(args) {
   const repoRoot = resolveRepoRoot(args);
   const pluginVersion = readPluginVersion();
@@ -4729,10 +4747,12 @@ async function cmdDoctor(args) {
   // #375: only a repo that targets Claude Code has a use for the fork.
   const deepResearchFork = houseTargets(houseData).includes('claude-code') ? await deepResearchForkStatus() : null;
 
+  const headBranchDeletion = headBranchDeletionStatus(repoRoot, houseData);
+
   const result = {
     effectiveBranchGuard: guard, guardRecorded, caveat, stubGuardScript, jqOnPath, pluginVersion,
     housePin: houseData && houseData.version ? houseData.version : null,
-    pinStatus, latestRelease, claudeFloor, autoCompact, deepResearchFork, npmWiring, settingsLocalExists, ruleLoadProbe, ignoredDests, gitHookFloor, targets,
+    pinStatus, latestRelease, claudeFloor, autoCompact, deepResearchFork, headBranchDeletion, npmWiring, settingsLocalExists, ruleLoadProbe, ignoredDests, gitHookFloor, targets,
     atAdoption, houseJsonPresent: houseExists, houseJsonParseError: houseParseError,
   };
 
@@ -4750,6 +4770,7 @@ async function cmdDoctor(args) {
     console.log(claudeFloor.line);
     console.log(autoCompact.line);
     if (deepResearchFork) console.log(deepResearchFork.line);
+    if (headBranchDeletion) console.log(headBranchDeletion.line);
     console.log(`npm wiring (.house/check.mjs referenced by): ${npmWiring.length ? npmWiring.join(', ') : 'none found'}`);
     console.log(`.claude/settings.local.json: ${settingsLocalExists ? 'present' : 'absent'}`);
     if (ruleLoadProbe.source === 'repo') {

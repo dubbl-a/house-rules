@@ -72,9 +72,9 @@ Loop: orchestrate, builder, refuter (when sent), orchestrate.
 - Batch related fixes into one brief so large files are read once.
 - Subagents commit; the session pushes and opens the PR. On the user's "merge" it waits for green
   checks (`gh pr checks <n> --watch`), reporting a red or stuck one instead of merging, then merges
-  and cleans up (worktree unless the next branch started there, local branch, `git fetch --prune`,
-  default branch pulled once out of it), each a plain call. A merge is not a deploy: offer one only
-  where the repo names a deploy. Hand the user a command only for what the session cannot run; an
+  and cleans up the worktree (unless the next branch started there), branches, prune and pull:
+  one `scripts/house/cleanup-worktree.sh <worktree>` call, else plain calls. A merge is not a
+  deploy: offer one only where the repo names a deploy. Hand the user a command only for what the session cannot run; an
   agent's denial goes to the user, not the parent.
 - Stop a subagent by message or `TaskStop`, never by killing its children, then take over its work;
   a brief's STOP asks it to stop or hand over any background job it started before it reports.
