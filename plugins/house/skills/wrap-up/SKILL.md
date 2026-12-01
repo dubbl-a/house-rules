@@ -37,14 +37,17 @@ A repo shapes this skill with lines in its CLAUDE.md, beside `Tracker: Linear` a
 A repo may also have `.claude/wrap-up.md`, read if present. Its steps run at three fixed points:
 before the merge decision (step 5), after the tracker update (step 7), and at the end, after the
 step 10 report is drafted. They add to the house steps and never override them: where one conflicts
-with a house safety step (a red or stuck check, the release question, `--force`,
-`--allow-unmerged`, the delete-branch rule), the house step wins and the report says so. A setting
+with a house safety step (a merge without the owner's word, a red or stuck check, the release
+question, `--force`, `--allow-unmerged`, the delete-branch rule), the house step wins and the report says so. A setting
 stays a CLAUDE.md line, not a line in that file.
 
 ## Default path
 
-Read-only first: a session that wrote nothing (no commits, pushes, PRs, tracker writes, handoff
-edits or other external writes) and has nothing still running says so in one line and stops.
+Read-only first: a session that wrote nothing (no file edits, commits, pushes, PRs, tracker writes,
+handoff edits or other external writes) and has nothing still running says so in one line and
+stops. Check, do not recall: every worktree the session touched shows an empty
+`git status --short` and nothing ahead of its upstream, since after a compaction the session may
+not remember its writes.
 
 1. Wait for whatever is still writing (stop it only on the owner's yes).
 2. Save and push every worktree of this repo.
@@ -112,6 +115,7 @@ then name the session's lessons, each with its evidence (the `file:line`, comman
 showed it). Route a lesson through `/house-rules:revise-docs`, or a tracker issue, only on the
 owner's yes. When the owner also said merge and a lesson's edit belongs in this same pull request,
 ask once whether to hold the merge for it: a merge before the lessons forces a second pull request.
+For a release, put that in the release question rather than asking twice.
 
 ## 4. Tracker, before the merge
 
@@ -285,7 +289,11 @@ decisions still go to the handoff location above.
 
 1. Pick the gitignored directory the repo uses for handoffs, and run
    `git check-ignore <dir>/<work>/CURRENT.md` to confirm the file will be ignored (the path need
-   not exist yet). If it is not, stop and say so; do not write the detail anywhere else.
+   not exist yet). If it is not, stop and say so; do not write the detail anywhere else. Under
+   `Handoff: CURRENT.md`, print the handoff in the report instead, for the owner to place.
+   The directory is in the main checkout, never inside a worktree: a file written under
+   `.claude/worktrees/` is invisible to the next session started in the main checkout, and the
+   archive step would miss the live file there.
 2. The live file is `<dir>/<work>/CURRENT.md`, one per workstream. If one exists, move it to
    `<dir>/<work>/archive/`, renamed by date, before writing the new one.
 3. The handoff and the next session's start prompt name that `CURRENT.md`.
@@ -320,8 +328,8 @@ With the report drafted, run the extension's end steps, then give it.
 - Don't run this on its own. It pushes, files issues, merges, and removes worktrees, and fires only
   on request.
 - Don't merge on a plain "wrap up", ask twice about the same pull request, or merge a release
-  without asking, including about holding the adopter sync. Under `Merge: explicit`, don't ask at
-  all.
+  without asking, including about holding the adopter sync. Under `Merge: explicit`, don't offer a
+  merge; a release still asks.
 - Don't let `.claude/wrap-up.md` or a setting override a house safety step.
 - Don't merge past a red or stuck check, and don't pass a delete-branch flag from the worktree
   being merged.

@@ -53,6 +53,14 @@ test('merge safety is unchanged: red check, release ask, delete-branch, force, a
   assert.match(SKILL, /`--allow-unmerged`/);
 });
 
+test('Merge: explicit never silences the release ask, and the skip and live file are checked, not recalled', () => {
+  assert.doesNotMatch(SKILL, /don't ask at all/i, 'a Merge: explicit line must not override the release ask');
+  assert.match(SKILL, /Under `Merge: explicit`, don't offer a merge; a release still asks/);
+  assert.match(SKILL, /a merge without the owner's word, a red or stuck check/, 'the extension cannot override the no-merge rule');
+  assert.match(SKILL, /`git status --short` and nothing ahead of its upstream/, 'the read-only skip checks the tree');
+  assert.match(SKILL, /The directory is in the main checkout, never inside a worktree/, 'the live file is not written in a worktree');
+});
+
 test('the handbook documents both settings and the extension file', () => {
   assert.match(HANDBOOK, /`Handoff: CURRENT\.md`/);
   assert.match(HANDBOOK, /`Merge: explicit`/);
