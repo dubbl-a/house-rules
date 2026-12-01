@@ -138,6 +138,7 @@ const CATALOGUE = [
   { re: /^deep-research fork: not installed \(.+\); install with: node .+ --install$/, under: FORK, doc: 'not installed ...' },
   { re: /^deep-research fork: not checked \(.+\)$/, under: FORK, doc: 'not checked (...)' },
   { re: /^head-branch deletion: on( \(\S+\))?$/, under: HEAD_DELETION, doc: 'head-branch deletion: on' },
+  { re: /^head-branch deletion: on( \(\S+\))?; the at-adoption step head-branch-deletion counts as met by this setting \(record it with `house confirm github head-branch-deletion`\)$/, under: HEAD_DELETION, doc: 'counts as met by this setting' },
   { re: /^head-branch deletion: OFF( for \S+)?, so every merged PR leaves a remote branch behind; the owner can turn it on with: gh repo edit \S+ --delete-branch-on-merge$/, under: HEAD_DELETION, doc: 'head-branch deletion: OFF' },
   { re: /^head-branch deletion: unknown \(/, under: HEAD_DELETION, doc: 'head-branch deletion: unknown' },
   { re: /^npm wiring \(\.house\/check\.mjs referenced by\): (none found|\S.*)$/, under: 'npm wiring', doc: 'npm wiring (.house/check.mjs referenced by): <scripts> | none found' },
@@ -394,6 +395,10 @@ function driveDoctor() {
   };
   const ghRepo = rendered();
   doctor('head-branch deletion on', ghRepo, { env: ghAnswering('{"deleteBranchOnMerge":true,"nameWithOwner":"o/r"}') });
+  // #623: the same answer with the step confirmed prints the bare line; unconfirmed it adds the met-by-setting hint.
+  const ghConfirmed = rendered();
+  editHouse(ghConfirmed, (h) => { h.modules.github.confirmed = { 'head-branch-deletion': '2026-11-01' }; });
+  doctor('head-branch deletion on, step confirmed', ghConfirmed, { env: ghAnswering('{"deleteBranchOnMerge":true,"nameWithOwner":"o/r"}') });
   doctor('head-branch deletion off', ghRepo, { env: ghAnswering('{"deleteBranchOnMerge":false,"nameWithOwner":"o/r"}') });
   doctor('head-branch deletion unreadable', ghRepo, { env: ghAnswering('not json') });
 

@@ -2607,23 +2607,27 @@ function deferredSteps(houseData, name, today) {
 // Confirmed wins over declined, and declined over deferred: a step declined and
 // later confirmed is done, and a decision outranks a plan. A deferral lapses
 // the day after its `until`, and the step is then unconfirmed again.
-function unconfirmedAtAdoption(houseData, modules) {
+// #623: `liveMet` maps a module to the step ids a live read already shows done
+// (doctor passes the head-branch setting); such a step counts as confirmed for
+// this run without house.json changing.
+function unconfirmedAtAdoption(houseData, modules, liveMet = {}) {
   const today = todayIso();
   const out = [];
   for (const m of modules) {
     if (m.error) continue;
     const name = moduleName(m);
     if (!moduleEnabled(houseData, name)) continue;
-    const done = confirmedSteps(houseData, name);
+    const confirmed = confirmedSteps(houseData, name);
     const no = declinedSteps(houseData, name);
     const later = deferredSteps(houseData, name, today);
     const declared = atAdoptionSteps(m.json).map((s) => s.id);
+    const done = { ...confirmed, ...Object.fromEntries(arr(liveMet[name]).filter((id) => declared.includes(id)).map((id) => [id, true])) };
     const live = (id) => !(id in done) && !(id in no) && id in later && !later[id].expired;
     const open = declared.filter((id) => !(id in done) && !(id in no) && !live(id));
     const declined = declared.filter((id) => !(id in done) && id in no).map((id) => ({ id, ...no[id] }));
     const deferred = declared.filter(live).map((id) => ({ id, until: later[id].until, why: later[id].why, ...('ref' in later[id] ? { ref: later[id].ref } : {}), decided: later[id].decided }));
     const expiredDeferrals = open.filter((id) => id in later).map((id) => ({ id, until: later[id].until }));
-    const undeclared = Object.keys(done).filter((id) => !declared.includes(id));
+    const undeclared = Object.keys(confirmed).filter((id) => !declared.includes(id));
     const undeclaredDeclined = Object.keys(no).filter((id) => !declared.includes(id));
     const undeclaredDeferred = Object.keys(later).filter((id) => !declared.includes(id));
     if (open.length || declined.length || deferred.length || undeclared.length || undeclaredDeclined.length || undeclaredDeferred.length) out.push({ module: name, unconfirmed: open, declined, deferred, expiredDeferrals, undeclared, undeclaredDeclined, undeclaredDeferred });
@@ -4712,8 +4716,17 @@ async function cmdDoctor(args) {
   // the ignore after render is caught too.
   const modules = findModules();
   const ignoredDests = probeIgnoredHouseDests(repoRoot, [...moduleFileDests(modules), ...loadPriorLock(repoRoot).keys()]);
+  // #623: the live head-branch setting is read first, so an `on` answer counts
+  // the github module's head-branch-deletion step as met in the list below.
+  const headBranchDeletion = headBranchDeletionStatus(repoRoot, houseData);
+  const liveMet = {};
+  if (headBranchDeletion && headBranchDeletion.state === 'on') {
+    liveMet.github = ['head-branch-deletion'];
+    const declared = modules.some((m) => !m.error && moduleName(m) === 'github' && atAdoptionSteps(m.json).some((x) => x.id === 'head-branch-deletion'));
+    if (declared && !('head-branch-deletion' in confirmedSteps(houseData, 'github'))) headBranchDeletion.line += '; the at-adoption step head-branch-deletion counts as met by this setting (record it with `house confirm github head-branch-deletion`)';
+  }
   // #135: information, not a failure; the steps are settings no repo file shows.
-  const atAdoption = isPlainObject(houseData) ? unconfirmedAtAdoption(houseData, modules) : [];
+  const atAdoption = isPlainObject(houseData) ? unconfirmedAtAdoption(houseData, modules, liveMet) : [];
 
   let npmWiring = [];
   const pkgPath = path.join(repoRoot, 'package.json');
@@ -4746,8 +4759,6 @@ async function cmdDoctor(args) {
   const autoCompact = await autoCompactDoctorStatus(repoRoot);
   // #375: only a repo that targets Claude Code has a use for the fork.
   const deepResearchFork = houseTargets(houseData).includes('claude-code') ? await deepResearchForkStatus() : null;
-
-  const headBranchDeletion = headBranchDeletionStatus(repoRoot, houseData);
 
   const result = {
     effectiveBranchGuard: guard, guardRecorded, caveat, stubGuardScript, jqOnPath, pluginVersion,

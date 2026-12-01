@@ -10,6 +10,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 - **The sync skill's step 7b says to run each command on its own in a worktree-isolated session (#620).** Claude Code refuses a grouped command, an `&&` chain or a redirection around git there as too complex to verify that it stays inside the worktree, so the commit message and PR body are built one append per call, then `git commit -F`, `git push` and `gh pr create --body-file` run as separate calls.
 
+### Fixed
+
+- **`house doctor` no longer lists `head-branch-deletion` as unconfirmed while its own line says the setting is on (#623).** Doctor reads the live setting first, and an `on` answer counts the github module's `head-branch-deletion` at-adoption step as met for that run, whether house.json leaves it unconfirmed, declined or deferred. When house.json holds no confirmation, the `head-branch deletion: on` line says the step counts as met by the setting and names `house confirm github head-branch-deletion` to record it. Doctor stays read-only, and `OFF` or `unknown` leaves the step listed as before. Update the plugin to take it.
+
 ## [0.25.2] - 2026-11-30
 
 A patch release under ADR 0012: it changes a vendored script, skill prose and a doctor line, with no heading renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011). Upgrading from 0.25.1: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`.

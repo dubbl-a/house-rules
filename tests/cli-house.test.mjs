@@ -623,6 +623,62 @@ test('#617 doctor: reports the live head-branch deletion setting when the github
   assert.match(missing.out, /^head-branch deletion: unknown \(/m);
 });
 
+// A github module that declares the two at-adoption steps the #623 tests read.
+function buildGithubFixture() {
+  const fx = buildFixturePlugin();
+  writeTree(fx.dir, {
+    'modules/github/module.json': `${JSON.stringify({
+      name: 'github', default: 'on', rules: ['rules/github.md'], files: [], configSlots: [],
+      defaultPaths: ['src/**'],
+      atAdoption: [
+        { id: 'push-protection', step: 'Turn on push protection.' },
+        { id: 'head-branch-deletion', step: 'Turn on automatic deletion of head branches after a merge.' },
+      ],
+    }, null, 2)}\n`,
+    'modules/github/rules/github.md': ALPHA_BODY,
+  });
+  return fx;
+}
+
+function headDeletionRepo(extra) {
+  const repo = buildTargetRepo();
+  writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { github: { enabled: true, ...(extra.confirmed ? { confirmed: extra.confirmed } : {}) } }, ...(extra.deviations ? { deviations: extra.deviations } : {}) });
+  return repo;
+}
+
+test('#623 doctor: counts head-branch-deletion as met when the live setting is on, and says so', () => {
+  const { cliPath } = buildGithubFixture();
+  const on = fakeGhOnPath(`echo '{"deleteBranchOnMerge":true,"nameWithOwner":"o/r"}'`);
+  const repo = headDeletionRepo({});
+  const out = runCli(cliPath, ['doctor', '--repo', repo], { PATH: on }).out;
+  assert.match(out, /^head-branch deletion: on \(o\/r\); the at-adoption step head-branch-deletion counts as met by this setting \(record it with `house confirm github head-branch-deletion`\)$/m);
+  assert.doesNotMatch(out, /at-adoption steps not confirmed for github:[^\n]*head-branch-deletion/);
+  const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json'], { PATH: on }).out);
+  assert.ok(!j.atAdoption.some((a) => a.module === 'github' && a.unconfirmed.includes('head-branch-deletion')));
+  const confirmed = headDeletionRepo({ confirmed: { 'head-branch-deletion': '2026-11-01' } });
+  assert.match(runCli(cliPath, ['doctor', '--repo', confirmed], { PATH: on }).out, /^head-branch deletion: on \(o\/r\)$/m, 'no hint when house.json already confirms it');
+});
+
+test('#623 doctor: a declined or deferred head-branch-deletion is not listed while the live setting is on', () => {
+  const { cliPath } = buildGithubFixture();
+  const on = fakeGhOnPath(`echo '{"deleteBranchOnMerge":true,"nameWithOwner":"o/r"}'`);
+  const off = fakeGhOnPath(`echo '{"deleteBranchOnMerge":false,"nameWithOwner":"o/r"}'`);
+  const declined = headDeletionRepo({ deviations: [{ kind: 'declined-step', module: 'github', step: 'head-branch-deletion', what: 'x', why: 'owner decides', decided: '2026-11-01' }] });
+  assert.doesNotMatch(runCli(cliPath, ['doctor', '--repo', declined], { PATH: on }).out, /at-adoption steps declined for github/);
+  assert.match(runCli(cliPath, ['doctor', '--repo', declined], { PATH: off }).out, /^at-adoption steps declined for github: head-branch-deletion /m, 'unchanged while the setting is off');
+  const deferred = headDeletionRepo({ deviations: [{ kind: 'deferred-step', module: 'github', step: 'head-branch-deletion', what: 'x', why: 'later', decided: '2026-11-01', until: '2099-01-01' }] });
+  assert.doesNotMatch(runCli(cliPath, ['doctor', '--repo', deferred], { PATH: on }).out, /at-adoption steps deferred for github/);
+});
+
+test('#623 doctor: head-branch-deletion stays not confirmed when the live setting is off or unknown', () => {
+  const { cliPath } = buildGithubFixture();
+  const repo = headDeletionRepo({});
+  const re = /^at-adoption steps not confirmed for github: .*head-branch-deletion/m;
+  const off = fakeGhOnPath(`echo '{"deleteBranchOnMerge":false,"nameWithOwner":"o/r"}'`);
+  assert.match(runCli(cliPath, ['doctor', '--repo', repo], { PATH: off }).out, re);
+  assert.match(runCli(cliPath, ['doctor', '--repo', repo], { PATH: '/nonexistent' }).out, re);
+});
+
 test('#617 doctor: prints no head-branch deletion line when the github module is off or house.json is absent', () => {
   const { cliPath } = buildFixturePlugin();
   const gh = fakeGhOnPath(`echo '{"deleteBranchOnMerge":false,"nameWithOwner":"o/r"}'`);
