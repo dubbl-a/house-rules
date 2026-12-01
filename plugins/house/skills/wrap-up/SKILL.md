@@ -45,9 +45,12 @@ stays a CLAUDE.md line, not a line in that file.
 
 Read-only first: a session that wrote nothing (no file edits, commits, pushes, PRs, tracker writes,
 handoff edits or other external writes) and has nothing still running says so in one line and
-stops. Check, do not recall: every worktree the session touched shows an empty
-`git status --short` and nothing ahead of its upstream, since after a compaction the session may
-not remember its writes.
+stops. Check, do not recall, since after a compaction the session may not remember its writes:
+the skip applies only when every worktree in `git worktree list` has an empty
+`git status --short` and no commits ahead of `origin/<default>` (`git log origin/<default>..HEAD`),
+no open pull request exists from any of their branches (`gh pr list --head <branch>`), and
+nothing is running. Any check that fails or cannot run means the full path below; passing them
+does not prove the session wrote nothing, so a write the session does remember also runs it.
 
 1. Wait for whatever is still writing (stop it only on the owner's yes).
 2. Save and push every worktree of this repo.
@@ -293,7 +296,9 @@ decisions still go to the handoff location above.
    `Handoff: CURRENT.md`, print the handoff in the report instead, for the owner to place.
    The directory is in the main checkout, never inside a worktree: a file written under
    `.claude/worktrees/` is invisible to the next session started in the main checkout, and the
-   archive step would miss the live file there.
+   archive step would miss the live file there. A worktree-isolated session cannot write there,
+   so leave the worktree first (keep it), then run the ignore check and write from the main
+   checkout.
 2. The live file is `<dir>/<work>/CURRENT.md`, one per workstream. If one exists, move it to
    `<dir>/<work>/archive/`, renamed by date, before writing the new one.
 3. The handoff and the next session's start prompt name that `CURRENT.md`.

@@ -57,7 +57,11 @@ test('Merge: explicit never silences the release ask, and the skip and live file
   assert.doesNotMatch(SKILL, /don't ask at all/i, 'a Merge: explicit line must not override the release ask');
   assert.match(SKILL, /Under `Merge: explicit`, don't offer a merge; a release still asks/);
   assert.match(SKILL, /a merge without the owner's word, a red or stuck check/, 'the extension cannot override the no-merge rule');
-  assert.match(SKILL, /`git status --short` and nothing ahead of its upstream/, 'the read-only skip checks the tree');
+  assert.match(SKILL, /every worktree in `git worktree list`/, 'the read-only skip checks every worktree, not the recalled ones');
+  assert.match(SKILL, /`git log origin\/<default>\.\.HEAD`/, 'the read-only skip counts pushed commits');
+  assert.match(SKILL, /`gh pr list --head <branch>`/, 'the read-only skip counts an open pull request');
+  assert.match(SKILL, /Any check that fails or cannot run means the full path/, 'the skip fails toward the full path');
+  assert.match(SKILL, /leave the worktree first \(keep it\)/, 'an isolated session leaves the worktree before writing the live file');
   assert.match(SKILL, /The directory is in the main checkout, never inside a worktree/, 'the live file is not written in a worktree');
 });
 
