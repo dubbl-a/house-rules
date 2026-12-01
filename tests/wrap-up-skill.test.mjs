@@ -1,0 +1,60 @@
+// #621, #622: the wrap-up skill reads two CLAUDE.md settings and one repo
+// extension file, and keeps merge safety fixed under all of them. The skill is
+// prose, so these tests pin that each decided behavior is stated and that the
+// safety rules the settings must not touch are still there.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+// Line breaks in the prose are not part of the claim, so collapse them.
+const SKILL = readFileSync(join(HERE, '..', 'plugins', 'house', 'skills', 'wrap-up', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+const HANDBOOK = readFileSync(join(HERE, '..', 'docs', 'handbook', 'github.md'), 'utf8').replace(/\s+/g, ' ');
+
+test('the Handoff: CURRENT.md setting writes the whole handoff to the live file', () => {
+  assert.match(SKILL, /`Handoff: CURRENT\.md`/);
+  assert.match(SKILL, /no tracker comment and no PR `## Handoff` section/);
+  assert.match(SKILL, /SessionStart handoff pointer[^.]*finds nothing/);
+});
+
+test('the Merge: explicit setting never offers a merge and ignores relayed merge words', () => {
+  assert.match(SKILL, /`Merge: explicit`/);
+  assert.match(SKILL, /relayed from another session does not count/);
+  assert.match(SKILL, /release rule below still asks/);
+});
+
+test('a read-only session says so and stops, at the start of the default path', () => {
+  const path = SKILL.slice(SKILL.indexOf('## Default path'), SKILL.indexOf('## 1. Stop'));
+  assert.match(path, /wrote nothing/);
+});
+
+test('lessons run before the merge and ask whether to hold it', () => {
+  assert.match(SKILL, /lessons/i);
+  assert.match(SKILL, /hold the merge/);
+  assert.match(SKILL, /second pull request/);
+  assert.doesNotMatch(SKILL, /at most \d+ lessons/i);
+});
+
+test('the repo extension file runs at three fixed points and never overrides house steps', () => {
+  assert.match(SKILL, /`\.claude\/wrap-up\.md`/);
+  assert.match(SKILL, /before the merge decision/);
+  assert.match(SKILL, /after the tracker update/);
+  assert.match(SKILL, /house step wins/);
+});
+
+test('merge safety is unchanged: red check, release ask, delete-branch, force, allow-unmerged', () => {
+  assert.match(SKILL, /A red or stuck check means no merge/);
+  assert.match(SKILL, /A release always asks/);
+  assert.match(SKILL, /never pass a delete-branch flag/);
+  assert.match(SKILL, /Never use `--force`/);
+  assert.match(SKILL, /`--allow-unmerged`/);
+});
+
+test('the handbook documents both settings and the extension file', () => {
+  assert.match(HANDBOOK, /`Handoff: CURRENT\.md`/);
+  assert.match(HANDBOOK, /`Merge: explicit`/);
+  assert.match(HANDBOOK, /`\.claude\/wrap-up\.md`/);
+});

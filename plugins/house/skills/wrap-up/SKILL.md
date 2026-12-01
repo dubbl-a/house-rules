@@ -27,11 +27,28 @@ removes worktrees, so it never fires on its own. Run it only when asked, and onl
 actually ending. A plain "wrap up" never merges on its own; "wrap up and merge" is the owner's
 word to merge, per the rules below.
 
+## Repo settings and extension
+
+A repo shapes this skill with lines in its CLAUDE.md, beside `Tracker: Linear` and `Project:`:
+
+- `Handoff: CURRENT.md` keeps the whole handoff in the live file (step 9).
+- `Merge: explicit` never offers a merge on a plain "wrap up" (step 5).
+
+A repo may also have `.claude/wrap-up.md`, read if present. Its steps run at three fixed points:
+before the merge decision (step 5), after the tracker update (step 7), and at the end, after the
+step 10 report is drafted. They add to the house steps and never override them: where one conflicts
+with a house safety step (a red or stuck check, the release question, `--force`,
+`--allow-unmerged`, the delete-branch rule), the house step wins and the report says so. A setting
+stays a CLAUDE.md line, not a line in that file.
+
 ## Default path
+
+Read-only first: a session that wrote nothing (no commits, pushes, PRs, tracker writes, handoff
+edits or other external writes) and has nothing still running says so in one line and stops.
 
 1. Wait for whatever is still writing (stop it only on the owner's yes).
 2. Save and push every worktree of this repo.
-3. Finish the docs inside the pull request.
+3. Finish the docs inside the pull request, and name the session's lessons.
 4. Set the tracker links before any merge.
 5. Decide whether to merge.
 6. On yes, mark ready, wait for green, merge.
@@ -90,6 +107,12 @@ a change goes through `/house-rules:revise-docs`. Run the repo's own check comma
 or package scripts name it) and read its result; do not copy a verdict from earlier in the
 session, because the tree has moved since.
 
+Lessons come before any merge. Run any end-of-session review a skill used in this session defines,
+then name the session's lessons, each with its evidence (the `file:line`, command or message that
+showed it). Route a lesson through `/house-rules:revise-docs`, or a tracker issue, only on the
+owner's yes. When the owner also said merge and a lesson's edit belongs in this same pull request,
+ask once whether to hold the merge for it: a merge before the lessons forces a second pull request.
+
 ## 4. Tracker, before the merge
 
 The tracker is the one the repo's CLAUDE.md names, GitHub issues by default. A closing keyword is
@@ -114,8 +137,13 @@ parsed when the merge lands, so the words must be right before it, not fixed aft
 ## 5. Merge decision
 
 Nothing here merges unprompted: a merge is hard to undo and spends the owner's say. For each pull
-request this session owns, decide by what the owner said and what the pull request is.
+request this session owns, decide by what the owner said and what the pull request is. Run the
+extension's before-merge steps first.
 
+- **`Merge: explicit` in CLAUDE.md.** Never offer a merge on a plain "wrap up". Merge only on
+  "wrap up and merge", or on an owner merge word earlier in this same session; a merge relayed from
+  another session does not count. Otherwise the pull request stays open and step 9 writes the
+  handoff. The release rule below still asks.
 - **It does not look finished** (still a draft by intent, work left, a check red or pending that
   is not yet worth waiting for): do not offer. It takes the continuing path, step 9.
 - **It looks finished** (not a draft by intent, every check green or about to be, the work done):
@@ -171,6 +199,8 @@ Only on a yes or "wrap up and merge". The risk is merging unproven work.
   way the PR link does not show. Whether a link moves the issue at merge differs by word, so keep
   to `Part of` for phased work.
 
+Then run the extension's after-tracker steps.
+
 ## 8. Worktree cleanup
 
 Run from the main checkout, which stays on the default branch for reading, merging, and cleanup.
@@ -207,6 +237,10 @@ take. A merged and finished pull request needs none; say so in the report.
 
 **Where it goes** depends on the repo's setup, so the next session has one place to look:
 
+- `Handoff: CURRENT.md` in the repo's CLAUDE.md: the whole handoff, every field below, goes in the
+  gitignored live file (see "Keep uncommittable detail in one live file"), with no tracker comment
+  and no PR `## Handoff` section. The SessionStart handoff pointer reads the PR, so it then finds
+  nothing in this repo.
 - GitHub-only repo: a `## Handoff` section in the pull request description, replaced on each
   wrap-up rather than appended, so the description never holds two stale ones.
 - Linear repo: a comment on the Linear issue, and the pull request's `## Handoff` section holds
@@ -245,8 +279,9 @@ parses it on merge whatever the sentence around it says, so refer to an issue as
 
 ### Keep uncommittable detail in one live file
 
-Do this only when the handoff carries detail that cannot go in an issue, a tracker, or a commit
-(record IDs, rollback snapshot paths). Status and decisions still go to the handoff location above.
+Do this under `Handoff: CURRENT.md`, or when the handoff carries detail that cannot go in an issue,
+a tracker, or a commit (record IDs, rollback snapshot paths). Without the setting, status and
+decisions still go to the handoff location above.
 
 1. Pick the gitignored directory the repo uses for handoffs, and run
    `git check-ignore <dir>/<work>/CURRENT.md` to confirm the file will be ignored (the path need
@@ -258,15 +293,17 @@ Do this only when the handoff carries detail that cannot go in an issue, a track
 ## 10. Verify and report
 
 Re-read what was written rather than trusting the command that wrote it: `gh pr view <N>` for the
-state and the description, the issue or Linear comment for the handoff, and `git status -sb` in
-each kept worktree for a clean tree with nothing ahead. Then report briefly, in a form someone
-skims:
+state and the description, the issue, Linear comment or `CURRENT.md` for the handoff, and
+`git status -sb` in each kept worktree for a clean tree with nothing ahead. Then report briefly, in
+a form someone skims:
 
 - what was pushed, and to which branches;
 - pull requests, opened, updated, or merged, and any merge declined or blocked with why;
 - tracker changes, with issue numbers;
 - worktrees kept and removed, with the reasons for any kept;
 - where the handoff is.
+
+With the report drafted, run the extension's end steps, then give it.
 
 ## Escape hatches
 
@@ -283,7 +320,9 @@ skims:
 - Don't run this on its own. It pushes, files issues, merges, and removes worktrees, and fires only
   on request.
 - Don't merge on a plain "wrap up", ask twice about the same pull request, or merge a release
-  without asking, including about holding the adopter sync.
+  without asking, including about holding the adopter sync. Under `Merge: explicit`, don't ask at
+  all.
+- Don't let `.claude/wrap-up.md` or a setting override a house safety step.
 - Don't merge past a red or stuck check, and don't pass a delete-branch flag from the worktree
   being merged.
 - Don't hand off a tree something is still writing.
