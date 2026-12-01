@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **The sync skill's step 7b says to run each command on its own in a worktree-isolated session (#620).** Claude Code refuses a grouped command, an `&&` chain or a redirection around git there as too complex to verify that it stays inside the worktree, so the commit message and PR body are built one append per call, then `git commit -F`, `git push` and `gh pr create --body-file` run as separate calls.
+
 ## [0.25.2] - 2026-11-30
 
 A patch release under ADR 0012: it changes a vendored script, skill prose and a doctor line, with no heading renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011). Upgrading from 0.25.1: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`.
