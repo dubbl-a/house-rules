@@ -4,7 +4,7 @@ paths:
   - ".githooks/**"
   - ".env.example"
 ---
-<!-- house-managed v0.25.2 module=github source=modules/github/rules/github.md body-sha256=5f24faf1c73e063d5c8e7a9fbebaea179727c146daff0ef098379b2d7dd798ea DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.3 module=github source=modules/github/rules/github.md body-sha256=495b9436bcba5bcbae8af5d59ea0b38734144e0e87ede3f1a47838d430139afd DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 
 # GitHub, CI, and credentials
@@ -45,7 +45,7 @@ Have a scheduled audit open or update an issue rather than turn the run red, sin
 Keep a read-only data-quality report non-failing on purpose, and say so in a comment, so a finding never reads as a broken build.
 Comment a cron out with its reason instead of deleting it, so restoring the cadence is two lines. Verify a stale issue's premise against current code and live data first.
 A local scheduled job (launchd, cron) cannot report its own failure to start, so where a silent miss would cost you, give it a watcher outside itself: a missed-run check that reads the expected output or the scheduler's last exit status.
-Anchor: none (because a failure policy is a per-workflow editorial choice no checker can read). A scheduled agent run writes only to its run log unless its prompt directs it to post and its `--allowedTools` names the issue command, since a print-mode run denies any call that needs approval and ignores the committed allow rules in a folder never trusted, so grant it on the command line before counting on the issue.
+Anchor: none (because a failure policy is a per-workflow editorial choice no checker can read). A scheduled agent run writes only to its run log unless its prompt directs it to post and its `--allowedTools` names the issue command, with the whole list in one quoted value (from Claude Code 2.1.333 some lists given as several values stop the launch), since a print-mode run denies any call that needs approval and ignores the committed allow rules in a folder never trusted, so grant it on the command line before counting on the issue.
 Receipts: `docs/handbook/github.md#open-an-issue-instead-of-failing-a-scheduled-run-and-comment-out-a-cron-with-its-reason`
 
 ## Turn on push protection, head-branch deletion, and grouped dependency updates
