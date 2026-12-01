@@ -933,6 +933,25 @@ fixed `/code-review <pr number>` "sometimes reviewing the checked-out branch ins
 request without saying so" (changelog, fetched 2026-11-20), so the rule's "over the branch diff"
 now holds for a review with no target on most models. The same page (fetched 2026-11-20) still
 says a review with no target covers commits "ahead of its upstream branch".
+Claude Code 2.1.333 "Added REVIEW.md support to `/code-review`: local reviews now follow the
+root REVIEW.md on your repository's default branch" (changelog, fetched 2026-12-01), so a lens a
+repo always wants can live in that file, and the rule says so. The hosted review already read it:
+"`REVIEW.md` from the base or default branch and never from the pull request's own changes"
+(https://code.claude.com/docs/en/code-review, fetched 2026-12-01), and the customizing page
+describes it as "instructions for reviews alone"
+(https://code.claude.com/docs/en/code-review-customize, fetched 2026-12-01). The local review page
+(https://code.claude.com/docs/en/code-review-local, fetched 2026-12-01) still says the command
+"doesn't read `REVIEW.md`", and the customizing page's note says the command "reads your
+`CLAUDE.md` files and not `REVIEW.md`"; the changelog is the later source for both. A per-task
+lens still goes in the reviewer's brief, since the file is read from the default branch and holds
+standing instructions.
+
+Claude Code 2.1.333 also "Added the ability for Claude to stop one running agent of a workflow
+while the others continue" (changelog, fetched 2026-12-01). The orchestration defaults do not
+teach it: the workflows page says a stalled agent "starts over from the same prompt" and "The
+restart is automatic, so you don't need to do anything", and that stopping one agent alone
+"counts as failing", so a relaunch runs it again "and so does every agent the script starts after
+it, even ones that completed" (https://code.claude.com/docs/en/workflows, fetched 2026-12-01).
 
 On 2026-09-21 the owner decided review should be proportionate. The evidence for keeping
 review at all: in the fourteen days before the decision, the refuter ran four times and returned
