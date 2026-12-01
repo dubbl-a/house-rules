@@ -185,6 +185,8 @@ For `branchPolicy: pr`, from the worktree (the split ORCHESTRATION.md draws: a s
 
 1. A subagent stages by path as in step 4b and commits with the subject `house sync vOLD to vNEW` and the `house changes` output as the body (write the subject, a blank line and the output to a file, then `git commit -F <file>`).
 2. The session pushes the branch and opens the PR against `defaultBranch` with the same body.
+
+   In a session the harness's worktree tool isolated (step 1's path inside the Bash sandbox), run each file-building step and each git or gh command as its own plain call: one `printf` or `cat` append per call, then `git commit -F <file>`, then `git push`, then `gh pr create --body-file <file>`. The harness refuses a grouped command, an `&&` chain or a redirection around git there as too complex to verify that it stays inside the worktree.
 3. Wait with `gh pr checks <n> --watch`. On a red or stuck check, report it instead of merging.
 4. Merge only on the user's word. Then clean up from the main checkout with `scripts/house/cleanup-worktree.sh <worktree-path>`, which removes the worktree and both branches, prunes, and pulls; without that script, remove the worktree, delete the local branch, `git fetch --prune`.
 
