@@ -623,7 +623,7 @@ test('advise: every row carries id, usd, text and next, and the next step is exa
   assert.match(rows['avoidable-rebuilds'].text, /7 rebuilds/);
 });
 
-// #595: the context row offers autoCompactWindow below the default as the fallback when
+// #595: the context row offers autoCompactWindow below the full window as the fallback when
 // auto-compact is off or no window is set; the state is an input, so patternRows stays pure.
 const contextNext = (autoCompact) => patternRows({ ...advisable(), autoCompact }).find((r) => r.id === 'context-over-200k').next;
 
@@ -631,21 +631,23 @@ test('patternRows: the context row adds the auto-compact fallback when auto-comp
   const next = contextNext({ enabled: false, window: null });
   assert.match(next, /\/house-rules:wrap-up.*\/clear.*finished work/, 'the wrap-up and /clear step stays first');
   assert.match(next, /Auto-compact is off/);
-  assert.match(next, /autoCompactWindow below the default/);
+  assert.match(next, /near 400K/);
+  assert.match(next, /run \/autocompact <size> for that model/);
   assert.equal(contextNext({ enabled: false, window: 500000 }), next, 'off wins over a window that is set');
 });
 
 test('patternRows: the context row adds the fallback when auto-compact is on with no window', () => {
   const next = contextNext({ enabled: true, window: null });
   assert.match(next, /No autoCompactWindow is set in the user settings/);
-  assert.match(next, /autoCompactWindow below the default/);
+  assert.match(next, /auto, near 400K on most current 1M models as Claude Code 2\.1\.334 rolls it out, and near the full model window otherwise/);
+  assert.doesNotMatch(next, /below the default/, 'the default is no longer always the full window (negative control)');
   assert.doesNotMatch(next, /Auto-compact is off/);
 });
 
 test('patternRows: a per-model window gets conditional advice; a percent override already moves the trigger, so the row stays plain (negative control)', () => {
   const pm = contextNext({ enabled: true, window: null, perModel: 'user settings' });
   assert.match(pm, /A per-model autoCompactWindow is set under modelSettings/);
-  assert.match(pm, /if none below the default applies to the model you run/);
+  assert.match(pm, /if \/autocompact shows the full window for the model you run/);
   assert.doesNotMatch(pm, /No autoCompactWindow is set/);
   assert.equal(contextNext({ enabled: true, window: null, perModel: null, pctOverride: { value: '60', source: 'in the environment' } }), NEXT_CLEAR);
   assert.match(contextNext({ enabled: false, window: null, perModel: 'user settings' }), /Auto-compact is off/, 'off still wins');
