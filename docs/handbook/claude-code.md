@@ -946,6 +946,16 @@ describes it as "instructions for reviews alone"
 lens still goes in the reviewer's brief, since the file is read from the default branch and holds
 standing instructions.
 
+Claude Code 2.1.334 "Added folder-level REVIEW.md support to `/code-review`: local reviews also
+follow REVIEW.md files in folders above a committed change" (changelog, fetched 2026-12-02), so
+the rule now names a folder's `REVIEW.md` as the home for a lens one folder always wants. The
+hosted review already read one: "On a protected branch, you can also add a `REVIEW.md` in most
+subdirectories to add checks for changes under that subdirectory, on top of the root file", and it
+skips a file in or below a folder named for tests, examples, generated code, or third-party code
+(https://code.claude.com/docs/en/code-review-customize, fetched 2026-12-02). That page's note and
+https://code.claude.com/docs/en/code-review-local (fetched 2026-12-02) still say the local command
+does not read `REVIEW.md`; the changelog is the later source.
+
 Claude Code 2.1.333 also "Added the ability for Claude to stop one running agent of a workflow
 while the others continue" (changelog, fetched 2026-12-01). The orchestration defaults do not
 teach it: the workflows page says a stalled agent "starts over from the same prompt" and "The
@@ -1098,7 +1108,8 @@ environment variable `CLAUDE_CODE_AUTO_COMPACT_WINDOW` overrides `--autocompact`
 `autoCompactWindow` setting; `DISABLE_AUTO_COMPACT=1` turns off automatic and idle compaction (a
 manual `/compact` stays) and overrides `autoCompactEnabled`; and `autoCompactEnabled: false` also
 turns idle compaction off. A session with auto-compact off therefore has no backstop at all, and
-one with no window set compacts only near the full model window. `house doctor` prints an
+one with no window set compacts at the default window, which before Claude Code 2.1.334 was near
+the full model window (see the 2.1.334 paragraph below). `house doctor` prints an
 `auto-compact:` line and the cost advisor's `context-over-200k` row reads the same state
 (`plugins/house/scripts/auto-compact.mjs`, one reader for both). Doctor reads the user, project and
 local settings and the advisor the user settings only, since it has no repo. Both read
@@ -1109,10 +1120,31 @@ A `modelSettings.<model>.autoCompactWindow` beats the top-level setting in the s
 entry, `"auto"` included, leaves the window unresolved and it prints no number. A bare `CLAUDE_CODE_AUTO_COMPACT_WINDOW=200` is 200
 tokens, so it counts as ignored, and a set percent override lowers the trigger, so neither tool
 says it fires near the full window. Neither reads managed settings, `--autocompact` or
-`/autocompact`, any of which can still decide the window. The rule recommends no token figure: how far below the default depends on the
+`/autocompact`, any of which can still decide the window. The rule recommends no token figure: how far below the full model window depends on the
 model and the work. Issues #595 and #597 cite benchmark and system-card figures for why a
 smaller window helps; those are not verified in this repo, and #595's triage says to check them
 before they enter a receipt. One adopter chose 500000 as a judgment, not a measurement.
+
+Claude Code 2.1.334 "Changed auto-compact's per-model auto setting to near 400K on most current 1M
+models, `-p` and SDK runs too (rolling out; on now with third-party providers or telemetry off)"
+(changelog, fetched 2026-12-02). The model configuration page
+(https://code.claude.com/docs/en/model-config, fetched 2026-12-02) says: "By default, your session
+uses `auto`, an auto-compact window that Anthropic tunes per model for the best cost and
+performance. On current models with a native 1M context window, `auto` is 400K"; those models
+include "the Fable models, Sonnet 5 and later, Haiku 5.5, and Opus 4.7 and later"; compaction then
+runs "at about 367K tokens"; and "`auto` is the recommended setting". The same page lists sessions
+that still run at 1M: a resumed conversation already past 400K, a Desktop or cloud scheduled task,
+a self-hosted environment, a version before 2.1.334, and a request whose system prompt, tools, and
+instruction files pass about 180K tokens. A top-level `autoCompactWindow` is a window "for every
+model", so it replaces `auto`: the adopter's 500000 can now compact those models later than leaving
+it unset would. But "A window you saved for a model with `/autocompact` takes precedence over this
+key in the same file for that model", and the one-time 400K prompt's Keep answer saves 1M per
+model, so a top-level window does not lower a model that already has its own entry. The rule's
+aim, a backstop below the full window, is unchanged, so it now says the default meets it on those
+models as the change rolls out, and, where `/autocompact` shows the full window, to run
+`/autocompact <size>` for that model. Doctor and the cost advisor know neither the running model
+nor whether the rollout reached the session, so their "no window set" lines name both defaults,
+and doctor says when a set window is above 400K.
 
 Steering the summary (#596, part of #599). The hooks reference (https://code.claude.com/docs/en/hooks)
 says of `PreCompact` that "your stdout becomes instructions for the compaction summary"; its

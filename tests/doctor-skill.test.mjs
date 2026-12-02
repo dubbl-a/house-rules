@@ -130,7 +130,7 @@ const CATALOGUE = [
   { re: /^auto-compact: on, window \S+ \(.+\)/, under: AUTO_COMPACT, doc: 'on, window <n> (...)' },
   { re: /^auto-compact: on, window not resolved: modelSettings in (local|project|user) settings holds a per-model autoCompactWindow/, under: AUTO_COMPACT, doc: 'on, window not resolved' },
   { re: /^auto-compact: on, no window set; CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=\d+ .+ lowers the trigger to that percent of the window; /, under: AUTO_COMPACT, doc: 'on, no window set' },
-  { re: /^auto-compact: on, no window set; it fires near the full model window, the default; /, under: AUTO_COMPACT, doc: 'on, no window set' },
+  { re: /^auto-compact: on, no window set; it fires at the default window: auto, near 400K on most current 1M models as Claude Code 2\.1\.334 rolls it out, and near the full model window otherwise; /, under: AUTO_COMPACT, doc: 'on, no window set' },
   { re: /^auto-compact: on, no window set \(.+ is not a size from 100000 to 1000000 tokens, so it is ignored\); /, under: AUTO_COMPACT, doc: 'on, no window set' },
   { re: /^auto-compact: not checked \(this plugin install has no auto-compact\.mjs\)$/, under: AUTO_COMPACT, doc: 'not checked (...)' },
   { re: /^deep-research fork: current \(/, under: FORK, doc: 'deep-research fork: current' },

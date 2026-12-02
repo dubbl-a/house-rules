@@ -267,16 +267,17 @@ export const advisorOff = (env = process.env) => String(env.HOUSE_COST_ADVISOR |
 
 export const NEXT_CLEAR = 'Run /house-rules:wrap-up then /clear when most of it is finished work.';
 // #595: for a session nobody wrapped up, auto-compact is the backstop. The context row adds
-// it when auto-compact is off or no window is set. No token figure: how far below the default
-// is the user's call, and the claude-code rule's receipt says why none is recommended.
+// it when auto-compact is off or no window is set. No token figure: how far below the full
+// window is the user's call, and the claude-code rule's receipt says why none is recommended.
+// From Claude Code 2.1.334 the default `auto` window is near 400K on most current 1M models.
 function contextNext(autoCompact) {
   if (!autoCompact || typeof autoCompact !== 'object') return NEXT_CLEAR;
-  if (autoCompact.enabled === false) return `${NEXT_CLEAR} Auto-compact is off here, so nothing compacts a session nobody wrapped up: turn it back on and set autoCompactWindow below the default.`;
+  if (autoCompact.enabled === false) return `${NEXT_CLEAR} Auto-compact is off here, so nothing compacts a session nobody wrapped up: turn it back on; as Claude Code 2.1.334 rolls it out, its default auto window compacts most current 1M models near 400K, and where /autocompact shows the full window, run /autocompact <size> for that model.`;
   const unset = (v) => v === null || v === undefined;
   // A per-model entry leaves the window unknown here (the model is not resolved), so the advice is conditional.
-  if (autoCompact.enabled === true && unset(autoCompact.window) && !unset(autoCompact.perModel) && unset(autoCompact.pctOverride)) return `${NEXT_CLEAR} A per-model autoCompactWindow is set under modelSettings in the user settings; if none below the default applies to the model you run, set one as the fallback for a session nobody wrapped up.`;
+  if (autoCompact.enabled === true && unset(autoCompact.window) && !unset(autoCompact.perModel) && unset(autoCompact.pctOverride)) return `${NEXT_CLEAR} A per-model autoCompactWindow is set under modelSettings in the user settings; if /autocompact shows the full window for the model you run, run /autocompact <size> for it as the fallback for a session nobody wrapped up; a per-model entry beats a top-level autoCompactWindow in the same file.`;
   // A percent override already moves the trigger.
-  if (autoCompact.enabled === true && unset(autoCompact.window) && unset(autoCompact.perModel) && unset(autoCompact.pctOverride)) return `${NEXT_CLEAR} No autoCompactWindow is set in the user settings or the environment, so auto-compact fires near the full model window: set autoCompactWindow below the default as the backstop.`;
+  if (autoCompact.enabled === true && unset(autoCompact.window) && unset(autoCompact.perModel) && unset(autoCompact.pctOverride)) return `${NEXT_CLEAR} No autoCompactWindow is set in the user settings or the environment, so auto-compact fires at the default window: auto, near 400K on most current 1M models as Claude Code 2.1.334 rolls it out, and near the full model window otherwise, where /autocompact <size> for that model is the backstop.`;
   return NEXT_CLEAR;
 }
 const PREMIUM_NEXT = {
