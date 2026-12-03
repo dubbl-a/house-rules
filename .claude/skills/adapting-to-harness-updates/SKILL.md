@@ -38,7 +38,10 @@ every fact in it still holds. This skill finds all four and fixes them, and find
    - the models overview and model-config pages, for new models, defaults, prices, and effort;
    - the harness's own prompt audit over this repo (`/doctor prompt-audit` in a session). It
      reports stale paths, dead commands, contradicting instructions, and prompting patterns
-     written for older models.
+     written for older models. Beside it, run `/claude-api harness-audit` and ask it to cover
+     `plugins/house/hooks/` and `plugins/house/orchestration/`, the text they inject: it finds
+     harness code written for older models (injected reminders, session-start code, context
+     management). Treat its diff like a prompt-audit finding.
    - the `/deep-research` fork: run `node scripts/house/check-deep-research-upstream.mjs --json`
      and read the verdict by exit code. 0: nothing to do. 1 with a drift verdict: run it again with
      `--install`, set `BASELINE` to the new version and sha in the plugin source

@@ -6,15 +6,16 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
-## [0.25.4] - 2026-12-02
+## [0.25.4] - 2026-12-03
 
-A patch release under ADR 0012: it adapts to Claude Code 2.1.334, rewording two lines of the claude-code rule and the auto-compact text that `house doctor` and the cost advisor print, with no heading renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011). Upgrading from 0.25.3: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`.
+A patch release under ADR 0012: it adapts to Claude Code 2.1.334 and 2.1.335, rewording four lines of the claude-code rule and the auto-compact text that `house doctor` and the cost advisor print, with no heading renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011). Upgrading from 0.25.3: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`.
 
 ### Changed
 
 - **The auto-compact backstop follows Claude Code 2.1.334's 400K default.** Claude Code 2.1.334 is rolling out an `auto` window that compacts most current 1M models near 400K when no window is set. "Keep a session to one task, and start fresh rather than resume a large idle one" still asks for compaction below the full model window. It now says the default does that on those models, and that where `/autocompact` shows the full window you run `/autocompact <size>` for that model. That command saves per model, and a top-level `autoCompactWindow` loses to a per-model entry in the same file while replacing `auto` on every model without one. Run `house render --apply` to take the rule.
 - **A folder's `REVIEW.md` is named as the home for a lens one folder always wants.** Claude Code 2.1.334's local `/code-review` follows `REVIEW.md` files in folders above a committed change, and the hosted review reads one from a protected branch except under test, example, generated, or third-party folders. The adversarial review rule now says so.
-- **The 2.1.334 survey is recorded** in `docs/handbook/sources/harness-survey.md`.
+- **The hook rule's cloud floor names a plugin saved in the repo's `.claude/skills/`, and plugin hooks keep their paths inside their folder.** Claude Code 2.1.335 loads such a plugin in a cloud session, so "Make a must-hold rule a hook, fail it closed, and test it with real payloads" no longer says a cloud session runs only the hooks in the project's settings, and its mod sentence names a mod saved there too, since the same release loads those in a cloud session. It also asks for every path a plugin hook reads to stay inside its plugin folder: a marketplace install usually copies only that folder, and on 2.1.335 a cloud session fails a hook that reaches above it with `../`, which can block shell commands. The house plugin is not saved there in an adopting repo, so its guard still does not run in a cloud session and the committed SessionStart entry still arms the git-hook floor. Run `house render --apply` to take the rule.
+- **The 2.1.334 and 2.1.335 survey is recorded** in `docs/handbook/sources/harness-survey.md`, in one section that supersedes PR #631.
 
 ### Fixed
 

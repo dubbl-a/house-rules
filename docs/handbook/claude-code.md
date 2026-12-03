@@ -889,6 +889,26 @@ ask rule, or a `PreToolUse` hook; an organization can change that, an API key or
 session does not count as that login, and none of it covers a mod's own `$.fs` and `$.process`
 calls (https://code.claude.com/docs/en/plugins/mods/admin).
 
+The cloud half of the floor paragraph and the plugin-folder sentence rest on Claude Code 2.1.335:
+"Added support for cloud sessions loading the plugins and mods in a repository's `.claude/skills`; a
+hook that reaches out of its plugin's folder with `../` fails there and can block shell commands"
+(https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md, fetched 2026-12-03).
+Such a plugin is a folder with a `.claude-plugin/plugin.json` under the project's `.claude/skills/`,
+loaded as `<name>@skills-dir` with its own agents, hooks, and MCP servers
+(https://code.claude.com/docs/en/skills and https://code.claude.com/docs/en/plugins/loading, both
+fetched 2026-12-03). The loading page also says a marketplace plugin is copied into the plugin cache
+at install, "Files outside the plugin directory aren't copied, so when a script inside a copied
+plugin reads a path above the plugin root, such as `../shared`, it doesn't find them", which is why
+the rule asks for every path inside the plugin folder on every surface, not only in the cloud.
+https://code.claude.com/docs/en/cloud-environments (fetched 2026-12-03) does not yet list
+skills-directory plugins among what carries over, so the changelog is the source for the cloud half.
+The house plugin is not saved there in an adopting repo, so the branch guard still does not run in a
+cloud session and ADR 0019's committed SessionStart entry is still what arms the floor there; every
+path its hooks read (`../modules`, `../scripts`, `../orchestration`) resolves inside
+`plugins/house/`. The same changelog line loads a repo's mods, so the mod sentence names one saved
+there; how such a mod's approval meets a cloud session's credential is not on any page fetched here.
+Not observed in a cloud session on 2.1.335.
+
 ## Run adversarial review in a fresh subagent with a named lens
 
 repo-e's `reviews/2026-07-24-writing-efficacy-review.md` states the hybrid protocol
