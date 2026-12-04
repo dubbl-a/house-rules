@@ -6,10 +6,6 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
-## [0.25.4] - 2026-12-03
-
-A patch release under ADR 0012: it adapts to Claude Code 2.1.334 and 2.1.335, rewording four lines of the claude-code rule and the auto-compact text that `house doctor` and the cost advisor print, with no heading renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011). Upgrading from 0.25.3: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`.
-
 ### Changed
 
 - **The auto-compact backstop follows Claude Code 2.1.334's 400K default.** Claude Code 2.1.334 is rolling out an `auto` window that compacts most current 1M models near 400K when no window is set. "Keep a session to one task, and start fresh rather than resume a large idle one" still asks for compaction below the full model window. It now says the default does that on those models, and that where `/autocompact` shows the full window you run `/autocompact <size>` for that model. That command saves per model, and a top-level `autoCompactWindow` loses to a per-model entry in the same file while replacing `auto` on every model without one. Run `house render --apply` to take the rule.
