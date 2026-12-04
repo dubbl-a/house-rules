@@ -5,6 +5,8 @@ date: 2026-10-22
 
 # The github module arms the git-hook floor in cloud sessions through a committed SessionStart hook
 
+> Amended on 2026-12-03: the premise below, that a cloud session installs no plugin, holds only for a plugin a repo or local settings declare. A plugin the user adds to their own claude.ai account loads there as `<name>@synced` and runs its hooks, for that account only, updated by hand (observed in cloud sessions, [#634](https://github.com/dubbl-a/house-rules/issues/634)). The decision below stands: the committed entry still arms the floor in a single-repo session without that plugin.
+>
 > Narrows the claude-code rule "Keep the committed settings narrow and the local settings local":
 > render and sync have never written the committed `.claude/settings.json`, and after the build
 > this decision calls for, they write one house-owned entry in it and nothing else.
