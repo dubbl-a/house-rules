@@ -17,6 +17,9 @@ import { join } from 'node:path';
 
 export const WINDOW_MIN = 100000;
 export const WINDOW_MAX = 1000000;
+// The `auto` window Claude Code 2.1.334 gives most current 1M models when none is set
+// (code.claude.com/docs/en/model-config, fetched 2026-12-02). A set window replaces it.
+export const AUTO_1M_WINDOW = 400000;
 
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const envOn = (v) => ['1', 'true', 'yes', 'on'].includes(String(v || '').trim().toLowerCase());
@@ -38,9 +41,9 @@ function envWindowTokens(text) {
 
 /**
  * @returns {{ enabled: boolean, offBy: string|null, window: string|number|null, windowSource: string|null,
- *   perModel: string|null, pctOverride: { value: string, source: string }|null, ignored: string|null }}
+ *   tokens: number|null, perModel: string|null, pctOverride: { value: string, source: string }|null, ignored: string|null }}
  *   `offBy` names what turned it off; `window` is the value as set (the env var is kept as
- *   typed) and `windowSource` says where it came from; `perModel` names the settings scope
+ *   typed), `tokens` is that window in tokens, and `windowSource` says where it came from; `perModel` names the settings scope
  *   holding a modelSettings window (window stays null: no model is resolved); `pctOverride`
  *   is a valid CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, which lowers the trigger; `ignored` names a
  *   window that is not a size from 100000 to 1000000 tokens, so no window is set.
@@ -63,7 +66,7 @@ export function autoCompactStatus({ env = process.env, repoRoot = null, configDi
     return null;
   };
 
-  const out = { enabled: true, offBy: null, window: null, windowSource: null, perModel: null, pctOverride: null, ignored: null };
+  const out = { enabled: true, offBy: null, window: null, tokens: null, windowSource: null, perModel: null, pctOverride: null, ignored: null };
   const disable = envVar('DISABLE_AUTO_COMPACT');
   if (disable && envOn(disable.value)) {
     out.enabled = false;
@@ -85,6 +88,7 @@ export function autoCompactStatus({ env = process.env, repoRoot = null, configDi
   const tokens = window ? envWindowTokens(window.value) : null;
   if (window && tokens !== null && sizeOk(tokens)) {
     out.window = window.value;
+    out.tokens = tokens;
     out.windowSource = `CLAUDE_CODE_AUTO_COMPACT_WINDOW ${window.source}`;
     return out;
   }
@@ -104,6 +108,7 @@ export function autoCompactStatus({ env = process.env, repoRoot = null, configDi
     const v = hit[1].autoCompactWindow;
     if (Number.isInteger(v) && sizeOk(v)) {
       out.window = v;
+      out.tokens = v;
       out.windowSource = `autoCompactWindow in ${hit[0]} settings`;
       out.ignored = null;
     } else if (!out.ignored) out.ignored = `autoCompactWindow in ${hit[0]} settings`;

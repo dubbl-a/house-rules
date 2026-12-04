@@ -29,8 +29,9 @@ every fact in it still holds. This skill finds all four and fixes them, and find
    kept on claude.ai, decides whether that PR only proposes the rewords or applies them, reviews
    them, and prepares the release. When that PR exists, start from it rather than re-triaging. Compare against `claude --version` too.
 3. **Run the gate under the new CLI** before reading anything: `npm run verify` on a clean
-   checkout. The plugin validator runs with `--strict`, so a warning a release adds fails the
-   gate, and a changelog triage can read that entry as noise.
+   checkout. The plugin validator runs with `--strict` on a copy of the plugin without `bin/`
+   (`scripts/check-plugin.mjs`), so a warning a release adds fails the gate, and a changelog
+   triage can read that entry as noise.
 4. **Collect the delta** into the scratchpad, one source per agent:
    - the Claude Code changelog sections since the baseline
      (https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md), the only source
@@ -38,7 +39,10 @@ every fact in it still holds. This skill finds all four and fixes them, and find
    - the models overview and model-config pages, for new models, defaults, prices, and effort;
    - the harness's own prompt audit over this repo (`/doctor prompt-audit` in a session). It
      reports stale paths, dead commands, contradicting instructions, and prompting patterns
-     written for older models.
+     written for older models. Beside it, run `/claude-api harness-audit` and ask it to cover
+     `plugins/house/hooks/` and `plugins/house/orchestration/`, the text they inject: it finds
+     harness code written for older models (injected reminders, session-start code, context
+     management). Treat its diff like a prompt-audit finding.
    - the `/deep-research` fork: run `node scripts/house/check-deep-research-upstream.mjs --json`
      and read the verdict by exit code. 0: nothing to do. 1 with a drift verdict: run it again with
      `--install`, set `BASELINE` to the new version and sha in the plugin source
