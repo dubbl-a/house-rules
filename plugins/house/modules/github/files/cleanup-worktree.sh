@@ -264,7 +264,7 @@ if [[ "$ABS_WT" == "$MAIN_WT" ]]; then
   exit 1
 fi
 
-if ! git worktree list --porcelain | grep -qFx "worktree $ABS_WT"; then
+if ! wt_list="$(git worktree list --porcelain)" || ! grep -qFx "worktree $ABS_WT" <<<"$wt_list"; then
   echo "$ABS_WT is not a registered worktree of this repo" >&2
   exit 1
 fi
@@ -326,9 +326,9 @@ else
     if [[ -z "$merged_heads" ]]; then
       found_states="$(printf '%s\n' "$all_lines" | awk 'NF {print $1}' | sort -u | tr '\n' ' ')"
       refusals+=("no merged PR for $BRANCH or for commit $local_head (PR states found: ${found_states:-none})")
-    elif ! printf '%s\n' "$merged_heads" | grep -qFx "$local_head"; then
+    elif ! grep -qFx "$local_head" <<<"$merged_heads"; then
       refusals+=("local HEAD $local_head differs from the merged PR head $(printf '%s\n' "$merged_heads" | head -n 1): commits were made after the merge")
-    elif printf '%s\n' "$pr_lines" | grep -qFx "MERGED $local_head"; then
+    elif grep -qFx "MERGED $local_head" <<<"$pr_lines"; then
       head_pass=1
     else
       commit_ref="$(printf '%s\n' "$commit_lines" | awk -v h="$local_head" '$1=="MERGED" && $2==h {print $3; exit}')"

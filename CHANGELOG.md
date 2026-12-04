@@ -16,6 +16,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Fixed
 
+- **`cleanup-worktree.sh` no longer reads `grep -q` from a pipe (#636).** shellcheck 0.12.0 flags that shape as SC2337, which failed `npm test`, and under pipefail a SIGPIPE on the writer could flip the check. The three sites now read a captured variable with `<<<`, and a failing `git worktree list` still counts as "not a registered worktree". Adopters take it with `house render --apply` or the sync.
 - **`npm run check:plugin` passes again on Claude Code 2.1.336.** That release made `claude plugin validate --strict` fail a plugin with files in its `bin/` folder, because claude.ai refuses one, which turned `npm run verify` and the CI plugin step red. The plugin no longer has that folder (the first entry under Changed), so `scripts/check-plugin.mjs` validates the plugin as it ships, with `--strict`, and fails closed when `claude` is missing.
 - **`house doctor` and the cost advisor no longer say a session with no auto-compact window fires near the full model window.** On Claude Code 2.1.334 that is no longer true for most current 1M models. Their no-window lines now name both defaults, since neither knows the running model or whether the rollout reached the session, and they point at `/autocompact <size>` rather than a top-level window. Doctor also says when a set window is above 400K, since that window can raise the trigger on those models. Update the plugin to take it.
 
