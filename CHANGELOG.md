@@ -13,6 +13,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 ### Fixed
 
 - **A session started above several clones now arms each house repo directly under its folder (#639).** In a multi-repo cloud session with house-rules on the claude.ai account, the SessionStart payload's cwd is the parent of the clones (`/home/user`), which is no repository, so `arm-git-hooks.sh` armed nothing there. With no `--repo` and a cwd outside any work tree, it now runs itself with `--repo` on each direct child that is a real directory (not a symlink) with a `.git` entry and a `house.json`, one level deep and at most 32. A cwd inside a repo still arms that repo only, and `--repo`, `--probe` and doctor are unchanged. Adopters take it with `house render --apply` or the sync.
+- **The branch guard's floor refusals name the repo the command targets, not the working directory's (#642).** With the shell in one adopted repo and a command aimed at another (`cd /other && git config core.hooksPath ...`, `git -C /other ...`, `--no-verify`), a refusal from the disable list named the working directory's `house.json`, because the working directory is decided first and its scan reads the whole command. The refusal now replays the literal `cd`, `pushd` and `git -C` before the offending clause and names that clause's repo when it has adopted house, else the repo being decided. No allow or deny decision changes. Fixes #642. Update the plugin to take it.
 
 ## [0.25.4] - 2026-12-03
 
