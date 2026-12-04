@@ -27,5 +27,10 @@ LINE="export PATH=$QUOTED:\"\$PATH\""
 if [ -f "$ENV_FILE" ] && grep -qxF -- "$LINE" "$ENV_FILE" 2>/dev/null; then
   exit 0
 fi
+# Another hook may have left its last line without a newline; start ours on a fresh line so
+# the two cannot merge. $(...) strips a trailing newline, so non-empty means there is none.
+if [ -s "$ENV_FILE" ] && [ -n "$(tail -c 1 "$ENV_FILE" 2>/dev/null)" ]; then
+  { printf '\n' >> "$ENV_FILE"; } 2>/dev/null
+fi
 { printf '%s\n' "$LINE" >> "$ENV_FILE"; } 2>/dev/null
 exit 0

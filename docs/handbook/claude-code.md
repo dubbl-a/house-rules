@@ -913,11 +913,13 @@ Observed 2026-12-03 in cloud sessions on Claude Code 2.1.336 (issue #634), with 
 plugin added to a claude.ai account loads as `<name>@synced`, and its SessionStart and PreToolUse
 hooks run, in a one-repo session and in a two-repo session. A SessionStart hook that appended an
 `export PATH=...` line to the file named by `CLAUDE_ENV_FILE` put a bare command on the Bash tool's
-PATH in the main session and in a subagent; the variable is visible only to the hook, which found its
-own folder from its script location. This is how `plugins/house/hooks/cli-path.sh` puts
-`plugins/house/scripts` on PATH now that the plugin has no `bin/` folder. Resume, `/clear` and
-compaction were not tested, and open public reports say the file may not be applied on resume. The
-account's copy did not follow a push to the marketplace repo until it was updated by hand.
+PATH in the main session and in a subagent; the variable was unset inside the Bash tool there, and
+the hook found its own folder from its script location. This is how
+`plugins/house/hooks/cli-path.sh` puts `plugins/house/scripts` on PATH now that the plugin has no
+`bin/` folder. Resume, `/clear` and compaction were not tested. A search listing, not read as pages,
+showed issue reports in anthropics/claude-code of the file not being applied on resume (#98933 among
+them), so treat a resumed session as unverified. The account's copy did not follow a push to the
+marketplace repo until it was updated by hand.
 
 ## Run adversarial review in a fresh subagent with a named lens
 

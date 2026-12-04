@@ -118,6 +118,18 @@ test('it preserves a line another hook already wrote', () => {
   assert.equal(lines[0], 'export OTHER_HOOK=1');
 });
 
+test('it starts on a fresh line when another hook left its last line without a newline', () => {
+  const envFile = join(scratch('house-env-'), 'env.sh');
+  writeFileSync(envFile, 'export OTHER_HOOK=1');
+  runHook(HOOK, envFile);
+  runHook(HOOK, envFile);
+  const lines = readFileSync(envFile, 'utf8').split('\n').filter(Boolean);
+  assert.equal(lines.length, 2, 'the other hook\'s line and ours stay separate, and ours is written once');
+  assert.equal(lines[0], 'export OTHER_HOOK=1');
+  const r = sourced(envFile, 'echo "$OTHER_HOOK"; command -v house');
+  assert.equal(r.stdout, `1\n${CLI}\n`);
+});
+
 test('it exits 0 and prints nothing even when the env file cannot be written', () => {
   const r = runHook(HOOK, join(scratch('house-env-'), 'no-such-dir', 'env.sh'));
   assert.equal(r.status, 0);
