@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Fixed
+
+- **A session started above several clones now arms each house repo directly under its folder (#639).** In a multi-repo cloud session with house-rules on the claude.ai account, the SessionStart payload's cwd is the parent of the clones (`/home/user`), which is no repository, so `arm-git-hooks.sh` armed nothing there. With no `--repo` and a cwd outside any work tree, it now runs itself with `--repo` on each direct child that is a real directory (not a symlink) with a `.git` entry and a `house.json`, one level deep and at most 32. A cwd inside a repo still arms that repo only, and `--repo`, `--probe` and doctor are unchanged. Adopters take it with `house render --apply` or the sync.
+
 ## [0.25.4] - 2026-12-03
 
 A patch release under ADR 0012: it moves the plugin's CLI off its `bin/` folder so claude.ai accepts the plugin, adapts to Claude Code 2.1.334 through 2.1.336, and fixes `check:plugin`, two doctor and cost-advisor lines, and a pipe race in `cleanup-worktree.sh`, with no rule heading renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011). Upgrading from 0.25.3: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`.

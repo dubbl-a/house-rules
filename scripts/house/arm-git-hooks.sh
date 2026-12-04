@@ -19,6 +19,12 @@
 # stdout is injected into the session context, so this prints at most one short
 # line, and only when it changed something or something is wrong.
 #
+# A multi-repo cloud session starts above its clones: the payload's cwd is their
+# parent folder (/home/user), which is no repository (#639). When the SessionStart
+# path's cwd is not inside a git work tree, this arms each house repo directly
+# under it (one level, no symlinks, at most 32) by running itself with --repo on
+# each. A cwd inside a repo arms that repo only, and --repo and --probe never scan.
+#
 # bash 3.2 compatible (macOS /bin/bash): no associative arrays, no mapfile.
 
 set -u
@@ -183,6 +189,28 @@ read_github_off() {
   fi
 }
 
+# Arms each house repo that is a direct child of $1, by running this script on
+# it with --repo, so each child prints at most its own one line and the parent
+# prints nothing extra. A child qualifies only when it is a real directory (not
+# a symlink), has a `.git` entry (a directory, or a file for a worktree or
+# submodule) and a house.json at its top; those are shell tests, run before any
+# git, so a folder of many plain directories stays cheap. One level, sorted glob
+# order, at most 32 qualifying children: SessionStart has a 10 second timeout in
+# hooks.json, and each child run costs a handful of git calls.
+arm_children() {
+  local dir="${1%/}" child n=0 self
+  self="$SELF_DIR/$(basename "$0")"
+  for child in "$dir"/*; do
+    [ -L "$child" ] && continue
+    [ -d "$child" ] || continue
+    [ -e "$child/.git" ] || continue
+    [ -f "$child/house.json" ] || continue
+    [ "$n" -ge 32 ] && break
+    n=$((n + 1))
+    bash "$self" --repo "$child" </dev/null
+  done
+}
+
 # ── resolve the target repo ──────────────────────────────────────────────
 #
 # With --repo, the caller named it. Without, this is the SessionStart hook and
@@ -205,6 +233,14 @@ version_ge_2_28 "$GIT_VERSION" && REF_TXN_SUPPORTED=1
 
 TOPLEVEL=$(git -C "$TARGET" rev-parse --show-toplevel 2>/dev/null)
 if [ -z "$TOPLEVEL" ]; then
+  # A session started above several clones (#639): arm each house repo directly
+  # under the payload's cwd. Only the SessionStart path does this; a repo's own
+  # subdirectories are never looked at, because a cwd inside a repo took the
+  # branch below this one.
+  if [ -z "$REPO_ARG" ] && [ "$PROBE" = "0" ]; then
+    arm_children "$TARGET"
+    exit 0
+  fi
   # Not a git repository (or a bare one): nothing to arm, nothing to report.
   if [ "$PROBE" = "1" ] && [ "$JSON" = "1" ]; then
     printf '{"applicable": false, "rendered": false, "missing": [], "linkedWorktree": false, "hooksPath": null, "hooksPathScope": null, "hooksPathDead": false, "armed": false, "foreignHooks": [], "nonExecutable": [], "gitVersion": %s, "referenceTransactionSupported": %s}\n' \

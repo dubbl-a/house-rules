@@ -131,5 +131,66 @@ else
   bad "a commit on a feature branch lands" "$feature_out"
 fi
 
+# A multi-repo cloud session starts above its clones: the payload's cwd is the
+# parent folder, which is no repository (#639). The plugin's SessionStart hook
+# (no --repo) then arms each house repo directly under it, and nothing else.
+ARM="$REPO_ROOT/plugins/house/hooks/arm-git-hooks.sh"
+if ! command -v jq >/dev/null 2>&1; then
+  echo "skipped - multi-repo cases need jq (the plugin hook reads its payload with it)"
+else
+  PARENT="$WORK/parent"
+  mkdir -p "$PARENT/plain-folder"
+  "$_g" clone -q "$SRC" "$PARENT/a-repo"
+  "$_g" clone -q "$SRC" "$PARENT/b-repo"
+  "$_g" -C "$PARENT" -c init.defaultBranch=main init -q plain-repo
+  "$_g" clone -q "$SRC" "$WORK/external"
+  ln -s "$WORK/external" "$PARENT/c-link-external"
+  ln -s "$PARENT/b-repo" "$PARENT/d-link-b"
+
+  multi_payload="$(printf '{"session_id":"t","hook_event_name":"SessionStart","source":"startup","cwd":"%s"}' "$PARENT")"
+  multi_out="$(cd "$PARENT" && printf '%s' "$multi_payload" | env -i HOME="$WORK" PATH="$PATH" bash "$ARM" 2>&1)"
+  multi_rc=$?
+  if [ "$multi_rc" -eq 0 ]; then ok "a payload cwd above several clones exits 0"; else bad "a payload cwd above several clones exits 0" "exit $multi_rc: $multi_out"; fi
+
+  for r in a-repo b-repo; do
+    got="$("$_g" -C "$PARENT/$r" config --get "$_hp")"
+    if [ "$got" = "$PARENT/$r/.githooks" ]; then
+      ok "a cwd above the clones arms $r"
+    else
+      bad "a cwd above the clones arms $r" "$_hp is '${got}'; hook printed: $multi_out"
+    fi
+  done
+
+  if [ -z "$("$_g" -C "$PARENT/plain-repo" config --get "$_hp")" ]; then
+    ok "a git repo with no house.json is left alone"
+  else
+    bad "a git repo with no house.json is left alone" "$_hp is $("$_g" -C "$PARENT/plain-repo" config --get "$_hp")"
+  fi
+
+  if [ -z "$("$_g" -C "$WORK/external" config --get "$_hp")" ]; then
+    ok "a symlinked child is not followed to a repo outside the folder"
+  else
+    bad "a symlinked child is not followed to a repo outside the folder" "$_hp is $("$_g" -C "$WORK/external" config --get "$_hp")"
+  fi
+
+  if [ "$(printf '%s\n' "$multi_out" | grep -c 'armed git hooks')" -eq 2 ]; then
+    ok "a symlink to a real child adds no second arming (one line per real repo)"
+  else
+    bad "a symlink to a real child adds no second arming (one line per real repo)" "hook printed: $multi_out"
+  fi
+
+  # A cwd inside a house repo is that repo only: a nested clone is not armed.
+  OUTER="$WORK/outer"
+  "$_g" clone -q "$SRC" "$OUTER"
+  "$_g" clone -q "$SRC" "$OUTER/inner"
+  inner_payload="$(printf '{"session_id":"t","hook_event_name":"SessionStart","source":"startup","cwd":"%s"}' "$OUTER")"
+  (cd "$OUTER" && printf '%s' "$inner_payload" | env -i HOME="$WORK" PATH="$PATH" bash "$ARM" >/dev/null 2>&1)
+  if [ "$("$_g" -C "$OUTER" config --get "$_hp")" = "$OUTER/.githooks" ] && [ -z "$("$_g" -C "$OUTER/inner" config --get "$_hp")" ]; then
+    ok "a cwd inside a house repo arms only that repo, not a nested clone"
+  else
+    bad "a cwd inside a house repo arms only that repo, not a nested clone" "outer '$("$_g" -C "$OUTER" config --get "$_hp")', inner '$("$_g" -C "$OUTER/inner" config --get "$_hp")'"
+  fi
+fi
+
 echo "# cloud-arming: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
