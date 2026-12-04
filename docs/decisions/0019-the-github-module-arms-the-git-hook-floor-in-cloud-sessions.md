@@ -5,6 +5,8 @@ date: 2026-10-22
 
 # The github module arms the git-hook floor in cloud sessions through a committed SessionStart hook
 
+> Amended on 2026-12-03: the premise below, that a cloud session installs no plugin, holds only for a plugin a repo or local settings declare. A plugin the user adds to their own claude.ai account loads there as `<name>@synced` and runs its hooks, for that account only, updated by hand (#634). The decision below stands: the committed entry still arms the floor for everyone else.
+>
 > Narrows the claude-code rule "Keep the committed settings narrow and the local settings local":
 > render and sync have never written the committed `.claude/settings.json`, and after the build
 > this decision calls for, they write one house-owned entry in it and nothing else.
@@ -14,7 +16,7 @@ date: 2026-10-22
 The git-hook floor (ADR 0013) is the enforcement behind the branch policy, and
 `plugins/house/hooks/arm-git-hooks.sh` is what arms it: `core.hooksPath` is machine state, so
 every fresh clone starts unarmed, and the plugin's SessionStart hook arms it when a session
-opens. A Claude Code cloud session installs no plugin, so that hook never runs there. The floor
+opens. A Claude Code cloud session installs no plugin a repo declares, so that hook never runs there. The floor
 stays unarmed and nothing local stops a push to the protected branch (#351). Four private
 adopters on a Free GitHub plan have no remote branch protection either, so in their cloud
 sessions nothing at all stands between the agent and the protected branch.

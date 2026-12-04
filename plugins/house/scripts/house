@@ -1237,7 +1237,7 @@ function planAgentsBlockRemoval(repoRoot, priorLock, forceManagedPath) {
 
 // ── the committed SessionStart entry (ADR 0019) ──────────────────────────
 //
-// A cloud session installs no plugin, so nothing arms the git-hook floor there
+// A cloud session installs no plugin a repo declares, so nothing arms the floor there
 // unless the repo's own committed settings do. The github module renders one
 // SessionStart entry into .claude/settings.json that runs its vendored copy of
 // the arming script. The file is the adopter's: house owns only that entry,

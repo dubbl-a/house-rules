@@ -5924,7 +5924,7 @@ test('#406 render --apply: a symlinked directory that stays inside the repo is s
 
 // ── ADR 0019: the committed SessionStart entry that arms the floor ───────
 //
-// A cloud session installs no plugin, so the github module renders one
+// A cloud session installs no plugin a repo declares, so the github module renders one
 // house-owned SessionStart entry into the committed .claude/settings.json that
 // runs the vendored scripts/house/arm-git-hooks.sh. House knows its entry only
 // by the exact command string; every other key and hook is the adopter's and

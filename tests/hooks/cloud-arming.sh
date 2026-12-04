@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The committed SessionStart entry arms the git-hook floor with no plugin (ADR 0019).
 #
-# A cloud session installs no plugin, so the only thing that arms the floor
-# there is the entry `house render` writes into the committed
+# A cloud session installs no plugin a repo declares, so the only thing that arms
+# the floor for everyone is the entry `house render` writes into the committed
 # .claude/settings.json. This suite renders a throwaway repo with the REAL CLI,
 # clones it (a fresh clone starts with core.hooksPath unset, as a cloud
 # session's checkout does), reads the entry's command string out of the

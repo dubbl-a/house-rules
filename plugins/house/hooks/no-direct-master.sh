@@ -118,7 +118,7 @@
 # matching PreToolUse hook and the most restrictive decision wins, so two
 # guards are safe. It also fails open silently wherever
 # it never runs at all, which a bare, safe or restricted session, Cowork, and
-# a cloud session (which loads no plugin from repo or user settings) do. That
+# a cloud session (which installs no plugin that repo or local settings declare, though one added to the claude.ai account runs there) do. That
 # gap is why the floor exists. Native floor beside it: the protected-path
 # check prompts on a write under .git or to .gitconfig in default mode, sends
 # it to the classifier in auto mode and allows it in bypass mode, and

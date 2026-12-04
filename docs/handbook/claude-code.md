@@ -902,8 +902,8 @@ plugin reads a path above the plugin root, such as `../shared`, it doesn't find 
 the rule asks for every path inside the plugin folder on every surface, not only in the cloud.
 https://code.claude.com/docs/en/cloud-environments (fetched 2026-12-03) does not yet list
 skills-directory plugins among what carries over, so the changelog is the source for the cloud half.
-The house plugin is not saved there in an adopting repo, so the branch guard still does not run in a
-cloud session and ADR 0019's committed SessionStart entry is still what arms the floor there; every
+The house plugin is not saved there in an adopting repo, so a repo-declared house plugin does not load in a
+cloud session and ADR 0019's committed SessionStart entry is still what arms the floor for everyone; every
 path its hooks read (`../modules`, `../scripts`, `../orchestration`) resolves inside
 `plugins/house/`. The same changelog line loads a repo's mods, so the mod sentence names one saved
 there; how such a mod's approval meets a cloud session's credential is not on any page fetched here.
@@ -920,6 +920,11 @@ the hook found its own folder from its script location. This is how
 showed issue reports in anthropics/claude-code of the file not being applied on resume (#98933 among
 them), so treat a resumed session as unverified. The account's copy did not follow a push to the
 marketplace repo until it was updated by hand.
+It reaches only the account that added it: a plugin declared by a repo's settings or by local user
+settings is still not installed in a cloud session. In a multi-repo session the plugin's SessionStart
+hook runs with cwd `/home/user`, above the clones, and no repository hook runs (#639; `arm-git-hooks.sh`
+now arms each house repo under such a cwd, not yet observed in a cloud session). A cloud thread inside
+a project is untested.
 
 ## Run adversarial review in a fresh subagent with a named lens
 
