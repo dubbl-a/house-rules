@@ -182,7 +182,7 @@ for each, and prints one JSON object (`{}`, or an `injectSteps` entry carrying t
 To adopt: install with `agy plugin install https://github.com/dubbl-a/house-rules/tree/main/plugins/house`
 (GitHub subpath installs are in the agy changelog since 1.0.7; this exact URL form is untested) or
 `agy plugin install <clone>/plugins/house`; the floor is `agy` 1.3.2 or newer, the version that added
-the `.antigravity-plugin/` manifest folder and the plugin `bin/` folder. Add `"antigravity"` to
+the `.antigravity-plugin/` manifest folder. Add `"antigravity"` to
 `targets` and run `/house-rules:sync` or `house render --apply`. When `agy` is present,
 `agy plugin validate --strict --json plugins/house` loads the plugin with the CLI's own loader.
 
@@ -197,9 +197,10 @@ What is not settled, and what to rely on instead:
   The wrapper therefore never exits non-zero and never writes anything but JSON to stdout. Treat the
   hook as a convenience: the vendored git-hook floor and the remote branch ruleset are the
   guarantee, and `house doctor` reports whether the floor is armed.
-- The `bin/` folder of a plugin is on the agent's PATH in `agy` (1.3.2), so the skills tell a host
-  without `${CLAUDE_PLUGIN_ROOT}` to run `house <args>` (`plugins/house/bin/house`, which resolves
-  its own directory and runs from any cwd) in place of `node ${CLAUDE_PLUGIN_ROOT}/scripts/house`.
+- The plugin has no `bin/` folder, because claude.ai refuses one, so a bare `house` is not on the
+  agent's PATH in `agy`; that loss is accepted. The skills tell a host without `${CLAUDE_PLUGIN_ROOT}`
+  to run `node <plugin folder>/scripts/house <args>` by the plugin's installed path, which runs
+  from any cwd, in place of `node ${CLAUDE_PLUGIN_ROOT}/scripts/house`.
 - Antigravity has no `disable-model-invocation`, so `sync` and `bootstrap`, which set it in Claude
   Code, become model-invocable there. Dry run is their default and both name `--apply` as a step the
   user confirms, but nothing stops the model choosing the skill unprompted.
@@ -248,8 +249,7 @@ What is not settled, and what to rely on instead:
   looks like JSON but does not parse is also failed; only JSON `{"continue": false}` stops a session.
   The script never prints JSON, so none of those paths stops anything. The guarantee is the git floor
   and the remote branch ruleset, as on every non-Claude target.
-- Whether a plugin's `bin/` is on Codex's PATH, and whether `${CLAUDE_PLUGIN_ROOT}` is set for skill
-  bodies, is unverified. The skills tell a Codex host to run `node <dir holding skills/>/scripts/house <args>`.
+- Whether `${CLAUDE_PLUGIN_ROOT}` is set for skill bodies on Codex is unverified. The skills tell a Codex host to run `node <dir holding skills/>/scripts/house <args>`.
 - The PreToolUse branch guard and the orchestration, idle-cache, resume-cost, and instructions-loaded
   hooks are Claude Code only and are not ported, so there is no tool-call guard on Codex.
 
@@ -908,6 +908,16 @@ path its hooks read (`../modules`, `../scripts`, `../orchestration`) resolves in
 `plugins/house/`. The same changelog line loads a repo's mods, so the mod sentence names one saved
 there; how such a mod's approval meets a cloud session's credential is not on any page fetched here.
 Not observed in a cloud session on 2.1.335.
+
+Observed 2026-12-03 in cloud sessions on Claude Code 2.1.336 (issue #634), with a probe plugin: a
+plugin added to a claude.ai account loads as `<name>@synced`, and its SessionStart and PreToolUse
+hooks run, in a one-repo session and in a two-repo session. A SessionStart hook that appended an
+`export PATH=...` line to the file named by `CLAUDE_ENV_FILE` put a bare command on the Bash tool's
+PATH in the main session and in a subagent; the variable is visible only to the hook, which found its
+own folder from its script location. This is how `plugins/house/hooks/cli-path.sh` puts
+`plugins/house/scripts` on PATH now that the plugin has no `bin/` folder. Resume, `/clear` and
+compaction were not tested, and open public reports say the file may not be applied on resume. The
+account's copy did not follow a push to the marketplace repo until it was updated by hand.
 
 ## Run adversarial review in a fresh subagent with a named lens
 

@@ -12,7 +12,7 @@ Run one command and read only its summary. It never needs the transcripts opened
 node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-report.mjs --advise --since 30d
 ```
 
-Drop `--since 30d` for the last 7 days, the window the weekly notice uses. Outside Claude Code run `house cost --advise --since 30d`.
+Drop `--since 30d` for the last 7 days, the window the weekly notice uses. Outside Claude Code run `node <plugin folder>/scripts/house cost --advise --since 30d`, where `<plugin folder>` is the plugin's installed path, the directory holding this `skills/` folder.
 
 The output always opens with a summary of recent usage (dollars by model and by main thread against subagents, context sizes, cache rebuilds). It then lists the patterns at or over the limit, the patterns below the limit (each marked as below), notes on workflows and subagents when they cost anything, the limit and its source, and the baseline for "unusual". Then:
 

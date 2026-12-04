@@ -155,15 +155,15 @@ test('every skill body stays under the 24 KB Antigravity cuts at', () => {
   }
 });
 
-test('the skills that drive the CLI tell a host without CLAUDE_PLUGIN_ROOT to run bin/house, which runs from any cwd', () => {
+test('the skills that drive the CLI tell a host without CLAUDE_PLUGIN_ROOT to run node <plugin folder>/scripts/house, which runs from any cwd', () => {
   for (const d of ['doctor', 'sync', 'bootstrap']) {
-    assert.match(readFileSync(join(PLUGIN, 'skills', d, 'SKILL.md'), 'utf8'), /Outside Claude Code \(Antigravity CLI\).*run `house <args>`/, d);
+    assert.match(readFileSync(join(PLUGIN, 'skills', d, 'SKILL.md'), 'utf8'), /Outside Claude Code \(Antigravity CLI\).*run `node <plugin folder>\/scripts\/house <args>`/, d);
   }
   const elsewhere = mkdtempSync(join(tmpdir(), 'house-agy-cwd-'));
-  const r = spawnSync(join(PLUGIN, 'bin', 'house'), ['--help'], { cwd: elsewhere, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [join(PLUGIN, 'scripts', 'house'), '--help'], { cwd: elsewhere, encoding: 'utf8' });
   assert.notEqual(r.error?.code, 'ENOENT');
-  // --help is not a subcommand: the CLI prints usage to stderr and exits 2. A broken forwarder
+  // --help is not a subcommand: the CLI prints usage to stderr and exits 2. A broken CLI
   // exits 1 with a module-not-found error and no usage line, so both assertions can fail.
-  assert.equal(r.status, 2, `bin/house --help exited ${r.status}: ${r.stderr}`);
-  assert.match(r.stderr, /^usage: house /m, 'bin/house ran and printed usage from a foreign cwd');
+  assert.equal(r.status, 2, `scripts/house --help exited ${r.status}: ${r.stderr}`);
+  assert.match(r.stderr, /^usage: house /m, 'scripts/house ran and printed usage from a foreign cwd');
 });
