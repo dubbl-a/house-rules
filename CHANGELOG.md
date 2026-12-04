@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.25.4] - 2026-12-03
+
+A patch release under ADR 0012: it moves the plugin's CLI off its `bin/` folder so claude.ai accepts the plugin, adapts to Claude Code 2.1.334 through 2.1.336, and fixes `check:plugin`, two doctor and cost-advisor lines, and a pipe race in `cleanup-worktree.sh`, with no rule heading renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011). Upgrading from 0.25.3: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`.
+
 ### Changed
 
 - **The substance moved: the `bin/` forwarder is gone, and a SessionStart hook puts the CLI's folder on PATH, so claude.ai accepts the plugin (#634).** claude.ai refuses a plugin with a top-level bin folder. The forwarder in the plugin's bin folder is deleted, and `plugins/house/hooks/cli-path.sh` appends one `export PATH` line for `plugins/house/scripts` to the file named by `CLAUDE_ENV_FILE`, once per file, with no output and never a non-zero exit. `npm run check:plugin` validates the plugin folder itself with `--strict`. You notice nothing in a normal Claude Code session: a bare `house <command>` still works. Antigravity loses the bare command, so the doctor, sync, bootstrap and cost-advisor skills tell a host without `${CLAUDE_PLUGIN_ROOT}` to run `node <plugin folder>/scripts/house <args>` by the plugin's installed path. A resumed session may lack `house` on PATH, untested; `node plugins/house/scripts/house` works anywhere. No version changes in this entry.
