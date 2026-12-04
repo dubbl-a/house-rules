@@ -116,14 +116,14 @@
 # turns the github module off (for C only, see above). A repo-local branch
 # guard no longer makes it stand down (#580, ADR 0020): Claude Code runs every
 # matching PreToolUse hook and the most restrictive decision wins, so two
-# guards are safe. It also fails open silently wherever
-# it never runs at all, which a bare, safe or restricted session, Cowork, and
-# a cloud session (which installs no plugin that repo or local settings declare, though one added to the claude.ai account runs there) do. That
-# gap is why the floor exists. Native floor beside it: the protected-path
-# check prompts on a write under .git or to .gitconfig in default mode, sends
-# it to the classifier in auto mode and allows it in bypass mode, and
-# worktree isolation refuses git aimed at the main checkout only while the
-# session is isolated; .githooks is on neither list.
+# guards are safe. It also fails open silently wherever it never runs at all,
+# which a bare, safe or restricted session, Cowork, and a cloud session without
+# the plugin on the claude.ai account (repo and local settings install none
+# there) do. That gap is why the floor exists. Native floor beside it: the
+# protected-path check prompts on a write under .git or to .gitconfig in
+# default mode, sends it to the classifier in auto mode and allows it in
+# bypass mode, and worktree isolation refuses git aimed at the main checkout
+# only while the session is isolated; .githooks is on neither list.
 #
 # Fails CLOSED (deny) when jq is missing (cannot parse the payload, so cannot
 # tell a safe command from a dangerous one), when a file tool's payload names

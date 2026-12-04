@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.25.4 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=e812ac3ee63eb12139ed400c0c6d6138fd6cecc1c80e898fa665b2dba5dc94c1 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.4 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=d32abcd26378bef206c5decc6709df8ddba2bbf28148c8bd7c471b715f2a1c67 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code conventions
 
@@ -145,7 +145,7 @@ Never create a branch in the main checkout, not even for a one-commit change: th
 Leave the main checkout on the default branch for reading, merging, and cleanup.
 Read the current branch immediately before every commit and push, not what it was at session start.
 Squash-merge another session's branch, not rebase it, and never force-clean a checkout you do not own.
-Anchor: the pre-tool branch guard at `plugins/house/hooks/no-direct-master.sh`, which re-reads the branch on every git command it sees and refuses a `checkout -b` or `switch -c` in a main checkout. If the worktree feels costly, the levers are a `.worktreeinclude` file, `worktree.baseRef`, and a `WorktreeCreate` hook recipe, in the receipt. A cloud session installs no plugin that repo or local settings declare, so the guard runs there only for an account that added the plugin on claude.ai (updated by hand, so it can lag); the github module's committed `SessionStart` entry arms the git-hook floor for everyone else, with branch protection or rulesets on the host above it.
+Anchor: the pre-tool branch guard at `plugins/house/hooks/no-direct-master.sh`, which re-reads the branch on every git command it sees and refuses a `checkout -b` or `switch -c` in a main checkout. If the worktree feels costly, the levers are a `.worktreeinclude` file, `worktree.baseRef`, and a `WorktreeCreate` hook recipe, in the receipt. A cloud session installs no plugin that repo or local settings declare, so the guard runs there only for an account that added the plugin on claude.ai (updated by hand, so it can lag); the github module's committed `SessionStart` entry arms the git-hook floor in a single-repo session without it, with branch protection or rulesets on the host above it.
 Receipts: `docs/handbook/claude-code.md#treat-git-state-as-shared-across-sessions`
 
 ## Keep the committed settings narrow and the local settings local

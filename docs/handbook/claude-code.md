@@ -903,7 +903,7 @@ the rule asks for every path inside the plugin folder on every surface, not only
 https://code.claude.com/docs/en/cloud-environments (fetched 2026-12-03) does not yet list
 skills-directory plugins among what carries over, so the changelog is the source for the cloud half.
 The house plugin is not saved there in an adopting repo, so a repo-declared house plugin does not load in a
-cloud session and ADR 0019's committed SessionStart entry is still what arms the floor for everyone; every
+cloud session and ADR 0019's committed SessionStart entry is still what arms the floor in a single-repo session without the account plugin; every
 path its hooks read (`../modules`, `../scripts`, `../orchestration`) resolves inside
 `plugins/house/`. The same changelog line loads a repo's mods, so the mod sentence names one saved
 there; how such a mod's approval meets a cloud session's credential is not on any page fetched here.
@@ -924,7 +924,9 @@ It reaches only the account that added it: a plugin declared by a repo's setting
 settings is still not installed in a cloud session. In a multi-repo session the plugin's SessionStart
 hook runs with cwd `/home/user`, above the clones, and no repository hook runs (#639; `arm-git-hooks.sh`
 now arms each house repo under such a cwd, not yet observed in a cloud session). A cloud thread inside
-a project is untested.
+a project is untested. house-rules 0.25.4 itself, added to the account, was observed this way in
+one-repo and two-repo cloud sessions: the guard refused a direct commit and the flag that skips git
+hooks, and `house doctor` said "effective branch guard: plugin" (#634).
 
 ## Run adversarial review in a fresh subagent with a named lens
 
