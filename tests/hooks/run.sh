@@ -1634,33 +1634,29 @@ expect_allow "--no-verify in a repo that never adopted house is not our business
 expect_allow "git checkout -b in a repo that never adopted house is not our business" \
   "$(mk_payload "git checkout -b feat/x" "$n")"
 
-# #642: a floor refusal names the repo the offending clause runs in, not the
-# payload cwd's. The cwd repo is decided first and scans the whole command,
-# so with both adopted the refusal used to name the cwd's house.json.
+# #642: with the payload cwd in one adopted repo and the command aimed at
+# another, a floor refusal named the cwd's house.json, since the cwd repo is
+# decided first and scans the whole command. The floor refusal now names no
+# repo; the branch refusal still names the target.
 _fa="$TMP_ROOT/r642-alpha"; new_repo "$_fa"; adopt "$_fa"
 _fb="$TMP_ROOT/r642-beta"; new_repo "$_fb"; adopt "$_fb"
 _fg="$TMP_ROOT/r642-gamma"; new_repo "$_fg"
 _fat="house.json at $(git -C "$_fa" rev-parse --show-toplevel)"
-_fbt="house.json at $(git -C "$_fb" rev-parse --show-toplevel)"
 _fhp="git config core.$_ph /dev/null"
-expect_deny "#642: cwd not adopted, cd into alpha, hooksPath write names alpha" \
-  "$(mk_payload "cd $_fa && $_fhp" "$_fg")" "disables or moves" "$_fat"
-expect_deny "#642: cwd no repo, cd into alpha, hooksPath write names alpha" \
-  "$(mk_payload "cd $_fa && $_fhp" "$TMP_ROOT")" "disables or moves" "$_fat"
-expect_deny "#642: cwd beta, cd into alpha, hooksPath write names alpha" \
-  "$(mk_payload "cd $_fa && $_fhp" "$_fb")" "disables or moves" "$_fat"
-expect_deny "#642: cwd beta, git -C alpha, hooksPath write names alpha" \
-  "$(mk_payload "git -C $_fa config core.$_ph /dev/null" "$_fb")" "disables or moves" "$_fat"
-expect_deny "#642: cwd beta, cd into alpha, --no-verify names alpha" \
-  "$(mk_payload "cd $_fa && git $_cm --no-verify -m x" "$_fb")" "disables or moves" "$_fat"
+expect_deny "#642: cwd beta, cd into alpha, hooksPath write is a floor refusal" \
+  "$(mk_payload "cd $_fa && $_fhp" "$_fb")" "disables or moves"
+expect_deny_without "#642: cwd not adopted, cd into alpha, hooksPath write names no repo" \
+  "$(mk_payload "cd $_fa && $_fhp" "$_fg")" "house.json at"
+expect_deny_without "#642: cwd no repo, cd into alpha, hooksPath write names no repo" \
+  "$(mk_payload "cd $_fa && $_fhp" "$TMP_ROOT")" "house.json at"
+expect_deny_without "#642: cwd beta, cd into alpha, hooksPath write names no repo" \
+  "$(mk_payload "cd $_fa && $_fhp" "$_fb")" "house.json at"
+expect_deny_without "#642: cwd beta, git -C alpha, hooksPath write names no repo" \
+  "$(mk_payload "git -C $_fa config core.$_ph /dev/null" "$_fb")" "house.json at"
+expect_deny_without "#642: cwd beta, cd into alpha, --no-verify names no repo" \
+  "$(mk_payload "cd $_fa && git $_cm --no-verify -m x" "$_fb")" "house.json at"
 expect_deny "#642: cwd beta, cd into alpha, a commit on master names alpha" \
   "$(mk_payload "cd $_fa && git $_cm --allow-empty -m probe" "$_fb")" "feature branch" "$_fat"
-expect_deny "#642: cwd alpha, hooksPath write in alpha names alpha" \
-  "$(mk_payload "$_fhp" "$_fa")" "disables or moves" "$_fat"
-expect_deny "#642: cwd beta, -C alpha first, then a hooksPath write in beta names beta" \
-  "$(mk_payload "git -C $_fa status; $_fhp" "$_fb")" "disables or moves" "$_fbt"
-expect_deny "#642: cwd beta, cd into a repo that never adopted house, names beta" \
-  "$(mk_payload "cd $_fg && $_fhp" "$_fb")" "disables or moves" "$_fbt"
 
 fi
 if part_on 4; then

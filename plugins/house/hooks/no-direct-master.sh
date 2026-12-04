@@ -953,77 +953,15 @@ collect_candidates() {
 }
 
 # ── A. The disable list ──────────────────────────────────────────────────
-# run_early_scans reads the WHOLE command for every candidate, and the payload
-# cwd is decided first, so the repo being decided is not always the one the
-# offending clause runs in (#642). EARLY_TEXT and EARLY_IDX name the clause
-# being scanned; floor_repo replays the literal cd, pushd and git -C before
-# it the way collect_candidates reads them, and sets FLOOR_REPO to that
-# directory's repo when it has adopted house, else to the repo being decided.
-# Only the name in the message comes from here, never the decision.
-EARLY_TEXT=''; EARLY_IDX=0; FLOOR_REPO=''
-floor_repo() {
-  local clause toks i n tok dir='' idx=0 top
-  FLOOR_REPO="$toplevel"
-  [[ "$EARLY_IDX" -gt 0 ]] || return 0
-  split_clauses "$EARLY_TEXT"
-  while IFS= read -r clause; do
-    idx=$((idx + 1))
-    clause_tokens "$clause"
-    n="${#toks[@]}"; i=0
-    while [[ "$i" -lt "$n" ]]; do
-      tok="${toks[$i]}"; i=$((i + 1))
-      case "$tok" in
-        cd|pushd)
-          while [[ "$i" -lt "$n" && "${toks[$i]}" != - && "${toks[$i]}" == -* ]]; do i=$((i + 1)); done
-          if [[ "$i" -lt "$n" ]]; then
-            if path_is_literal "${toks[$i]}"; then dir=$(compose_path "$dir" "${toks[$i]}"); fi
-            i=$((i + 1))
-          else
-            dir='~'
-          fi ;;
-        git|*/git)
-          if [[ "$idx" -eq "$EARLY_IDX" ]]; then
-            while [[ "$i" -lt "$n" ]]; do
-              case "${toks[$i]}" in
-                -C)
-                  if [[ $((i + 1)) -lt "$n" ]] && path_is_literal "${toks[$((i + 1))]}"; then
-                    dir=$(compose_path "$dir" "${toks[$((i + 1))]}")
-                  fi
-                  i=$((i + 2)) ;;
-                -c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--attr-source) i=$((i + 2)) ;;
-                -*) i=$((i + 1)) ;;
-                *) break ;;
-              esac
-            done
-            break
-          fi ;;
-      esac
-    done
-    if [[ "$idx" -ge "$EARLY_IDX" ]]; then break; fi
-  done <<<"$CLAUSES"
-  dir="${dir/#\~/$HOME}"
-  if [[ -n "$dir" ]]; then
-    top=$(trap - ERR; git -C "${payload_cwd:-.}" -C "$dir" rev-parse --show-toplevel 2>/dev/null || true)
-  else
-    top=$(trap - ERR; git -C "${payload_cwd:-.}" rev-parse --show-toplevel 2>/dev/null || true)
-  fi
-  [[ -n "$top" && "$top" != "$toplevel" ]] || return 0
-  if (trap - ERR; git --no-replace-objects -C "$top" cat-file -e HEAD:house.json 2>/dev/null) \
-     || [[ -f "$top/house.json" ]]; then
-    FLOOR_REPO="$top"
-  fi
-  return 0
-}
 floor_deny() {
   local armed_hint=''
-  floor_repo
   # The refusal of a hooks-path spelling names the read-only way to ask whether
   # the floor is armed, so an agent that only wanted to know does not stop here.
   # shellcheck disable=SC2016 # the backticks are literal text in the message
   case "$1" in
     *[hH][oO][oO][kK][sS][pP][aA][tT][hH]*) armed_hint=' To check whether the floor is armed on this machine, run `node .house/check.mjs --floor-status`; it only reports.' ;;
   esac
-  deny "Refusing '$1': it disables or moves the git-hook floor that enforces this repo's branch policy (house.json at $FLOOR_REPO). Commit on a feature branch and open a PR. This check reads the command's text and cannot tell data or a read from a write; if the command only carries text (a PR or issue body, a printf label), write that text to a file with the Write tool and pass the path (for example --body-file <path>); a command meant for the user goes in a fenced block for them to copy, not to the clipboard; anything else, give it to the user to run. Do not rephrase a real write.$armed_hint"
+  deny "Refusing '$1': it disables or moves the git-hook floor that enforces the branch policy in house.json. Commit on a feature branch and open a PR. This check reads the command's text and cannot tell data or a read from a write; if the command only carries text (a PR or issue body, a printf label), write that text to a file with the Write tool and pass the path (for example --body-file <path>); a command meant for the user goes in a fenced block for them to copy, not to the clipboard; anything else, give it to the user to run. Do not rephrase a real write.$armed_hint"
 }
 # Read clause by clause over the WHOLE command. Every entry is a literal: no
 # shape-guessing, nothing an abbreviation or a rename quietly widens. This list
@@ -1670,21 +1608,16 @@ e_worktree_shape() {
 run_early_scans() {
   local clause
   split_clauses "$cmd_safe"
-  EARLY_TEXT="$cmd_safe"; EARLY_IDX=0
   while IFS= read -r clause; do
-    EARLY_IDX=$((EARLY_IDX + 1))
     disable_scan "$clause"
     plumbing_scan "$clause" all
     dir_target_scan "$clause"
   done <<<"$CLAUSES"
   # The second plumbing pass: `git branch -m <protected>` only.
   split_clauses "$cmd_plumb"
-  EARLY_TEXT="$cmd_plumb"; EARLY_IDX=0
   while IFS= read -r clause; do
-    EARLY_IDX=$((EARLY_IDX + 1))
     case "$clause" in *branch*) plumbing_scan "$clause" branch ;; esac
   done <<<"$CLAUSES"
-  EARLY_IDX=0
   return 0
 }
 
