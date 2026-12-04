@@ -29,7 +29,7 @@ every fact in it still holds. This skill finds all four and fixes them, and find
    kept on claude.ai, decides whether that PR only proposes the rewords or applies them, reviews
    them, and prepares the release. When that PR exists, start from it rather than re-triaging. Compare against `claude --version` too.
 3. **Run the gate under the new CLI** before reading anything: `npm run verify` on a clean
-   checkout. The plugin validator runs with `--strict` on a copy of the plugin without `bin/`
+   checkout. The plugin validator runs with `--strict` on the plugin folder
    (`scripts/check-plugin.mjs`), so a warning a release adds fails the gate, and a changelog
    triage can read that entry as noise.
 4. **Collect the delta** into the scratchpad, one source per agent:
