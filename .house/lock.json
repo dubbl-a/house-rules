@@ -58,7 +58,7 @@
       "path": "scripts/house/arm-git-hooks.sh",
       "module": "github",
       "source": "modules/github/files/arm-git-hooks.sh",
-      "bodySha256": "c3bc985cb8e36aacdc3d2b57e4b0b537261969229451f1f8c864d7d2911ad7fd"
+      "bodySha256": "b434c3399fb0b99f1da1c2528ee421a2f86c0044daa0fd2882475ce4edc1082b"
     },
     {
       "path": ".githooks/pre-commit",
