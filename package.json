@@ -15,7 +15,7 @@
     "check:docs": "node .house/check.mjs --only=drift,todo",
     "check:house": "node .house/check.mjs",
     "test:smoke": "bash tests/smoke-bootstrap.sh",
-    "check:plugin": "claude plugin validate --strict ./plugins/house",
+    "check:plugin": "node scripts/check-plugin.mjs",
     "check:kit": "node scripts/check-orchestration-kit-upstream.mjs",
     "check:upstreams": "node scripts/check-upstreams.mjs",
     "check:harness": "node scripts/check-harness-release.mjs",
