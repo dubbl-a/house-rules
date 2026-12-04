@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.25.5] - 2026-12-03
+
+A patch release under ADR 0012: rule and decision text now says where a plugin added to a claude.ai account runs in cloud sessions, the arming hook arms each house repo under a session folder that is no repository (#639), and the branch guard's floor refusals stop naming a possibly wrong repo (#642). No heading is renamed and the guard's deny set is unchanged.
+
 ### Changed
 
 - **Rule and decision text no longer says a cloud session installs no plugin.** A plugin a user adds to their own claude.ai account loads in a cloud session as `<name>@synced` and runs its hooks, in one-repo and two-repo sessions, but only for that account, and its copy is updated by hand (#634). A plugin a repo or local settings declare is still not installed there, so the committed SessionStart entry of ADR 0019 still arms the floor in a single-repo session without it. The hook rule's floor sentence, the branch-guard anchor, the github floor anchor and ADR 0019 now say so. Run `house render --apply` to take the rules.
