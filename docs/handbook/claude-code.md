@@ -336,6 +336,18 @@ adds `skillOverrides` set to `user-invocable-only` for a skill whose file you do
 plugin skills ignore, and says a `verify` or `simplify` skill Claude cannot invoke no longer runs
 before each commit (https://code.claude.com/docs/en/skills, fetched 2026-10-21).
 
+Claude Code 2.1.337 added "Run in background" for a running skill in Desktop, cloud and Remote
+Control sessions, except on third-party providers, and its changelog says "`background: false` in
+its frontmatter keeps it in the conversation"
+(https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md, fetched 2026-12-05).
+The skills page, fetched the same day, still documents `background` only for a skill with `context:
+fork`, where `false` waits for the forked subagent's result in the turn that invoked it and a
+backgrounded fork runs with the narrower tool set of background subagents
+(https://code.claude.com/docs/en/skills). A skill that stops to wait for the person at an opt-in
+gate has to stay where the person can answer, so the plugin's bootstrap, sync, wrap-up,
+cost-advisor, revise-docs and test-audit skills, each of which waits for the person before it
+applies, merges, picks a path, saves an edit, or starts a run, set `background: false`.
+
 ## Set the model explicitly on every subagent and workflow agent
 
 repo-a's `bootstrap-candidate.md` states the requirement as a hard stop: "this command

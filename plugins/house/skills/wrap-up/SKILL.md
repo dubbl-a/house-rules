@@ -2,6 +2,7 @@
 name: wrap-up
 description: Wraps up a session so the next one starts from the repo, not from chat, by saving every worktree's work, updating docs and tracker, merging a finished pull request when the owner says so, removing merged worktrees, and writing a handoff for work that continues. Use for "wrap up", "wrap up and merge", "end the session", or "hand off".
 disable-model-invocation: true
+background: false
 ---
 
 # Wrap up

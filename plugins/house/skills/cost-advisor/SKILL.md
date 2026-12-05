@@ -2,6 +2,7 @@
 name: cost-advisor
 description: Explains the largest avoidable Claude Code cost pattern on this account and offers a fix that leaves the work unchanged; triggers on "/house-rules:cost-advisor" and on the house weekly cost notice or session cost line.
 disable-model-invocation: true
+background: false
 ---
 
 # Cost advisor

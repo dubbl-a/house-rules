@@ -6,6 +6,15 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.25.6] - 2026-12-05
+
+A patch release under ADR 0012: it adapts to Claude Code 2.1.337 by keeping the plugin's interactive skills in the conversation, with no rule heading renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011).
+
+### Changed
+
+- **The bootstrap, sync, wrap-up, cost-advisor, revise-docs and test-audit skills stay in the conversation.** Claude Code 2.1.337 offers "Run in background" for a running skill in Desktop, cloud and Remote Control sessions, and `background: false` in a skill's frontmatter keeps it in the conversation. Each of these six skills waits for the person before it applies, merges, picks a path, saves an edit, or starts a run, so each now sets it. "Disable model invocation on a skill with side effects" asks for the same flag on any skill that waits for the person at an opt-in gate. Update the plugin to take the skills, and run `house render --apply` to take the rule.
+- **The 2.1.337 survey is recorded** in `docs/handbook/sources/harness-survey.md`.
+
 ## [0.25.5] - 2026-12-03
 
 A patch release under ADR 0012: rule and decision text now says where a plugin added to a claude.ai account runs in cloud sessions, the arming hook arms each house repo under a session folder that is no repository (#639), and the branch guard's floor refusals stop naming a possibly wrong repo (#642). No heading is renamed and the guard's deny set is unchanged.

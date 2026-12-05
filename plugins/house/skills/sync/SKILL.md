@@ -2,6 +2,7 @@
 name: sync
 description: This skill should be used when the user runs "/house-rules:sync", or asks to "sync house", "update vendored rules", "pull the latest house version", or "check managed files for local edits".
 disable-model-invocation: true
+background: false
 ---
 
 # House sync

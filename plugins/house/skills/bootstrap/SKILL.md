@@ -2,6 +2,7 @@
 name: bootstrap
 description: Sets up house in a repo for the first time, proposing a house.json manifest, vendored rules, and a CLAUDE.md skeleton, dry run by default; in an adopted repo, turns modules on and walks their at-adoption checklist, or removes the adoption. Use for "bootstrap house", "adopt house here", "enable the security module", or "uninstall house from this repo".
 disable-model-invocation: true
+background: false
 ---
 
 # Bootstrap

@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.25.5 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=d32abcd26378bef206c5decc6709df8ddba2bbf28148c8bd7c471b715f2a1c67 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.6 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=46d96e6800dc4c841749e7024c3064c83cdf6698c304ad45bf5837430409c53e DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code conventions
 
@@ -64,7 +64,7 @@ Receipts: `docs/handbook/claude-code.md#keep-a-skill-body-short-its-references-o
 ## Disable model invocation on a skill with side effects
 
 Set `disable-model-invocation: true` on any skill that writes, deploys, or spends, or `user-invocable-only` in `skillOverrides` for one whose file you do not edit (a plugin skill ignores that setting); the harness then blocks a model-initiated call but cannot decide which effects count, and a print-mode run still expands a named skill, so the caller who wrote the string is the gate. Either one also drops a skill named verify or simplify from the run before each commit.
-Make the later phases of a procedure explicit opt-in gates rather than an automatic continuation.
+Make the later phases of a procedure explicit opt-in gates rather than an automatic continuation, and set `background: false` on a skill that waits for the person at such a gate: from Claude Code 2.1.337 Desktop, cloud and Remote Control sessions offer "Run in background" for a running skill, and that flag keeps it in the conversation.
 Anchor: none (because frontmatter cannot tell which effects are side effects; skill review is the check).
 Receipts: `docs/handbook/claude-code.md#disable-model-invocation-on-a-skill-with-side-effects`
 
