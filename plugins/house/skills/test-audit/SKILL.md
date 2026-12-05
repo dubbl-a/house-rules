@@ -2,6 +2,7 @@
 name: test-audit
 description: This skill should be used when the user runs "/house-rules:test-audit", or asks to "audit the tests", "prune the test suite", "find redundant tests", or "speed up the test suite" for the current repo.
 disable-model-invocation: true
+background: false
 ---
 
 # Test audit

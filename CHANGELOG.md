@@ -12,7 +12,7 @@ A patch release under ADR 0012: it adapts to Claude Code 2.1.337 by keeping the 
 
 ### Changed
 
-- **The bootstrap, sync, wrap-up, cost-advisor and revise-docs skills stay in the conversation.** Claude Code 2.1.337 offers "Run in background" for a running skill in Desktop, cloud and Remote Control sessions, and `background: false` in a skill's frontmatter keeps it in the conversation. Each of these five skills waits for the person before it applies, merges, picks a path, or saves an edit, so each now sets it. "Disable model invocation on a skill with side effects" asks for the same flag on any skill that waits for the person at an opt-in gate. Update the plugin to take the skills, and run `house render --apply` to take the rule.
+- **The bootstrap, sync, wrap-up, cost-advisor, revise-docs and test-audit skills stay in the conversation.** Claude Code 2.1.337 offers "Run in background" for a running skill in Desktop, cloud and Remote Control sessions, and `background: false` in a skill's frontmatter keeps it in the conversation. Each of these six skills waits for the person before it applies, merges, picks a path, saves an edit, or starts a run, so each now sets it. "Disable model invocation on a skill with side effects" asks for the same flag on any skill that waits for the person at an opt-in gate. Update the plugin to take the skills, and run `house render --apply` to take the rule.
 - **The 2.1.337 survey is recorded** in `docs/handbook/sources/harness-survey.md`.
 
 ## [0.25.5] - 2026-12-03
