@@ -1,6 +1,7 @@
 ---
 name: revise-docs
 description: Routes a session's learning to the matching rule file and a dated incident to the repo's archive, never the root file; triggers on "revise the docs", "capture this learning", "where does this go".
+background: false
 ---
 
 # Revise docs

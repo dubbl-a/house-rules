@@ -344,9 +344,9 @@ The skills page, fetched the same day, still documents `background` only for a s
 fork`, where `false` waits for the forked subagent's result in the turn that invoked it and a
 backgrounded fork runs with the narrower tool set of background subagents
 (https://code.claude.com/docs/en/skills). A skill that stops to wait for the person at an opt-in
-gate has to stay where the person can answer, so the plugin's bootstrap, sync and wrap-up skills,
-each of which waits for the person before it applies, merges or picks a path, set `background:
-false`.
+gate has to stay where the person can answer, so the plugin's bootstrap, sync, wrap-up, cost-advisor
+and revise-docs skills, each of which waits for the person before it applies, merges, picks a path,
+or saves an edit, set `background: false`.
 
 ## Set the model explicitly on every subagent and workflow agent
 
