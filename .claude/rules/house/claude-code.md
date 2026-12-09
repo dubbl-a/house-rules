@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.25.6 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=a75a0f999ab0a94c5f0b94fdea9add95fbfdf4b40aad3a41c3f667e71d7e527d DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.6 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=72a435f0fd27abc8f32c0817881d8ce49677bfeed8bc1139019748ffd9a68179 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code conventions
 
@@ -101,7 +101,7 @@ Receipts: `docs/handbook/claude-code.md#make-a-must-hold-rule-a-hook-fail-it-clo
 ## Run adversarial review in a fresh subagent with a named lens
 
 The harness ships a review that already runs in its own subagent over the branch diff and, on most models, reports only bugs and CLAUDE.md violations; start there and add what it lacks: a per-task named lens, and, on every model, a reviewer told to flag only correctness and requirement gaps. Send any other reviewer as an ordinary subagent, never a fork, since a fork inherits the whole conversation the reviewer is meant not to see.
-Give the native review a lens the repo always wants in a root `REVIEW.md` on the default branch, and a lens one folder always wants in a `REVIEW.md` in that folder (not a test, example, generated, or vendored one, which the hosted review skips): the hosted review reads both (a folder's file only from a protected branch), and the local `/code-review` follows the root file from Claude Code 2.1.333 and a folder's file above a committed change from 2.1.334.
+Give the native review a lens the repo always wants in a root `REVIEW.md` on the default branch, and a lens one folder always wants in a `REVIEW.md` in that folder (not a test, example, generated, or vendored one, which the hosted review skips): the hosted review reads both (a folder's file only from a protected branch), and the local `/code-review` follows the root file from Claude Code 2.1.333 and a folder's file above a committed change from 2.1.334, and in a cloud session follows either only from 2.1.341.
 Send a refuter when a wrong change would cost something the gates cannot catch: logic, a guard or hook, facts or numbers someone will act on, or text many repos follow; a prompted reviewer usually reports something even when the work is sound, so match the review to the risk rather than to a category.
 For a small text or mechanical change a gate covers, reading the diff and rerunning the tests yourself is usually enough.
 Call a finding a must-fix only when it names a concrete failure: something unsafe, irreversible, or that makes the work wrong or impossible to follow. Added machinery is a cost its fix must justify, so have the refuter name the simplest fix that closes the failure.
