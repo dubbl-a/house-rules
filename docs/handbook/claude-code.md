@@ -1021,7 +1021,9 @@ does not read `REVIEW.md`; the changelog is the later source.
 
 Claude Code 2.1.341 "Fixed `/code-review` not following a repository's REVIEW.md in cloud
 sessions" (changelog, fetched 2026-12-09), so the 2.1.333 and 2.1.334 support held only outside
-a cloud session until then, and the rule names 2.1.341 as the floor there.
+a cloud session until then, and the rule names 2.1.341 as the floor there. The line does not say
+whether that covers a folder's file as well as the root one, so the rule says only "a repository's
+`REVIEW.md`".
 
 Claude Code 2.1.333 also "Added the ability for Claude to stop one running agent of a workflow
 while the others continue" (changelog, fetched 2026-12-01). The orchestration defaults do not

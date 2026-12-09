@@ -4,7 +4,7 @@
       "path": ".claude/rules/house/claude-code.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code.md",
-      "bodySha256": "9fd3b1dce862c6d5dfcbb53cca74af97a09b377915ae24bdf49e338c74b0209b"
+      "bodySha256": "7244b1bf3965f655868274e9c4c94df1aba1fbb49fefdb7936f673172afdf63f"
     },
     {
       "path": "scripts/house/check-deep-research-upstream.mjs",
@@ -40,7 +40,7 @@
       "path": ".claude/rules/house/github.md",
       "module": "github",
       "source": "modules/github/rules/github.md",
-      "bodySha256": "4fd783db410a03e037e85b2113cd42dc27c55d944626c73b2f6793d27933126c"
+      "bodySha256": "6ef2cf7271e9774c206c6e92bb220a00264b57559a4332ed60f51a3166a19b91"
     },
     {
       "path": "scripts/house/scan-dist-secrets.mjs",
@@ -106,7 +106,7 @@
       "path": ".claude/rules/house/security.md",
       "module": "security",
       "source": "modules/security/rules/security.md",
-      "bodySha256": "c9868f525be3e83ae032e8369b02658620f8406cd57bc04be0f34f43ff8b4b5b"
+      "bodySha256": "94ea26c754c89668d54d6ea026f2395c835d48e684e64d0fe0f2bb8776faae21"
     },
     {
       "path": ".claude/rules/house/security-server.md",
