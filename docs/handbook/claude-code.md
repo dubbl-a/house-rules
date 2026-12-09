@@ -764,6 +764,18 @@ unset where a tiered fork runs. The sub-agents, model-config, and environment va
 https://code.claude.com/docs/en/env-vars, fetched 2026-10-09) do not name the variable yet, so the
 changelog line and the binary are the record until they do.
 
+The bundled script out of reach, 2026-12-09: under Claude Code 2.1.340, installed from npm in a
+cloud session, `node scripts/house/check-deep-research-upstream.mjs --json` found the binary and
+exited 1 with "bundled deep-research script not found in binary", and `--install` failed the same
+way and wrote no fork. The 2.1.340 binary still carries the workflow's `meta` strings
+(`name: 'deep-research'`) but no `// deep-research:` body, which the 2.1.337 binary carries once;
+pointed at that 2.1.337 binary with `--binary=<path>`, the check exits 0 with "native script
+unchanged since 2.1.332". Nothing in the 2.1.340 changelog
+(https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md, fetched 2026-12-09)
+names the change. So the rule keeps an installed fork and builds a new one from an older binary;
+the check cannot say whether the native script changed in 2.1.340, and teaching it to read the new
+bundle needs a local session. The fork itself was not run under 2.1.340.
+
 ## Make a must-hold rule a hook, fail it closed, and test it with real payloads
 
 repo-c's `.claude/settings.json` scopes its hook entry with a declarative `"if": "Bash(git *)"`
