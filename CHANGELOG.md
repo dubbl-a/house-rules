@@ -6,14 +6,14 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
-## [0.25.6] - 2026-12-07
+## [0.25.6] - 2026-12-09
 
-A patch release under ADR 0012: it adapts to Claude Code 2.1.337 and 2.1.339 by keeping the plugin's interactive skills in the conversation, with no rule heading renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011).
+A patch release under ADR 0012: it adapts to Claude Code 2.1.337, 2.1.339, and 2.1.340 by keeping the plugin's interactive skills in the conversation, with no rule heading renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011).
 
 ### Changed
 
 - **The bootstrap, sync, wrap-up, cost-advisor, revise-docs and test-audit skills stay in the conversation.** Claude Code 2.1.337 offers "Run in background" for a running skill in Desktop, cloud and Remote Control sessions, and `background: false` in a skill's frontmatter keeps it in the conversation. Each of these six skills waits for the person before it applies, merges, picks a path, saves an edit, or starts a run, so each now sets it. "Disable model invocation on a skill with side effects" asks for the same flag on any skill that waits for the person at an opt-in gate. Update the plugin to take the skills, and run `house render --apply` to take the rule.
-- **The 2.1.337 and 2.1.339 survey is recorded** in `docs/handbook/sources/harness-survey.md`. 2.1.339 asks for no change: house rules already treat auto mode's check as classifier judgment, not a boundary, and already name the model on every subagent call.
+- **The 2.1.337, 2.1.339, and 2.1.340 survey is recorded** in `docs/handbook/sources/harness-survey.md`. 2.1.339 asks for no change: house rules already treat auto mode's check as classifier judgment, not a boundary, and already name the model on every subagent call. 2.1.340 asks for none either; its effort lock for organizations, accept edits change to `mv`, and auto mode block on flagged MCP browser actions touch no rule's claim. Under 2.1.340 the `/deep-research` fork check cannot find the bundled script in the binary, so it cannot tell whether the native script changed; the installed fork keeps running. If you updated plugins under Claude Code 2.1.339, check in `/plugin` that house-rules is still enabled, since 2.1.340 fixes an update that turned some plugins off.
 
 ## [0.25.5] - 2026-12-03
 
