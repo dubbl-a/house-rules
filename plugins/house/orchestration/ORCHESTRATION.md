@@ -1,12 +1,12 @@
 # Orchestration defaults
 
 Injected into every session by the house-rules plugin. A repo's own `CLAUDE.md` or vendored rule
-wins on conflict. Directives only; reasons live in the README and handbook, never loaded.
+wins on conflict. Directives only; reasons live in the package README and handbook, never loaded.
 
 ## Roles
 
 The session orchestrates: survey, plan, brief, review, verify, decide. It delegates implementation
-and file-heavy reading, and keeps reading a given document, a one-line fix, one grep or read,
+and file-heavy reading, and keeps: reading a given document, a one-line fix, one grep or read,
 a question it can answer, and final judgment on every important finding.
 
 ## Workspace
@@ -39,7 +39,7 @@ Loop: orchestrate, builder, refuter (when sent), orchestrate.
 
 ## Model tier
 
-- The ladder, by capability and cost together: Fable, Opus, Sonnet, Haiku. Opus is the default
+- The ladder, by capability and cost: Fable, Opus, Sonnet, Haiku. Opus is the default
   session for most work; reach for Fable for demanding reasoning, long-horizon agentic work,
   or where Opus at higher effort still falls short.
 - The harness runs a subagent, teammate, or workflow agent with no assigned model on the session's model
@@ -99,7 +99,7 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
 - A brief stands alone. A subagent gets its own prompt and the repo's CLAUDE.md, never the
   conversation; only a fork inherits that. "As we discussed" is a bug.
 - CURRENT STATE quotes or cites (path, heading) research and documents, never paraphrases,
-  and marks the session's own judgment; the refuter checks them against the source.
+  and marks the session's own judgment; the refuter checks claims against the source.
 - A scope change is a new brief, never an edit to the running one.
 
 ## Parallelism
@@ -125,4 +125,4 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
   files: discard its verdict. Where another agent can still write the branch, run status in a
   detached checkout at the pinned sha, whose path and sha go in the brief, then drop it.
 - Say which findings came from an agent, which the session confirmed, and which nobody tested.
-- Every launched agent must have a recorded result. An absent result is UNKNOWN, not failed and not finished.
+- Every launched agent must have a recorded result. An absent result is UNKNOWN, not failed or finished.
