@@ -75,8 +75,21 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .nvmrc }
       # Installs the two pinned devDependencies the typecheck needs, from the
-      # committed lockfile. shellcheck is the runner image's own.
+      # committed lockfile.
       - run: npm ci --ignore-scripts
+      # The runner image's shellcheck lags the one used locally, and checks
+      # differ between versions, so install the version scripts/lint-sh.mjs
+      # names (SHELLCHECK_VERSION), checked against a sha256.
+      - name: Install pinned shellcheck
+        run: |
+          v=$(sed -n "s/^const SHELLCHECK_VERSION = '\(.*\)';$/\1/p" scripts/lint-sh.mjs)
+          [ "$v" = 0.12.0 ] || { echo "SHELLCHECK_VERSION is '$v': update the sha256 in ci.yml"; exit 1; }
+          f=shellcheck-v$v.linux.x86_64.tar.xz
+          curl -sSfL -o "$RUNNER_TEMP/$f" "https://github.com/koalaman/shellcheck/releases/download/v$v/$f"
+          echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP"
+          sudo install "$RUNNER_TEMP/shellcheck-v$v/shellcheck" /usr/local/bin/shellcheck
+          shellcheck --version
       - run: npm run lint:sh
       - run: npm run typecheck
   verify:
