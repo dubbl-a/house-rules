@@ -15,7 +15,7 @@ a question it can answer, and final judgment on every important finding.
   `git worktree add -b <branch> <path> origin/<default>` skips the tool's defaults and fails
   read-only in the Bash sandbox on macOS and Linux; use it only when the tool cannot reach the
   branch. Once pushed and clean, `git fetch`, then `git switch -c <branch> origin/<default>` in the
-  same worktree: a new path may reload rules. If refused, use the tool; never retry another way.
+  same worktree. If refused, use the tool; never retry another way.
   Keep the main checkout for reading, merging, and cleanup; never branch there.
 - Before handing the user a command, put the session where it must run (leave the worktree) and
   name the directory; one that writes shared state names its expected output. Anything to copy
@@ -24,9 +24,7 @@ a question it can answer, and final judgment on every important finding.
 ## Roster
 
 Pinned agents ship with the plugin as `house-rules:<name>`. Each pins its model, effort, and
-tools in frontmatter; `CLAUDE_CODE_EFFORT_LEVEL` beats the effort pin. A tool left off that list
-is absent from the agent's session, and none lists the Agent tool, so none can spawn an agent.
-
+tools in frontmatter; `CLAUDE_CODE_EFFORT_LEVEL` beats the effort pin.
 | Agent | Model | For |
 |---|---|---|
 | `scout` | haiku | Locations of files, symbols, call sites. Never contents. |
@@ -48,8 +46,7 @@ Loop: orchestrate, builder, refuter (when sent), orchestrate.
   for any tiered run and `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` for `/deep-research`; each overrides named models.
 - Fable never runs on a subagent unless the user asks for it.
 - Judgment runs on Opus even on an Opus session: the refuter, the debugger, and any adjudication
-  or synthesis whose verdict decides, because the verdict is the product and Opus is moderately
-  priced. Code and prose go to Sonnet, locations and receipt checks to Haiku. Per Anthropic, builds run on
+  or synthesis whose verdict decides. Code and prose go to Sonnet, locations and receipt checks to Haiku. Per Anthropic, builds run on
   Sonnet at pinned medium when scope is clear, `effort: "high"` on the call where verification matters or
   edge cases are likely (a bug fix) or work is harder or longer, and Opus (explicit `model`) for complex
   agentic coding (big refactor, multi-hour build); the house adds Opus for cross-module invariants or a
@@ -96,8 +93,7 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
 ```
 
 - Banned: "think deeply", "explore all approaches", "be thorough", project history, bundled future tasks.
-- A brief stands alone. A subagent gets its own prompt and the repo's CLAUDE.md, never the
-  conversation; only a fork inherits that. "As we discussed" is a bug.
+- A brief stands alone. "As we discussed" is a bug.
 - CURRENT STATE quotes or cites (path, heading) research and documents, never paraphrases,
   and marks the session's own judgment; the refuter checks claims against the source.
 - A scope change is a new brief, never an edit to the running one.
@@ -109,13 +105,11 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
 
 ## Verification
 
-- Send agents to refute, not confirm; agreement without stated attacks is nothing.
+- Send agents to refute, not confirm.
 - Send a refuter when a wrong change would cost something the gates cannot catch: logic, a guard
   or hook, facts or numbers someone will act on, or text many repos follow. For a small change a
   gate covers, reading the diff yourself is usually enough. Judgment, not a category.
-- A must-fix names a concrete failure: unsafe, irreversible, or wrong or unfollowable work. Added
-  machinery is a cost the fix must justify; the refuter names the simplest fix.
-- Review until a round returns no must-fix, each checking only the prior round's fixes; the
+- A must-fix names a concrete failure: unsafe, irreversible, or wrong or unfollowable work.- Review until a round returns no must-fix, each checking only the prior round's fixes; the
   verdict decides, not a count. Before a third round, tell the user what each round found, what
   the next checks, and why it converges. If must-fixes land in the prior round's fixes or a defect
   class recurs, hand it to the user, offering a simplification pass. The user can stop or extend.
