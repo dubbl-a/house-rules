@@ -192,9 +192,9 @@ const RULE_FILES = [
 function structureFindings(name, text) {
   const out = [];
   let inFence = false;
-  let fences = 0;
-  const prose = text.split('\n').map((l) => {
-    if (/^\s*```/.test(l)) { inFence = !inFence; fences++; return null; }
+  let openedAt = 0;
+  const prose = text.split('\n').map((l, i) => {
+    if (/^\s*```/.test(l)) { inFence = !inFence; if (inFence) openedAt = i + 1; return null; }
     return inFence ? null : l.replace(/`[^`]*`/g, '``');
   });
   prose.forEach((l, i) => {
@@ -203,11 +203,12 @@ function structureFindings(name, text) {
     const isHeader = /^\s*\|.*\|\s*$/.test(l) && /^\s*\|[\s:|-]*---[\s:|-]*\|\s*$/.test(prose[i + 1] ?? '');
     if (isHeader && i > 0 && prose[i - 1] !== null && prose[i - 1].trim() !== '') out.push(`${name}:${i + 1}: table header has no blank line before it`);
   });
-  if (fences % 2) out.push(`${name}: unclosed code fence`);
+  if (inFence) out.push(`${name}:${openedAt}: unclosed code fence`);
   return out;
 }
 
 test('structure: ORCHESTRATION.md and every module rule file have no glued bullet, unspaced table, or unclosed fence', () => {
+  assert.ok(RULE_FILES.length > 1, 'no module rule files found: the modules layout changed');
   const found = RULE_FILES.flatMap((f) => structureFindings(f, readFileSync(f, 'utf8')));
   assert.deepEqual(found, []);
 });
@@ -215,7 +216,7 @@ test('structure: ORCHESTRATION.md and every module rule file have no glued bulle
 test('structure: each check fails on a broken sample (negative control)', () => {
   assert.match(structureFindings('s', 'One sentence.- Next bullet\n').join(), /s:1: list marker glued/);
   assert.match(structureFindings('s', 'Text\n| A | B |\n|---|---|\n| 1 | 2 |\n').join(), /s:2: table header/);
-  assert.match(structureFindings('s', '```\ncode\n').join(), /unclosed/);
+  assert.match(structureFindings('s', 'Text\n```\ncode\n').join(), /s:2: unclosed code fence/);
 });
 
 test('structure: well-formed samples, including code that looks broken, pass (positive control)', () => {

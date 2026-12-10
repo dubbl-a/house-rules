@@ -974,9 +974,12 @@ Reuse depends on the script starting its agents in a fixed order: resuming a pau
 run with `resumeFromRunId` served 22 of 348 cached results and reran 375 agents, about 745 agents
 against 450 estimated (issue #665). After the fork fixed its fetch order (#668), a live light-depth
 run (`wf_22762c0a-c67`, 2026-12-10) stopped mid-verify and resumed reported "24 of the journal's 24
-saved results served from cache" (closing comment on #665). So the rule prices a resume of a
-fixed-order script as its unfinished agents only, and keeps the full-rerun estimate for a script
-whose start order depends on completion, such as a `pipeline()` with no barrier (issue #671).
+saved results served from cache" (closing comment on #665). That run had no failed agent. The
+workflows page also says a failed agent reruns along with everything started after it, and that
+stopping one agent alone counts as failing. So the rule prices a resume of a fixed-order script as
+its unfinished agents plus every agent started after a failed one, and keeps the full-rerun
+estimate for a script whose start order depends on completion, such as a `pipeline()` with no
+barrier, or when the reader cannot tell (issue #671).
 
 Anthropic's guidance backs both halves of the heading: run an adversarial review in a fresh
 subagent context before calling work done, and tell it to flag only correctness and requirement
