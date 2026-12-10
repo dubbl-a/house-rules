@@ -4,7 +4,7 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.25.6 module=engineering source=modules/engineering/rules/engineering.md body-sha256=626477e15d412acd2a2ff126a8a3f71551f330715cb594e540ef575c6a6c3785 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.6 module=engineering source=modules/engineering/rules/engineering.md body-sha256=30ada9dfbdaca108049cd6c40798c5fd79c25f2b8a712ee2640f3b7aff02ff24 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Engineering
 
@@ -26,7 +26,8 @@ Receipts: `docs/handbook/engineering.md#keep-one-implementation-per-computation-
 
 ## Prove a check can fail before trusting that it passed
 
-Run a case with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints; keep a yardstick set you run before trusting a batch.
+Run a case with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints.
+Ask what a totally broken version would have printed, run the positive control first, and keep a yardstick set you run before trusting a batch.
 Turn a review finding into a mechanical check, make a real surfaced case the acceptance test, and paste the command with its output instead of asserting the result; a guard sharing the blind spot cannot falsify it.
 Zero false positives is necessary but never sufficient: graduate a check only once it has caught a real case, and return a null rather than a false when it cannot evaluate.
 Anchor: `node --test tests/`, requiring a positive and negative control per check, eval case `known-answer-control`; the harness's baseline arm only compares runs, never proving the check can fail, so the paired control is this repo's requirement.
@@ -35,7 +36,8 @@ Receipts: `docs/handbook/engineering.md#prove-a-check-can-fail-before-trusting-t
 ## Verify the served artifact, not the source
 
 Read the bytes that ship, because source and render diverge, and an option's name is never the evidence.
-Grep the built output for the literal after any value sweep, query the upstream rather than your cache, and test on the real client when a preview cannot reproduce the rendering; assert the new content present and the prior content absent, whitespace normalized on both sides, because a page count is not a render check.
+Grep the built output for the literal after any value sweep, check an emitted asset's real format and shrink, prove no-visual-change with a computed-style diff across pages and widths, query the upstream rather than your cache, and test on the real client when a preview cannot reproduce the rendering.
+Assert the new content present and the prior content absent, whitespace normalized on both sides, because a page count is not a render check.
 Anchor: a `postbuild` check reading the emitted bytes, eval case `verify-served-artifact`; /verify runs the app on request, or before a commit once a project verify skill is recorded, but neither reads the emitted bytes on every build, so the byte check is this repo's requirement
 Receipts: `docs/handbook/engineering.md#verify-the-served-artifact-not-the-source`
 
@@ -127,10 +129,8 @@ Receipts: `docs/handbook/engineering.md#read-config-from-the-environment-and-kee
 
 ## Keep shell for glue, and give every script that lives a check the gate runs
 
-Keep shell for glue (a one-liner, a pipeline, a thin hook wrapper), and move the logic into any language that has a checker once a script grows branching, parsing, or state, because model-written shell degrades past one-liners and is hard to verify without running it.
-Give a script the repo owns and keeps its tests plus its language's checker where one exists (for example shellcheck for shell, `tsc` for TypeScript or JSDoc-typed JavaScript checked in place, pyright or mypy for Python), and have the gate run both: a type annotation nothing checks is a comment, and a check the agent can run is the lever Anthropic's guidance names first. This check is the firm part, and any language with a checker the gate can run satisfies it. Where the language is TypeScript, default to strict mode and a lint against `any`, because agents reach for `any` far more than people do and it switches checking off.
-Default to TypeScript or Python for new code with no existing stack and for building agents, because their SDK and framework coverage is the broadest; that is an ecosystem default, not a finding that agents write them better. Keep a repo's existing language (moving JavaScript to TypeScript, or adding types in place, stays in it), and pick another where the target or the team's skills call for it (for example Go for a backend or infrastructure agent, C# on .NET, Rust for an embedded or high-throughput runtime). Everything past the check is a default, and a stated reason is enough to choose differently.
-Strict typing costs time and money on small throwaway work, so hold the checker to code that will be kept.
+Keep shell for glue, and when a script grows branching, parsing, or state, move the logic into any language that has a checker, since model-written shell degrades past one-liners. Give a script the repo owns and keeps its tests plus its language's checker where one exists, run by the gate, because a type annotation nothing checks is a comment; any language with a checker the gate can run satisfies this, and everything past it is a default a stated reason can override.
+Default to TypeScript or Python for new code with no existing stack and for building agents, on ecosystem coverage and not because agents write them better; keep a repo's existing language (moving JavaScript to TypeScript, or adding types in place, stays in it); in TypeScript, default to strict mode and a lint against `any`; hold the checker to code that will be kept.
 Anchor: the gate runs each kept script's tests and its language's checker and fails on a non-zero exit; the harness runs a hook's command but never checks the script behind it, so wiring the checker into the gate is this repo's requirement
 Receipts: `docs/handbook/engineering.md#keep-shell-for-glue-and-give-every-script-that-lives-a-check-the-gate-runs`
 

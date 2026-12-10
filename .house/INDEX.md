@@ -72,7 +72,7 @@
 - Keep one implementation per computation, and let the gate and the report share it
   Compute a value once and have every surface read it, because a gate and a report with separate copies will eventually disagree about what the rule means.
 - Prove a check can fail before trusting that it passed
-  Run a case with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints; keep a yardstick set you run before trusting a batch.
+  Run a case with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints.
 - Verify the served artifact, not the source
   Read the bytes that ship, because source and render diverge, and an option's name is never the evidence.
 - Validate the body before writing it, because a status code is not a content check
@@ -102,7 +102,7 @@
 - Read config from the environment, and keep build, release, and run separate
   Read all config from the environment, so the repo could go open source any moment without leaking a credential; avoid named config groups, keep build, release, and run strictly separate, give each release a unique id and never mutate one; keep the run stage simple, since a runtime failure happens unwatched; and resist different backing services between development and production, even behind an adapter.
 - Keep shell for glue, and give every script that lives a check the gate runs
-  Keep shell for glue (a one-liner, a pipeline, a thin hook wrapper), and move the logic into any language that has a checker once a script grows branching, parsing, or state, because model-written shell degrades past one-liners and is hard to verify without running it.
+  Keep shell for glue, and when a script grows branching, parsing, or state, move the logic into any language that has a checker, since model-written shell degrades past one-liners. Give a script the repo owns and keeps its tests plus its language's checker where one exists, run by the gate, because a type annotation nothing checks is a comment; any language with a checker the gate can run satisfies this, and everything past it is a default a stated reason can override.
 - Don't
   - Don't call a no-op run evidence a tool works.
 
