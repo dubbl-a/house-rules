@@ -10,6 +10,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 - `plugins/house/templates/pr-checks.yml` pins `actions/setup-node` v7.2.0, matching this repo's workflows after the Dependabot bump (#652). Dependabot does not scan the templates. Existing adopters keep their file and can copy the `uses:` line.
 
+### Fixed
+
+- **wrap-up no longer skips its full path after a merged, cleaned-up session is compacted (#629).** The read-only skip in `plugins/house/skills/wrap-up/SKILL.md` now also requires that no pull request by this user merged since the session began (`gh pr list --state merged --author @me`), so a session that merged its work, removed its worktree and then lost that memory to compaction still updates the tracker and reports.
+
 ## [0.25.5] - 2026-12-03
 
 A patch release under ADR 0012: rule and decision text now says where a plugin added to a claude.ai account runs in cloud sessions, the arming hook arms each house repo under a session folder that is no repository (#639), and the branch guard's floor refusals stop naming a possibly wrong repo (#642). No heading is renamed and the guard's deny set is unchanged.
