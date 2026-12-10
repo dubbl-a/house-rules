@@ -408,6 +408,7 @@ async function readBlobs(root, oids, stats, visit) {
   if (oids.length === 0) return;
   const child = spawn('git', ['-C', root, 'cat-file', '--batch'], { stdio: ['pipe', 'pipe', 'pipe'] });
   let stderr = '';
+  /** @type {Error | null} */
   let spawnError = null;
   child.stderr.on('data', (d) => { stderr += d; });
   child.stdin.on('error', () => {});

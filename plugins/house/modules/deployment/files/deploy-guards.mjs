@@ -249,7 +249,7 @@ function certifyByMergedPrHead(scriptName, repo, sha) {
  * zero runs.
  *
  * @param {string} scriptName
- * @param {{ sha?: string, branch?: string, repo?: string }} [opts] — sha
+ * @param {{ sha?: string, branch?: string, repo?: string }} [opts] sha
  *   defaults to origin/<branch>'s tip; branch defaults to resolveDefaultBranch();
  *   repo defaults to the auto-resolved GitHub slug. All overridable so
  *   callers (and tests) can point this at any commit/branch/repo.

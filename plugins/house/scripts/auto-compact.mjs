@@ -40,6 +40,7 @@ function envWindowTokens(text) {
 }
 
 /**
+ * @param {{ env?: NodeJS.ProcessEnv, repoRoot?: string | null, configDir?: string }} [opts]
  * @returns {{ enabled: boolean, offBy: string|null, window: string|number|null, windowSource: string|null,
  *   tokens: number|null, perModel: string|null, pctOverride: { value: string, source: string }|null, ignored: string|null }}
  *   `offBy` names what turned it off; `window` is the value as set (the env var is kept as

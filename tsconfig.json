@@ -1,0 +1,22 @@
+{
+  "$comment": "Type-checks the package's own JavaScript in place through JSDoc; nothing is emitted, renamed, or built. Not strict on purpose: the gate is for real mismatches (a property that does not exist, a call on a non-function), not for annotating every parameter. skipLibCheck keeps a @types/node release from failing this repo's check. tests/*.mjs is outside the scope.",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowJs": true,
+    "checkJs": true,
+    "target": "es2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": [
+    ".house/check.mjs",
+    "plugins/house/hooks/*.mjs",
+    "plugins/house/modules/*/files/*.mjs",
+    "plugins/house/payload/check.mjs",
+    "plugins/house/scripts/*.mjs",
+    "scripts/*.mjs",
+    "scripts/house/*.mjs"
+  ]
+}

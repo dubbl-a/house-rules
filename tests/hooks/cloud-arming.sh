@@ -115,7 +115,7 @@ printf 'direct\n' >"$CLONE/direct.txt"
 "$_g" -C "$CLONE" add direct.txt
 if direct_out="$(PATH="$BIN" "$_g" -C "$CLONE" "${ID[@]}" "$_commit" -q -m direct 2>&1)"; then
   bad "a direct commit on main is refused by the floor" "it landed: $direct_out"
-elif printf '%s' "$direct_out" | grep -q '^house pre-commit: refusing'; then
+elif grep -q '^house pre-commit: refusing' <<<"$direct_out"; then
   ok "a direct commit on main is refused by the floor"
 else
   bad "a direct commit on main is refused by the floor" "it failed, but not with the floor's refusal: $direct_out"

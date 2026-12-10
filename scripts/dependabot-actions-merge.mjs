@@ -150,6 +150,7 @@ function checkRuns(pr, runs) {
   return null;
 }
 
+/** @type {Array<[string, (pr: any, runs: any) => string | null | undefined]>} */
 const RULES = [
   ['author', checkAuthor],
   ['files', checkFiles],

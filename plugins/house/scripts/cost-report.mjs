@@ -182,6 +182,7 @@ function workflowAgentCost(recs, sinceMs) {
   return { agents: byFile.size, usd };
 }
 
+/** @param {{ dir?: string, sinceMs?: number, project?: string, baselineSinceMs?: number }} [opts] */
 export async function scan({ dir, sinceMs, project, baselineSinceMs } = {}) {
   const root = dir || join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
   const seen = new Map();

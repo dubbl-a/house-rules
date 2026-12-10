@@ -14,7 +14,7 @@ const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'h
 let status = 1;
 try {
   const r = spawnSync('claude', ['plugin', 'validate', '--strict', PLUGIN], { stdio: 'inherit' });
-  if (r.error && r.error.code === 'ENOENT') {
+  if (r.error && /** @type {NodeJS.ErrnoException} */ (r.error).code === 'ENOENT') {
     console.error('check-plugin: claude CLI not found on PATH; install it with `npm i -g @anthropic-ai/claude-code`');
   } else if (r.error) {
     console.error(`check-plugin: ${r.error.message}`);
