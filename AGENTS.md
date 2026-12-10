@@ -40,6 +40,7 @@ Full text: `.claude/rules/house/engineering.md`
 - Normalize against fixed anchors, never against the live population
 - Make an error message teach the fix
 - Read config from the environment, and keep build, release, and run separate
+- Keep shell for glue, and give every script that lives a check the gate runs
 
 ### evals
 Applies to: `plugins/house/evals/**`
