@@ -127,6 +127,15 @@ Avoid named config groups, which multiply combinations and make deploys brittle;
 Anchor: the config module throws at startup on a missing key, and `.env.example` lists every key; the sandbox reads a local env file by default and auto mode stops a secret entering a commit only by classifier judgment, so keeping every secret in the environment and out of the repo is this repo's requirement
 Receipts: `docs/handbook/engineering.md#read-config-from-the-environment-and-keep-build-release-and-run-separate`
 
+## Keep shell for glue, and give every script that lives a check the gate runs
+
+Keep shell for glue (a one-liner, a pipeline, a thin hook wrapper), and move the logic into a language that has a checker once a script grows branching, parsing, or state, because model-written shell degrades past one-liners and cannot be verified without running it.
+Give a script that lives its tests plus its language's checker where one exists (shellcheck for shell, `tsc` for TypeScript or JSDoc-typed JavaScript, pyright or mypy for Python), and have the gate run both: a type annotation nothing checks is a comment, and a check the agent can run is the lever vendor guidance names first.
+Default to TypeScript or Python for new code with no existing stack and for building agents, because their SDK and framework coverage is the broadest; that is an ecosystem default, not a finding that agents write them better. Keep a repo's existing language, and pick another where the target calls for it (Go for backend services, C# on .NET, Rust for an embedded or high-throughput runtime).
+Strict typing costs iterations on small throwaway work, so hold the checker to code that will be kept.
+Anchor: the gate runs each kept script's tests and its language's checker and fails on a non-zero exit; the harness runs a hook's command but never checks the script behind it, so wiring the checker into the gate is this repo's requirement
+Receipts: `docs/handbook/engineering.md#keep-shell-for-glue-and-give-every-script-that-lives-a-check-the-gate-runs`
+
 ## Don't
 
 Anchor: each prohibition is the negative of a rule above and inherits that rule's enforcement.

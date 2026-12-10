@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Added
+
+- One engineering rule on script language and checkers, from a three-pass language-choice research run (`research/language-choice/2026-12-09.md`, 282 of 293 claims verified): keep shell for glue and move logic that grows branching, parsing or state into a language with a checker; give a script that lives its tests plus its language's checker (shellcheck, `tsc`, pyright or mypy) and have the gate run both, since a type annotation nothing checks is a comment; default to TypeScript or Python for new code with no existing stack and for building agents on ecosystem coverage, not because agents write them better, keeping a repo's existing language; and hold the checker to code that will be kept, since strict typing costs iterations on small throwaway work. The heading is new, no existing heading is renamed. The handbook chapter cites each source with its confidence and caveat, and the inventory gains EXT-130 to EXT-133.
+
 ### Fixed
 
 - **The `lockfile` family now runs on nested npm packages, and a name-only `allowScripts` key is a warning (#656).** It used to return early unless the root `package.json` declared `workspaces` or `allowScripts`, so a repo with npm packages only in subdirectories, each with its own lockfile, got no check while npm skipped a bumped package's install script. It now runs on every tracked `package.json` (outside `node_modules`) with a lockfile beside it, reporting repo-relative paths. A bare-name `allowScripts` key (`esbuild`, `@scope/pkg`, what `npm install-scripts approve --no-allow-scripts-pin` writes) is no longer a finding: it draws an `allow-scripts-unpinned` warning that the approval covers every version, unless the lock installs nothing at that name, which is a stale-approval finding. A key ending in `@` stays a finding. The handbook notes that `npm install-scripts approve --dry-run` still writes to `package.json` under npm 11.21.

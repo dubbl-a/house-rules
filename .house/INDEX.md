@@ -101,6 +101,8 @@
   Write a refusal that teaches the fix rather than reporting the failure, since the reader is trying to get unstuck.
 - Read config from the environment, and keep build, release, and run separate
   Read all config from the environment, so the repo could go open source any moment without leaking a credential.
+- Keep shell for glue, and give every script that lives a check the gate runs
+  Keep shell for glue (a one-liner, a pipeline, a thin hook wrapper), and move the logic into a language that has a checker once a script grows branching, parsing, or state, because model-written shell degrades past one-liners and cannot be verified without running it.
 - Don't
   - Don't call a no-op run evidence a tool works.
 

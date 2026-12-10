@@ -22,7 +22,7 @@
       "path": ".claude/rules/house/engineering.md",
       "module": "engineering",
       "source": "modules/engineering/rules/engineering.md",
-      "bodySha256": "7730f926d52e778650c17212ce3333276b78ee3b761c8ea1d9f52a637863d7c7"
+      "bodySha256": "e8b7f51cedfdfa956037f85be4cd33257abfaaa72f517d3b1550cd97af77e9e9"
     },
     {
       "path": "scripts/house/is-main.mjs",
@@ -132,7 +132,7 @@
       "source": "targets",
       "kind": "block",
       "sep": "",
-      "bodySha256": "97d5d7862f1384a1866136d6ab03e233bc15e23e890f22eb6f230065ffeb667f"
+      "bodySha256": "1e74796857e0a86bc98c0d714af6919c912733e8f9b05b387c33e36c2336f6c2"
     }
   ],
   "scaffolds": [
