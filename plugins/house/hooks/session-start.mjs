@@ -21,6 +21,9 @@
 // stale, while a finished result is due again a week after its checkedAt.
 // A result not yet shown is shown before a rescan.
 //
+// HOUSE_ORCHESTRATION=off skips the text and nothing else: the cost check above
+// still runs and its notice is still shown.
+//
 // A context hook must never cost a session anything: if the file is missing
 // or unreadable, emit nothing and exit 0. Stdout is the only channel the
 // harness reads, and only a JSON object is treated as hook output, so the
@@ -148,7 +151,7 @@ async function costCheck(here) {
 const out = {};
 const here = dirname(fileURLToPath(import.meta.url));
 try {
-  const text = readFileSync(join(here, '..', 'orchestration', 'ORCHESTRATION.md'), 'utf8').trim();
+  const text = isOff('HOUSE_ORCHESTRATION') ? '' : readFileSync(join(here, '..', 'orchestration', 'ORCHESTRATION.md'), 'utf8').trim();
   if (text.length > 0) {
     const additionalContext = '<house-orchestration>\n' + text + '\n</house-orchestration>';
     out.hookSpecificOutput = { hookEventName: 'SessionStart', additionalContext };

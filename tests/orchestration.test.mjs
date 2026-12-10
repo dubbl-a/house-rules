@@ -3,7 +3,7 @@
 // it, and the checker that watches the upstream kit it was ported from.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -83,6 +83,41 @@ test('session-start hook emits the orchestration text under hookSpecificOutput.a
   for (const n of Object.keys(ROSTER)) assert.ok(ctx.includes(`\`${n}\``), `text names ${n}`);
   assert.ok(/Fable never runs on a subagent unless the user asks for it/.test(ctx));
   assert.ok(ctx.includes('Enter a worktree before the first edit'), 'worktree-first is unconditional');
+});
+
+// Runs the hook against a throwaway config dir so the real ~/.claude is never read or written.
+function runHook(extra, cfg = mkdtempSync(join(tmpdir(), 'house-orch-cfg-'))) {
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: cfg, HOUSE_COST_CHECK: 'off', ...extra };
+  delete env.NODE_EXTRA_CA_CERTS;
+  const res = spawnSync(process.execPath, [HOOK], { encoding: 'utf8', env, input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' }) });
+  assert.equal(res.status, 0, res.stderr);
+  return res;
+}
+
+test('HOUSE_ORCHESTRATION=off: the hook emits no orchestration text and exits 0', () => {
+  const res = runHook({ HOUSE_ORCHESTRATION: 'off' });
+  assert.equal(res.stdout, '');
+  assert.equal(res.stderr, '');
+});
+
+test('HOUSE_ORCHESTRATION=OFF in capitals behaves the same', () => {
+  assert.equal(runHook({ HOUSE_ORCHESTRATION: 'OFF' }).stdout, '');
+});
+
+test('HOUSE_ORCHESTRATION with any other value still emits the text', () => {
+  for (const v of ['on', '']) {
+    const out = JSON.parse(runHook({ HOUSE_ORCHESTRATION: v }).stdout);
+    assert.ok(out.hookSpecificOutput.additionalContext.startsWith('<house-orchestration>'), `value "${v}"`);
+  }
+});
+
+test('HOUSE_ORCHESTRATION=off still shows a due cost notice as systemMessage', () => {
+  const cfg = mkdtempSync(join(tmpdir(), 'house-orch-cfg-'));
+  mkdirSync(join(cfg, 'house'), { recursive: true });
+  writeFileSync(join(cfg, 'house', 'cost-check.json'), JSON.stringify({ checkedAt: new Date(Date.now() - 3600000).toISOString(), since: '7d', totalUsd: 120.4, avoidableUsd: 34.6, avoidableCount: 5, byCause: {}, byModel: {} }));
+  const out = JSON.parse(runHook({ HOUSE_ORCHESTRATION: 'off', HOUSE_COST_CHECK: '', HOUSE_COST_ADVISOR: '' }, cfg).stdout);
+  assert.match(out.systemMessage, /^house: /);
+  assert.equal(out.hookSpecificOutput, undefined);
 });
 
 test('session-start hook with the text missing emits nothing and still exits 0 (never costs a session)', () => {
