@@ -8,7 +8,7 @@ paths:
   - ".claude/commands/**"
   - "docs/**"
 ---
-<!-- house-managed v0.25.6 module=docs source=modules/docs/rules/docs.md body-sha256=3a671e425043ea3e517fabbe01027165071ea786ebc1744280d8e0f38f9e1d6d DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.6 module=docs source=modules/docs/rules/docs.md body-sha256=ca04fcc55b5da2d005d84da1a34379cecde56fd1a684436d2426311839527e57 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Maintaining the docs
 
@@ -87,8 +87,8 @@ Split a topic only when the split makes a session load less. Two files that alwa
 The harness loads an `@` import and a rule with no `paths:` at launch, so splitting into either narrows nothing; only a path-scoped rule, a nested instruction file, or a skill defers what loads, and a nested `CLAUDE.md` or a path-scoped rule over the harness's per-file limit for files that load on demand reaches Claude cut to its start, so keep each short enough that it arrives whole.
 Pick the escape valve by what is squeezing: too many rules split into a path-scoped directory along a real axis (write-side, measurement, dated evidence), never size alone; too much history moves to the archive with one-hop links; a new subsystem starts as its own path-scoped file, not more of the root file.
 When you do split, name the sibling and the structural blind spot it fills, then cross-reference it and say its rules are never restated here.
-Resolve a co-load collision in order: narrow the colliding module's path slot in `house.json`, tighten this repo's own `paths:`, trim what loads together, and only then raise `maxCoLoadLines`, with a dated `coload-ceiling` deviation carrying the new number as `ceiling`.
-Anchor: `npm run check:house` (co-load) caps the summed budgets of every rule whose `paths:` match one file, reporting each colliding rule set once, and (manifest) refuses a raised ceiling with no deviation.
+Resolve a co-load collision in order: narrow the colliding module's path slot in `house.json`, tighten this repo's own `paths:`, trim what loads together, and only then raise `maxCoLoadLines`, with a dated `coload-ceiling` deviation carrying the new number as `ceiling`; the summed bytes are a growth budget `house render --apply` records in `ratchet` as `coload:bytes`, exceeded only with a `ratchetRaises` entry.
+Anchor: `npm run check:house` (co-load) caps the summed lines and holds the summed bytes to that record for every rule whose `paths:` match one file, reporting each colliding rule set once, and (manifest) refuses a raised ceiling with no deviation.
 Receipts: `docs/handbook/docs.md#split-a-file-only-when-splitting-narrows-what-loads`
 
 ## Opt a point-in-time doc out with a file-level reason

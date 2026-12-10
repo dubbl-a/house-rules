@@ -286,6 +286,16 @@ per-module glob slots), tighten the repo's own rule `paths:` (a design rule has 
 `coload-ceiling` deviation whose integer `ceiling` equals it. The checker reports each colliding
 rule set once with how many paths share it, so lowering a ceiling is one run, not a loop of
 fix-one-discover-the-next, and the manifest family refuses a raised ceiling with no entry.
+Lines alone do not hold the budget, because folding two rule lines into one keeps the line count
+while the words grow (#664). No outside source sets a co-load size, so the bytes are a growth
+budget, not a threshold: `house render --apply` records the worst co-load set's byte total in
+`house.json` under `ratchet` as `coload:bytes` on every apply, and the checker only reads it. A
+later run over the record fails, naming the set's rules and their bytes, unless a `ratchetRaises`
+entry covers it (`path` `coload:bytes`, `from` equal to the record, an integer `to` at least the
+live total, `why`, `decided`). Once render has run (`.house/lock.json` exists), a missing or
+invalid record fails too, so deleting the key cannot reset the budget. The checker counts the
+rules `git add -A` would stage as well as the tracked ones, so a check before and after staging
+a fresh render agrees.
 
 A nested instruction file or a path-scoped rule defers what loads, but it is not an unlimited
 escape valve. Claude Code 2.1.309 fixed sessions compacting repeatedly after reading files under a

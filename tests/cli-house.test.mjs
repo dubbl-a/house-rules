@@ -3194,9 +3194,31 @@ test('#151 round trip with a reason: enable drops the deviation it supersedes, a
   assert.equal(on.code, 0, on.out + on.err);
   // No stale deviation. The array disable created stays, emptied: nothing
   // records who created it, and a repo's own `"deviations": []` must survive.
-  assert.deepEqual(JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8')), { ...JSON.parse(before), deviations: [] });
+  // #664: enable's render re-records the co-load byte total alpha brings back.
+  const after = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
+  const live = JSON.parse(spawnSync(process.execPath, [join(repo, '.house', 'check.mjs'), '--repo', repo, '--only=coload', '--json'], { encoding: 'utf8' }).stdout).coloadBytes;
+  assert.equal(after.ratchet['coload:bytes'], live.bytes, 'enable leaves a record equal to the live total');
+  const was = JSON.parse(before);
+  assert.ok(Number.isInteger(was.ratchet['coload:bytes']) && was.ratchet['coload:bytes'] > 0, 'the adopting render recorded one too');
+  delete after.ratchet['coload:bytes'];
+  delete was.ratchet['coload:bytes'];
+  assert.deepEqual(after, { ...was, deviations: [] });
   const check = runCheckWithPlugin(repo, dir);
   assert.equal(check.status, 0, check.stdout + check.stderr);
+});
+
+test('#664 render: a vendored checker with no readable coloadBytes leaves the record unwritten and says so', () => {
+  const { cliPath } = buildEnableFixture(); // its payload is the fake checker, which prints no JSON
+  const repo = adoptedRepo(cliPath);
+  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.err, /co-load byte record .* was not written: the vendored checker gave no readable --json coloadBytes/);
+  assert.equal(JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8')).ratchet?.['coload:bytes'], undefined);
+  const { dir, cliPath: realCli } = realCheckerFixture();
+  const control = adoptedRepo(realCli);
+  const ok = runCli(realCli, ['render', '--repo', control, '--apply']);
+  assert.doesNotMatch(ok.err, /was not written/, `control: the real checker records (${dir})`);
+  assert.ok(Number.isInteger(JSON.parse(readFileSync(join(control, 'house.json'), 'utf8')).ratchet['coload:bytes']));
 });
 
 test('#151 render refuses to delete a hand-edited managed file whose module was turned off by hand', () => {

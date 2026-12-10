@@ -581,6 +581,59 @@ test('#177: security at defaults beside engineering, github, and data-pipelines 
   assert.doesNotMatch(front('security-server.md'), /\.claude|package\.json/, 'and not on agent config');
 });
 
+// #664: render owns the co-load byte record and the checker only reads it, so
+// a fresh render leaves a record a plain check accepts whether or not the
+// rules it just vendored are staged yet.
+const coloadRun = (repo, ...a) => spawnSync('node', [join(repo, '.house/check.mjs'), '--repo', repo, '--only=coload', ...a], { encoding: 'utf8' });
+function coloadAdopter() {
+  return fixtureRepo({
+    'package.json': '{"name":"x"}', 'README.md': '# X\n', 'CLAUDE.md': '# X\n',
+    'scripts/a.mjs': '// a\n', 'src/a.mjs': '// a\n',
+    '.claude/rules/scripts.md': ruleFixture(['"**"'], 60),
+  });
+}
+
+test('#664: after render --apply a plain check passes before and after git add, and the record is the live total', () => {
+  const repo = coloadAdopter();
+  house(repo, 'init', '--apply');
+  const out = house(repo, 'render', '--apply').toString();
+  const before = coloadRun(repo);
+  assert.equal(before.status, 0, `unstaged: ${before.stdout}${before.stderr}`);
+  git(repo, 'add', '-A');
+  const after = coloadRun(repo);
+  assert.equal(after.status, 0, `staged: ${after.stdout}${after.stderr}`);
+  const live = JSON.parse(coloadRun(repo, '--json').stdout).coloadBytes;
+  assert.ok(live && live.bytes > 0, 'the vendored rules load somewhere');
+  assert.equal(readHouseJson(repo).ratchet['coload:bytes'], live.bytes);
+  assert.match(out, new RegExp(`co-load bytes: recorded ${live.bytes}`));
+});
+
+test('#664: a second render after a rule grows re-records, prints the old and new totals, and the findings the record does not clear', () => {
+  const repo = coloadAdopter();
+  house(repo, 'init', '--apply');
+  house(repo, 'render', '--apply');
+  git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'adopt');
+  const old = readHouseJson(repo).ratchet['coload:bytes'];
+  writeFileSync(join(repo, '.claude/rules/scripts.md'), ruleFixture(['"**"'], 90));
+  git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'grow');
+  const grown = coloadRun(repo);
+  assert.equal(grown.status, 1, `positive control: the grown rule is over the record: ${grown.stdout}`);
+  assert.match(grown.stdout, /bytes > the recorded/);
+  const out = house(repo, 'render', '--apply').toString();
+  const now = readHouseJson(repo).ratchet['coload:bytes'];
+  assert.equal(now, old + 150); // 30 more lines of "line\n"
+  assert.match(out, new RegExp(`co-load bytes: recorded ${now} \\(was ${old}\\)`));
+  assert.match(out, /\.claude\/rules\/scripts\.md \(\d+\)/);
+  // 90 always-on lines also pass the 400-line ceiling on one set: render
+  // prints that finding, still exits 0 (house() would throw), and the
+  // checker keeps only the line finding.
+  assert.match(out, /Co-load findings that still hold[\s\S]*co-load 408 lines > 400/);
+  const settled = coloadRun(repo);
+  assert.equal(settled.status, 1, settled.stdout);
+  assert.match(settled.stdout, /408 lines > 400/);
+  assert.doesNotMatch(settled.stdout, /bytes/);
+});
+
 // #177: before the split, securityRoots carried the agent config too, and the
 // issue itself suggested narrowing it to those files. Such an entry now feeds
 // only the server-code half, so the agent and supply-chain rules stop loading

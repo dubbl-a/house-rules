@@ -505,6 +505,8 @@ function probeRepo(repoRoot, fileDests = []) {
 // them as a path list; their defaults come straight from payload/check.mjs's
 // own header comment, which documents each one's type and default (the
 // canonical spec for what check.mjs actually reads).
+// The `ratchet` key render records the worst co-load set's bytes under (#664).
+const COLOAD_BYTES_KEY = 'coload:bytes';
 const SCALAR_SLOT_DEFAULTS = { scanArchive: false, maxCoLoadLines: 400, actionsBudgetMinutes: 2000 };
 const OBJECT_SLOT_DEFAULTS = { lengthLimits: {} };
 
@@ -2542,7 +2544,49 @@ function cmdRender(args) {
     for (const f of followUps) console.log(`  ${f.path}: ${f.count} lines (limit ${f.limit})`);
   }
 
+  recordColoadBytes(repoRoot, housePath, houseData, args.json);
+
   process.exit(0);
+}
+
+// #664: render owns the co-load byte record. Once every managed file is on
+// disk, the vendored checker's --json coloadBytes is the live worst set, and
+// render writes it to ratchet["coload:bytes"] on every apply (removing the
+// key when no rule loads anywhere). The checker only reads the record, so
+// one implementation counts the bytes. Findings that still hold afterwards
+// (a line ceiling, say) are printed and do not change render's exit.
+function recordColoadBytes(repoRoot, housePath, houseData, json) {
+  const vendoredCheck = path.join(repoRoot, '.house', 'check.mjs');
+  const runCoload = () => spawnSync(process.execPath, [vendoredCheck, '--repo', repoRoot, '--only=coload', '--json'], { encoding: 'utf8' });
+  const warn = (why) => console.error(`warning: the co-load byte record (house.json ratchet["${COLOAD_BYTES_KEY}"]) was not written: ${why}. Run \`house render --apply\` again once ${vendoredCheck} runs.`);
+  if (!existsSync(vendoredCheck)) { warn(`${vendoredCheck} is not on disk`); return; }
+  let res = runCoload();
+  let report = null;
+  try { report = JSON.parse(res.stdout); } catch { /* reported below */ }
+  if (!isPlainObject(report) || !('coloadBytes' in report)) {
+    warn(`the vendored checker gave no readable --json coloadBytes (exit ${res.status}${res.error ? `, ${res.error.message}` : ''})`);
+    return;
+  }
+  const live = report.coloadBytes;
+  const prev = houseData.ratchet[COLOAD_BYTES_KEY];
+  if (live === null) delete houseData.ratchet[COLOAD_BYTES_KEY];
+  else houseData.ratchet[COLOAD_BYTES_KEY] = live.bytes;
+  writeIfChanged(housePath, `${JSON.stringify(houseData, null, 2)}\n`);
+  if (json) return;
+  const was = prev !== undefined && prev !== (live ? live.bytes : undefined) ? ` (was ${JSON.stringify(prev)})` : '';
+  console.log(live === null
+    ? `\nco-load bytes: no rule loads on any path, so ratchet["${COLOAD_BYTES_KEY}"] is not recorded${was}`
+    : `\nco-load bytes: recorded ${live.bytes}${was} in ratchet["${COLOAD_BYTES_KEY}"], the worst set on ${live.paths} path(s), e.g. ${live.path}, from: ${live.rules.map((r) => `${r.file} (${r.bytes})`).join(', ')}`);
+  // Only a run that had findings is repeated, to show what the new record
+  // did not clear.
+  if (!Array.isArray(report.findings) || report.findings.length === 0) return;
+  res = runCoload();
+  let after = null;
+  try { after = JSON.parse(res.stdout); } catch { /* reported below */ }
+  if (!isPlainObject(after) || !Array.isArray(after.findings)) { console.log(`warning: could not re-read the coload family after recording (exit ${res.status}); run \`node .house/check.mjs --only=coload\` to see what still fails.`); return; }
+  if (after.findings.length === 0) return;
+  console.log('Co-load findings that still hold (render\'s exit is unchanged; the checker fails on them):');
+  for (const f of after.findings) console.log(`  ${f.path ? `${f.path}: ` : ''}${f.message}`);
 }
 
 // ── enable (#135) ────────────────────────────────────────────────────────
