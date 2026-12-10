@@ -76,7 +76,7 @@ jobs:
         with: { node-version-file: .nvmrc }
       # Installs the two pinned devDependencies the typecheck needs, from the
       # committed lockfile. shellcheck is the runner image's own.
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run lint:sh
       - run: npm run typecheck
   verify:
