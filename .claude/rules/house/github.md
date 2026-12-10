@@ -4,7 +4,7 @@ paths:
   - ".githooks/**"
   - ".env.example"
 ---
-<!-- house-managed v0.25.5 module=github source=modules/github/rules/github.md body-sha256=0e9ff80b7af46c9ce3c6fc23529502b843c502766c490460a412e4e406a2a6ea DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.6 module=github source=modules/github/rules/github.md body-sha256=a504ea94a8c39cdd74d08d5c2e9212ae973e6208a2fff42150d9ee04e740e5c0 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 
 # GitHub, CI, and credentials
@@ -115,7 +115,7 @@ Receipts: `docs/handbook/github.md#never-delete-the-branch-from-the-worktree-bei
 Keep env files, account ids, and API keys out of the repo, and set every secret through the platform's secret command, not a config file.
 Load a vendor key from an env-file flag at run time, never a committed file.
 Run a credentialed diagnostic as a workflow step with no agent in it, so the token stays with the runner and never enters an agent session; in a cloud session, hold a token as a network secret where the proxy can attach it, since anyone using the environment can read its variables.
-Anchor: push protection at the remote, backstopped by the `pre-commit` template's staged-secret refusal; remote is the guard, hook the backstop. By default credential files stay readable to a session, auto mode's default allow list includes reading an env file, and a subprocess inherits its environment; a Read deny rule (which a script opening the file still passes), the sandbox's credential deny or mask, and the subprocess scrub variable narrow that, but none is on until configured.
+Anchor: push protection at the remote, backstopped by the `pre-commit` template's staged-secret refusal; remote is the guard, hook the backstop. By default credential files stay readable to a session, auto mode's default allow list includes reading an env file, and a subprocess inherits its environment; a Read deny rule (which a script opening the file still passes), the sandbox's credential deny or mask, and the subprocess scrub variable narrow that, but none is on until configured. The sandbox itself is off by default; from Claude Code 2.1.341, configuring it on also hides saved SSH, cloud and similar logins from shell commands by default, though Claude Desktop pauses that in most setups, so keep the denies.
 Receipts: `docs/handbook/github.md#keep-credentials-out-of-the-repo-the-commit-and-the-chat`
 
 ## Scan the built output after scrubbing the build, and plant a canary to prove the scanner fires

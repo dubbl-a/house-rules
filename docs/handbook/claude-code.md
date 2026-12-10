@@ -336,6 +336,18 @@ adds `skillOverrides` set to `user-invocable-only` for a skill whose file you do
 plugin skills ignore, and says a `verify` or `simplify` skill Claude cannot invoke no longer runs
 before each commit (https://code.claude.com/docs/en/skills, fetched 2026-10-21).
 
+Claude Code 2.1.337 added "Run in background" for a running skill in Desktop, cloud and Remote
+Control sessions, except on third-party providers, and its changelog says "`background: false` in
+its frontmatter keeps it in the conversation"
+(https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md, fetched 2026-12-05).
+The skills page, fetched the same day, still documents `background` only for a skill with `context:
+fork`, where `false` waits for the forked subagent's result in the turn that invoked it and a
+backgrounded fork runs with the narrower tool set of background subagents
+(https://code.claude.com/docs/en/skills). A skill that stops to wait for the person at an opt-in
+gate has to stay where the person can answer, so the plugin's bootstrap, sync, wrap-up,
+cost-advisor, revise-docs and test-audit skills, each of which waits for the person before it
+applies, merges, picks a path, saves an edit, or starts a run, set `background: false`.
+
 ## Set the model explicitly on every subagent and workflow agent
 
 repo-a's `bootstrap-candidate.md` states the requirement as a hard stop: "this command
@@ -752,6 +764,18 @@ unset where a tiered fork runs. The sub-agents, model-config, and environment va
 https://code.claude.com/docs/en/env-vars, fetched 2026-10-09) do not name the variable yet, so the
 changelog line and the binary are the record until they do.
 
+The bundled script out of reach, 2026-12-09: under Claude Code 2.1.340, installed from npm in a
+cloud session, `node scripts/house/check-deep-research-upstream.mjs --json` found the binary and
+exited 1 with "bundled deep-research script not found in binary", and `--install` failed the same
+way and wrote no fork. The 2.1.340 binary still carries the workflow's `meta` strings
+(`name: 'deep-research'`) but no `// deep-research:` body, which the 2.1.337 binary carries once;
+pointed at that 2.1.337 binary with `--binary=<path>`, the check exits 0 with "native script
+unchanged since 2.1.332". Nothing in the 2.1.340 changelog
+(https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md, fetched 2026-12-09)
+names the change. So the rule keeps an installed fork and builds a new one from an older binary;
+the check cannot say whether the native script changed in 2.1.340, and teaching it to read the new
+bundle needs a local session. The fork itself was not run under 2.1.340.
+
 ## Make a must-hold rule a hook, fail it closed, and test it with real payloads
 
 repo-c's `.claude/settings.json` scopes its hook entry with a declarative `"if": "Bash(git *)"`
@@ -994,6 +1018,12 @@ skips a file in or below a folder named for tests, examples, generated code, or 
 (https://code.claude.com/docs/en/code-review-customize, fetched 2026-12-02). That page's note and
 https://code.claude.com/docs/en/code-review-local (fetched 2026-12-02) still say the local command
 does not read `REVIEW.md`; the changelog is the later source.
+
+Claude Code 2.1.341 "Fixed `/code-review` not following a repository's REVIEW.md in cloud
+sessions" (changelog, fetched 2026-12-09), so the 2.1.333 and 2.1.334 support held only outside
+a cloud session until then, and the rule names 2.1.341 as the floor there. The line does not say
+whether that covers a folder's file as well as the root one, so the rule says only "a repository's
+`REVIEW.md`".
 
 Claude Code 2.1.333 also "Added the ability for Claude to stop one running agent of a workflow
 while the others continue" (changelog, fetched 2026-12-01). The orchestration defaults do not
