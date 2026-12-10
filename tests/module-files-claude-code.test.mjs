@@ -177,6 +177,11 @@ function fakeNativeBody(overrides = {}) {
     'const killed = voted.filter(c => c.isRefuted)',
     'const unverified = voted.filter(c => !c.survives && !c.isRefuted)',
     'const toUnverified = c => ({ claim: webText(c.claim), erroredVotes: c.erroredVotes, validVotes: c.verdicts.length, source: webText(c.sourceUrl) })',
+    'const unverifiedBlock = unverified.length > 0',
+    '  ? "\\\\n## Unverified claims (" + unverified.length + " - verifier agents failed; neither confirmed nor refuted)\\\\n" +',
+    '    unverified.map(c => "- " + webText(c.claim) + " (" + webText(c.sourceUrl) + ", " + c.erroredVotes + "/" + VOTES_PER_CLAIM + " votes errored)").join("\\\\n") +',
+    '    "\\\\n\\\\nMention in caveats that " + unverified.length + " claim(s) could not be verified due to infrastructure errors."',
+    '  : ""',
     `const report = await agent("6. List 2-4 open questions that emerged but weren't answered.${overrides.prompts === false ? '' : '\\\\n\\\\nStructured output only.'}",`,
     '  { label: "synthesize", schema: REPORT_SCHEMA }',
     ')',
@@ -193,7 +198,7 @@ function fakeNativeBody(overrides = {}) {
     '  ...report,',
     '  stats: {',
     '    budgetDropped: budgetDropped.length,',
-    '    agentCalls: 1 + scope.angles.length,',
+    '    agentCalls: 1 + scope.angles.length + allSources.length + (voted.length * VOTES_PER_CLAIM) + 1,',
     '  },',
     '}',
   );
@@ -758,13 +763,16 @@ test('deep-research check: the rebuilt verify stage reruns each no-lookup vote o
   const start = fork.indexOf('phase("Verify")');
   const block = fork.slice(start, fork.indexOf('\n', fork.indexOf('const unverified = ')));
   // Per claim, per voter: [refuted, sourceChecked] on the first pass, then on
-  // the retry. c1 is clean; c2's voter 1 looks something up on the retry; c3's
-  // voter 0 never does; c4 is refuted 2-0 on looked-up votes with voter 2 never looking.
+  // the retry. c1 is clean; c2's voter 1 looks something up on the retry. In
+  // c3, c4 and c5 one voter never looks anything up: two looked-up confirms
+  // decide c3 and two looked-up refutes decide c4 whatever that vote would
+  // have said, while c5's 1-1 split could go either way.
   const plan = {
     c1: [[false, true], [false, true], [false, true]],
     c2: [[false, true], [false, false, false, true], [false, true]],
     c3: [[false, false, false, false], [false, true], [false, true]],
     c4: [[true, true], [true, true], [false, false, false, false]],
+    c5: [[false, true], [true, true], [false, false, false, false]],
   };
   const calls = [];
   const agent = (prompt, opts) => {
@@ -781,22 +789,44 @@ test('deep-research check: the rebuilt verify stage reruns each no-lookup vote o
     return { voted, confirmed, killed, unverified, NO_LOOKUP }`)(
     Object.keys(plan).map((claim) => ({ claim })), agent, (thunks) => Promise.all(thunks.map((t) => t())), () => {}, () => {},
     (s) => s, (claim, v) => claim.claim + '#' + v, {}, {}, {}, 3, 2);
-  assert.deepEqual(calls.slice(0, 12), Object.keys(plan).flatMap((id) => [0, 1, 2].map((v) => 'v' + v + ':' + id)), 'first pass in claim then voter order');
-  assert.deepEqual(calls.slice(12), ['v1 retry:c2', 'v0 retry:c3', 'v2 retry:c4'], 'one retry per no-lookup vote, after the first pass, in claim then voter order');
-  assert.deepEqual(out.NO_LOOKUP, { firstPass: 3, afterRetry: 2 });
+  assert.deepEqual(calls.slice(0, 15), Object.keys(plan).flatMap((id) => [0, 1, 2].map((v) => 'v' + v + ':' + id)), 'first pass in claim then voter order');
+  assert.deepEqual(calls.slice(15), ['v1 retry:c2', 'v0 retry:c3', 'v2 retry:c4', 'v2 retry:c5'], 'one retry per no-lookup vote, after the first pass, in claim then voter order');
+  assert.deepEqual(out.NO_LOOKUP, { firstPass: 4, afterRetry: 3 });
   const byId = Object.fromEntries(out.voted.map((c) => [c.claim, c]));
   assert.equal(byId.c1.survives, true);
   assert.equal(byId.c1.noLookupVotes, 0);
   assert.equal(byId.c2.survives, true, 'a vote that looked something up on its retry counts');
   assert.equal(byId.c2.verdicts.length, 3);
-  assert.equal(byId.c3.survives, false, 'a claim with a vote still cast without a lookup is not confirmed');
-  assert.equal(byId.c3.isRefuted, false);
-  assert.equal(byId.c3.noLookupVotes, 1);
+  assert.equal(byId.c3.survives, true, 'two looked-up confirms decide the claim whatever the no-lookup vote would have said');
+  assert.equal(byId.c3.noLookupVotes, 1, 'a decided claim keeps its no-lookup count');
   assert.equal(byId.c3.verdicts.length, 2, 'the no-lookup vote is not counted');
   assert.equal(byId.c3.erroredVotes, 0, 'a no-lookup vote is not reported as an errored one');
-  assert.equal(byId.c4.isRefuted, true, 'a refutation carried by looked-up votes stands');
-  assert.deepEqual(out.unverified.map((c) => c.claim), ['c3']);
-  assert.deepEqual(out.confirmed.map((c) => c.claim), ['c1', 'c2']);
+  assert.equal(byId.c4.isRefuted, true, 'two looked-up refutes decide the claim whatever the no-lookup vote would have said');
+  assert.equal(byId.c4.noLookupVotes, 1);
+  assert.equal(byId.c5.survives, false, 'a 1-1 split with a vote missing its lookup is not confirmed');
+  assert.equal(byId.c5.isRefuted, false, 'nor refuted');
+  assert.equal(byId.c5.noLookupVotes, 1);
+  assert.deepEqual(out.unverified.map((c) => c.claim), ['c5']);
+  assert.deepEqual(out.confirmed.map((c) => c.claim), ['c1', 'c2', 'c3']);
+  assert.deepEqual(out.killed.map((c) => c.claim), ['c4']);
+});
+
+test('deep-research check: the rebuilt synthesis prompt tells no-lookup claims from infrastructure failures, and agentCalls counts the retries (issue #666)', async () => {
+  const { res, fork } = await rebuiltDefaultFork();
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  assert.match(fork, /agentCalls: .*\(voted\.length \* VOTES_PER_CLAIM\) \+ NO_LOOKUP\.firstPass \+ 1,/);
+  const start = fork.indexOf('const toUnverified = ');
+  const block = fork.slice(start, fork.indexOf('\n', fork.indexOf('  : ""', fork.indexOf('const unverifiedBlock'))));
+  const unverifiedBlock = (unverified) => new Function('unverified', 'webText', 'VOTES_PER_CLAIM', `
+    ${block}
+    return unverifiedBlock`)(unverified, String, 3);
+  const claim = (id, o) => ({ claim: id, sourceUrl: 'https://' + id + '.example', verdicts: [], erroredVotes: 0, noLookupVotes: 0, ...o });
+  const text = unverifiedBlock([claim('errored', { erroredVotes: 2 }), claim('nolook', { noLookupVotes: 1 })]);
+  assert.match(text, /errored \(https:\/\/errored\.example, 2\/3 votes errored\)/, 'an infrastructure failure still reads as one');
+  assert.match(text, /nolook \(https:\/\/nolook\.example, 1 vote\(s\) made no web lookup, even when rerun\)/, 'a no-lookup claim carries its reason');
+  assert.match(text, /1 claim\(s\) could not be verified due to infrastructure errors and 1 because a verifier made no web lookup, even when rerun\./);
+  const infraOnly = unverifiedBlock([claim('errored', { erroredVotes: 3 })]);
+  assert.match(infraOnly, /1 claim\(s\) could not be verified due to infrastructure errors\.$/, 'with no no-lookup claim the caveat reads as before');
 });
 
 test('deep-research check: --rebuild refuses, naming the patch, when the verify stage anchors no longer match (issue #666)', () => {

@@ -299,8 +299,14 @@ export const FETCH_ORDER_PINS = [
 // still passes. The fork asks each vote whether it read a page with a tool
 // (sourceChecked), reruns each vote that did not once, in a second pass
 // started after the first in claim then voter order, and never counts a vote
-// still without a lookup: its claim stays unverified with a reason, unless
-// looked-up votes refuted it. stats reports both counts. The schema and prompt
+// still without a lookup. Its claim is decided only when the looked-up votes
+// settle it whatever the missing votes would have said (two looked-up
+// confirms or two refutes of three, at the standard quorum); otherwise it
+// stays unverified with a reason, which the synthesis prompt tells apart from
+// an infrastructure failure. stats reports both counts, and agentCalls counts
+// the retries. Native's own verify starts are already in claim then voter
+// order: run wf_7af73ed2-8c1's journal records 247, then 294, verify starts in
+// that order, broken only at a pause and resume. The schema and prompt
 // anchors are the source-tier patches' output, so these run after TIER_PINS.
 export const LOOKUP_PINS = [
   ['required: ["refuted", "basis", "evidence", "confidence"]', 'required: ["refuted", "basis", "sourceChecked", "evidence", "confidence"]'],
@@ -344,7 +350,7 @@ const voted = (await parallel(
   ['      const errored = VOTES_PER_CLAIM - valid.length\n', '      const errored = VOTES_PER_CLAIM - valid.length - claim.noLookupVotes\n'],
   [
     '      const survives = valid.length >= REFUTATIONS_REQUIRED && refuted < REFUTATIONS_REQUIRED\n',
-    '      const survives = valid.length >= REFUTATIONS_REQUIRED && refuted < REFUTATIONS_REQUIRED && claim.noLookupVotes === 0\n',
+    '      const survives = valid.length >= REFUTATIONS_REQUIRED && refuted + claim.noLookupVotes < REFUTATIONS_REQUIRED\n',
   ],
   [
     'const toUnverified = c => ({ claim: webText(c.claim), erroredVotes: c.erroredVotes, validVotes: c.verdicts.length, source: webText(c.sourceUrl) })',
@@ -352,6 +358,16 @@ const voted = (await parallel(
   ],
   ['claims: allClaims.length, verified: voted.length,', 'claims: allClaims.length, verified: voted.length, noLookupVotesFirstPass: NO_LOOKUP.firstPass, noLookupVotesAfterRetry: NO_LOOKUP.afterRetry,', 2],
   ['    budgetDropped: budgetDropped.length,\n', '    budgetDropped: budgetDropped.length,\n    noLookupVotesFirstPass: NO_LOOKUP.firstPass, noLookupVotesAfterRetry: NO_LOOKUP.afterRetry,\n'],
+  ['(voted.length * VOTES_PER_CLAIM) + 1,', '(voted.length * VOTES_PER_CLAIM) + NO_LOOKUP.firstPass + 1,'],
+  ['verifier agents failed; neither confirmed nor refuted)\\n" +', 'verifier agents failed or made no web lookup; neither confirmed nor refuted)\\n" +'],
+  [
+    '+ c.erroredVotes + "/" + VOTES_PER_CLAIM + " votes errored)")',
+    '+ (c.noLookupVotes > 0 ? toUnverified(c).reason : c.erroredVotes + "/" + VOTES_PER_CLAIM + " votes errored") + ")")',
+  ],
+  [
+    '"\\n\\nMention in caveats that " + unverified.length + " claim(s) could not be verified due to infrastructure errors."',
+    '"\\n\\nMention in caveats that " + unverified.filter(c => !(c.noLookupVotes > 0)).length + " claim(s) could not be verified due to infrastructure errors" + (unverified.some(c => c.noLookupVotes > 0) ? " and " + unverified.filter(c => c.noLookupVotes > 0).length + " because a verifier made no web lookup, even when rerun" : "") + "."',
+  ],
 ];
 
 // How a session runs the fork. The Workflow tool runs a script only from the
