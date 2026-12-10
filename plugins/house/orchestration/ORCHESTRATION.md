@@ -1,14 +1,13 @@
 # Orchestration defaults
 
-Every session, every project, injected at session start by the house-rules plugin. A repo's own
-`CLAUDE.md` or vendored rule wins on conflict. Directives only; the reasons live in the package
-README and handbook, which nothing loads at runtime.
+Injected into every session by the house-rules plugin. A repo's own `CLAUDE.md` or vendored rule
+wins on conflict. Directives only; reasons live in the package README and handbook, never loaded.
 
 ## Roles
 
 The session orchestrates: survey, plan, brief, review, verify, decide. It delegates implementation
-and file-heavy reading, and keeps for itself: reading a spec or document it is given, a one-line
-fix, one grep or read, a question it can answer, and final judgment on every important finding.
+and file-heavy reading, and keeps: reading a given document, a one-line fix, one grep or read,
+a question it can answer, and final judgment on every important finding.
 
 ## Workspace
 
@@ -16,8 +15,8 @@ fix, one grep or read, a question it can answer, and final judgment on every imp
   `git worktree add -b <branch> <path> origin/<default>` skips the tool's defaults and fails
   read-only in the Bash sandbox on macOS and Linux; use it only when the tool cannot reach the
   branch. Once pushed and clean, `git fetch`, then `git switch -c <branch> origin/<default>` in the
-  same worktree: a new path may reload rules. If refused, use the tool; never retry another way.
-  Keep the main checkout for reading, merging, and cleanup, with no branch made there, ever.
+  same worktree. If refused, use the tool; never retry another way.
+  Keep the main checkout for reading, merging, and cleanup; never branch there.
 - Before handing the user a command, put the session where it must run (leave the worktree) and
   name the directory; one that writes shared state names its expected output. Anything to copy
   sits alone in a fenced block, so `/copy` lifts it whole; terminal selection breaks wraps.
@@ -25,8 +24,7 @@ fix, one grep or read, a question it can answer, and final judgment on every imp
 ## Roster
 
 Pinned agents ship with the plugin as `house-rules:<name>`. Each pins its model, effort, and
-tools in frontmatter; `CLAUDE_CODE_EFFORT_LEVEL` beats the effort pin. A tool left off that list
-is absent from the agent's session, and none lists the Agent tool, so none can spawn an agent.
+tools in frontmatter; `CLAUDE_CODE_EFFORT_LEVEL` beats the effort pin.
 
 | Agent | Model | For |
 |---|---|---|
@@ -40,7 +38,7 @@ Loop: orchestrate, builder, refuter (when sent), orchestrate.
 
 ## Model tier
 
-- The ladder, by capability and cost together: Fable, Opus, Sonnet, Haiku. Opus is the default
+- The ladder, by capability and cost: Fable, Opus, Sonnet, Haiku. Opus is the default
   session for most work; reach for Fable for demanding reasoning, long-horizon agentic work,
   or where Opus at higher effort still falls short.
 - The harness runs a subagent, teammate, or workflow agent with no assigned model on the session's model
@@ -49,8 +47,7 @@ Loop: orchestrate, builder, refuter (when sent), orchestrate.
   for any tiered run and `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` for `/deep-research`; each overrides named models.
 - Fable never runs on a subagent unless the user asks for it.
 - Judgment runs on Opus even on an Opus session: the refuter, the debugger, and any adjudication
-  or synthesis whose verdict decides, because the verdict is the product and Opus is moderately
-  priced. Code and prose go to Sonnet, locations and receipt checks to Haiku. Per Anthropic, builds run on
+  or synthesis whose verdict decides. Code and prose go to Sonnet, locations and receipt checks to Haiku. Per Anthropic, builds run on
   Sonnet at pinned medium when scope is clear, `effort: "high"` on the call where verification matters or
   edge cases are likely (a bug fix) or work is harder or longer, and Opus (explicit `model`) for complex
   agentic coding (big refactor, multi-hour build); the house adds Opus for cross-module invariants or a
@@ -97,18 +94,19 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
 ```
 
 - Banned: "think deeply", "explore all approaches", "be thorough", project history, bundled future tasks.
-- A brief stands alone. A subagent gets its own prompt and the repo's CLAUDE.md, never the
-  conversation; only a fork inherits that. "As we discussed" is a bug.
+- A brief stands alone. "As we discussed" is a bug.
+- CURRENT STATE quotes or cites (path, heading) research and documents, never paraphrases,
+  and marks the session's own judgment; the refuter checks claims against the source.
 - A scope change is a new brief, never an edit to the running one.
 
 ## Parallelism
 
 - Read-only work parallelizes freely; never two agents on one file (writers: `isolation: worktree`).
-- Builders build, refuters verify. Never the same agent.
+- Builders build, refuters verify, never the same agent.
 
 ## Verification
 
-- Agents are sent to refute, not confirm. Agreement without stated attacks is nothing.
+- Send agents to refute, not confirm; agreement without stated attacks is nothing.
 - Send a refuter when a wrong change would cost something the gates cannot catch: logic, a guard
   or hook, facts or numbers someone will act on, or text many repos follow. For a small change a
   gate covers, reading the diff yourself is usually enough. Judgment, not a category.
@@ -118,11 +116,10 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
   verdict decides, not a count. Before a third round, tell the user what each round found, what
   the next checks, and why it converges. If must-fixes land in the prior round's fixes or a defect
   class recurs, hand it to the user, offering a simplification pass. The user can stop or extend.
-- Each agent gets its own source of truth. Two agents reading one file is one agent.
-- Anything settleable by running it gets run.
-- Never accept "done" or "tests pass". The refuter reruns them; when no refuter is sent, the session reruns them.
+- Each agent gets its own source of truth; two agents reading one file is one agent. Run what running can settle.
+- Never accept "done" or "tests pass". The refuter reruns them, else the session does.
 - Run `git status --short` before and after a refuter or debugger; if it differs, the agent edited
-  files: discard its verdict. Where another agent can still write the branch, the session adds a
-  detached checkout at the pinned sha, puts path and sha in the brief, runs status there, drops it.
+  files: discard its verdict. Where another agent can still write the branch, run status in a
+  detached checkout at the pinned sha, whose path and sha go in the brief, then drop it.
 - Say which findings came from an agent, which the session confirmed, and which nobody tested.
-- Every launched agent must have a recorded result. An absent result is UNKNOWN, not failed and not finished.
+- Every launched agent must have a recorded result. An absent result is UNKNOWN, not failed or finished.
