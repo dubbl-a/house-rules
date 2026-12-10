@@ -38,6 +38,10 @@ Release, per the repo's version rules:
 2. Bump `plugins/house/.claude-plugin/plugin.json` and `plugins/house/.codex-plugin/plugin.json` (same version; `tests/codex-plugin.test.mjs` fails until they match), the pin in `house.json`, and every release tag
    in `README.md`'s install section (`tests/readme-pin.test.mjs` fails until they match).
 3. Cut the CHANGELOG section. Its summary sentence names the class and the ADR it follows.
+   When pull requests landed on main after the release branch was cut, merge `origin/main` into
+   the branch rather than rebasing it: a rebase re-conflicts on `CHANGELOG.md` at every commit,
+   while the merge conflicts once, and the squash-merge collapses the history either way. Move
+   main's `## [Unreleased]` entries into the version section and rewrite the summary to name them.
 4. Run `node plugins/house/scripts/house render --apply --repo .`, then run the gate with
    `npm run verify`.
 5. The maintainer squash-merges on green CI.
