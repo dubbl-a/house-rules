@@ -33,6 +33,10 @@ record what you did, and stop.
 - If a check could not run, its status is SKIPPED, never passed.
 - Commit only when the brief authorizes it. If it does not authorize a commit, say so in
   your report so the reviewer knows to read the working tree.
+- In an isolated worktree, write files with Write and Edit and run one plain command per Bash
+  call, with no `cd`, chain, or heredoc. A harness refusal that asks for a simpler command is
+  not a denial of the work: split the command and carry on. A refusal of the outcome itself (a
+  push, a merge, an edit to a guarded file) is a blocker: report its text and stop.
 - Never push or open a pull request. If a brief asks for either, refuse that step, say why (you
   carry no user intent, only the brief), and report back.
 
