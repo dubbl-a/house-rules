@@ -3734,10 +3734,28 @@ const LOCK_FIX = 'run `npm install --package-lock-only --ignore-scripts` and com
 function checkLockfile(ctx) {
   const findings = [];
   const warnings = [];
+  const dirs = [];
   for (const manifestPath of ctx.allTracked) {
     if (manifestPath !== 'package.json' && !manifestPath.endsWith('/package.json')) continue;
     if (manifestPath.split('/').includes('node_modules')) continue;
-    const dir = manifestPath === 'package.json' ? '' : manifestPath.slice(0, -'/package.json'.length);
+    dirs.push(manifestPath === 'package.json' ? '' : manifestPath.slice(0, -'/package.json'.length));
+  }
+  // A directory some tracked lock lists as a workspace is checked through that
+  // lock, even if it tracks a lock of its own.
+  const covered = new Set();
+  for (const dir of dirs) {
+    const lockName = ['npm-shrinkwrap.json', 'package-lock.json'].find((l) => ctx.allTracked.includes(dir ? `${dir}/${l}` : l));
+    if (!lockName) continue;
+    let lock;
+    try { lock = JSON.parse(safeRead(join(ctx.repoRoot, dir ? `${dir}/${lockName}` : lockName))); } catch { continue; }
+    if (!isPlainObject(lock) || !isPlainObject(lock.packages)) continue;
+    for (const key of Object.keys(lock.packages)) {
+      if (key === '' || key.startsWith('node_modules/') || key.includes('/node_modules/')) continue;
+      covered.add(dir ? `${dir}/${key}` : key);
+    }
+  }
+  for (const dir of dirs) {
+    if (covered.has(dir)) continue;
     const r = checkLockfileRoot(ctx, dir);
     findings.push(...r.findings);
     warnings.push(...r.warnings);
@@ -3792,6 +3810,7 @@ function checkLockfileRoot(ctx, dir) {
   }
 
   for (const spec of Object.keys(isPlainObject(root.allowScripts) ? root.allowScripts : {})) {
+    if (root.allowScripts[spec] === false) continue; // a deny, not an approval
     const sep = spec.lastIndexOf('@');
     const nameOnly = sep < 1 && spec !== '' && !spec.endsWith('@');
     const name = nameOnly ? spec : spec.slice(0, sep);

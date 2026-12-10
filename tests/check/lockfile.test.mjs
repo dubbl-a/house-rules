@@ -267,6 +267,24 @@ test('lockfile: allowScripts alone, with no workspaces, is checked', () => {
   assert.equal(lockfile(sandbox({ 'package.json': JSON.stringify(root), 'package-lock.json': JSON.stringify(lock) })).length, 1);
 });
 
+test('lockfile: a directory a parent lock lists as a workspace is not also a root, even with a lock of its own (#656)', () => {
+  const lib = { name: 'lib', dependencies: { postgres: '4.1.0' } };
+  const own = { lockfileVersion: 3, packages: { '': { name: 'lib', dependencies: { postgres: '^4.1.0' } } } };
+  const dir = sandbox({
+    'package.json': JSON.stringify({ name: 'root', workspaces: ['lib'] }),
+    'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { '': { name: 'root', workspaces: ['lib'] }, lib: { name: 'lib', dependencies: { postgres: '^4.1.0' } } } }),
+    'lib/package.json': JSON.stringify({ ...lib, allowScripts: { 'nope@1.0.0': true } }),
+    'lib/package-lock.json': JSON.stringify(own),
+  });
+  const { findings } = both(dir);
+  assert.deepEqual(findings.map((f) => [f.kind, f.path]), [['lock-drift', 'package-lock.json']]);
+});
+
+test('lockfile: an allowScripts entry set to false is a deny and draws no warning or finding (#656)', () => {
+  const allowScripts = { 'better-sqlite3@13.0.3': true, 'old-dep@1.0.0': false, 'bare-dep': false, 'gone@2.0.0': false };
+  assert.deepEqual(both(repo({ root: { ...ROOT, allowScripts } })), { findings: [], warnings: [] });
+});
+
 // A lock npm itself wrote (see fixtures/npm-lock/NOTE.txt): a root dependency
 // listed in both `dependencies` and `optionalDependencies`, which npm keeps
 // only under `optionalDependencies` in the lock entry, and an allowScripts
