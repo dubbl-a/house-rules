@@ -267,7 +267,15 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c "chore/house-sync-${VERSION}"
-          node ../house-rules/plugins/house/scripts/house render --repo . --apply
+          # house.json before the render and render's output go to files for the
+          # pull request body (#675). A render failure still fails this step; a
+          # missing house.json only leaves the body without a "before".
+          cp house.json "$RUNNER_TEMP/house-before.json" || true
+          if ! node ../house-rules/plugins/house/scripts/house render --repo . --apply > "$RUNNER_TEMP/render.txt"; then
+            cat "$RUNNER_TEMP/render.txt"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/render.txt"
           set +e
           node .house/check.mjs > "$RUNNER_TEMP/check.txt" 2>&1
           set -e
@@ -319,10 +327,17 @@ jobs:
           fi
           git push --force origin "HEAD:refs/heads/${HEAD}"
           URL=$(gh pr list --repo "$REPO" --head "$HEAD" --state open --json url -q '.[0].url')
+          # An open sync PR keeps its body; only a new one takes the co-load
+          # line (#675). The body goes to gh as a file, since rule file names in
+          # it come from the adopter repo. A failed or empty script falls back to
+          # the one-sentence body and the leg goes on.
           if [ -z "$URL" ]; then
+            if ! node ../house-rules/scripts/sync-pr-body.mjs "$VERSION" "$RUNNER_TEMP/house-before.json" house.json "$RUNNER_TEMP/render.txt" > "$RUNNER_TEMP/pr-body.md" || [ ! -s "$RUNNER_TEMP/pr-body.md" ]; then
+              printf 'Re-render of the house-rules %s payload by the house-rules release workflow. Merged automatically once every check passes.\n' "$VERSION" > "$RUNNER_TEMP/pr-body.md"
+            fi
             URL=$(gh pr create --repo "$REPO" --base "$BASE" --head "$HEAD" \
               --title "chore: sync house-rules ${VERSION}" \
-              --body "Re-render of the house-rules ${VERSION} payload by the house-rules release workflow. Merged automatically once every check passes.")
+              --body-file "$RUNNER_TEMP/pr-body.md")
           fi
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           echo "pull request: $URL"
