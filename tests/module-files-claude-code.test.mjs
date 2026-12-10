@@ -169,6 +169,8 @@ function fakeNativeBody(overrides = {}) {
     '      const errored = VOTES_PER_CLAIM - valid.length',
     '      const survives = valid.length >= REFUTATIONS_REQUIRED && refuted < REFUTATIONS_REQUIRED',
     '      const isRefuted = refuted >= REFUTATIONS_REQUIRED',
+    '      const mark = survives ? "+" : isRefuted ? "x" : "?"',
+    '      log(quotedLabel(claim.claim) + ": " + (valid.length - refuted) + "-" + refuted + (errored > 0 ? " (" + errored + " errored)" : "") + " " + mark)',
     '      return { ...claim, verdicts: valid, refutedVotes: refuted, erroredVotes: errored, survives, isRefuted }',
     '    })',
     '  )',
@@ -182,6 +184,16 @@ function fakeNativeBody(overrides = {}) {
     '    unverified.map(c => "- " + webText(c.claim) + " (" + webText(c.sourceUrl) + ", " + c.erroredVotes + "/" + VOTES_PER_CLAIM + " votes errored)").join("\\\\n") +',
     '    "\\\\n\\\\nMention in caveats that " + unverified.length + " claim(s) could not be verified due to infrastructure errors."',
     '  : ""',
+    // The summaries native writes when nothing is confirmed, wrapped so a test can call them.
+    'const summaryOf = () => {',
+    '  let summary',
+    '  if (killed.length === 0 && unverified.length > 0) {',
+    '    summary = "Could not verify any claims - all " + unverified.length + " verifier panels failed (likely rate-limiting or API errors). This is an infrastructure failure, not a research finding. Raw extracted claims returned below; retry or verify manually."',
+    '  } else if (unverified.length > 0) {',
+    '    summary = killed.length + " claims refuted by adversarial verification; " + unverified.length + " could not be verified (verifier agents failed). No claims survived. Research inconclusive."',
+    '  }',
+    '  return summary',
+    '}',
     `const report = await agent("6. List 2-4 open questions that emerged but weren't answered.${overrides.prompts === false ? '' : '\\\\n\\\\nStructured output only.'}",`,
     '  { label: "synthesize", schema: REPORT_SCHEMA }',
     ')',
@@ -664,9 +676,9 @@ test('deep-research check: the rebuilt tally rescues a claim refuted only on sou
   const start = fork.indexOf('const valid = verdicts.filter(Boolean)');
   const retLine = fork.indexOf('return { ...claim', start);
   const block = fork.slice(start, fork.indexOf('\n', retLine));
-  const tally = (basisList) => new Function('verdicts', 'claim', 'VOTES_PER_CLAIM', 'REFUTATIONS_REQUIRED', block)(
+  const tally = (basisList) => new Function('verdicts', 'claim', 'VOTES_PER_CLAIM', 'REFUTATIONS_REQUIRED', 'log', 'quotedLabel', block)(
     basisList.map((basis) => ({ refuted: basis !== 'supported', basis, evidence: 'e', confidence: 'high' })),
-    { claim: 'c', noLookupVotes: 0 }, 3, 2);
+    { claim: 'c', noLookupVotes: 0 }, 3, 2, () => {}, String);
   const weak = tally(['weak-source', 'weak-source', 'weak-source']);
   assert.equal(weak.survives, true, 'a 0-3 vote of weak-source refutes survives');
   assert.equal(weak.isRefuted, false);
@@ -815,18 +827,71 @@ test('deep-research check: the rebuilt synthesis prompt tells no-lookup claims f
   const { res, fork } = await rebuiltDefaultFork();
   assert.equal(res.status, 0, res.stdout + res.stderr);
   assert.match(fork, /agentCalls: .*\(voted\.length \* VOTES_PER_CLAIM\) \+ NO_LOOKUP\.firstPass \+ 1,/);
-  const start = fork.indexOf('const toUnverified = ');
+  const start = fork.indexOf('const noLookupReason = ');
   const block = fork.slice(start, fork.indexOf('\n', fork.indexOf('  : ""', fork.indexOf('const unverifiedBlock'))));
   const unverifiedBlock = (unverified) => new Function('unverified', 'webText', 'VOTES_PER_CLAIM', `
     ${block}
     return unverifiedBlock`)(unverified, String, 3);
-  const claim = (id, o) => ({ claim: id, sourceUrl: 'https://' + id + '.example', verdicts: [], erroredVotes: 0, noLookupVotes: 0, ...o });
+  const claim = (id, o) => ({ claim: id, sourceUrl: 'https://' + id + '.example', verdicts: [], erroredVotes: 0, noLookupVotes: 0, noLookupRetryErrored: 0, ...o });
   const text = unverifiedBlock([claim('errored', { erroredVotes: 2 }), claim('nolook', { noLookupVotes: 1 })]);
   assert.match(text, /errored \(https:\/\/errored\.example, 2\/3 votes errored\)/, 'an infrastructure failure still reads as one');
   assert.match(text, /nolook \(https:\/\/nolook\.example, 1 vote\(s\) made no web lookup, even when rerun\)/, 'a no-lookup claim carries its reason');
   assert.match(text, /1 claim\(s\) could not be verified due to infrastructure errors and 1 because a verifier made no web lookup, even when rerun\./);
   const infraOnly = unverifiedBlock([claim('errored', { erroredVotes: 3 })]);
   assert.match(infraOnly, /1 claim\(s\) could not be verified due to infrastructure errors\.$/, 'with no no-lookup claim the caveat reads as before');
+  const mixed = unverifiedBlock([claim('both', { erroredVotes: 1, noLookupVotes: 1 }), claim('retryerr', { noLookupVotes: 1, noLookupRetryErrored: 1 })]);
+  assert.match(mixed, /both \(https:\/\/both\.example, 1\/3 votes errored; 1 vote\(s\) made no web lookup, even when rerun\)/, 'a claim with both causes shows both');
+  assert.match(mixed, /retryerr \(https:\/\/retryerr\.example, 1 vote\(s\) made no web lookup and errored when rerun\)/, 'a rerun that errored says so');
+  const summaryStart = fork.indexOf('const summaryOf = ');
+  const summaryBlock = fork.slice(start, fork.indexOf('\n}', summaryStart) + 2);
+  const summaryOf = (killed, unverified) => new Function('killed', 'unverified', 'webText', 'VOTES_PER_CLAIM', `
+    ${summaryBlock}
+    return summaryOf()`)(killed, unverified, String, 3);
+  const none = summaryOf([], [claim('errored', { erroredVotes: 3 }), claim('nolook', { noLookupVotes: 1 })]);
+  assert.match(none, /all 2 claims went unverified, 1 because verifier agents failed \(likely rate-limiting or API errors\) and 1 because a verifier made no web lookup, even when rerun\./, 'nothing confirmed: the summary splits the causes');
+  assert.ok(!/This is an infrastructure failure/.test(none), 'the summary does not blame infrastructure for every unverified claim');
+  const someKilled = summaryOf([claim('k')], [claim('nolook', { noLookupVotes: 1 })]);
+  assert.match(someKilled, /1 could not be verified \(1 because a verifier made no web lookup, even when rerun\)\. No claims survived/);
+  assert.ok(!/agents failed/.test(someKilled), 'a no-lookup claim alone is not reported as an agent failure');
+});
+
+/** Run the rebuilt verify stage on a plan: per claim, one code per voter. C confirms and R refutes with a lookup, E errors, N makes no lookup (and again on its retry), NC makes no lookup then confirms on its retry, NE makes no lookup then its retry errors. */
+async function runVerifyStage(fork, plan, votes, required) {
+  const start = fork.indexOf('phase("Verify")');
+  const block = fork.slice(start, fork.indexOf('\n', fork.indexOf('const unverified = ')));
+  const verdict = (code) => (code === 'E' ? null : { refuted: code === 'R', basis: code === 'R' ? 'unsupported' : 'supported', sourceChecked: code !== 'N', evidence: 'e', confidence: 'high' });
+  const agent = (prompt, opts) => {
+    const [id, v] = prompt.split('#');
+    const code = plan[id][Number(v)];
+    return Promise.resolve(verdict(/ retry:/.test(opts.label) ? (code[1] ?? code[0]) : code[0]));
+  };
+  const logs = [];
+  const out = await new AsyncFunction('rankedClaims', 'agent', 'parallel', 'phase', 'log', 'quotedLabel', 'VERIFY_PROMPT', 'VERDICT_SCHEMA', 'MODELS', 'EFFORTS', 'VOTES_PER_CLAIM', 'REFUTATIONS_REQUIRED', `
+    ${block}
+    return { voted }`)(
+    Object.keys(plan).map((claim) => ({ claim })), agent, (thunks) => Promise.all(thunks.map((t) => t())), () => {}, (m) => logs.push(m),
+    (s) => s, (claim, v) => claim.claim + '#' + v, {}, {}, {}, votes, required);
+  return { byId: Object.fromEntries(out.voted.map((c) => [c.claim, c])), logs };
+}
+
+test('deep-research check: the rebuilt quorum counts each vote missing its lookup as a vote of either sign, at every depth (issue #666)', async () => {
+  const { res, fork } = await rebuiltDefaultFork();
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  const light = await runVerifyStage(fork, { c: ['C', 'N'] }, 2, 2);
+  assert.equal(light.byId.c.survives, true, 'light, C + N: a refute in the missing vote would still leave one refute of two required');
+  const standard = await runVerifyStage(fork, { c: ['C', 'E', 'N'], split: ['C', 'R', 'NE'] }, 3, 2);
+  assert.equal(standard.byId.c.survives, true, 'standard, C + errored + N: settled');
+  assert.equal(standard.byId.c.erroredVotes, 1);
+  assert.equal(standard.byId.c.noLookupVotes, 1);
+  assert.ok(standard.logs.some((l) => l.startsWith('c: 1-0 (1 errored) (1 no lookup)')), 'the per-claim log line names the no-lookup vote: ' + standard.logs.join(' | '));
+  assert.equal(standard.byId.split.survives, false, 'standard, C + R + N: unsettled');
+  assert.equal(standard.byId.split.isRefuted, false);
+  assert.equal(standard.byId.split.noLookupRetryErrored, 1, 'a rerun that errored is counted as such');
+  const one = await runVerifyStage(fork, { c: ['C', 'C', 'N'] }, 3, 1);
+  assert.equal(one.byId.c.survives, false, 'one refute required, C C + N: the missing vote could refute, so not confirmed');
+  assert.equal(one.byId.c.isRefuted, false, 'nor refuted');
+  const all = await runVerifyStage(fork, { c: ['C', 'C', 'N'] }, 3, 3);
+  assert.equal(all.byId.c.survives, true, 'three of three required, C C + N: settled');
 });
 
 test('deep-research check: --rebuild refuses, naming the patch, when the verify stage anchors no longer match (issue #666)', () => {

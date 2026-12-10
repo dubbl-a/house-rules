@@ -299,12 +299,12 @@ export const FETCH_ORDER_PINS = [
 // still passes. The fork asks each vote whether it read a page with a tool
 // (sourceChecked), reruns each vote that did not once, in a second pass
 // started after the first in claim then voter order, and never counts a vote
-// still without a lookup. Its claim is decided only when the looked-up votes
-// settle it whatever the missing votes would have said (two looked-up
-// confirms or two refutes of three, at the standard quorum); otherwise it
-// stays unverified with a reason, which the synthesis prompt tells apart from
-// an infrastructure failure. stats reports both counts, and agentCalls counts
-// the retries. Native's own verify starts are already in claim then voter
+// still without a lookup. Its claim is decided only when the counted votes
+// settle it whatever each missing vote would have said, read as a cast vote
+// of either sign; otherwise it stays unverified with a reason, which the
+// synthesis prompt, the no-confirmation summaries and the per-claim log line
+// all tell apart from an infrastructure failure. stats reports both counts,
+// and agentCalls counts the retries. Native's own verify starts are already in claim then voter
 // order: run wf_7af73ed2-8c1's journal records 247, then 294, verify starts in
 // that order, broken only at a pause and resume. The schema and prompt
 // anchors are the source-tier patches' output, so these run after TIER_PINS.
@@ -336,33 +336,51 @@ firstVotes.forEach((votes, c) => (votes || []).forEach((vote, v) => { if (noLook
 if (retrySlots.length > 0) log("Verify: " + retrySlots.length + " votes made no web lookup; rerunning each once")
 const retryVotes = await parallel(retrySlots.map(([c, v]) => () => castVote(rankedClaims[c], v, true)))
 const finalVotes = firstVotes.map(votes => [...(votes || [])])
-retrySlots.forEach(([c, v], i) => { finalVotes[c][v] = retryVotes[i] || finalVotes[c][v] })
+retrySlots.forEach(([c, v], i) => { finalVotes[c][v] = retryVotes[i] || { ...finalVotes[c][v], retryErrored: true } })
 const NO_LOOKUP = { firstPass: retrySlots.length, afterRetry: finalVotes.flat().filter(noLookup).length }
 if (NO_LOOKUP.afterRetry > 0) log("Verify: " + NO_LOOKUP.afterRetry + " votes still made no web lookup after a rerun; they are not counted")
 const voted = (await parallel(
   rankedClaims.map((rankedClaim, c) => () =>
     Promise.resolve(finalVotes[c]).then(cast => {
       const noLookupVotes = cast.filter(noLookup).length
-      const claim = { ...rankedClaim, noLookupVotes }
+      const claim = { ...rankedClaim, noLookupVotes, noLookupRetryErrored: cast.filter(vote => noLookup(vote) && vote.retryErrored).length }
       const verdicts = cast.map(vote => noLookup(vote) ? null : vote)
 `,
   ],
   ['      const errored = VOTES_PER_CLAIM - valid.length\n', '      const errored = VOTES_PER_CLAIM - valid.length - claim.noLookupVotes\n'],
   [
     '      const survives = valid.length >= REFUTATIONS_REQUIRED && refuted < REFUTATIONS_REQUIRED\n',
-    '      const survives = valid.length >= REFUTATIONS_REQUIRED && refuted + claim.noLookupVotes < REFUTATIONS_REQUIRED\n',
+    '      const survives = valid.length + claim.noLookupVotes >= REFUTATIONS_REQUIRED && refuted + claim.noLookupVotes < REFUTATIONS_REQUIRED\n',
   ],
+  ['(errored > 0 ? " (" + errored + " errored)" : "")', '(errored > 0 ? " (" + errored + " errored)" : "") + (claim.noLookupVotes > 0 ? " (" + claim.noLookupVotes + " no lookup)" : "")'],
   [
     'const toUnverified = c => ({ claim: webText(c.claim), erroredVotes: c.erroredVotes, validVotes: c.verdicts.length, source: webText(c.sourceUrl) })',
-    'const toUnverified = c => ({ claim: webText(c.claim), erroredVotes: c.erroredVotes, validVotes: c.verdicts.length, source: webText(c.sourceUrl), ...(c.noLookupVotes > 0 ? { noLookupVotes: c.noLookupVotes, reason: c.noLookupVotes + " vote(s) made no web lookup, even when rerun" } : {}) })',
+    `const noLookupReason = c => [
+  c.noLookupVotes - c.noLookupRetryErrored > 0 ? (c.noLookupVotes - c.noLookupRetryErrored) + " vote(s) made no web lookup, even when rerun" : "",
+  c.noLookupRetryErrored > 0 ? c.noLookupRetryErrored + " vote(s) made no web lookup and errored when rerun" : "",
+].filter(Boolean).join("; ")
+const toUnverified = c => ({ claim: webText(c.claim), erroredVotes: c.erroredVotes, validVotes: c.verdicts.length, source: webText(c.sourceUrl), ...(c.noLookupVotes > 0 ? { noLookupVotes: c.noLookupVotes, reason: noLookupReason(c) } : {}) })
+// Why claims went unverified, split by cause, for the summaries written when nothing is confirmed.
+const unverifiedCauses = list => {
+  const noLookup = list.filter(c => c.noLookupVotes > 0).length
+  return [
+    list.length - noLookup > 0 ? (list.length - noLookup) + " because verifier agents failed (likely rate-limiting or API errors)" : "",
+    noLookup > 0 ? noLookup + " because a verifier made no web lookup, even when rerun" : "",
+  ].filter(Boolean).join(" and ")
+}`,
   ],
+  [
+    '" verifier panels failed (likely rate-limiting or API errors). This is an infrastructure failure, not a research finding.',
+    '" claims went unverified, " + unverifiedCauses(unverified) + ". This is a verification failure, not a research finding.',
+  ],
+  ['" could not be verified (verifier agents failed). No claims survived.', '" could not be verified (" + unverifiedCauses(unverified) + "). No claims survived.'],
   ['claims: allClaims.length, verified: voted.length,', 'claims: allClaims.length, verified: voted.length, noLookupVotesFirstPass: NO_LOOKUP.firstPass, noLookupVotesAfterRetry: NO_LOOKUP.afterRetry,', 2],
   ['    budgetDropped: budgetDropped.length,\n', '    budgetDropped: budgetDropped.length,\n    noLookupVotesFirstPass: NO_LOOKUP.firstPass, noLookupVotesAfterRetry: NO_LOOKUP.afterRetry,\n'],
   ['(voted.length * VOTES_PER_CLAIM) + 1,', '(voted.length * VOTES_PER_CLAIM) + NO_LOOKUP.firstPass + 1,'],
   ['verifier agents failed; neither confirmed nor refuted)\\n" +', 'verifier agents failed or made no web lookup; neither confirmed nor refuted)\\n" +'],
   [
     '+ c.erroredVotes + "/" + VOTES_PER_CLAIM + " votes errored)")',
-    '+ (c.noLookupVotes > 0 ? toUnverified(c).reason : c.erroredVotes + "/" + VOTES_PER_CLAIM + " votes errored") + ")")',
+    '+ [c.erroredVotes > 0 || !(c.noLookupVotes > 0) ? c.erroredVotes + "/" + VOTES_PER_CLAIM + " votes errored" : "", c.noLookupVotes > 0 ? noLookupReason(c) : ""].filter(Boolean).join("; ") + ")")',
   ],
   [
     '"\\n\\nMention in caveats that " + unverified.length + " claim(s) could not be verified due to infrastructure errors."',
