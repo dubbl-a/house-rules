@@ -58,6 +58,6 @@ test('every managed file in this repo equals what render would write', () => {
   assert.deepEqual(
     stale,
     [],
-    'a module source changed without a re-render, or (when only house.json is listed) a file with a `ratchet` entry in house.json changed size, such as README.md growing past its recorded line count; run `node plugins/house/scripts/house render --apply` and commit the result, or bring the file back to its recorded size',
+    'a module source changed without a re-render: run `node plugins/house/scripts/house render --apply` and commit the result. When only house.json is listed, a file with a `ratchet` entry in house.json changed size instead. If it shrank, the same command records the lower count. If it grew (README.md past its recorded line count, say), do not run it yet, since render would raise the record with no reason given: trim the file back to its recorded count, or add a `ratchetRaises` entry with its reason first',
   );
 });
