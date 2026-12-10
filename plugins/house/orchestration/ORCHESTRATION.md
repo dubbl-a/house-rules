@@ -105,7 +105,7 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
 
 ## Verification
 
-- Send agents to refute, not confirm.
+- Send agents to refute, not confirm; agreement without stated attacks is nothing.
 - Send a refuter when a wrong change would cost something the gates cannot catch: logic, a guard
   or hook, facts or numbers someone will act on, or text many repos follow. For a small change a
   gate covers, reading the diff yourself is usually enough. Judgment, not a category.
