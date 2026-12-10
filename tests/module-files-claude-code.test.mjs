@@ -941,6 +941,45 @@ test('deep-research check: a binary without the bundled script exits 1, not 0', 
   assert.match(res.stdout, /not found in binary/);
 });
 
+// Claude Code 2.1.341 stores the bundled script only as UTF-16LE (#663). These
+// buffers are synthetic: a fake body between junk bytes, in one encoding or none.
+function junkAround(inner) {
+  return Buffer.concat([Buffer.from('\x00junk before\x00'), inner, Buffer.from('\x00junk after\x00')]);
+}
+
+test('deep-research check: a body stored only as UTF-16LE is found (#663)', async () => {
+  const mod = await import(pathToFileURL(DR_CHECK).href);
+  const body = fakeNativeBody();
+  const found = mod.extractNativeBody(junkAround(Buffer.from(body, 'utf16le')));
+  assert.ok(found, 'a UTF-16LE-only buffer must yield a body');
+  assert.equal(found, mod.extractNativeBody(junkAround(Buffer.from(body))), 'both stored forms of one text must extract the same body');
+  assert.ok(found.startsWith('// deep-research:') && found.endsWith('\n}'), 'the body runs from its start marker through its closing brace');
+});
+
+test('deep-research check: a body stored only as UTF-8 is still found (negative control, #663)', async () => {
+  const mod = await import(pathToFileURL(DR_CHECK).href);
+  const found = mod.extractNativeBody(junkAround(Buffer.from(fakeNativeBody())));
+  assert.ok(found && found.startsWith('// deep-research:') && found.endsWith('\n}'));
+});
+
+test('deep-research check: a buffer holding the body in neither encoding yields null (#663)', async () => {
+  const mod = await import(pathToFileURL(DR_CHECK).href);
+  assert.equal(mod.extractNativeBody(junkAround(Buffer.from('// nothing here', 'utf16le'))), null);
+  assert.equal(mod.extractNativeBody(junkAround(Buffer.from('// nothing here'))), null);
+});
+
+test('deep-research check: a UTF-16LE-only binary reports unchanged and rebuilds the fork (#663)', async () => {
+  const dir = mktemp('house-dr-');
+  const body = fakeNativeBody();
+  const bin = join(dir, '2.1.999');
+  writeFileSync(bin, junkAround(Buffer.from(body, 'utf16le')));
+  const out = join(dir, 'deep-research-pinned.js');
+  const res = runDrCheck([`--binary=${bin}`, `--baseline=${await unescapedShaOf(body)}`, `--rebuild=${out}`]);
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  assert.match(res.stdout, /unchanged/);
+  assert.match(readFileSync(out, 'utf8'), /model: MODELS\.scope/);
+});
+
 test('deep-research check: running from a directory whose path contains a space does not crash (ENOENT regression)', async () => {
   const dir = mktemp('house dr with space-');
   assert.match(dir, / /, 'fixture sanity: the temp dir must actually contain a space');
