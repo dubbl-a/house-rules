@@ -1356,7 +1356,8 @@ older CLIs. The fix covers only the harness tool's own worktrees, says "in most 
 measured here (#544), and a new worktree still starts on a cold prompt cache (below), so the rule
 keeps reuse and now gives the cold cache first and a possible rule reload second as its reason.
 
-A stopped isolated agent with nothing committed has no worktree to come back to. On 2026-12-10
+A stopped isolated agent that changed nothing has no worktree to come back to: the Agent tool's
+own description says an isolated worktree is cleaned up automatically when unchanged. On 2026-12-10
 (Claude Code 2.1.341) a builder launched with worktree isolation stopped after one refused
 command, having changed nothing. The refusal was the worktree harness declining a compound
 command (a `cd`, a heredoc and a test run in one call) and asking for plain, separate ones; the
