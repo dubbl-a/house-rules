@@ -414,7 +414,7 @@ export function rebuild(body, version) {
   let s = body;
   // Order matters: the budget block defines ARGS_OBJ, which the question
   // replacement reads, and both sit above the first use in the native body.
-  for (const [from, to, times = 1] of [[BUDGET_LINE, BUDGET_REPLACEMENT], [FETCH_BYPASS_LINE, FETCH_BYPASS_REPLACEMENT], [QUESTION_LINE, QUESTION_REPLACEMENT], [SELECTION_LINE, SELECTION_REPLACEMENT], [NOTE_EARLY_LINE, NOTE_EARLY_REPLACEMENT, 2], [NOTE_FINAL_LINE, NOTE_FINAL_REPLACEMENT], ...PROMPT_PINS, ...TIER_PINS]) {
+  for (const [from, to, times = 1] of /** @type {Array<[string, string, number?]>} */ ([[BUDGET_LINE, BUDGET_REPLACEMENT], [FETCH_BYPASS_LINE, FETCH_BYPASS_REPLACEMENT], [QUESTION_LINE, QUESTION_REPLACEMENT], [SELECTION_LINE, SELECTION_REPLACEMENT], [NOTE_EARLY_LINE, NOTE_EARLY_REPLACEMENT, 2], [NOTE_FINAL_LINE, NOTE_FINAL_REPLACEMENT], ...PROMPT_PINS, ...TIER_PINS])) {
     if (s.split(from).length !== times + 1) throw new Error(`anchor not found ${times === 1 ? 'exactly once' : `exactly ${times} times`}: ${from.trim().split('\n')[0]}`);
     s = s.split(from).join(to);
   }

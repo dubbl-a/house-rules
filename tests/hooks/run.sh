@@ -2200,6 +2200,7 @@ _many=$(for ((i = 0; i < 200; i++)); do mkdir -p "$pg/many/d$i"; printf '%s\n' "
 cpu_mark _start
 run_hook "$(mk_mcp_payload mcp__fs__write_file "$_many" "$pg")"
 cpu_mark _end
+# shellcheck disable=SC2154 # cpu_mark sets _start and _end through printf -v, which shellcheck cannot see
 _ms=$((_end - _start))
 if [[ "$(printf '%s' "$HOOK_OUT" | jq -r '.hookSpecificOutput.permissionDecision // ""' 2>/dev/null)" == deny && "$_ms" -lt 2500 ]]; then
   pass "201 .git-bearing MCP strings into one repo deny in ${_ms} ms CPU"
