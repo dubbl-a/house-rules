@@ -51,9 +51,9 @@ Rows EXT-119 to EXT-129 came in from the test-maintenance deep-research run of 2
 (`research/test-maintenance/2026-10-22.md`), which verified 15 of 80 claims, and from its resumed full run (80 of 84 claims verified). Each Source cell cites the
 URL read, and a corroboration pass the same day fetched further sources that corrected several figures; the rule file and the chapter say each finding's confidence and caveat.
 
-Rows EXT-130 to EXT-133 came in from the language-choice research run of 2026-12-09
+Rows EXT-130 to EXT-134 came in from the language-choice research run of 2026-12-09
 (`research/language-choice/2026-12-09.md`), three passes that verified 282 of 293 extracted claims by
-three votes. Each Source cell cites the URL the run read and its confidence; the session did not fetch the sources itself.
+three votes. Each Source cell cites the URL the run read and its confidence; the session did not fetch the sources itself. EXT-134 comes from the note's addendum, a single reader's check of one abstract and not a three-vote verification.
 
 ## ID prefixes
 
@@ -766,6 +766,7 @@ Source is `sources/external-guidance.md`; each row keeps that brief's numbering 
 | EXT-131 | language choice research 2026-12-09, code.claude.com/docs/en/best-practices (high); arxiv.org/pdf/2504.09246 and arxiv.org/pdf/2508.14419 (medium; no agent loop in the first, partly circular in the second) | Give a script that lives its tests plus its language's checker (shellcheck, `tsc`, pyright or mypy) and have the gate run both, because checker feedback cuts errors in any language that has the tool and a check the agent can run is the lever vendor guidance names first; a type annotation nothing checks is a comment | fold | rule:engineering.md#keep-shell-for-glue-and-give-every-script-that-lives-a-check-the-gate-runs |
 | EXT-132 | language choice research 2026-12-09, speakeasy.com/blog/ai-agent-framework-comparison; modelcontextprotocol.io/docs/sdk; cloud.google.com/blog/topics/developers-practitioners/one-agent-development-kit-five-languages; devblogs.microsoft.com/agent-framework/microsoft-agent-framework-version-1-0/ (medium to high; SDK tiers change within months) | Default to TypeScript or Python for new code with no existing stack and for building agents, on SDK and framework coverage and not on agents writing them better; keep a repo's existing language and pick another where the target calls for it (Go for backend services, C# on .NET, Rust for an embedded or high-throughput runtime) | fold | rule:engineering.md#keep-shell-for-glue-and-give-every-script-that-lives-a-check-the-gate-runs |
 | EXT-133 | language choice research 2026-12-09, dev.to/mame/which-programming-language-is-best-for-claude-code-508a (low; 600 runs of one small greenfield task, one model, author declares a Ruby bias) | Hold the checker to code that will be kept, because strict typing costs iterations on small throwaway work | fold | rule:engineering.md#keep-shell-for-glue-and-give-every-script-that-lives-a-check-the-gate-runs |
+| EXT-134 | language choice research 2026-12-09, addendum item 1, arxiv.org/abs/2602.17955 (preprint; abstract read by one researcher agent, not three-vote verified; the consequence for strict mode is the note's inference); encore.dev/articles/best-language-ai-coding-agents-backend (low) | Where the language is TypeScript, turn strict mode on and lint against `any`, because agents reach for `any` far more than people do and it switches checking off | fold | rule:engineering.md#keep-shell-for-glue-and-give-every-script-that-lives-a-check-the-gate-runs |
 
 ---
 
