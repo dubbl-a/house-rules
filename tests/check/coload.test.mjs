@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sandbox, run, houseJson } from './helpers.mjs';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { sandbox, run, houseJson, writeUntracked } from './helpers.mjs';
 
 function linesOf(n) {
   return Array.from({ length: n }, (_, i) => `Line ${i + 1}.`).join('\n') + '\n';
@@ -190,4 +192,139 @@ test('coload: without the flag coloadSets holds only the sets over the ceiling a
     'house.json': houseJson(),
   });
   assert.deepEqual(run(over, ['--only=coload', '--json']).json.coloadSets.map((s) => s.sum), [500]);
+});
+
+
+// #664: a folded rule line keeps the line count while its words grow, so the
+// worst co-load byte total is a record in `ratchet` beside the line ceiling.
+// Render writes the record; the checker only reads it, so every case below
+// also asserts house.json is byte-identical after the run.
+function wideRule(paths, bodyLines, width) {
+  return `---\npaths:\n${paths.map((p) => `  - "${p}"`).join('\n')}\n---\n\n${(`${'w'.repeat(width)}\n`).repeat(bodyLines)}`;
+}
+const BYTES_KEY = 'coload:bytes';
+const LOCK = '{\n  "files": []\n}\n';
+// Two rules of 1011 body bytes each on src/**: a 2022-byte set, 20 lines.
+function bytesRepo(house, { lock = true, extra = {} } = {}) {
+  return sandbox({
+    'src/a.ts': 'export const x = 1;\n',
+    '.claude/rules/house/one.md': wideRule(['src/**'], 10, 100),
+    '.claude/rules/house/two.md': wideRule(['src/**'], 10, 100),
+    'house.json': houseJson(house),
+    ...(lock ? { '.house/lock.json': LOCK } : {}),
+    ...extra,
+  });
+}
+const houseText = (dir) => readFileSync(join(dir, 'house.json'), 'utf8');
+// Runs the coload family and asserts the checker left house.json untouched.
+function runReadOnly(dir, args = ['--only=coload']) {
+  const before = houseText(dir);
+  const res = run(dir, args);
+  assert.equal(houseText(dir), before, 'the checker never writes house.json');
+  return res;
+}
+
+test('coload #664: bytes over the record fail', () => {
+  const { code, out } = runReadOnly(bytesRepo({ ratchet: { [BYTES_KEY]: 2000 } }));
+  assert.equal(code, 1, out); // 2022 bytes > recorded 2000, 20 lines <= 400
+  assert.match(out, /co-load 2022 bytes > the recorded 2000/);
+});
+
+test('coload #664: bytes at the record pass', () => {
+  const { code, out } = runReadOnly(bytesRepo({ ratchet: { [BYTES_KEY]: 2022 } }));
+  assert.equal(code, 0, out);
+});
+
+test('coload #664: bytes under the record pass and the record is not tightened', () => {
+  const { code, out } = runReadOnly(bytesRepo({ ratchet: { [BYTES_KEY]: 5000 } }));
+  assert.equal(code, 0, out);
+});
+
+test('coload #664: the over-record finding names every rule in the worst set with its bytes', () => {
+  const { out } = runReadOnly(bytesRepo({ ratchet: { [BYTES_KEY]: 2000 } }));
+  assert.match(out, /on 1 path\(s\), e\.g\. src\/a\.ts/);
+  assert.match(out, /\.claude\/rules\/house\/one\.md \(1011\)/);
+  assert.match(out, /\.claude\/rules\/house\/two\.md \(1011\)/);
+});
+
+test('coload #664: a missing record fails where render has run (lock.json present)', () => {
+  const { code, out } = runReadOnly(bytesRepo({}));
+  assert.equal(code, 1, out);
+  assert.match(out, /coload:bytes.*missing or invalid.*house render --apply/);
+});
+
+test('coload #664: a missing record passes where render has never run (no lock.json)', () => {
+  const { code, out } = runReadOnly(bytesRepo({}, { lock: false }));
+  assert.equal(code, 0, out);
+});
+
+test('coload #664: a record of 0, a string, or 1.5 fails with lock.json', () => {
+  for (const bad of [0, '2022', 1.5]) {
+    const { code, out } = runReadOnly(bytesRepo({ ratchet: { [BYTES_KEY]: bad } }));
+    assert.equal(code, 1, `${JSON.stringify(bad)}: ${out}`);
+    assert.match(out, /missing or invalid/, JSON.stringify(bad));
+  }
+});
+
+test('coload #664: no rule loading anywhere needs no record', () => {
+  const dir = sandbox({ 'src/a.ts': 'export const x = 1;\n', 'house.json': houseJson(), '.house/lock.json': LOCK });
+  const { code, out } = runReadOnly(dir);
+  assert.equal(code, 0, out);
+  assert.equal(run(dir, ['--only=coload', '--json']).json.coloadBytes, null);
+});
+
+const raiseRepo = (raise) => bytesRepo({ ratchet: { [BYTES_KEY]: 2000 }, ratchetRaises: [{ path: BYTES_KEY, from: 2000, to: 2100, why: 'fixture', decided: '2026-12-10', ...raise }] });
+
+test('coload #664: a valid ratchetRaises entry lets growth through and leaves the record', () => {
+  const { code, out } = runReadOnly(raiseRepo({}));
+  assert.equal(code, 0, out);
+});
+
+test('coload #664: a ratchetRaises entry whose from does not match the record does not count', () => {
+  const { code, out } = runReadOnly(raiseRepo({ from: 1500 }));
+  assert.equal(code, 1, out);
+});
+
+test('coload #664: a ratchetRaises entry with a non-integer to does not count', () => {
+  const { code, out } = runReadOnly(raiseRepo({ to: 2100.5 }));
+  assert.equal(code, 1, out);
+});
+
+test('coload #664: a ratchetRaises entry whose to is below the live total does not count', () => {
+  const { code, out } = runReadOnly(raiseRepo({ to: 2010 }));
+  assert.equal(code, 1, out);
+});
+
+// One tracked rule records 1011; a second rule on disk is counted by a plain
+// check when `git add -A` would stage it, and not when it is gitignored.
+function oneRuleRepo(extra) {
+  const dir = sandbox({
+    'src/a.ts': 'export const x = 1;\n',
+    '.claude/rules/house/one.md': wideRule(['src/**'], 10, 100),
+    'house.json': houseJson({ ratchet: { [BYTES_KEY]: 1011 } }),
+    '.house/lock.json': LOCK,
+    ...extra,
+  });
+  writeUntracked(dir, { '.claude/rules/house/two.md': wideRule(['src/**'], 10, 100) });
+  return dir;
+}
+
+test('coload #664: an untracked, non-ignored rule file counts toward a plain check', () => {
+  const { code, out } = runReadOnly(oneRuleRepo({}));
+  assert.equal(code, 1, out);
+  assert.match(out, /co-load 2022 bytes > the recorded 1011/);
+});
+
+test('coload #664: a gitignored rule file does not count', () => {
+  const { code, out } = runReadOnly(oneRuleRepo({ '.gitignore': '.claude/rules/house/two.md\n' }));
+  assert.equal(code, 0, out);
+});
+
+test('coload #664: --json carries the worst byte set as coloadBytes', () => {
+  const { json } = run(bytesRepo({ ratchet: { [BYTES_KEY]: 2022 } }), ['--only=coload', '--json']);
+  assert.equal(json.coloadBytes.bytes, 2022);
+  assert.equal(json.coloadBytes.recorded, 2022);
+  assert.equal(json.coloadBytes.path, 'src/a.ts');
+  assert.equal(json.coloadBytes.paths, 1);
+  assert.deepEqual(json.coloadBytes.rules.map((r) => [r.file, r.bytes]), [['.claude/rules/house/one.md', 1011], ['.claude/rules/house/two.md', 1011]]);
 });

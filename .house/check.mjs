@@ -12,6 +12,7 @@
 //   node check.mjs --coload-floor=<n> [--only=coload] [--json]   (also list every co-load set of n lines or more; --json adds coloadSets)
 //   node check.mjs --floor-status [--json] [--repo <path>]   (is this machine's git-hook floor armed; always exits 0)
 //   (--accept-lengths is still accepted and does nothing; see ratchetRaises)
+//   (--json always carries coloadBytes, the worst co-load set by rule bytes, or null when no rule loads)
 //
 // Families (default: all): drift, todo, tamper, behind, shape, lengths,
 // coload, manifest, minutes, guard, workflows, agent-config.
@@ -74,6 +75,11 @@
 //                                              See ADR 0008.
 //   modules.docs.config.maxCoLoadLines       integer, default 400                   coload family
 //                                                (above 400 needs a `coload-ceiling` deviation: manifest family)
+//   ratchet["coload:bytes"]                  positive integer, written by render     coload family
+//                                                (the worst set's rule bytes, frontmatter excluded; read
+//                                                only, never written here. Over it fails unless a
+//                                                ratchetRaises entry covers it; missing or invalid
+//                                                fails once .house/lock.json exists)
 //   modules.docs.config.emDash               object, default                        shape family
 //                                              {"mode":"public","paths":["README.md"],
 //                                              "exclude":[],"detect":true}
@@ -2183,6 +2189,9 @@ function maybeWriteRatchet(ctx, totalFindings) {
 // The docs module's maxCoLoadLines default; also the bar above which a
 // configured ceiling must carry a `coload-ceiling` deviation (manifest family).
 const DEFAULT_MAX_COLOAD_LINES = 400;
+// The `ratchet` key holding the worst co-load set's bytes (#664). The colon
+// keeps it from colliding with a file path the lengths ratchet keys on.
+const COLOAD_BYTES_KEY = 'coload:bytes';
 
 function checkCoload(ctx) {
   const findings = [];
@@ -2197,23 +2206,26 @@ function checkCoload(ctx) {
   // passing budget could still be a genuine overload. A rule with no `paths:`
   // frontmatter is ALWAYS-ON: it loads for EVERY file, so it counts toward every
   // tracked path's total, not zero (globs=[] used to match nothing).
-  const ruleFiles = ctx.allTracked.filter((f) => /^\.claude\/rules\/.*\.md$/.test(f));
+  // #664: tracked plus untracked non-ignored, what the next `add -A` stages,
+  // so a run before and after staging a freshly vendored rule agree.
+  const loadPaths = [...new Set([...ctx.allTracked, ...ctx.untracked])];
+  const ruleFiles = loadPaths.filter((f) => /^\.claude\/rules\/.*\.md$/.test(f));
   const rules = ruleFiles.map((f) => {
     const raw = safeRead(join(ctx.repoRoot, f));
     const { globs } = parseRuleFrontmatterPaths(raw);
-    return { file: f, globs, lines: countLinesExcludingFrontmatter(raw), alwaysOn: globs.length === 0 };
+    return { file: f, globs, lines: countLinesExcludingFrontmatter(raw), bytes: Buffer.byteLength(stripFrontmatter(raw)), alwaysOn: globs.length === 0 };
   });
 
   // Every tracked path grouped by the exact set of rules that load on it; the
   // sum and the rule list are a function of that set, so they are stored once.
   const groups = new Map(); // rule-set key -> { sum, rules, paths }
-  for (const path of ctx.allTracked) {
+  for (const path of loadPaths) {
     const matched = rules.filter((r) => r.alwaysOn || r.globs.some((g) => globToRegExp(g).test(path)));
     if (matched.length === 0) continue;
     const key = matched.map((r) => r.file).sort().join('\n');
     let g = groups.get(key);
     if (!g) {
-      g = { sum: matched.reduce((s, r) => s + r.lines, 0), rules: matched.map((r) => ({ file: r.file, lines: r.lines })), paths: [] };
+      g = { sum: matched.reduce((s, r) => s + r.lines, 0), bytes: matched.reduce((s, r) => s + r.bytes, 0), rules: matched.map((r) => ({ file: r.file, lines: r.lines, bytes: r.bytes })), paths: [] };
       groups.set(key, g);
     }
     g.paths.push(path);
@@ -2233,6 +2245,28 @@ function checkCoload(ctx) {
   for (const g of [...groups.values()].filter((g) => g.sum > maxLines).sort((a, b) => b.sum - a.sum)) {
     findings.push(mk('coload', g.paths[0], null, 'coload', `co-load ${g.sum} lines > ${maxLines} on ${g.paths.length} path(s), e.g. ${g.paths[0]}, from: ${g.rules.map((r) => `${r.file} (${r.lines})`).join(', ')}. Narrow the colliding module's path slot in house.json, tighten this repo's own rule paths, or trim; raise maxCoLoadLines only with a deviations entry (kind "coload-ceiling", \`ceiling\` set to the new value)`));
   }
+  // #664: no outside source sets a co-load size, so the byte total is a growth
+  // budget. `house render --apply` records the worst set's bytes in `ratchet`
+  // under COLOAD_BYTES_KEY on every apply; this family only reads it. A run
+  // over it fails unless a ratchetRaises entry covers the growth. A repo render
+  // has run in (it has .house/lock.json) must carry a valid record, so deleting
+  // the key cannot reset the budget.
+  const worstSet = [...groups.values()].sort((a, b) => b.bytes - a.bytes || (a.paths[0] < b.paths[0] ? -1 : 1))[0] || null;
+  const ratchet = isPlainObject(ctx.house.data?.ratchet) ? ctx.house.data.ratchet : {};
+  const recorded = Number.isInteger(ratchet[COLOAD_BYTES_KEY]) && ratchet[COLOAD_BYTES_KEY] > 0 ? ratchet[COLOAD_BYTES_KEY] : null;
+  const bytesFrom = worstSet ? `on ${worstSet.paths.length} path(s), e.g. ${worstSet.paths[0]}, from: ${worstSet.rules.map((r) => `${r.file} (${r.bytes})`).join(', ')}` : '';
+  if (worstSet && worstSet.bytes > 0) {
+    if (recorded === null) {
+      if (existsSync(join(ctx.repoRoot, '.house', 'lock.json'))) findings.push(mk('coload', 'house.json', null, 'coload', `ratchet \`${COLOAD_BYTES_KEY}\` is missing or invalid (got ${JSON.stringify(ratchet[COLOAD_BYTES_KEY])}); it must be a positive integer, the worst co-load set's rule bytes. \`house render --apply\` writes it (live: ${worstSet.bytes} bytes ${bytesFrom})`));
+    } else if (worstSet.bytes > recorded) {
+      const ratchetRaises = Array.isArray(ctx.house.data?.ratchetRaises) ? ctx.house.data.ratchetRaises : [];
+      const raise = ratchetRaises.find((r) => isPlainObject(r) && r.path === COLOAD_BYTES_KEY && r.from === recorded && Number.isInteger(r.to) && r.to >= worstSet.bytes && isNonEmptyString(r.why) && isDate(r.decided));
+      if (!raise) findings.push(mk('coload', worstSet.paths[0], null, 'coload', `co-load ${worstSet.bytes} bytes > the recorded ${recorded} (ratchet \`${COLOAD_BYTES_KEY}\`) ${bytesFrom}. Trim, narrow the colliding module's path slot, or tighten this repo's own rule paths; raise the record only with a ratchetRaises entry (path "${COLOAD_BYTES_KEY}", from ${recorded}, an integer to of at least ${worstSet.bytes}, why, decided), and \`house render --apply\` then records the live total`));
+    }
+  }
+  const bytesSet = worstSet && worstSet.bytes > 0
+    ? { bytes: worstSet.bytes, recorded, path: worstSet.paths[0], paths: worstSet.paths.length, rules: worstSet.rules.map((r) => ({ file: r.file, bytes: r.bytes })) }
+    : null;
   // #566: the sets themselves, for --coload-floor and --json. With a floor,
   // every set at or above it (so the second worst shows while the worst sits
   // at the ceiling); without one, the sets over the ceiling, as above.
@@ -2241,7 +2275,7 @@ function checkCoload(ctx) {
     .filter((g) => (floor === null ? g.sum > maxLines : g.sum >= floor))
     .sort((a, b) => b.sum - a.sum || (a.paths[0] < b.paths[0] ? -1 : 1))
     .map((g) => ({ sum: g.sum, paths: g.paths.length, path: g.paths[0], rules: g.rules }));
-  return { findings, warnings: [], worst, sets, floor };
+  return { findings, warnings: [], worst, sets, floor, bytesSet };
 }
 
 // ── manifest ─────────────────────────────────────────────────────────────
@@ -4223,9 +4257,9 @@ function formatLine(f) {
   return `${loc} [${f.kind}] ${f.message}`;
 }
 
-function report({ families, results, findings, warnings, info, scannedDocs, coloadWorst, coloadSets, coloadFloor, json }) {
+function report({ families, results, findings, warnings, info, scannedDocs, coloadWorst, coloadSets, coloadBytes, coloadFloor, json }) {
   if (json) {
-    console.log(JSON.stringify({ findings, warnings, info, scannedDocs, coloadWorst, coloadSets }, null, 2));
+    console.log(JSON.stringify({ findings, warnings, info, scannedDocs, coloadWorst, coloadSets, coloadBytes }, null, 2));
     return;
   }
   for (const fam of families) {
@@ -4331,6 +4365,7 @@ function main() {
   let scannedDocs = [];
   let coloadWorst = null;
   let coloadSets = [];
+  let coloadBytes = null;
 
   for (const fam of families) {
     if (NEEDS_HOUSE_JSON.has(fam) && houseUnusable) {
@@ -4349,7 +4384,7 @@ function main() {
       case 'behind': r = checkBehind(ctx); break;
       case 'shape': r = checkShape(ctx); break;
       case 'lengths': r = checkLengths(ctx); break;
-      case 'coload': r = checkCoload(ctx); coloadWorst = r.worst || null; coloadSets = r.sets || []; break;
+      case 'coload': r = checkCoload(ctx); coloadWorst = r.worst || null; coloadSets = r.sets || []; coloadBytes = r.bytesSet || null; break;
       case 'manifest': r = checkManifest(ctx); break;
       case 'minutes': r = checkMinutes(ctx); break;
       case 'guard': r = checkGuard(ctx); break;
@@ -4366,7 +4401,7 @@ function main() {
 
   maybeWriteRatchet(ctx, allFindings.length);
 
-  report({ families, results, findings: allFindings, warnings: allWarnings, info: allInfo, scannedDocs, coloadWorst, coloadSets, coloadFloor: args.coloadFloor, json: args.json });
+  report({ families, results, findings: allFindings, warnings: allWarnings, info: allInfo, scannedDocs, coloadWorst, coloadSets, coloadBytes, coloadFloor: args.coloadFloor, json: args.json });
 
   let exitCode = 0;
   if (houseUnusable && needsHouse) exitCode = 2;
