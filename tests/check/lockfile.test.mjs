@@ -118,13 +118,124 @@ test('lockfile: a scoped allowScripts key is split at its last @', () => {
   assert.equal(lockfile(repo({ root, lock: stale })).length, 1);
 });
 
-test('lockfile: an allowScripts key that is not name@version is a finding, not a skip', () => {
-  for (const key of ['better-sqlite3', '@scope/pkg', 'better-sqlite3@']) {
+test('lockfile: an allowScripts key ending in @ with no version is a finding, not a skip', () => {
+  for (const key of ['better-sqlite3@', '@scope/pkg@', '@']) {
     const fs = lockfile(repo({ root: { ...ROOT, allowScripts: { [key]: true } } }));
     assert.equal(fs.length, 1, key);
     assert.equal(fs[0].kind, 'allow-scripts');
     assert.match(fs[0].message, /name@version/);
   }
+});
+
+function both(dir) {
+  const r = run(dir, ['--only=lockfile', '--json']);
+  assert.ok(r.json, r.out);
+  const findings = r.json.findings.filter((f) => f.family === 'lockfile');
+  assert.equal(r.code, findings.length ? 1 : 0, r.out);
+  return { findings, warnings: r.json.warnings.filter((w) => w.family === 'lockfile') };
+}
+
+test('lockfile: a name-only allowScripts key the lock installs is a warning naming the pin, not a finding (#656)', () => {
+  const { findings, warnings } = both(repo({ root: { ...ROOT, allowScripts: { 'better-sqlite3': true } } }));
+  assert.deepEqual(findings, []);
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].kind, 'allow-scripts-unpinned');
+  assert.equal(warnings[0].path, 'package.json');
+  assert.match(warnings[0].message, /every version/);
+  assert.match(warnings[0].message, /unreviewed/);
+  assert.match(warnings[0].message, /better-sqlite3@13\.0\.3/);
+});
+
+test('lockfile: a scoped name-only allowScripts key is a warning too (#656)', () => {
+  const lock = lockOf({ extra: { 'node_modules/@scope/pkg': { version: '2.0.0' } } });
+  const { findings, warnings } = both(repo({ root: { ...ROOT, allowScripts: { '@scope/pkg': true } }, lock }));
+  assert.deepEqual(findings, []);
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].kind, 'allow-scripts-unpinned');
+  assert.match(warnings[0].message, /@scope\/pkg@2\.0\.0/);
+});
+
+test('lockfile: a name-only allowScripts key the lock does not install is a finding (#656)', () => {
+  for (const key of ['not-installed', '@scope/missing']) {
+    const { findings, warnings } = both(repo({ root: { ...ROOT, allowScripts: { [key]: true } } }));
+    assert.deepEqual(warnings, [], key);
+    assert.equal(findings.length, 1, key);
+    assert.equal(findings[0].kind, 'allow-scripts');
+    assert.match(findings[0].message, /stale/);
+  }
+});
+
+// #656: the family ran only on the root package.json, so npm packages kept in
+// subdirectories, each with its own lockfile, were never checked.
+const APP = { name: 'app', dependencies: { postgres: '4.1.0' }, allowScripts: { 'esbuild@0.25.0': true } };
+function appLock({ esbuild = '0.25.0', deps = APP.dependencies } = {}) {
+  return { name: 'app', lockfileVersion: 3, packages: { '': { name: 'app', dependencies: deps }, 'node_modules/esbuild': { version: esbuild } } };
+}
+
+test('lockfile: nested packages with their own lockfiles and no root manifest are clean when they mirror their manifests (#656)', () => {
+  const dir = sandbox({ 'app/package.json': JSON.stringify(APP), 'app/package-lock.json': JSON.stringify(appLock()) });
+  assert.deepEqual(both(dir), { findings: [], warnings: [] });
+});
+
+test('lockfile: drift in a nested-only package is found at repo-relative paths (#656)', () => {
+  const dir = sandbox({
+    'app/package.json': JSON.stringify(APP),
+    'app/package-lock.json': JSON.stringify(appLock({ esbuild: '0.26.0', deps: { postgres: '^4.1.0' } })),
+    'worker/package.json': JSON.stringify({ name: 'worker', allowScripts: { 'workerd@1.0.0': true } }),
+    'worker/npm-shrinkwrap.json': JSON.stringify({ lockfileVersion: 3, packages: { '': { name: 'worker' }, 'node_modules/workerd': { version: '1.1.0' } } }),
+  });
+  const { findings } = both(dir);
+  assert.deepEqual(findings.map((f) => [f.kind, f.path]).sort(), [
+    ['allow-scripts', 'app/package.json'],
+    ['allow-scripts', 'worker/package.json'],
+    ['lock-drift', 'app/package-lock.json'],
+  ]);
+  assert.match(findings.find((f) => f.kind === 'lock-drift').message, /app\/package\.json/);
+  assert.match(findings.find((f) => f.path === 'worker/package.json').message, /worker\/npm-shrinkwrap\.json/);
+});
+
+test('lockfile: a nested root with a workspace resolves the workspace under its own directory (#656)', () => {
+  const pkg = { name: 'mono', private: true, workspaces: ['lib'] };
+  const lib = { name: 'lib', dependencies: { postgres: '4.1.0' } };
+  const lock = (deps) => ({ lockfileVersion: 3, packages: { '': { name: 'mono', workspaces: ['lib'] }, lib: { name: 'lib', dependencies: deps }, 'node_modules/lib': { resolved: 'lib', link: true } } });
+  const files = (deps) => ({ 'mono/package.json': JSON.stringify(pkg), 'mono/package-lock.json': JSON.stringify(lock(deps)), 'mono/lib/package.json': JSON.stringify(lib) });
+  assert.deepEqual(both(sandbox(files({ postgres: '4.1.0' }))), { findings: [], warnings: [] });
+  const { findings } = both(sandbox(files({ postgres: '^4.1.0' })));
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].kind, 'lock-drift');
+  assert.equal(findings[0].path, 'mono/package-lock.json');
+  assert.match(findings[0].message, /mono\/lib\/package\.json/);
+  const gone = files({ postgres: '4.1.0' });
+  delete gone['mono/lib/package.json'];
+  const missing = both(sandbox(gone)).findings;
+  assert.equal(missing.length, 1);
+  assert.equal(missing[0].kind, 'lock-workspace-missing');
+  assert.match(missing[0].message, /mono\/lib\/package\.json/);
+});
+
+test('lockfile: a nested package.json with no lock of its own is not a root, and a node_modules manifest is ignored (#656)', () => {
+  const dir = sandbox({
+    'package.json': JSON.stringify(ROOT),
+    'package-lock.json': JSON.stringify(lockOf()),
+    'brain/package.json': JSON.stringify(BRAIN),
+    'tools/package.json': JSON.stringify({ name: 'tools', allowScripts: { 'nope@1.0.0': true } }),
+    'vendor/node_modules/dep/package.json': JSON.stringify({ name: 'dep', allowScripts: { 'nope@1.0.0': true } }),
+    'vendor/node_modules/dep/package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { '': {} } }),
+  });
+  assert.deepEqual(both(dir), { findings: [], warnings: [] });
+});
+
+test('lockfile: a root and a nested root are each checked, and a v1 nested lock warns at its own path (#656)', () => {
+  const dir = sandbox({
+    'package.json': JSON.stringify(ROOT),
+    'package-lock.json': JSON.stringify(lockOf({ sqlite: '12.11.1' })),
+    'brain/package.json': JSON.stringify(BRAIN),
+    'app/package.json': JSON.stringify(APP),
+    'app/package-lock.json': JSON.stringify({ lockfileVersion: 1, dependencies: {} }),
+  });
+  const { findings, warnings } = both(dir);
+  assert.deepEqual(findings.map((f) => f.path), ['package.json']);
+  assert.deepEqual(warnings.map((w) => [w.kind, w.path]), [['lock-unevaluable', 'app/package-lock.json']]);
 });
 
 test('lockfile: a workspace lock key whose package.json is missing is a finding', () => {
@@ -154,6 +265,24 @@ test('lockfile: allowScripts alone, with no workspaces, is checked', () => {
   const root = { name: 'root', allowScripts: { 'better-sqlite3@13.0.3': true } };
   const lock = { lockfileVersion: 3, packages: { '': { name: 'root' }, 'node_modules/better-sqlite3': { version: '12.0.0' } } };
   assert.equal(lockfile(sandbox({ 'package.json': JSON.stringify(root), 'package-lock.json': JSON.stringify(lock) })).length, 1);
+});
+
+test('lockfile: a directory a parent lock lists as a workspace is not also a root, even with a lock of its own (#656)', () => {
+  const lib = { name: 'lib', dependencies: { postgres: '4.1.0' } };
+  const own = { lockfileVersion: 3, packages: { '': { name: 'lib', dependencies: { postgres: '^4.1.0' } } } };
+  const dir = sandbox({
+    'package.json': JSON.stringify({ name: 'root', workspaces: ['lib'] }),
+    'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { '': { name: 'root', workspaces: ['lib'] }, lib: { name: 'lib', dependencies: { postgres: '^4.1.0' } } } }),
+    'lib/package.json': JSON.stringify({ ...lib, allowScripts: { 'nope@1.0.0': true } }),
+    'lib/package-lock.json': JSON.stringify(own),
+  });
+  const { findings } = both(dir);
+  assert.deepEqual(findings.map((f) => [f.kind, f.path]), [['lock-drift', 'package-lock.json']]);
+});
+
+test('lockfile: an allowScripts entry set to false is a deny and draws no warning or finding (#656)', () => {
+  const allowScripts = { 'better-sqlite3@13.0.3': true, 'old-dep@1.0.0': false, 'bare-dep': false, 'gone@2.0.0': false };
+  assert.deepEqual(both(repo({ root: { ...ROOT, allowScripts } })), { findings: [], warnings: [] });
 });
 
 // A lock npm itself wrote (see fixtures/npm-lock/NOTE.txt): a root dependency

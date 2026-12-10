@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Fixed
+
+- **The `lockfile` family now runs on nested npm packages, and a name-only `allowScripts` key is a warning (#656).** It used to return early unless the root `package.json` declared `workspaces` or `allowScripts`, so a repo with npm packages only in subdirectories, each with its own lockfile, got no check while npm skipped a bumped package's install script. It now runs on every tracked `package.json` (outside `node_modules`) with a lockfile beside it, reporting repo-relative paths. A bare-name `allowScripts` key (`esbuild`, `@scope/pkg`, what `npm install-scripts approve --no-allow-scripts-pin` writes) is no longer a finding: it draws an `allow-scripts-unpinned` warning that the approval covers every version, unless the lock installs nothing at that name, which is a stale-approval finding. A key ending in `@` stays a finding. The handbook notes that `npm install-scripts approve --dry-run` still writes to `package.json` under npm 11.21.
+
 ## [0.25.6] - 2026-12-09
 
 A patch release under ADR 0012: it adapts to Claude Code 2.1.337, 2.1.339, 2.1.340, and 2.1.341 by keeping the plugin's interactive skills in the conversation, correcting the `/deep-research` fork check's remedy, updating what the rules say the sandbox and the local `/code-review` do by default, pinning the pr-checks template's `actions/setup-node` at v7.2.0 (#652), and keeping wrap-up's read-only skip from passing after a merged, compacted session (#629), with no rule heading renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011).

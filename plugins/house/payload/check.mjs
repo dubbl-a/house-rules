@@ -3713,24 +3713,66 @@ function checkAgentConfig(ctx) {
 // #550: `npm ci` and `npm ls --all` compare the installed tree to manifest
 // ranges, so they accept a lockfile whose workspace entry has drifted from its
 // manifest (a caret range where the manifest pins exactly, which every later
-// `npm install` rewrites) and a root `allowScripts` entry naming a version the
+// `npm install` rewrites) and an `allowScripts` entry naming a version the
 // lock no longer installs (npm then skips that package's build script without
-// failing). Runs only where the root package.json declares `workspaces` or
-// `allowScripts` and the root lockfile npm reads (npm-shrinkwrap.json first) is
-// tracked; a lock with no `packages` map (lockfileVersion 1) warns
-// `lock-unevaluable` rather than passing, since it cannot be evaluated.
-// The workspaces are the lock's own non-node_modules keys, so a glob in
-// `workspaces` needs no expanding here. Offline; reads the manifests and the lock.
+// failing). Runs for every tracked package.json outside node_modules (the root
+// and nested ones, #656) whose own directory tracks the lockfile npm reads
+// (npm-shrinkwrap.json first) and which declares `workspaces` or
+// `allowScripts`; paths are reported repo-relative. A nested package.json with
+// no lock of its own is a workspace of some parent lock, which covers it. A lock
+// with no `packages` map (lockfileVersion 1) warns `lock-unevaluable` rather
+// than passing, since it cannot be evaluated. An `allowScripts` key is
+// `name@version`, compared with the lock; a bare `name` key is allowed with an
+// `allow-scripts-unpinned` warning (the approval covers every version, so a new
+// version's install script runs unreviewed) unless the lock installs nothing
+// at that name, which is a stale-approval finding. The workspaces are the
+// lock's own non-node_modules keys, so a glob in `workspaces` needs no
+// expanding here. Offline; reads the manifests and the lock.
 const LOCK_DEP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
 const LOCK_FIX = 'run `npm install --package-lock-only --ignore-scripts` and commit the lockfile';
 
 function checkLockfile(ctx) {
   const findings = [];
   const warnings = [];
-  const lockPath = ['npm-shrinkwrap.json', 'package-lock.json'].find((l) => ctx.allTracked.includes(l));
-  if (!lockPath || !ctx.allTracked.includes('package.json')) return { findings, warnings };
+  const dirs = [];
+  for (const manifestPath of ctx.allTracked) {
+    if (manifestPath !== 'package.json' && !manifestPath.endsWith('/package.json')) continue;
+    if (manifestPath.split('/').includes('node_modules')) continue;
+    dirs.push(manifestPath === 'package.json' ? '' : manifestPath.slice(0, -'/package.json'.length));
+  }
+  // A directory some tracked lock lists as a workspace is checked through that
+  // lock, even if it tracks a lock of its own.
+  const covered = new Set();
+  for (const dir of dirs) {
+    const lockName = ['npm-shrinkwrap.json', 'package-lock.json'].find((l) => ctx.allTracked.includes(dir ? `${dir}/${l}` : l));
+    if (!lockName) continue;
+    let lock;
+    try { lock = JSON.parse(safeRead(join(ctx.repoRoot, dir ? `${dir}/${lockName}` : lockName))); } catch { continue; }
+    if (!isPlainObject(lock) || !isPlainObject(lock.packages)) continue;
+    for (const key of Object.keys(lock.packages)) {
+      if (key === '' || key.startsWith('node_modules/') || key.includes('/node_modules/')) continue;
+      covered.add(dir ? `${dir}/${key}` : key);
+    }
+  }
+  for (const dir of dirs) {
+    if (covered.has(dir)) continue;
+    const r = checkLockfileRoot(ctx, dir);
+    findings.push(...r.findings);
+    warnings.push(...r.warnings);
+  }
+  return { findings, warnings };
+}
+
+function checkLockfileRoot(ctx, dir) {
+  const findings = [];
+  const warnings = [];
+  const at = (rel) => (dir ? `${dir}/${rel}` : rel);
+  const lockName = ['npm-shrinkwrap.json', 'package-lock.json'].find((l) => ctx.allTracked.includes(at(l)));
+  if (!lockName) return { findings, warnings };
+  const lockPath = at(lockName);
+  const manifestPath = at('package.json');
   const readJson = (rel) => { try { const j = JSON.parse(safeRead(join(ctx.repoRoot, rel))); return isPlainObject(j) ? j : null; } catch { return null; } };
-  const root = readJson('package.json');
+  const root = readJson(manifestPath);
   if (!root || (root.workspaces === undefined && root.allowScripts === undefined)) return { findings, warnings };
   const lock = readJson(lockPath);
   if (!lock) {
@@ -3758,7 +3800,7 @@ function checkLockfile(ctx) {
   };
   for (const key of Object.keys(lock.packages)) {
     if (key.startsWith('node_modules/') || key.includes('/node_modules/')) continue;
-    const label = key === '' ? 'package.json' : `${key}/package.json`;
+    const label = at(key === '' ? 'package.json' : `${key}/package.json`);
     const manifest = readJson(label);
     if (!manifest) {
       findings.push(mk('lockfile', lockPath, null, 'lock-workspace-missing', `has a workspace entry \`${key}\`, but ${label} is missing or not a JSON object. Remove the workspace from the lock or restore the manifest: ${LOCK_FIX}.`));
@@ -3768,11 +3810,13 @@ function checkLockfile(ctx) {
   }
 
   for (const spec of Object.keys(isPlainObject(root.allowScripts) ? root.allowScripts : {})) {
-    const at = spec.lastIndexOf('@');
-    const name = spec.slice(0, at);
-    const version = spec.slice(at + 1);
-    if (at < 1 || !version) {
-      findings.push(mk('lockfile', 'package.json', null, 'allow-scripts', `has an allowScripts key \`${spec}\` that is not of the form name@version, so it cannot be compared with the lock. Write it as \`<name>@<exact version>\`.`));
+    if (root.allowScripts[spec] === false) continue; // a deny, not an approval
+    const sep = spec.lastIndexOf('@');
+    const nameOnly = sep < 1 && spec !== '' && !spec.endsWith('@');
+    const name = nameOnly ? spec : spec.slice(0, sep);
+    const version = nameOnly ? undefined : spec.slice(sep + 1);
+    if (!nameOnly && (sep < 1 || !version)) {
+      findings.push(mk('lockfile', manifestPath, null, 'allow-scripts', `has an allowScripts key \`${spec}\` that is not a package name or of the form name@version, so it cannot be compared with the lock. Write it as \`<name>@<exact version>\`.`));
       continue;
     }
     const entry = lock.packages[`node_modules/${name}`];
@@ -3780,8 +3824,16 @@ function checkLockfile(ctx) {
     // own entry is at the path `resolved` names.
     const target = isPlainObject(entry) && entry.link === true && typeof entry.resolved === 'string' ? lock.packages[entry.resolved] : entry;
     const installed = isPlainObject(target) ? target.version : undefined;
+    if (nameOnly) {
+      if (installed === undefined) {
+        findings.push(mk('lockfile', manifestPath, null, 'allow-scripts', `has allowScripts approving ${spec}, but ${lockPath} installs ${name}@(nothing), so the approval is stale. Fix: drop the entry, or write it as \`<name>@<exact version>\` once the package is installed.`));
+      } else {
+        warnings.push(mk('lockfile', manifestPath, null, 'allow-scripts-unpinned', `has an allowScripts key \`${spec}\` with no version, so the approval covers every version and a new version's install script runs unreviewed. Pin it as \`${name}@${installed}\` to review each upgrade.`));
+      }
+      continue;
+    }
     if (installed !== version) {
-      findings.push(mk('lockfile', 'package.json', null, 'allow-scripts', `has allowScripts approving ${spec}, but ${lockPath} installs ${name}@${installed === undefined ? '(nothing)' : installed}, so npm skips that package's build script without failing. Fix: edit the allowScripts version to ${installed === undefined ? 'the one the lock installs, or drop the entry' : installed}.`));
+      findings.push(mk('lockfile', manifestPath, null, 'allow-scripts', `has allowScripts approving ${spec}, but ${lockPath} installs ${name}@${installed === undefined ? '(nothing)' : installed}, so npm skips that package's build script without failing. Fix: edit the allowScripts version to ${installed === undefined ? 'the one the lock installs, or drop the entry' : installed}.`));
     }
   }
   return { findings, warnings };
