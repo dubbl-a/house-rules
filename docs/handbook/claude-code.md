@@ -523,6 +523,11 @@ branch moves, with `--diff` for the stat of the ported paths, so re-porting stay
 rather than a re-fork. The same commit is the kit's entry in `scripts/upstream-pins.json`, which
 `npm run check:upstreams` walks for every REUSE and BORROW row in `docs/handbook/upstreams.md`.
 
+The Briefs section tells CURRENT STATE to quote or point to existing research rather than
+paraphrase it because one session's briefs turned a note's "hard to verify" into "cannot be
+verified", stated a claim the research had refuted as fact, and misquoted; only a refuter that
+checked against the source caught them, so the brief is not the thing to check against.
+
 The "fail loudly" floor the rule once stated does not hold on v2.1.278. The same binary's strings
 show the real behavior: "Subagent model … is not in the availableModels allowlist; using the newest
 allowed model in its family" and, on the workflows doc, "that agent runs on a substituted model
@@ -965,6 +970,9 @@ work and recover a killed fan-out's finished results from `subagents/workflows/w
 rather than re-running it. The workflows page now documents the native path for a workflow:
 relaunching the same script in the same or a resumed session returns completed agents' saved
 results (https://code.claude.com/docs/en/workflows#resume-after-a-pause, fetched 2026-10-21).
+The cache is not guaranteed: resuming a paused deep-research run with `resumeFromRunId` served 22
+of 348 cached results and reran 375 agents, about 745 agents against 450 estimated; the cause is
+unknown and tracked in issue #665, so the rule asks for the cost of a full rerun before resuming.
 
 Anthropic's guidance backs both halves of the heading: run an adversarial review in a fresh
 subagent context before calling work done, and tell it to flag only correctness and requirement

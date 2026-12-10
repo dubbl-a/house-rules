@@ -104,7 +104,7 @@ Before a third round, tell the user what each round found, what the next will ch
 Delegate file-heavy investigation the same way, so only the summary reaches the main context; the full rule on a verify phase's UNVERIFIED lives in evals.md.
 Let the reviewer apply mechanical fixes in its own commit, and land judgment-level changes as proposals.
 Remember that a background review applies its fixes outside the session's checkpoints, so `/rewind` restores only the files the session had already edited and git is the only way back for the rest.
-After an interrupt, work inline; relaunch a killed workflow with the same script in the same or a resumed session, which returns its finished agents' saved results, and recover a killed fan-out of plain agent calls from its transcripts rather than re-running it.
+After an interrupt, work inline; a killed workflow relaunched with the same script in the same or a resumed session may return its finished agents' saved results, but the cache is not guaranteed (one resume served 22 of 348): until reuse is measured, give the user the cost of a full rerun before resuming. Recover a killed fan-out of plain agent calls from its transcripts rather than re-running it.
 Anchor: none (because a lens is prose, not a flag; the review report is the only artifact).
 Receipts: `docs/handbook/claude-code.md#run-adversarial-review-in-a-fresh-subagent-with-a-named-lens`
 
