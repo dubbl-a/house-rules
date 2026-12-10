@@ -1,6 +1,6 @@
 # Orchestration defaults
 
-Injected at session start by the house-rules plugin. A repo's own `CLAUDE.md` or vendored rule
+Injected into every session by the house-rules plugin. A repo's own `CLAUDE.md` or vendored rule
 wins on conflict. Directives only; reasons live in the README and handbook, never loaded.
 
 ## Roles
@@ -98,8 +98,8 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
 - Banned: "think deeply", "explore all approaches", "be thorough", project history, bundled future tasks.
 - A brief stands alone. A subagent gets its own prompt and the repo's CLAUDE.md, never the
   conversation; only a fork inherits that. "As we discussed" is a bug.
-- CURRENT STATE quotes or points to (path, heading) existing research or documents, never
-  paraphrases them, and marks the session's own judgment. A refuter checks such claims against the source.
+- CURRENT STATE quotes or cites (path, heading) research and documents, never paraphrases,
+  and marks the session's own judgment; the refuter checks them against the source.
 - A scope change is a new brief, never an edit to the running one.
 
 ## Parallelism
@@ -112,7 +112,7 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
 - Send agents to refute, not confirm; agreement without stated attacks is nothing.
 - Send a refuter when a wrong change would cost something the gates cannot catch: logic, a guard
   or hook, facts or numbers someone will act on, or text many repos follow. For a small change a
-  gate covers, read the diff yourself. Judgment, not a category.
+  gate covers, reading the diff yourself is usually enough. Judgment, not a category.
 - A must-fix names a concrete failure: unsafe, irreversible, or wrong or unfollowable work. Added
   machinery is a cost the fix must justify; the refuter names the simplest fix.
 - Review until a round returns no must-fix, each checking only the prior round's fixes; the
