@@ -25,6 +25,7 @@ a question it can answer, and final judgment on every important finding.
 
 Pinned agents ship with the plugin as `house-rules:<name>`. Each pins its model, effort, and
 tools in frontmatter; `CLAUDE_CODE_EFFORT_LEVEL` beats the effort pin.
+
 | Agent | Model | For |
 |---|---|---|
 | `scout` | haiku | Locations of files, symbols, call sites. Never contents. |
@@ -109,7 +110,9 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
 - Send a refuter when a wrong change would cost something the gates cannot catch: logic, a guard
   or hook, facts or numbers someone will act on, or text many repos follow. For a small change a
   gate covers, reading the diff yourself is usually enough. Judgment, not a category.
-- A must-fix names a concrete failure: unsafe, irreversible, or wrong or unfollowable work.- Review until a round returns no must-fix, each checking only the prior round's fixes; the
+- A must-fix names a concrete failure: unsafe, irreversible, or wrong or unfollowable work. Added
+  machinery is a cost the fix must justify; the refuter names the simplest fix.
+- Review until a round returns no must-fix, each checking only the prior round's fixes; the
   verdict decides, not a count. Before a third round, tell the user what each round found, what
   the next checks, and why it converges. If must-fixes land in the prior round's fixes or a defect
   class recurs, hand it to the user, offering a simplification pass. The user can stop or extend.
