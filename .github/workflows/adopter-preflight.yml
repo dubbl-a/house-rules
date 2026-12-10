@@ -75,7 +75,7 @@ jobs:
         run: |
           echo "::error::could not clone ${REPO}: ADOPTER_READ_TOKEN may be expired, or missing ${REPO} in its repository access. Regenerate it with contents:read on every adopter in the matrix, then: gh secret set ADOPTER_READ_TOKEN -R dubbl-a/house-rules"
           exit 1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: house-rules/.nvmrc }
       # Same gate as release.yml's sync: render, then the checker, and pass only
       # on "Summary: 0 finding(s)". The branch exists before render because

@@ -8,7 +8,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [0.25.6] - 2026-12-09
 
-A patch release under ADR 0012: it adapts to Claude Code 2.1.337, 2.1.339, 2.1.340, and 2.1.341 by keeping the plugin's interactive skills in the conversation, correcting the `/deep-research` fork check's remedy, and updating what the rules say the sandbox and the local `/code-review` do by default, with no rule heading renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011).
+A patch release under ADR 0012: it adapts to Claude Code 2.1.337, 2.1.339, 2.1.340, and 2.1.341 by keeping the plugin's interactive skills in the conversation, correcting the `/deep-research` fork check's remedy, updating what the rules say the sandbox and the local `/code-review` do by default, pinning the pr-checks template's `actions/setup-node` at v7.2.0 (#652), and keeping wrap-up's read-only skip from passing after a merged, compacted session (#629), with no rule heading renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011).
 
 ### Changed
 
@@ -17,6 +17,11 @@ A patch release under ADR 0012: it adapts to Claude Code 2.1.337, 2.1.339, 2.1.3
 - **The sandbox and credential rules say what 2.1.341 changed.** From Claude Code 2.1.341 the sandbox, once on, hides saved SSH, cloud and similar logins from the shell commands it wraps, a default Claude Desktop pauses except with telemetry off, or on third-party providers where Claude Code's own settings turn on the sandbox. "Give an agent, a key, and a token only what one task needs" and the Anchor of "Keep credentials out of the repo, the commit, and the chat" now say so and keep their deny advice, since the change does not cover the file tools or an inherited environment. Run `house render --apply` to take the rules.
 - **The review rule names 2.1.341 as the floor for `REVIEW.md` in a cloud session.** Claude Code 2.1.341 fixed the local `/code-review` not following a repository's `REVIEW.md` in cloud sessions, so "Run adversarial review in a fresh subagent with a named lens" now says so. Run `house render --apply` to take the rule.
 - **The 2.1.337, 2.1.339, 2.1.340, and 2.1.341 survey is recorded** in `docs/handbook/sources/harness-survey.md`. 2.1.339 asks for no change: house rules already treat auto mode's check as classifier judgment, not a boundary, and already name the model on every subagent call. In 2.1.340, the effort lock for organizations, the accept edits change to `mv`, and the auto mode block on flagged MCP browser actions touch no rule's claim. If you updated plugins under Claude Code 2.1.339, check in `/plugin` that house-rules is still enabled, since 2.1.340 fixes an update that turned some plugins off. 2.1.341's other entries touch no rule's claim.
+- `plugins/house/templates/pr-checks.yml` pins `actions/setup-node` v7.2.0, matching this repo's workflows after the Dependabot bump (#652). Dependabot does not scan the templates. Existing adopters keep their file and can copy the `uses:` line.
+
+### Fixed
+
+- **wrap-up no longer skips its full path after a merged, cleaned-up session is compacted (#629).** The read-only skip in `plugins/house/skills/wrap-up/SKILL.md` now also requires that no pull request by this user merged since the session began (`gh pr list --state merged --author @me`), so a session that merged its work, removed its worktree and then lost that memory to compaction still updates the tracker and reports.
 
 ## [0.25.5] - 2026-12-03
 

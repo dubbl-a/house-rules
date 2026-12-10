@@ -256,7 +256,7 @@ jobs:
           ref: ${{ matrix.branch }}
           token: ${{ secrets.ADOPTER_SYNC_TOKEN }}
           path: adopter
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: house-rules/.nvmrc }
       # The sync branch exists before render, because render arms the adopter's
       # vendored .githooks floor, and the floor refuses commits on the default
