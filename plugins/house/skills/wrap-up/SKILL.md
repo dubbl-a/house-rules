@@ -49,8 +49,10 @@ stops. Check, do not recall, since after a compaction the session may not rememb
 the skip applies only when every worktree in `git worktree list` has an empty
 `git status --short` and no commits ahead of `origin/<default>` (`git log origin/<default>..HEAD`,
 run in each),
-no open pull request exists from any of their branches (`gh pr list --head <branch>`), and
-nothing is running. Any check that fails or cannot run means the full path below; passing them
+no open pull request exists from any of their branches (`gh pr list --head <branch>`), none by
+this user merged since the session began (`gh pr list --state merged --author @me --search
+"merged:>=<date>"`, the earlier date when unsure, since a merged and cleaned-up branch leaves no
+worktree trace), and nothing is running. Any check that fails or cannot run means the full path below; passing them
 does not prove the session wrote nothing, so a write the session does remember also runs it.
 
 1. Wait for whatever is still writing (stop it only on the owner's yes).
