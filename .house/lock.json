@@ -22,7 +22,7 @@
       "path": ".claude/rules/house/engineering.md",
       "module": "engineering",
       "source": "modules/engineering/rules/engineering.md",
-      "bodySha256": "71577459cf8dae9595fcf96d23b3516c8dc84ddf426a59d4156c12ffc717ace1"
+      "bodySha256": "c31a89b92a5d83a6087363230859415418550dd48c1facc14c4562898f70b30b"
     },
     {
       "path": "scripts/house/is-main.mjs",

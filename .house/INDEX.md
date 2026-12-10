@@ -72,11 +72,11 @@
 - Keep one implementation per computation, and let the gate and the report share it
   Compute a value once and have every surface read it, because a gate and a report with separate copies will eventually disagree about what the rule means.
 - Prove a check can fail before trusting that it passed
-  Run a case with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints.
+  Run a case with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints; keep a yardstick set you run before trusting a batch.
 - Verify the served artifact, not the source
   Read the bytes that ship, because source and render diverge, and an option's name is never the evidence.
 - Validate the body before writing it, because a status code is not a content check
-  Validate the payload before anything touches disk, because a failing source often answers success with an error body.
+  Validate the payload before anything touches disk, because a failing source often answers success with an error body; on a rejection write neither the artifact nor its ledger row, and read a structured column back after a scripted write to confirm its stored type before a consumer depends on it.
 - Assert an invariant where its state is created, with a why and a remedy
   Write each invariant as key, severity, title, why, remedy, and check, and assert it where the state is created, since a violation never announces itself there.
 - Make every waiver print its reason, and give an integrity gate none
@@ -88,19 +88,19 @@
 - Record a significant decision as a numbered, immutable record
   Write every architecturally significant decision as a numbered record in the repo, on a short standard template so writing one stays normal.
 - Land a build-time guard with the code it protects
-  Ship a guard in the same change as the code it protects: guards exist for a failure class that renders fine, builds green, and is invisible to review.
+  Ship a guard in the same change as the code it protects, since it guards a failure class that renders fine and builds green; open each guard by naming that class, order guards first, generators second, and the check needing that output last, and add a root-file line only for a guard whose failure class Claude would not learn by reading the guard itself.
 - Search public prior art before building a tool, and record what you did not adopt
-  Look for an existing tool before writing one, and record what you evaluated and did not adopt with the deciding case, since an unrecorded rejection gets re-litigated and an approved plan is not that record.
+  Look for an existing tool before writing one, and record what you evaluated and did not adopt with the deciding case, since an unrecorded rejection gets re-litigated; judge a system against its own rules first, then against current external guidance with the sources listed.
 - Pin a framework default your output depends on, with the reason beside it
-  Pin any framework or adapter default your output depends on and put the reason in the config file itself, or in a sibling note where the format cannot hold a comment, because an unexplained value is unexplained to the agent too.
+  Pin any framework or adapter default your output depends on and put the reason in the config file itself, or in a sibling note where the format cannot hold a comment; justify a threshold constant with the range that makes it right, record a vendor quirk with its mitigation and removal cost, explain a non-obvious ignore rule in a comment, and give a temporary flag an expiry and removal condition. Name a local scheduled job's interpreter and tools by a version-stable path (the package manager's stable prefix, or a pinned versioned formula), never a versioned install path an upgrade removes.
 - Enumerate from the system of record, and fail hard on a missing member
   Build a list by reading the thing that defines it rather than typing the members, and fail loudly on an unresolvable member, since a hand-kept list silently omits whatever nobody remembered.
 - Normalize against fixed anchors, never against the live population
-  State a share on a denominator that could produce the numerator, and hold that denominator fixed, since a rate measured against a moving population is not comparable between runs.
+  State a share on a denominator that could produce the numerator, subtract the structurally ineligible or say you did not, and hold that denominator fixed, since a rate measured against a moving population is not comparable between runs.
 - Make an error message teach the fix
-  Write a refusal that teaches the fix rather than reporting the failure, since the reader is trying to get unstuck.
+  Write a refusal that teaches the fix rather than reporting the failure: print the working directory, the two states that disagree, and labelled remediations; fail fast on missing config, since a silent fallback ships stale content; and record the symptom beside the fix so the reader recognises it before diagnosing.
 - Read config from the environment, and keep build, release, and run separate
-  Read all config from the environment, so the repo could go open source any moment without leaking a credential.
+  Read all config from the environment, so the repo could go open source any moment without leaking a credential; avoid named config groups, keep build, release, and run strictly separate, give each release a unique id and never mutate one; keep the run stage simple, since a runtime failure happens unwatched; and resist different backing services between development and production, even behind an adapter.
 - Keep shell for glue, and give every script that lives a check the gate runs
   Keep shell for glue (a one-liner, a pipeline, a thin hook wrapper), and move the logic into any language that has a checker once a script grows branching, parsing, or state, because model-written shell degrades past one-liners and is hard to verify without running it.
 - Don't

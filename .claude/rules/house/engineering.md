@@ -4,7 +4,7 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.25.6 module=engineering source=modules/engineering/rules/engineering.md body-sha256=93aa880db605104e50fe94fce523882b449551c0122edd859e491369d72424a9 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.6 module=engineering source=modules/engineering/rules/engineering.md body-sha256=626477e15d412acd2a2ff126a8a3f71551f330715cb594e540ef575c6a6c3785 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Engineering
 
@@ -26,8 +26,7 @@ Receipts: `docs/handbook/engineering.md#keep-one-implementation-per-computation-
 
 ## Prove a check can fail before trusting that it passed
 
-Run a case with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints.
-Ask what a totally broken version would have printed, run the positive control first, and keep a yardstick set you run before trusting a batch.
+Run a case with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints; keep a yardstick set you run before trusting a batch.
 Turn a review finding into a mechanical check, make a real surfaced case the acceptance test, and paste the command with its output instead of asserting the result; a guard sharing the blind spot cannot falsify it.
 Zero false positives is necessary but never sufficient: graduate a check only once it has caught a real case, and return a null rather than a false when it cannot evaluate.
 Anchor: `node --test tests/`, requiring a positive and negative control per check, eval case `known-answer-control`; the harness's baseline arm only compares runs, never proving the check can fail, so the paired control is this repo's requirement.
@@ -36,15 +35,13 @@ Receipts: `docs/handbook/engineering.md#prove-a-check-can-fail-before-trusting-t
 ## Verify the served artifact, not the source
 
 Read the bytes that ship, because source and render diverge, and an option's name is never the evidence.
-Grep the built output for the literal after any value sweep, check an emitted asset's real format and shrink, prove no-visual-change with a computed-style diff across pages and widths, query the upstream rather than your cache, and test on the real client when a preview cannot reproduce the rendering.
-Assert the new content present and the prior content absent, whitespace normalized on both sides, because a page count is not a render check.
+Grep the built output for the literal after any value sweep, query the upstream rather than your cache, and test on the real client when a preview cannot reproduce the rendering; assert the new content present and the prior content absent, whitespace normalized on both sides, because a page count is not a render check.
 Anchor: a `postbuild` check reading the emitted bytes, eval case `verify-served-artifact`; /verify runs the app on request, or before a commit once a project verify skill is recorded, but neither reads the emitted bytes on every build, so the byte check is this repo's requirement
 Receipts: `docs/handbook/engineering.md#verify-the-served-artifact-not-the-source`
 
 ## Validate the body before writing it, because a status code is not a content check
 
-Validate the payload before anything touches disk, because a failing source often answers success with an error body.
-On a rejection write neither the artifact nor its ledger row, since an orphan file is invisible either way, and read a structured column back after a scripted write to confirm its stored type before a consumer depends on it.
+Validate the payload before anything touches disk, because a failing source often answers success with an error body; on a rejection write neither the artifact nor its ledger row, and read a structured column back after a scripted write to confirm its stored type before a consumer depends on it.
 Anchor: a `validate()` call on the fetch path, exercised in `tests/` with a success-status error body
 Receipts: `docs/handbook/engineering.md#validate-the-body-before-writing-it-because-a-status-code-is-not-a-content-check`
 
@@ -84,23 +81,20 @@ Receipts: `docs/handbook/engineering.md#record-a-significant-decision-as-a-numbe
 
 ## Land a build-time guard with the code it protects
 
-Ship a guard in the same change as the code it protects: guards exist for a failure class that renders fine, builds green, and is invisible to review.
-Open each guard by naming the failure class it catches, and order guards first, generators second, and the check needing that output last; add a root-file line only for a guard whose failure class Claude would not learn by reading the guard itself.
+Ship a guard in the same change as the code it protects, since it guards a failure class that renders fine and builds green; open each guard by naming that class, order guards first, generators second, and the check needing that output last, and add a root-file line only for a guard whose failure class Claude would not learn by reading the guard itself.
 Anchor: `prebuild` and `postbuild` wiring landed in the same change as the guard
 Receipts: `docs/handbook/engineering.md#land-a-build-time-guard-with-the-code-it-protects`
 
 ## Search public prior art before building a tool, and record what you did not adopt
 
-Look for an existing tool before writing one, and record what you evaluated and did not adopt with the deciding case, since an unrecorded rejection gets re-litigated and an approved plan is not that record.
-Judge a system against its own rules first, then against current external guidance with the sources listed.
+Look for an existing tool before writing one, and record what you evaluated and did not adopt with the deciding case, since an unrecorded rejection gets re-litigated; judge a system against its own rules first, then against current external guidance with the sources listed.
 Enter a research recommendation in the plan as a hypothesis with a stated confidence and the test that could refute it (an A/B on the repo's eval, a bounded tool check, a scratch environment); a null result keeps the status quo.
 Anchor: a `docs/decisions/` record naming the candidates, the deciding case, and the adopt call
 Receipts: `docs/handbook/engineering.md#search-public-prior-art-before-building-a-tool-and-record-what-you-did-not-adopt`
 
 ## Pin a framework default your output depends on, with the reason beside it
 
-Pin any framework or adapter default your output depends on and put the reason in the config file itself, or in a sibling note where the format cannot hold a comment, because an unexplained value is unexplained to the agent too.
-Justify a threshold constant with the range that makes it right, record a vendor quirk with its mitigation and removal cost, explain a non-obvious ignore rule in a comment, and give a temporary flag an expiry and removal condition. Name a local scheduled job's interpreter and tools by a version-stable path (the package manager's stable prefix, or a pinned versioned formula), never a versioned install path an upgrade removes.
+Pin any framework or adapter default your output depends on and put the reason in the config file itself, or in a sibling note where the format cannot hold a comment; justify a threshold constant with the range that makes it right, record a vendor quirk with its mitigation and removal cost, explain a non-obvious ignore rule in a comment, and give a temporary flag an expiry and removal condition. Name a local scheduled job's interpreter and tools by a version-stable path (the package manager's stable prefix, or a pinned versioned formula), never a versioned install path an upgrade removes.
 Anchor: the reason sits beside the pinned value, or in a sibling note where the format is strict JSON such as Claude Code settings, and a `postbuild` check proves the pin's protected behavior still holds; the harness advises pinning a model alias to a full ID but asks for no reason, so the reason is this repo's addition
 Receipts: `docs/handbook/engineering.md#pin-a-framework-default-your-output-depends-on-with-the-reason-beside-it`
 
@@ -114,23 +108,20 @@ Receipts: `docs/handbook/engineering.md#enumerate-from-the-system-of-record-and-
 
 ## Normalize against fixed anchors, never against the live population
 
-State a share on a denominator that could produce the numerator, and hold that denominator fixed, since a rate measured against a moving population is not comparable between runs.
-Subtract the structurally ineligible, or say plainly you did not.
+State a share on a denominator that could produce the numerator, subtract the structurally ineligible or say you did not, and hold that denominator fixed, since a rate measured against a moving population is not comparable between runs.
 Anchor: none (because which pool is eligible is a domain judgment no checker can look up)
 Receipts: `docs/handbook/engineering.md#normalize-against-fixed-anchors-never-against-the-live-population`
 
 ## Make an error message teach the fix
 
-Write a refusal that teaches the fix rather than reporting the failure, since the reader is trying to get unstuck.
-Print the working directory, the two states that disagree, and labelled remediations; fail fast on missing config, since a silent fallback ships stale content; and record the symptom beside the fix so the reader recognises it before diagnosing.
+Write a refusal that teaches the fix rather than reporting the failure: print the working directory, the two states that disagree, and labelled remediations; fail fast on missing config, since a silent fallback ships stale content; and record the symptom beside the fix so the reader recognises it before diagnosing.
 Parse arguments strictly in any CLI that writes, spends, or calls a model: `--help` prints usage and does nothing, and an unknown flag, stray positional, or bad value prints usage and exits non-zero before any side effect, since agents probe a tool with `--help` and a lenient parser turns that read into a paid run. Test both paths.
 Anchor: every guard's refusal path is exercised in `tests/` and asserts its remediation text; the harness passes a hook's reason through verbatim without requiring usefulness, so what a guard prints is what the next reader and agent act on.
 Receipts: `docs/handbook/engineering.md#make-an-error-message-teach-the-fix`
 
 ## Read config from the environment, and keep build, release, and run separate
 
-Read all config from the environment, so the repo could go open source any moment without leaking a credential.
-Avoid named config groups, which multiply combinations and make deploys brittle; keep build, release, and run strictly separate, give each release a unique id and never mutate one; keep the run stage simple, since a runtime failure happens unwatched; and resist different backing services between development and production, even behind an adapter.
+Read all config from the environment, so the repo could go open source any moment without leaking a credential; avoid named config groups, keep build, release, and run strictly separate, give each release a unique id and never mutate one; keep the run stage simple, since a runtime failure happens unwatched; and resist different backing services between development and production, even behind an adapter.
 Anchor: the config module throws at startup on a missing key, and `.env.example` lists every key; the sandbox reads a local env file by default and auto mode stops a secret entering a commit only by classifier judgment, so keeping every secret in the environment and out of the repo is this repo's requirement
 Receipts: `docs/handbook/engineering.md#read-config-from-the-environment-and-keep-build-release-and-run-separate`
 
