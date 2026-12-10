@@ -118,7 +118,7 @@ If you removed the plugin first, delete each file `.house/lock.json` lists, the 
 ## What the hooks run
 
 The install prompt names a hook, not what it runs, so read `plugins/house/hooks/hooks.json` (or
-`claude plugin details house-rules`) before enabling. It registers seven commands, each a script
+`claude plugin details house-rules`) before enabling. It registers ten commands, each a script
 using only shell or Node builtins and local `git`, with no network call:
 
 - `no-direct-master.sh`, before edit and Bash calls: denies protected-branch commits and floor disabling.
@@ -126,6 +126,11 @@ using only shell or Node builtins and local `git`, with no network call:
 - `session-start.mjs`, at session start: prints the orchestration defaults, and weekly starts a background cost scan.
 - `resume-cost.mjs` (resume), `idle-cache-hold.mjs` and `session-cost-line.mjs` (each prompt): flag a costly cache rewrite or an unusually costly session.
 - `instructions-loaded.mjs`, when instructions load: appends to a local log `house doctor` reads.
+- `cli-path.sh`, at session start: puts the `house` CLI folder on the Bash tool's PATH.
+- `handoff-pointer.mjs`, at startup and clear: points a new session at open handoffs on your pull requests.
+- `pre-compact.mjs`, before compaction: steers the compaction summary.
+
+Set `HOUSE_ORCHESTRATION=off` in the environment or a settings `env` block to skip the orchestration text at session start; the rest of that hook still runs.
 
 These run with your own access, outside any sandbox, and change when the plugin updates. See
 `SECURITY.md`, which also has an org allowlist snippet.
