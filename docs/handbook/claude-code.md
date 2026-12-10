@@ -970,9 +970,13 @@ work and recover a killed fan-out's finished results from `subagents/workflows/w
 rather than re-running it. The workflows page now documents the native path for a workflow:
 relaunching the same script in the same or a resumed session returns completed agents' saved
 results (https://code.claude.com/docs/en/workflows#resume-after-a-pause, fetched 2026-10-21).
-The cache is not guaranteed: resuming a paused deep-research run with `resumeFromRunId` served 22
-of 348 cached results and reran 375 agents, about 745 agents against 450 estimated; the cause is
-unknown and tracked in issue #665, so the rule asks for the cost of a full rerun before resuming.
+Reuse depends on the script starting its agents in a fixed order: resuming a paused deep-research
+run with `resumeFromRunId` served 22 of 348 cached results and reran 375 agents, about 745 agents
+against 450 estimated (issue #665). After the fork fixed its fetch order (#668), a live light-depth
+run (`wf_22762c0a-c67`, 2026-12-10) stopped mid-verify and resumed reported "24 of the journal's 24
+saved results served from cache" (closing comment on #665). So the rule prices a resume of a
+fixed-order script as its unfinished agents only, and keeps the full-rerun estimate for a script
+whose start order depends on completion, such as a `pipeline()` with no barrier (issue #671).
 
 Anthropic's guidance backs both halves of the heading: run an adversarial review in a fresh
 subagent context before calling work done, and tell it to flag only correctness and requirement

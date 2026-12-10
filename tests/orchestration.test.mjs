@@ -177,3 +177,48 @@ test('kit check: an unknown argument exits 3', () => {
   assert.equal(res.status, 3, res.stdout + res.stderr);
   assert.match(res.stdout, /bad argument/);
 });
+
+// Structural checks (#669): a trim once glued a bullet onto the sentence before it and
+// ate the blank line before a table, and the byte budget test passed with both breaks.
+// Each check skips fenced blocks and inline code spans, and returns file:line findings.
+const RULE_FILES = [
+  TEXT,
+  ...readdirSync(join(ROOT, 'plugins/house/modules')).flatMap((m) => {
+    const dir = join(ROOT, 'plugins/house/modules', m, 'rules');
+    try { return readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => join(dir, f)); } catch { return []; }
+  }),
+];
+
+function structureFindings(name, text) {
+  const out = [];
+  let inFence = false;
+  let fences = 0;
+  const prose = text.split('\n').map((l) => {
+    if (/^\s*```/.test(l)) { inFence = !inFence; fences++; return null; }
+    return inFence ? null : l.replace(/`[^`]*`/g, '``');
+  });
+  prose.forEach((l, i) => {
+    if (l === null) return;
+    if (/\S\.- \S/.test(l)) out.push(`${name}:${i + 1}: list marker glued onto a sentence`);
+    const isHeader = /^\s*\|.*\|\s*$/.test(l) && /^\s*\|[\s:|-]*---[\s:|-]*\|\s*$/.test(prose[i + 1] ?? '');
+    if (isHeader && i > 0 && prose[i - 1] !== null && prose[i - 1].trim() !== '') out.push(`${name}:${i + 1}: table header has no blank line before it`);
+  });
+  if (fences % 2) out.push(`${name}: unclosed code fence`);
+  return out;
+}
+
+test('structure: ORCHESTRATION.md and every module rule file have no glued bullet, unspaced table, or unclosed fence', () => {
+  const found = RULE_FILES.flatMap((f) => structureFindings(f, readFileSync(f, 'utf8')));
+  assert.deepEqual(found, []);
+});
+
+test('structure: each check fails on a broken sample (negative control)', () => {
+  assert.match(structureFindings('s', 'One sentence.- Next bullet\n').join(), /s:1: list marker glued/);
+  assert.match(structureFindings('s', 'Text\n| A | B |\n|---|---|\n| 1 | 2 |\n').join(), /s:2: table header/);
+  assert.match(structureFindings('s', '```\ncode\n').join(), /unclosed/);
+});
+
+test('structure: well-formed samples, including code that looks broken, pass (positive control)', () => {
+  const ok = 'Text\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n- one\n- two\n\nUse `a.- b` here.\n\n```\nx.- y\n| A |\n|---|\n```\n';
+  assert.deepEqual(structureFindings('s', ok), []);
+});

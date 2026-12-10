@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.25.6 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=54ff3cef4fed208c3b6afa4e016c1ddee4565cd7e22da0d5e6991bdc4fe672cc DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.6 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=795861caf872558ba804c3edea870ba324fdf1e01909baa5ba52959bd832b05d DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code conventions
 
@@ -110,7 +110,7 @@ Before a third round, tell the user what each round found, what the next will ch
 Delegate file-heavy investigation the same way, so only the summary reaches the main context; the full rule on a verify phase's UNVERIFIED lives in evals.md.
 Let the reviewer apply mechanical fixes in its own commit, and land judgment-level changes as proposals.
 Remember that a background review applies its fixes outside the session's checkpoints, so `/rewind` restores only the files the session had already edited and git is the only way back for the rest.
-After an interrupt, work inline; a killed workflow relaunched with the same script in the same or a resumed session may return its finished agents' saved results, but the cache is not guaranteed (one resume served 22 of 348): until reuse is measured, give the user the cost of a full rerun before resuming. Recover a killed fan-out of plain agent calls from its transcripts rather than re-running it.
+After an interrupt, work inline; a killed workflow relaunched with the same script in the same or a resumed session may return its finished agents' saved results, but a script whose agents start in a fixed order reruns only the unfinished ones (price those), while one whose start order depends on completion, such as a `pipeline()` with no barrier, may not (one served 22 of 348): give the user the cost of a full rerun before resuming that. Recover a killed fan-out of plain agent calls from its transcripts rather than re-running it.
 Anchor: none (because a lens is prose, not a flag; the review report is the only artifact).
 Receipts: `docs/handbook/claude-code.md#run-adversarial-review-in-a-fresh-subagent-with-a-named-lens`
 
