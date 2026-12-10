@@ -17,8 +17,14 @@
     "test:smoke": "bash tests/smoke-bootstrap.sh",
     "check:plugin": "node scripts/check-plugin.mjs",
     "check:kit": "node scripts/check-orchestration-kit-upstream.mjs",
+    "lint:sh": "node scripts/lint-sh.mjs",
+    "typecheck": "tsc -p tsconfig.json",
     "check:upstreams": "node scripts/check-upstreams.mjs",
     "check:harness": "node scripts/check-harness-release.mjs",
-    "verify": "npm ls --all && node scripts/verify-suites.mjs && npm run test:hooks:wall && npm run check:traceability && npm run check:house && npm run test:smoke && npm run check:plugin"
+    "verify": "npm ls --all && node scripts/verify-suites.mjs && npm run test:hooks:wall && npm run check:traceability && npm run lint:sh && npm run typecheck && npm run check:house && npm run test:smoke && npm run check:plugin"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "5.9.3"
   }
 }
