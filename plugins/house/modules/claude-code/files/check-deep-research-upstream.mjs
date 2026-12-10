@@ -267,6 +267,93 @@ export const TIER_PINS = [
 ];
 
 
+// Search to fetch order (issue #665). Native runs this stage as a pipeline()
+// with no barrier: each search's results are deduped against the shared `seen`
+// set and fetch budget, and its fetches start, the moment that search
+// finishes. So the agent() call order, which angle a shared URL is credited
+// to, and which results the budget drops all follow completion order, and a
+// Workflow resume, which replays agent() calls by position, diverges at the
+// first fetch that starts in a different place. The fork runs every search
+// first, then dedups in scope.angles order and starts every fetch in that
+// fixed order. The stage-two body is kept whole: it returns its fetch thunks
+// instead of starting them.
+export const FETCH_ORDER_PINS = [
+  [
+    'const searchResults = await pipeline(\n  scope.angles,\n\n  angle => agent(SEARCH_PROMPT(angle), {\n',
+    '// Per issue #665: every search first, then dedup and fetch in angle order.\nconst searchOutcomes = await parallel(scope.angles.map(angle => () => agent(SEARCH_PROMPT(angle), {\n',
+  ],
+  [
+    '    return { angle: angle.label, results: r.results }\n  }),\n\n  searchResult => {\n',
+    '    return { angle: angle.label, results: r.results }\n  })))\n\nconst fetchThunks = searchResult => {\n',
+  ],
+  ['    return parallel(\n      novel.map(source => () => {\n', '    return (\n      novel.map(source => () => {\n'],
+  [
+    'claims: [] }\n        })\n      })\n    )\n  }\n)\n',
+    'claims: [] }\n        })\n      })\n    )\n  }\nconst searchResults = await parallel(searchOutcomes.filter(Boolean).flatMap(fetchThunks))\n',
+  ],
+];
+
+// Verify votes cast without a lookup (issue #666). Native counts every vote,
+// so a verifier whose web tools were refused (at a usage limit, say) and who
+// voted from memory counts as verification, and the run's completion check
+// still passes. The fork asks each vote whether it read a page with a tool
+// (sourceChecked), reruns each vote that did not once, in a second pass
+// started after the first in claim then voter order, and never counts a vote
+// still without a lookup: its claim stays unverified with a reason, unless
+// looked-up votes refuted it. stats reports both counts. The schema and prompt
+// anchors are the source-tier patches' output, so these run after TIER_PINS.
+export const LOOKUP_PINS = [
+  ['required: ["refuted", "basis", "evidence", "confidence"]', 'required: ["refuted", "basis", "sourceChecked", "evidence", "confidence"]'],
+  [
+    '    basis: { enum: ["supported", "weak-source", "unsupported", "contradicted", "outdated"] },\n',
+    '    basis: { enum: ["supported", "weak-source", "unsupported", "contradicted", "outdated"] },\n    sourceChecked: { type: "boolean" },\n',
+  ],
+  [
+    'Default to refuted=true if you cannot confirm the source says it.\\n\\nStructured output only.',
+    'Default to refuted=true if you cannot confirm the source says it.\\n\\n" +\n  "Set sourceChecked=true only if, during this vote, you read the claim\'s source or another page with a tool (WebFetch or WebSearch). If your tools are unavailable or refused, set sourceChecked=false: that is honest and expected, and the vote is rerun rather than counted.\\n\\nStructured output only.',
+  ],
+  [
+    'const voted = (await parallel(\n  rankedClaims.map(claim => () =>\n    parallel(\n      Array.from({ length: VOTES_PER_CLAIM }, (_, v) => () =>\n        agent(VERIFY_PROMPT(claim, v), {\n          label: "v" + v + ":" + quotedLabel(claim.claim),\n',
+    '// Per issue #666: one first pass, then one retry of each vote cast without a lookup.\nconst castVote = (claim, v, retry) =>\n        agent(VERIFY_PROMPT(claim, v), {\n          label: "v" + v + (retry ? " retry" : "") + ":" + quotedLabel(claim.claim),\n',
+  ],
+  [
+    '        })\n      )\n    ).then(verdicts => {\n',
+    `        })
+const firstVotes = await parallel(
+  rankedClaims.map(claim => () =>
+    parallel(Array.from({ length: VOTES_PER_CLAIM }, (_, v) => () => castVote(claim, v, false)))
+  )
+)
+const noLookup = vote => Boolean(vote) && vote.sourceChecked !== true
+const retrySlots = []
+firstVotes.forEach((votes, c) => (votes || []).forEach((vote, v) => { if (noLookup(vote)) retrySlots.push([c, v]) }))
+if (retrySlots.length > 0) log("Verify: " + retrySlots.length + " votes made no web lookup; rerunning each once")
+const retryVotes = await parallel(retrySlots.map(([c, v]) => () => castVote(rankedClaims[c], v, true)))
+const finalVotes = firstVotes.map(votes => [...(votes || [])])
+retrySlots.forEach(([c, v], i) => { finalVotes[c][v] = retryVotes[i] || finalVotes[c][v] })
+const NO_LOOKUP = { firstPass: retrySlots.length, afterRetry: finalVotes.flat().filter(noLookup).length }
+if (NO_LOOKUP.afterRetry > 0) log("Verify: " + NO_LOOKUP.afterRetry + " votes still made no web lookup after a rerun; they are not counted")
+const voted = (await parallel(
+  rankedClaims.map((rankedClaim, c) => () =>
+    Promise.resolve(finalVotes[c]).then(cast => {
+      const noLookupVotes = cast.filter(noLookup).length
+      const claim = { ...rankedClaim, noLookupVotes }
+      const verdicts = cast.map(vote => noLookup(vote) ? null : vote)
+`,
+  ],
+  ['      const errored = VOTES_PER_CLAIM - valid.length\n', '      const errored = VOTES_PER_CLAIM - valid.length - claim.noLookupVotes\n'],
+  [
+    '      const survives = valid.length >= REFUTATIONS_REQUIRED && refuted < REFUTATIONS_REQUIRED\n',
+    '      const survives = valid.length >= REFUTATIONS_REQUIRED && refuted < REFUTATIONS_REQUIRED && claim.noLookupVotes === 0\n',
+  ],
+  [
+    'const toUnverified = c => ({ claim: webText(c.claim), erroredVotes: c.erroredVotes, validVotes: c.verdicts.length, source: webText(c.sourceUrl) })',
+    'const toUnverified = c => ({ claim: webText(c.claim), erroredVotes: c.erroredVotes, validVotes: c.verdicts.length, source: webText(c.sourceUrl), ...(c.noLookupVotes > 0 ? { noLookupVotes: c.noLookupVotes, reason: c.noLookupVotes + " vote(s) made no web lookup, even when rerun" } : {}) })',
+  ],
+  ['claims: allClaims.length, verified: voted.length,', 'claims: allClaims.length, verified: voted.length, noLookupVotesFirstPass: NO_LOOKUP.firstPass, noLookupVotesAfterRetry: NO_LOOKUP.afterRetry,', 2],
+  ['    budgetDropped: budgetDropped.length,\n', '    budgetDropped: budgetDropped.length,\n    noLookupVotesFirstPass: NO_LOOKUP.firstPass, noLookupVotesAfterRetry: NO_LOOKUP.afterRetry,\n'],
+];
+
 // How a session runs the fork. The Workflow tool runs a script only from the
 // working directory, an added directory, or the session scratchpad, so the
 // stable path under ~/.claude is refused (issue #139); copy it first.
@@ -414,8 +501,10 @@ export function rebuild(body, version) {
   let s = body;
   // Order matters: the budget block defines ARGS_OBJ, which the question
   // replacement reads, and both sit above the first use in the native body.
-  for (const [from, to, times = 1] of /** @type {Array<[string, string, number?]>} */ ([[BUDGET_LINE, BUDGET_REPLACEMENT], [FETCH_BYPASS_LINE, FETCH_BYPASS_REPLACEMENT], [QUESTION_LINE, QUESTION_REPLACEMENT], [SELECTION_LINE, SELECTION_REPLACEMENT], [NOTE_EARLY_LINE, NOTE_EARLY_REPLACEMENT, 2], [NOTE_FINAL_LINE, NOTE_FINAL_REPLACEMENT], ...PROMPT_PINS, ...TIER_PINS])) {
-    if (s.split(from).length !== times + 1) throw new Error(`anchor not found ${times === 1 ? 'exactly once' : `exactly ${times} times`}: ${from.trim().split('\n')[0]}`);
+  // The lookup patch reads the note and source-tier patches' output, so it runs last.
+  const named = (pins, name) => pins.map(([from, to, times = 1]) => [from, to, times, name]);
+  for (const [from, to, times = 1, name] of /** @type {Array<[string, string, number?, string?]>} */ ([[BUDGET_LINE, BUDGET_REPLACEMENT], [FETCH_BYPASS_LINE, FETCH_BYPASS_REPLACEMENT], ...named(FETCH_ORDER_PINS, 'fetch order (#665)'), [QUESTION_LINE, QUESTION_REPLACEMENT], [SELECTION_LINE, SELECTION_REPLACEMENT], [NOTE_EARLY_LINE, NOTE_EARLY_REPLACEMENT, 2], [NOTE_FINAL_LINE, NOTE_FINAL_REPLACEMENT], ...PROMPT_PINS, ...TIER_PINS, ...named(LOOKUP_PINS, 'verify lookup (#666)')])) {
+    if (s.split(from).length !== times + 1) throw new Error(`anchor not found ${times === 1 ? 'exactly once' : `exactly ${times} times`}${name ? ` for the ${name} patch` : ''}: ${from.trim().split('\n')[0]}`);
     s = s.split(from).join(to);
   }
   for (const [from, to] of PINS) {

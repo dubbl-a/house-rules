@@ -38,8 +38,70 @@ function fakeNativeBody(overrides = {}) {
   ];
   const bypassLines = overrides.budget === false ? [] : [
     '      if (fetchSlots <= 0 && relRank[r.relevance] >= 1) {',
+  ];
+  // The search to fetch stage as native writes it: a pipeline() with no
+  // barrier, so each search's dedup and fetches start the moment it finishes
+  // (issue #665). `fetchOrder: false` renames the call, for the refusal.
+  const searchLines = [
+    'const seen = new Map()',
+    'const dupes = []',
+    'const budgetDropped = []',
+    'const relRank = { high: 0, medium: 1, low: 2 }',
+    'let fetchSlots = MAX_FETCH',
+    `const searchResults = await ${overrides.fetchOrder === false ? 'pipelined' : 'pipeline'}(`,
+    '  scope.angles,',
+    '',
+    '  angle => agent(SEARCH_PROMPT(angle), {',
+    '    label: "search:" + angle.label, phase: "Search", schema: SEARCH_SCHEMA',
+    '  }).then(r => {',
+    '    if (!r) return null',
+    '    log(angle.label + ": " + r.results.length + " results")',
+    '    return { angle: angle.label, results: r.results }',
+    '  }),',
+    '',
+    '  searchResult => {',
+    '    const sorted = [...searchResult.results].sort((a, b) => relRank[a.relevance] - relRank[b.relevance])',
+    '    const novel = sorted.filter(r => {',
+    '      const key = normURL(r.url)',
+    '      if (seen.has(key)) {',
+    '        dupes.push({ ...r, angle: searchResult.angle, dupOf: seen.get(key) })',
     '        return false',
     '      }',
+    ...bypassLines,
+    '        budgetDropped.push({ ...r, angle: searchResult.angle })',
+    '        return false',
+    '      }',
+    '      seen.set(key, { angle: searchResult.angle, title: r.title })',
+    '      fetchSlots--',
+    '      return true',
+    '    })',
+    '    if (novel.length < searchResult.results.length) {',
+    '      log(searchResult.angle + ": " + novel.length + " novel (" + (searchResult.results.length - novel.length) + " filtered)")',
+    '    }',
+    '    return parallel(',
+    '      novel.map(source => () => {',
+    '        const sourceLabel = stripLabelChars(source.url)',
+    '        return agent(FETCH_PROMPT(source, searchResult.angle), {',
+    '          label: "fetch:" + sourceLabel,',
+    '          phase: "Fetch",',
+    '          schema: EXTRACT_SCHEMA,',
+    '        }).then(ext => {',
+    '          if (!ext) return null',
+    '          return {',
+    '            url: source.url, title: source.title, angle: searchResult.angle,',
+    '            sourceQuality: ext.sourceQuality, publishDate: ext.publishDate,',
+    '            claims: ext.claims.map(c => ({ ...c, sourceUrl: source.url, sourceQuality: ext.sourceQuality })),',
+    '          }',
+    '        }).catch(e => {',
+    '          log("fetch failed: " + stripLabelChars(source.url) + " - " + stripLabelChars(e.message || e))',
+    '          return { url: source.url, title: source.title, angle: searchResult.angle, sourceQuality: "unreliable", claims: [] }',
+    '        })',
+    '      })',
+    '    )',
+    '  }',
+    ')',
+    '',
+    'const allSources = searchResults.flat().filter(Boolean)',
   ];
   // The native global top-N verify selection the fork replaces with a
   // round-robin across search angles. `selection: false` drops it.
@@ -53,7 +115,6 @@ function fakeNativeBody(overrides = {}) {
     ...budgetLines,
     'const URL_HOST_PATTERN = /^[a-z][a-z0-9+.-]*:\\\\/\\\\/(?:www\\\\.)?([^/:?#@\\\\\\\\]+)/i',
     questionLine,
-    ...bypassLines,
   ];
   // A prose mention of "model:" living outside any agent() option object
   // (e.g. inside a prompt string), for the negative control on trigger 1.
@@ -65,15 +126,7 @@ function fakeNativeBody(overrides = {}) {
     `const scope = await agent("Avoid redundancy.${overrides.prompts === false ? '' : '\\\\n\\\\nStructured output only.'}",`,
     `  ${scope}`,
     ')',
-    'agent(SEARCH_PROMPT(angle), {',
-    '    label: "search:" + angle.label, phase: "Search", schema: SEARCH_SCHEMA',
-    '  })',
-    'agent(FETCH_PROMPT(source, a), {',
-    '          schema: EXTRACT_SCHEMA,',
-    '        })',
-    'agent(VERIFY_PROMPT(claim, v), {',
-    '          schema: VERDICT_SCHEMA,',
-    '        })',
+    ...searchLines,
     // The verdict schema, verify checklist, tally, and synthesis anchors the
     // source-tier patches rely on (issue #295). `tiers: false` drops them.
     ...(overrides.tiers === false ? [] : [
@@ -90,19 +143,40 @@ function fakeNativeBody(overrides = {}) {
       '  "**refuted=true** if: unsupported by quote / contradicted / low-quality source for strong claim / outdated / marketing fluff.\\\\n" +',
       '  "**refuted=false** ONLY if: claim is well-supported, current, and source quality matches claim strength.\\\\n" +',
       '  "Default to refuted=true if uncertain.\\\\n\\\\nStructured output only. Evidence MUST be specific."',
-      '      const valid = verdicts.filter(Boolean)',
-      '      const refuted = valid.filter(v => v.refuted).length',
-      '      const errored = VOTES_PER_CLAIM - valid.length',
-      '      const survives = valid.length >= REFUTATIONS_REQUIRED && refuted < REFUTATIONS_REQUIRED',
-      '      const isRefuted = refuted >= REFUTATIONS_REQUIRED',
-      '      return { ...claim, verdicts: valid, refutedVotes: refuted, erroredVotes: errored, survives, isRefuted }',
-      'const unverified = voted.filter(c => !c.survives && !c.isRefuted)',
       '    "Vote: " + c.refutedVotes + " \\\\xB7 Source: " + webText(c.sourceUrl) + " (" + webText(c.sourceQuality) + ")\\\\n" +',
       '    "Quote: \\\\"" + webText(c.quote) + "\\\\"\\\\n"',
       '  "3. Assign confidence per finding: high (multiple primary sources), low (single source or blog-quality).\\\\n" +',
       '  "4. Write a 3-5 sentence executive summary.\\\\n" +',
     ]),
     ...selectionLines,
+    // The verify stage as native writes it: every vote counts whether or not
+    // the verifier looked anything up (issue #666). `lookup: false` renames
+    // the tally callback, for the refusal.
+    'phase("Verify")',
+    'const voted = (await parallel(',
+    '  rankedClaims.map(claim => () =>',
+    '    parallel(',
+    '      Array.from({ length: VOTES_PER_CLAIM }, (_, v) => () =>',
+    '        agent(VERIFY_PROMPT(claim, v), {',
+    '          label: "v" + v + ":" + quotedLabel(claim.claim),',
+    '          phase: "Verify",',
+    '          schema: VERDICT_SCHEMA,',
+    '        })',
+    '      )',
+    `    ).then(${overrides.lookup === false ? 'votes' : 'verdicts'} => {`,
+    ...(overrides.tiers === false ? [] : ['      const valid = verdicts.filter(Boolean)']),
+    '      const refuted = valid.filter(v => v.refuted).length',
+    '      const errored = VOTES_PER_CLAIM - valid.length',
+    '      const survives = valid.length >= REFUTATIONS_REQUIRED && refuted < REFUTATIONS_REQUIRED',
+    '      const isRefuted = refuted >= REFUTATIONS_REQUIRED',
+    '      return { ...claim, verdicts: valid, refutedVotes: refuted, erroredVotes: errored, survives, isRefuted }',
+    '    })',
+    '  )',
+    ')).filter(Boolean)',
+    'const confirmed = voted.filter(c => c.survives)',
+    'const killed = voted.filter(c => c.isRefuted)',
+    'const unverified = voted.filter(c => !c.survives && !c.isRefuted)',
+    'const toUnverified = c => ({ claim: webText(c.claim), erroredVotes: c.erroredVotes, validVotes: c.verdicts.length, source: webText(c.sourceUrl) })',
     `const report = await agent("6. List 2-4 open questions that emerged but weren't answered.${overrides.prompts === false ? '' : '\\\\n\\\\nStructured output only.'}",`,
     '  { label: "synthesize", schema: REPORT_SCHEMA }',
     ')',
@@ -117,6 +191,8 @@ function fakeNativeBody(overrides = {}) {
     'return {',
     '  question: QUESTION,',
     '  ...report,',
+    '  stats: {',
+    '    budgetDropped: budgetDropped.length,',
     '    agentCalls: 1 + scope.angles.length,',
     '  },',
     '}',
@@ -549,7 +625,7 @@ test('deep-research check: --rebuild separates "does the source say it" from "ho
   assert.ok(!fork.includes('low-quality source for strong claim'), 'native refute-on-quality wording still present');
   assert.ok(!fork.includes('Is the source quality sufficient'), 'native quality checklist item still present');
   assert.ok(!fork.includes('Default to refuted=true if uncertain.'), 'native default-refute line still present');
-  assert.match(fork, /required: \["refuted", "basis", "evidence", "confidence"\]/);
+  assert.match(fork, /required: \["refuted", "basis", "sourceChecked", "evidence", "confidence"\]/);
   assert.match(fork, /basis: \{ enum: \["supported", "weak-source", "unsupported", "contradicted", "outdated"\] \}/);
   assert.match(fork, /basis=weak-source/);
   assert.match(fork, /Never refute a claim only because its source is opinion/);
@@ -585,7 +661,7 @@ test('deep-research check: the rebuilt tally rescues a claim refuted only on sou
   const block = fork.slice(start, fork.indexOf('\n', retLine));
   const tally = (basisList) => new Function('verdicts', 'claim', 'VOTES_PER_CLAIM', 'REFUTATIONS_REQUIRED', block)(
     basisList.map((basis) => ({ refuted: basis !== 'supported', basis, evidence: 'e', confidence: 'high' })),
-    { claim: 'c' }, 3, 2);
+    { claim: 'c', noLookupVotes: 0 }, 3, 2);
   const weak = tally(['weak-source', 'weak-source', 'weak-source']);
   assert.equal(weak.survives, true, 'a 0-3 vote of weak-source refutes survives');
   assert.equal(weak.isRefuted, false);
@@ -605,6 +681,133 @@ test('deep-research check: the rebuilt tally rescues a claim refuted only on sou
   assert.equal(mixed.survives, true);
   assert.equal(mixed.refutedVotes, 1, 'only the content refute counts');
   assert.equal(mixed.rescued, true, 'the weak-source vote alone would have made quorum');
+});
+
+const AsyncFunction = (async () => {}).constructor;
+
+test('deep-research check: the rebuilt search stage starts fetches in angle order, whatever order the searches finish in (issue #665)', async () => {
+  const { res, fork } = await rebuiltDefaultFork();
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  assert.ok(!fork.includes('await pipeline('), 'the no-barrier pipeline is still present');
+  const start = fork.indexOf('const seen = new Map()');
+  const block = fork.slice(start, fork.indexOf('\n', fork.indexOf('const allSources = ')));
+  // A shares a URL with B, B shares one with C, D's search returns nothing,
+  // and the fetch budget runs out on C, so dedup, attribution, the budget and
+  // the null skip all turn on which angle is handled first.
+  const results = {
+    A: [{ url: 'https://a.example/1', title: 'a1', relevance: 'high' }, { url: 'https://shared.example/x', title: 'x', relevance: 'medium' }],
+    B: [{ url: 'https://shared.example/x/', title: 'x', relevance: 'high' }, { url: 'https://b.example/1', title: 'b1', relevance: 'low' }],
+    C: [{ url: 'https://c.example/1', title: 'c1', relevance: 'high' }, { url: 'https://b.example/1', title: 'b1', relevance: 'high' }],
+    D: null,
+  };
+  const run = async (finishOrder) => {
+    const calls = [];
+    const agent = (prompt, opts) => {
+      calls.push(opts.label);
+      if (opts.phase === 'Search') {
+        return new Promise((done) => setTimeout(() => done(results[prompt] && { results: results[prompt] }), 5 * finishOrder.indexOf(prompt)));
+      }
+      return new Promise((done) => setTimeout(() => done({ sourceQuality: 'primary', claims: [{ claim: prompt }] }), 1));
+    };
+    const parallel = (thunks) => Promise.all(thunks.map((t) => t()));
+    // The runtime's pipeline: each item runs through the stages on its own,
+    // a null result skipping the rest, with no barrier between items.
+    const pipeline = (items, ...stages) => Promise.all(items.map((item) => stages.reduce((p, stage) => p.then((v) => (v == null ? null : stage(v))), Promise.resolve(item))));
+    const normURL = (u) => String(u).toLowerCase().replace(/\/$/, '');
+    const out = await new AsyncFunction('scope', 'agent', 'parallel', 'pipeline', 'log', 'normURL', 'stripLabelChars', 'MAX_FETCH', 'BUDGET', 'MODELS', 'EFFORTS', 'SEARCH_PROMPT', 'FETCH_PROMPT', 'SEARCH_SCHEMA', 'EXTRACT_SCHEMA', `
+      ${block}
+      return { allSources, dupes, budgetDropped }`)(
+      { angles: ['A', 'B', 'C', 'D'].map((label) => ({ label })) }, agent, parallel, pipeline, () => {}, normURL, String, 3, { fetchOverflow: 0 }, {}, {},
+      (angle) => angle.label, (source, angle) => angle + ' ' + source.url, {}, {});
+    return {
+      fetches: calls.filter((l) => l.startsWith('fetch:')),
+      sources: out.allSources.map((s) => s.angle + ' ' + s.url),
+      dupes: out.dupes.map((d) => d.angle + ' ' + d.url + ' dupOf ' + d.dupOf.angle),
+      dropped: out.budgetDropped.map((d) => d.angle + ' ' + d.url),
+    };
+  };
+  const inOrder = await run(['A', 'B', 'C', 'D']);
+  assert.deepEqual(inOrder.fetches, ['fetch:https://a.example/1', 'fetch:https://shared.example/x', 'fetch:https://b.example/1']);
+  assert.deepEqual(inOrder.sources, ['A https://a.example/1', 'A https://shared.example/x', 'B https://b.example/1']);
+  assert.deepEqual(inOrder.dupes, ['B https://shared.example/x/ dupOf A', 'C https://b.example/1 dupOf B']);
+  assert.deepEqual(inOrder.dropped, ['C https://c.example/1']);
+  for (const order of [['D', 'C', 'B', 'A'], ['C', 'A', 'D', 'B'], ['B', 'D', 'A', 'C']]) {
+    assert.deepEqual(await run(order), inOrder, `searches finishing ${order.join('')} must give the same fetch calls, in the same order`);
+  }
+});
+
+test('deep-research check: --rebuild refuses, naming the patch, when the search stage anchors no longer match (issue #665)', () => {
+  const dir = mktemp('house-dr-');
+  const bin = fakeBinary(dir, fakeNativeBody({ fetchOrder: false }));
+  const out = join(dir, 'deep-research-pinned.js');
+  const res = runDrCheck([`--binary=${bin}`, `--rebuild=${out}`]);
+  assert.equal(res.status, 3, res.stdout + res.stderr);
+  assert.match(res.stdout, /rebuild refused/);
+  assert.match(res.stdout, /fetch order \(#665\)/);
+  assert.ok(!existsSync(out), 'no partial fork written');
+});
+
+test('deep-research check: the rebuilt verify stage reruns each no-lookup vote once, after the first pass, and never counts one (issue #666)', async () => {
+  const { res, fork } = await rebuiltDefaultFork();
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  assert.match(fork, /required: \["refuted", "basis", "sourceChecked", "evidence", "confidence"\]/);
+  assert.match(fork, /sourceChecked: \{ type: "boolean" \}/);
+  assert.match(fork, /sourceChecked=false: that is honest and expected/);
+  assert.equal((fork.match(/noLookupVotesFirstPass: NO_LOOKUP\.firstPass, noLookupVotesAfterRetry: NO_LOOKUP\.afterRetry/g) || []).length, 3, 'every result after verify reports the no-lookup counts');
+  assert.match(fork, /const toUnverified = c => \(\{ .*reason: /);
+  const start = fork.indexOf('phase("Verify")');
+  const block = fork.slice(start, fork.indexOf('\n', fork.indexOf('const unverified = ')));
+  // Per claim, per voter: [refuted, sourceChecked] on the first pass, then on
+  // the retry. c1 is clean; c2's voter 1 looks something up on the retry; c3's
+  // voter 0 never does; c4 is refuted 2-0 on looked-up votes with voter 2 never looking.
+  const plan = {
+    c1: [[false, true], [false, true], [false, true]],
+    c2: [[false, true], [false, false, false, true], [false, true]],
+    c3: [[false, false, false, false], [false, true], [false, true]],
+    c4: [[true, true], [true, true], [false, false, false, false]],
+  };
+  const calls = [];
+  const agent = (prompt, opts) => {
+    calls.push(opts.label);
+    const [id, v] = prompt.split('#');
+    const p = plan[id][Number(v)];
+    const retry = / retry:/.test(opts.label);
+    const [refuted, sourceChecked] = retry ? p.slice(2) : p;
+    // First-pass votes finish in reverse claim order, so the retry order cannot be following completion.
+    return new Promise((done) => setTimeout(() => done({ refuted, basis: refuted ? 'unsupported' : 'supported', sourceChecked, evidence: 'e', confidence: 'high' }), retry ? 1 : 10 - Number(id.slice(1))));
+  };
+  const out = await new AsyncFunction('rankedClaims', 'agent', 'parallel', 'phase', 'log', 'quotedLabel', 'VERIFY_PROMPT', 'VERDICT_SCHEMA', 'MODELS', 'EFFORTS', 'VOTES_PER_CLAIM', 'REFUTATIONS_REQUIRED', `
+    ${block}
+    return { voted, confirmed, killed, unverified, NO_LOOKUP }`)(
+    Object.keys(plan).map((claim) => ({ claim })), agent, (thunks) => Promise.all(thunks.map((t) => t())), () => {}, () => {},
+    (s) => s, (claim, v) => claim.claim + '#' + v, {}, {}, {}, 3, 2);
+  assert.deepEqual(calls.slice(0, 12), Object.keys(plan).flatMap((id) => [0, 1, 2].map((v) => 'v' + v + ':' + id)), 'first pass in claim then voter order');
+  assert.deepEqual(calls.slice(12), ['v1 retry:c2', 'v0 retry:c3', 'v2 retry:c4'], 'one retry per no-lookup vote, after the first pass, in claim then voter order');
+  assert.deepEqual(out.NO_LOOKUP, { firstPass: 3, afterRetry: 2 });
+  const byId = Object.fromEntries(out.voted.map((c) => [c.claim, c]));
+  assert.equal(byId.c1.survives, true);
+  assert.equal(byId.c1.noLookupVotes, 0);
+  assert.equal(byId.c2.survives, true, 'a vote that looked something up on its retry counts');
+  assert.equal(byId.c2.verdicts.length, 3);
+  assert.equal(byId.c3.survives, false, 'a claim with a vote still cast without a lookup is not confirmed');
+  assert.equal(byId.c3.isRefuted, false);
+  assert.equal(byId.c3.noLookupVotes, 1);
+  assert.equal(byId.c3.verdicts.length, 2, 'the no-lookup vote is not counted');
+  assert.equal(byId.c3.erroredVotes, 0, 'a no-lookup vote is not reported as an errored one');
+  assert.equal(byId.c4.isRefuted, true, 'a refutation carried by looked-up votes stands');
+  assert.deepEqual(out.unverified.map((c) => c.claim), ['c3']);
+  assert.deepEqual(out.confirmed.map((c) => c.claim), ['c1', 'c2']);
+});
+
+test('deep-research check: --rebuild refuses, naming the patch, when the verify stage anchors no longer match (issue #666)', () => {
+  const dir = mktemp('house-dr-');
+  const bin = fakeBinary(dir, fakeNativeBody({ lookup: false }));
+  const out = join(dir, 'deep-research-pinned.js');
+  const res = runDrCheck([`--binary=${bin}`, `--rebuild=${out}`]);
+  assert.equal(res.status, 3, res.stdout + res.stderr);
+  assert.match(res.stdout, /rebuild refused/);
+  assert.match(res.stdout, /verify lookup \(#666\)/);
+  assert.ok(!existsSync(out), 'no partial fork written');
 });
 
 test('deep-research check: tierNote reports the split, and is empty when no tier label was used (issue #295)', async () => {
