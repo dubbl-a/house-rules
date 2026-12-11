@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.25.7] - 2026-12-11
+
+A patch release under ADR 0012: it adapts to Claude Code 2.1.345 by naming the new `p` resume in `/workflows` in the `claude-code-sessions` rule's resume line and pricing it by the workflows page's order rule, and carries the work merged since 0.25.6: the `claude-code` rule split in three with its new `claudeHookGlobs` slot (#674), co-load byte growth in the adopter preflight summary and in adopter sync PRs (#675), a stopped isolated agent replaced rather than resumed, the `HOUSE_ORCHESTRATION=off` switch (#681), structural checks on rule text (#669), the narrowed resume pricing (#671), the co-load byte record (#664), the brief-sourcing amendment, the engineering rule on script language and checkers, the repo's own shellcheck and typecheck gate, and the deep-research fork and checker fixes below. No rule heading is renamed or removed, no config slot is removed or renamed (the split adds one), nothing the branch guard denies changes, and the co-load record lives under the existing `ratchet` key with the schema's shape unchanged, so nothing here is the breaking class (ADR 0011).
+
 ### Added
 
 - **Adopter preflight shows co-load byte growth (#675).** The "Render and check" step of `adopter-preflight.yml` now saves each adopter's `house.json` before the render and the render's stdout, and appends the same `Co-load bytes:` line the sync PR body carries to that adopter's `### repo` block in the step summary, so growth is visible on the house-rules PR that causes it. `scripts/sync-pr-body.mjs` gains an optional trailing `--line` that prints only that line; its existing output is unchanged. A failed or empty script prints `Co-load bytes: not available.` and never changes whether the step passes.
@@ -21,6 +25,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Changed
 
+- **The session rule names the new workflow resume key (Claude Code 2.1.345).** The resume line of "Run adversarial review in a fresh subagent with a named lens" in `claude-code-sessions.md` now says to price a resume started with `p` in `/workflows`, which 2.1.345 adds for a failed or stopped run, by the order rule above it: the changelog line says finished agents do not run again, while the workflows page still says every agent started after a failed one reruns, and no run has settled which holds. The handbook receipt quotes both sources, and the harness survey records the 2.1.345 triage. Run `house render --apply` to take the vendored copy.
 - **The `claude-code` rule file is split in three so each loads whole (#674).** At 35,462 characters it sat near the 40,000-character point past which Claude Code cuts a rule file that loads on demand. `claude-code.md` keeps the authoring rules (root file, memory index, paths, skills); the new `claude-code-hooks.md` holds the hook and committed-settings rules and loads on a new `claudeHookGlobs` slot (default: the committed and local project settings files and the project hooks folder); the new `claude-code-sessions.md` holds the session-conduct rules and loads on the module's existing paths. Every section moved byte for byte, and session-conduct text loads exactly where it did. Each new file needs a `## Don't` section for the shape check, so `claude-code.md` and `claude-code-sessions.md` gain two derived prohibitions each. Pointers in `security.md`, `testing.md`, the security module's adoption step, the handbook, the inventory and the manifest now name the file that holds the rule.
 
 ### Fixed

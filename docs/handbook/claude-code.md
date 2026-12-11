@@ -981,6 +981,17 @@ its unfinished agents plus every agent started after a failed one, and keeps the
 estimate for a script whose start order depends on completion, such as a `pipeline()` with no
 barrier, or when the reader cannot tell (issue #671).
 
+A resume key, 2026-12-11: Claude Code 2.1.345 "Added a way to resume workflows that failed or that
+you stopped: press `p` in `/workflows`. Agents that had finished don't run again"
+(https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md, fetched 2026-12-11).
+The workflows page, fetched the same day, has not caught up: its key table still lists `p` as
+"Pause or resume the run", it says "For a run you stopped, ask Claude to relaunch the workflow
+with the same script", and under "Which agents run again" a failed agent "runs again, and so does
+every agent the script starts after it, even ones that completed"
+(https://code.claude.com/docs/en/workflows#which-agents-run-again, fetched 2026-12-11). The two
+disagree on a failed run, and nothing here has measured the new key, so the rule prices a resume
+from `/workflows` by the page's order rule until a run shows otherwise.
+
 Anthropic's guidance backs both halves of the heading: run an adversarial review in a fresh
 subagent context before calling work done, and tell it to flag only correctness and requirement
 gaps, "a reviewer prompted to find gaps will always find some, and chasing them causes

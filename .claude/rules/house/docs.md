@@ -8,7 +8,7 @@ paths:
   - ".claude/commands/**"
   - "docs/**"
 ---
-<!-- house-managed v0.25.6 module=docs source=modules/docs/rules/docs.md body-sha256=ca04fcc55b5da2d005d84da1a34379cecde56fd1a684436d2426311839527e57 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.7 module=docs source=modules/docs/rules/docs.md body-sha256=ca04fcc55b5da2d005d84da1a34379cecde56fd1a684436d2426311839527e57 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Maintaining the docs
 
