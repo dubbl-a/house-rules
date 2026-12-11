@@ -34,7 +34,7 @@
       "path": ".claude/rules/house/engineering.md",
       "module": "engineering",
       "source": "modules/engineering/rules/engineering.md",
-      "bodySha256": "17ec0093a24e235a8fd72dfa12312137d39bf24c00b328cdf7df130cd348c664"
+      "bodySha256": "c9689e4bccb408bcc72e11b440834ba0b618daed8424a84fc8a3d0115d97571c"
     },
     {
       "path": "scripts/house/is-main.mjs",
