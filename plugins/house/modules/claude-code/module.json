@@ -24,8 +24,7 @@
     {
       "name": "claudeHookGlobs",
       "default": [
-        ".claude/settings.json",
-        ".claude/settings.local.json",
+        ".claude/settings*.json",
         ".claude/hooks/**"
       ]
     }

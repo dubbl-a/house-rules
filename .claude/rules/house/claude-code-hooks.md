@@ -1,6 +1,6 @@
 ---
 paths:
-  - ".claude/settings.json"
+  - ".claude/settings*.json"
 ---
 <!-- house-managed v0.25.6 module=claude-code source=modules/claude-code/rules/claude-code-hooks.md body-sha256=c48ed8f8eaf33c6d88369d71400e33b0b9dfab020288b8cf1e1f1137dcb5ced5 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->

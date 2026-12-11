@@ -10,7 +10,7 @@
       "path": ".claude/rules/house/claude-code-hooks.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code-hooks.md",
-      "bodySha256": "e4fed0de162014c30b376b9762151e09db87b5a8a7864b35c2500e371c9f940c"
+      "bodySha256": "4d57cd2ea465ef9a7928df6b28edd53235ba27f883c5c32e0f50e5b0255437b8"
     },
     {
       "path": ".claude/rules/house/claude-code-sessions.md",
@@ -130,13 +130,13 @@
       "path": ".claude/rules/house/testing.md",
       "module": "testing",
       "source": "modules/testing/rules/testing.md",
-      "bodySha256": "84348dbdfec5e39161bc52105aaffcdf3ce7f3c3a7c640b79cc81146013d1f5d"
+      "bodySha256": "4df5c1d9a9f680a310187eed24a575c31cfd80dab345a5bdb64a30d1653b4760"
     },
     {
       "path": ".house/check.mjs",
       "module": "_payload",
       "source": "payload/check.mjs",
-      "bodySha256": "e264d6ad4145f856550afc5e4f46a140b90e6b7a958fee55a001f940d5fc3333"
+      "bodySha256": "51234b9c80632ddc5ce83a1dc75aa8c84b323eb4676c32200f7094539095eb4f"
     },
     {
       "path": "AGENTS.md",
@@ -213,8 +213,7 @@
       "globs": [
         ".claude/**",
         "CLAUDE.md",
-        ".claude/settings.json",
-        ".claude/settings.local.json",
+        ".claude/settings*.json",
         ".claude/hooks/**"
       ]
     },
