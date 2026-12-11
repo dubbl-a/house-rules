@@ -8,6 +8,10 @@
     {
       "src": "files/is-main.mjs",
       "dest": "scripts/house/is-main.mjs"
+    },
+    {
+      "src": "files/typecheck-baseline.mjs",
+      "dest": "scripts/house/typecheck-baseline.mjs"
     }
   ],
   "configSlots": [
