@@ -842,7 +842,7 @@ function priorScaffoldRecord(lockJson, scaffolds, houseData, repoRoot) {
     // pre-0.2.3 repo that was never ELIGIBLE for a scaffold gets it recorded
     // as already-offered, and becoming eligible later (adding a package.json)
     // no longer delivers it, unlike a fresh-lock repo.
-    if (!scaffoldApplies(s, repoRoot)) continue;
+    if (!scaffoldApplies(s, repoRoot, houseData)) continue;
     rec.set(s.tmpl, s.dest);
   }
   return rec;
@@ -1494,6 +1494,10 @@ function computeRatchetUpdates(repoRoot, houseData) {
 // hardcodes `package-ecosystem: npm`, so a repo with no package.json would be
 // handed a config Dependabot cannot resolve; the predicate is the gate that
 // keeps it out of those repos.
+//
+// #691: tsconfig.checkjs.json's `when` reads house.json, not the tree: it is
+// offered only to a repo that set modules.engineering.config.typecheckJs to
+// true, since type-checking existing JavaScript is opt-in.
 const SCAFFOLDS = [
   { tmpl: 'PULL_REQUEST_TEMPLATE.md', dest: '.github/PULL_REQUEST_TEMPLATE.md', module: 'github' },
   { tmpl: 'pr-checks.yml', dest: '.github/workflows/pr-checks.yml', module: 'github' },
@@ -1513,8 +1517,15 @@ const SCAFFOLDS = [
   // #101: the include file a worktree copies from. The template ships
   // deliberately empty, so the row only puts the explanation where the adopter edits.
   { tmpl: '.worktreeinclude', dest: '.worktreeinclude', module: 'claude-code' },
+  { tmpl: 'tsconfig.checkjs.json', dest: 'tsconfig.checkjs.json', module: 'engineering', when: (repoRoot, houseData) => typecheckJsOn(houseData) },
   { tmpl: 'CLAUDE.md.skeleton', dest: 'CLAUDE.md.house-skeleton', module: null },
 ];
+
+// Boolean true, else off: any other value leaves the scaffold unoffered.
+function typecheckJsOn(houseData) {
+  const eng = isPlainObject(houseData) && isPlainObject(houseData.modules) ? houseData.modules.engineering : null;
+  return isPlainObject(eng) && isPlainObject(eng.config) && eng.config.typecheckJs === true;
+}
 
 // #58: the same move, for a repo that adopted the OLD template. Such a repo has
 // its own copy at `.githooks/pre-commit` -- unmanaged, never in the lock, and
@@ -1599,7 +1610,7 @@ function gitHookFloorProbe(repoRoot) {
 // drifted once before, which left a vendored rule carrying a `paths:` glob
 // nothing satisfied and turned a render into a red gate; one helper called at
 // the same point in both loops is what keeps them from drifting again.
-function scaffoldApplies(sc, repoRoot) { return !sc.when || sc.when(repoRoot); }
+function scaffoldApplies(sc, repoRoot, houseData) { return !sc.when || sc.when(repoRoot, houseData); }
 
 // #26: the dest paths this render is about to write. A `paths:` glob must
 // not be dropped for matching nothing when THIS render creates the file that
@@ -1638,7 +1649,7 @@ function plannedDestPaths(repoRoot, houseData, modules, scaffoldRecord, forceSca
   // reports as a drift FINDING: render would hand the repo a red gate.
   for (const sc of SCAFFOLDS) {
     if (sc.module && !moduleEnabled(houseData, sc.module)) continue;
-    if (!scaffoldApplies(sc, repoRoot)) continue;
+    if (!scaffoldApplies(sc, repoRoot, houseData)) continue;
     // On disk counts whether or not git tracks it yet. The previous version
     // skipped an existing dest on the assumption that `git ls-files` covered
     // it, which is false for a scaffold the LAST render just wrote and nobody
@@ -2464,7 +2475,7 @@ function cmdRender(args) {
     // whose `when` says this repo is not a candidate is not written and not
     // recorded, so turning the repo into one later (adding a package.json)
     // still delivers it.
-    if (!scaffoldApplies(s, repoRoot)) continue;
+    if (!scaffoldApplies(s, repoRoot, houseData)) continue;
     // On disk already: nothing to write, but this repo has plainly been
     // offered the template, so record it and stop asking after a later delete.
     if (existsSync(abs)) { scaffoldRecord.set(s.tmpl, s.dest); continue; }
@@ -3180,7 +3191,7 @@ function cmdEnable(args) {
   for (const m of after.migrations) console.log(migrationLine(m, false));
   for (const p of planChanges(repoRoot, after.plan)) console.log(`${(STATUS_LABEL[p.status] || p.status).padEnd(15)} ${p.target.path}  (module: ${p.target.module})`);
   for (const s of SCAFFOLDS) {
-    if (!toEnable.includes(s.module) || !scaffoldApplies(s, repoRoot) || existsSync(path.join(repoRoot, s.dest))) continue;
+    if (!toEnable.includes(s.module) || !scaffoldApplies(s, repoRoot, proposed) || existsSync(path.join(repoRoot, s.dest))) continue;
     if (after.scaffoldRecord.has(s.tmpl) || !existsSync(path.join(__dirname, '..', 'templates', s.tmpl))) continue;
     console.log(`${'scaffold'.padEnd(15)} ${s.dest}  (one-time, yours to edit)`);
   }

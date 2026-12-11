@@ -120,6 +120,13 @@
 //                                              A malformed entry clears nothing and warns.
 //   modules.claude-code.config.waivers       array<{check,path?,why}>, default []   agent-config family
 //                                              (check "agent-settings"), same shape and rules
+//   modules.engineering.config.typecheckJs   boolean, default false                 types family
+//                                              true opts in to type-checking existing JavaScript
+//                                              in place (render scaffolds tsconfig.checkjs.json;
+//                                              scripts/house/typecheck-baseline.mjs runs tsc);
+//                                              the types family reports and the workflows family
+//                                              warns on a missing `npm run typecheck` step only
+//                                              then. Any value but boolean true reads as off.
 //
 // Plus the schema's own top-level keys as already defined: version,
 // defaultBranch, branchPolicy, protectedBranches, carveOuts, guard, modules,
@@ -2344,7 +2351,7 @@ const MODULE_FACTS = {
   "database": {"default":"detect","rules":[{"file":"database.md","paths":["$dbGlobs"]}],"slots":{"dbGlobs":["db/**","migrations/**","src/lib/db/**","scripts/db-*"]}},
   "deployment": {"default":"detect","rules":[{"file":"deployment.md","paths":["$deployGlobs"]}],"slots":{"deployGlobs":[]}},
   "docs": {"default":"on","rules":[{"file":"docs.md","paths":["$docFiles"]}],"slots":{"roots":[],"excludeFiles":[],"archiveDirs":[],"scanArchive":[],"haystackDirs":[],"extraPathRoots":[],"packageRoots":[],"buildArtifactPrefixes":[],"classPrefixes":[],"componentSuffixes":[],"componentAllowlist":[],"bareScriptAllowlist":[],"lengthLimits":[],"maxCoLoadLines":[],"docFiles":["CLAUDE.md","README.md","CHANGELOG.md",".claude/rules/**",".claude/skills/**",".claude/commands/**","docs/**"],"emDash":[]}},
-  "engineering": {"default":"on","rules":[{"file":"engineering.md","paths":["$codeRoots","$codeGlobs","$gateGlobs"]}],"slots":{"codeGlobs":[],"gateGlobs":[],"codeRoots":["scripts/**","src/**","lib/**"]}},
+  "engineering": {"default":"on","rules":[{"file":"engineering.md","paths":["$codeRoots","$codeGlobs","$gateGlobs"]}],"slots":{"codeGlobs":[],"gateGlobs":[],"codeRoots":["scripts/**","src/**","lib/**"],"typecheckJs":[]}},
   "evals": {"default":"detect","rules":[{"file":"evals.md","paths":["$evalRoots","$evalGlobs"]}],"slots":{"evalGlobs":[],"evalRoots":["evals/**","eval/**"]}},
   "github": {"default":"on","rules":[{"file":"github.md","paths":["$githubGlobs","$secretGlobs"]}],"slots":{"actionsBudgetMinutes":[],"secretGlobs":[],"githubGlobs":[".github/**",".githooks/**",".env.example"],"worktreeKillProcesses":["node","npm"],"cloudArming":[]}},
   "llm-output": {"default":"detect","rules":[{"file":"llm-output.md","paths":["$llmGlobs"]}],"slots":{"llmGlobs":[]}},
@@ -3066,6 +3073,13 @@ const TEMPLATE_STEPS = [
     re: /^(?:[A-Za-z_]\w*=\S*\s+)*npm\s+(?:ls|list)\b.*(?:\s--all\b|\s-a\b)/,
     step: 'npm ls --all',
     why: '`npm ci` accepts a stale nested lockfile entry a grouped bump left behind, and `npm ls` exits non-zero on an `invalid` or `missing` one',
+  },
+  {
+    id: 'typecheck',
+    applies: (ctx) => moduleConfig(ctx.house, 'engineering').typecheckJs === true,
+    re: /^(?:[A-Za-z_]\w*=\S*\s+)*npm\s+run(?:-script)?\s+typecheck\b/,
+    step: 'npm run typecheck --if-present',
+    why: 'modules.engineering.config.typecheckJs is true, and without the step the baseline gate (scripts/house/typecheck-baseline.mjs) never runs in CI',
   },
 ];
 const WORKFLOW_CHECKS = ['unpinned-uses', 'no-permissions', 'event-in-run', 'pr-target-checkout', 'dependabot-cooldown', 'codeowners', 'publish-token', 'unfrozen-install', 'binary', 'security-policy', 'pr-credential', 'pr-template-section', ...TEMPLATE_STEPS.map((t) => `template-step-${t.id}`)];

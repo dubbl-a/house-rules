@@ -148,3 +148,14 @@ test('typecheck-baseline: an unknown flag prints usage and exits 2 before runnin
   assert.equal(r.code, 2, r.out);
   assert.match(r.out, /usage:/);
 });
+
+test('typecheck-baseline: under the scaffolded config a .mjs importing a .ts file raises no TS5097', () => {
+  const dir = repo({
+    'tsconfig.checkjs.json': readFileSync(join(ROOT, 'plugins/house/templates/tsconfig.checkjs.json'), 'utf8'),
+    'src/util.ts': 'export const n: number = 1;\n',
+    'src/main.mjs': "import { n } from './util.ts';\nexport const m = n + 1;\n",
+  });
+  const r = runScript(dir);
+  assert.doesNotMatch(r.out, /TS5097/);
+  assert.equal(r.code, 0, r.out);
+});

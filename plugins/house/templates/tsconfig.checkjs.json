@@ -1,0 +1,15 @@
+{
+  "$comment": "Scaffolded once by house render because modules.engineering.config.typecheckJs is true; this file is yours to edit, and render never overwrites it. It type-checks the repo's existing JavaScript in place through JSDoc: nothing is emitted, renamed, or built. Run it through scripts/house/typecheck-baseline.mjs, which gates only on errors above the committed baseline: install typescript pinned as a dev dependency, add a `typecheck` package script running that script, run it once with --init, and commit the baseline. Not strict on purpose: the gate is for real mismatches (a property that does not exist, a call on a non-function), and the baseline holds the old errors, so strict mode would only add annotation noise. allowImportingTsExtensions lets a .mjs file import a .ts file (TS5097 otherwise); it is valid because noEmit is set. skipLibCheck keeps a dependency's type release from failing the check.",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowJs": true,
+    "checkJs": true,
+    "target": "es2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true
+  },
+  "include": ["**/*.mjs"],
+  "exclude": ["node_modules", ".house", "scripts/house", ".claude", ".githooks", "dist"]
+}

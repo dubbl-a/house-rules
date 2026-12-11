@@ -6564,3 +6564,65 @@ test('#479 uninstall --apply: house\'s command is removed from a matcher-scoped 
   assert.equal(r.code, 0, r.out + r.err);
   assert.deepEqual(JSON.parse(readFileSync(settingsPath(repo), 'utf8')), { hooks: { SessionStart: [{ matcher: 'resume', hooks: [mine] }] } });
 });
+
+// #691: tsconfig.checkjs.json is a one-time scaffold offered only when
+// modules.engineering.config.typecheckJs is boolean true.
+const CHECKJS_TEMPLATE_BODY = '{ "$comment": "fixture stand-in for templates/tsconfig.checkjs.json" }\n';
+
+function buildCheckJsFixture() {
+  const fx = buildFixturePlugin();
+  writeTree(fx.dir, {
+    'modules/engineering/module.json': `${JSON.stringify({
+      name: 'engineering', default: 'on', rules: [], files: [], configSlots: [{ name: 'typecheckJs', default: false }], defaultPaths: [],
+    }, null, 2)}\n`,
+    'templates/tsconfig.checkjs.json': CHECKJS_TEMPLATE_BODY,
+  });
+  return fx;
+}
+
+function checkJsRepo(typecheckJs, files) {
+  const repo = buildTargetRepo(files);
+  const config = typecheckJs === undefined ? {} : { typecheckJs };
+  writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { engineering: { enabled: true, config } } });
+  return repo;
+}
+
+test('#691 render --apply: typecheckJs true writes tsconfig.checkjs.json where absent, and never overwrites it', () => {
+  const { cliPath } = buildCheckJsFixture();
+  const repo = checkJsRepo(true);
+  const dest = join(repo, 'tsconfig.checkjs.json');
+  const first = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(first.code, 0, first.out + first.err);
+  assert.equal(readFileSync(dest, 'utf8'), CHECKJS_TEMPLATE_BODY, 'written from the template');
+  assert.match(first.out, /^ {2}tsconfig\.checkjs\.json$/m, 'listed as scaffolded');
+  writeFileSync(dest, '{ "edited": true }\n');
+  commitAll(repo, 'edit the config');
+  const second = runCli(cliPath, ['render', '--repo', repo, '--apply', '--scaffold']);
+  assert.equal(second.code, 0, second.out + second.err);
+  assert.equal(readFileSync(dest, 'utf8'), '{ "edited": true }\n', 'an existing config is the adopter\'s and is left alone, even under --scaffold');
+});
+
+test('#691 render --apply: an adopter\'s own tsconfig.checkjs.json is not overwritten when typecheckJs turns on', () => {
+  const { cliPath } = buildCheckJsFixture();
+  const repo = checkJsRepo(true, { 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', 'tsconfig.checkjs.json': '{ "mine": true }\n' });
+  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.equal(readFileSync(join(repo, 'tsconfig.checkjs.json'), 'utf8'), '{ "mine": true }\n');
+});
+
+test('#691 render --apply: typecheckJs false, absent, or not boolean true writes no tsconfig.checkjs.json, and turning it on later still does', () => {
+  const { cliPath } = buildCheckJsFixture();
+  for (const value of [false, undefined, 'true']) {
+    const repo = checkJsRepo(value);
+    const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+    assert.equal(r.code, 0, r.out + r.err);
+    assert.ok(!existsSync(join(repo, 'tsconfig.checkjs.json')), `not written for ${JSON.stringify(value)}`);
+  }
+  const repo = checkJsRepo(false);
+  assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
+  commitAll(repo, 'rendered with the slot off');
+  writeHouseJson(repo, { ...JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8')), modules: { engineering: { enabled: true, config: { typecheckJs: true } } } });
+  const on = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(on.code, 0, on.out + on.err);
+  assert.equal(readFileSync(join(repo, 'tsconfig.checkjs.json'), 'utf8'), CHECKJS_TEMPLATE_BODY, 'an earlier render with the slot off did not record it as offered');
+});

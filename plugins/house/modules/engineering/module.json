@@ -24,6 +24,10 @@
         "src/**",
         "lib/**"
       ]
+    },
+    {
+      "name": "typecheckJs",
+      "default": false
     }
   ],
   "defaultPaths": [

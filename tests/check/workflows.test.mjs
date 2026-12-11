@@ -884,3 +884,24 @@ test('template-step-npm-ls: a recorded reason clears it, a malformed waiver does
   assert.deepEqual(warns(repo({ '.github/workflows/ci.yml': NO_LS, 'house.json': lsWaiver() })), []);
   assert.deepEqual(kinds(warns(repo({ '.github/workflows/ci.yml': NO_LS, 'house.json': lsWaiver({ why: '' }) }))), ['template-step-npm-ls', 'waiver']);
 });
+
+// #691: an opted-in repo (typecheckJs true) whose workflows predate the
+// template's `npm run typecheck` step is told so; every other repo is not.
+const typecheckOn = (on) => houseJson({ modules: { engineering: { enabled: true, config: { typecheckJs: on } } } });
+
+test('template-step-typecheck: typecheckJs true and no workflow running npm run typecheck warns', () => {
+  const ws = warns(repo({ 'house.json': typecheckOn(true) }));
+  assert.deepEqual(kinds(ws), ['template-step-typecheck']);
+  assert.match(ws[0].message, /npm run typecheck/);
+});
+
+test('template-step-typecheck: typecheckJs off, absent, or not boolean true is silent', () => {
+  assert.deepEqual(warns(repo({ 'house.json': typecheckOn(false) })), []);
+  assert.deepEqual(warns(repo({ 'house.json': typecheckOn('true') })), []);
+  assert.deepEqual(warns(repo()), []);
+});
+
+test('template-step-typecheck: the template\'s step in a workflow is silent', () => {
+  const body = CLEAN_WORKFLOW.replace('      - run: npm ls --all\n', '      - run: npm ls --all\n      - run: npm run typecheck --if-present\n');
+  assert.deepEqual(warns(repo({ '.github/workflows/ci.yml': body, 'house.json': typecheckOn(true) })), []);
+});
