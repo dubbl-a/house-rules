@@ -46,7 +46,7 @@
       "path": "scripts/house/typecheck-baseline.mjs",
       "module": "engineering",
       "source": "modules/engineering/files/typecheck-baseline.mjs",
-      "bodySha256": "b3e77cc898ff8d337c7eeb233182671c64682665ea76e10fb19eb186e8364b58"
+      "bodySha256": "164e66ab9df3174ee7444b27745f9d2257e8e846530fe50bb71696269efb5111"
     },
     {
       "path": ".claude/rules/house/evals.md",

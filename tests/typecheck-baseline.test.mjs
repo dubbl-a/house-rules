@@ -6,7 +6,7 @@
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -169,4 +169,36 @@ test('typecheck-baseline: under the scaffolded config test files are out of scop
   assert.equal(loud.code, 1, loud.out);
   assert.match(loud.out, /^lib\/x\.mjs: 1 error\(s\)/m);
   assert.doesNotMatch(loud.out, /\.test\.mjs/);
+});
+
+test('typecheck-baseline: a config error located in an extended tsconfig exits 2, on a plain run and under --init', () => {
+  const dir = repo({
+    'src/a.mjs': 'export const x = 1;\n',
+    'src/b.mjs': bad(1),
+    'tsconfig.base.json': JSON.stringify({ compilerOptions: { checkJS: true } }),
+    'tsconfig.checkjs.json': JSON.stringify({ extends: './tsconfig.base.json', compilerOptions: { allowJs: true, noEmit: true }, include: ['**/*.mjs'] }),
+  });
+  const plain = runScript(dir);
+  assert.equal(plain.code, 2, plain.out);
+  assert.match(plain.out, /configuration error/);
+  assert.match(plain.out, /tsconfig\.base\.json/);
+  const init = runScript(dir, ['--init']);
+  assert.equal(init.code, 2, init.out);
+  assert.ok(!existsSync(join(dir, '.house/typecheck-baseline.tsv')), 'no baseline written from a run that checked nothing');
+});
+
+test('typecheck-baseline: tsc killed by a signal after errors within the baseline exits 2', () => {
+  const dir = repo({ '.house/typecheck-baseline.tsv': '1\tsrc/a.mjs\n' });
+  const fake = join(dir, 'fake-tsc.mjs');
+  writeFileSync(fake, [
+    '#!/usr/bin/env node',
+    "import { writeSync } from 'node:fs';",
+    "writeSync(1, \"src/a.mjs(1,20): error TS2339: Property 'nope0' does not exist on type 'number'.\\n\");",
+    "process.kill(process.pid, 'SIGKILL');",
+    '',
+  ].join('\n'));
+  chmodSync(fake, 0o755);
+  const r = spawnSync(process.execPath, [SCRIPT, '--tsc', fake], { cwd: dir, encoding: 'utf8' });
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /SIGKILL/);
 });

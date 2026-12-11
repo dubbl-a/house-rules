@@ -108,14 +108,17 @@ function runTsc(root, opts) {
     const m = line.match(ERROR_LINE);
     if (m) {
       const file = toRepoPath(root, m[1]);
-      // An error located in the project file is a config error, not code.
-      if (file === projectPath) { configErrors.push(line); continue; }
+      // An error located in the project file, or in any other .json file (a
+      // tsconfig it extends), is a config error, not code: checkJs may never
+      // have turned on, so counting it against a .json file would baseline it.
+      if (file === projectPath || file.endsWith('.json')) { configErrors.push(line); continue; }
       errors.set(file, [...(errors.get(file) || []), line]);
     } else if (/\berror TS\d+:/.test(line)) {
       configErrors.push(line);
     }
   }
   if (configErrors.length) fail(`tsc reported a configuration error, so no file was checked:\n${configErrors.join('\n')}`);
+  if (res.signal) fail(`tsc was ended by ${res.signal}, so the run is incomplete and nothing was checked:\n${out.trim()}`);
   if (res.status !== 0 && errors.size === 0) fail(`tsc exited ${res.status ?? res.signal} with no error it could parse, so nothing was checked:\n${out.trim()}`);
   return errors;
 }
