@@ -614,17 +614,17 @@ test('#664: a second render after a rule grows re-records, prints the old and ne
   house(repo, 'render', '--apply');
   git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'adopt');
   const old = readHouseJson(repo).ratchet['coload:bytes'];
-  writeFileSync(join(repo, '.claude/rules/scripts.md'), ruleFixture(['"**"'], 90));
+  writeFileSync(join(repo, '.claude/rules/scripts.md'), ruleFixture(['"**"'], 110));
   git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'grow');
   const grown = coloadRun(repo);
   assert.equal(grown.status, 1, `positive control: the grown rule is over the record: ${grown.stdout}`);
   assert.match(grown.stdout, /bytes > the recorded/);
   const out = house(repo, 'render', '--apply').toString();
   const now = readHouseJson(repo).ratchet['coload:bytes'];
-  assert.equal(now, old + 150); // 30 more lines of "line\n"
+  assert.equal(now, old + 250); // 50 more lines of "line\n"
   assert.match(out, new RegExp(`co-load bytes: recorded ${now} \\(was ${old}\\)`));
   assert.match(out, /\.claude\/rules\/scripts\.md \(\d+\)/);
-  // 90 always-on lines also pass the 400-line ceiling on one set: render
+  // 110 always-on lines also pass the 400-line ceiling on one set: render
   // prints that finding, still exits 0 (house() would throw), and the
   // checker keeps only the line finding.
   assert.match(out, /Co-load findings that still hold[\s\S]*co-load 408 lines > 400/);

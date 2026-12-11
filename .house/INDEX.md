@@ -15,10 +15,20 @@
   Hold the body under 500 lines, the length Claude Code's docs recommend, or a lower cap you configure, and move detail into references rather than appending, and keep references exactly one level deep; a nested file gets partially read.
 - Disable model invocation on a skill with side effects
   Set `disable-model-invocation: true` on any skill that writes, deploys, or spends, or `user-invocable-only` in `skillOverrides` for one whose file you do not edit (a plugin skill ignores that setting); the harness then blocks a model-initiated call but cannot decide which effects count, and a print-mode run still expands a named skill, so the caller who wrote the string is the gate. Either one also drops a skill named verify or simplify from the run before each commit.
-- Set the model explicitly on every subagent and workflow agent
-  Name the model on every agent call, because the harness resolves an omitted one through the subagent model variable and then to the session's model, so a wide fan-out otherwise runs at whatever tier you happened to be in.
+- Don't
+  Don't leave a rule file without a `paths:` list, or put a multi-step procedure in a rule where a skill would hold it.
+
+## .claude/rules/house/claude-code-hooks.md
 - Make a must-hold rule a hook, fail it closed, and test it with real payloads
   Turn a rule that must hold every time into a hook; a rule file is advisory context, and only a pre-tool hook stops the action.
+- Keep the committed settings narrow and the local settings local
+  Commit an allowlist covering the repo's own script surface and read-side platform commands, nothing broader, and authorize deploy and egress verbs through a skill instead.
+- Don't
+  Don't lean on a hook's fine-grained filter for a hard allow or deny; match broadly and keep the decision in the script.
+
+## .claude/rules/house/claude-code-sessions.md
+- Set the model explicitly on every subagent and workflow agent
+  Name the model on every agent call, because the harness resolves an omitted one through the subagent model variable and then to the session's model, so a wide fan-out otherwise runs at whatever tier you happened to be in.
 - Run adversarial review in a fresh subagent with a named lens
   The harness ships a review that already runs in its own subagent over the branch diff and, on most models, reports only bugs and CLAUDE.md violations; start there and add what it lacks: a per-task named lens, and, on every model, a reviewer told to flag only correctness and requirement gaps. Send any other reviewer as an ordinary subagent, never a fork, since a fork inherits the whole conversation the reviewer is meant not to see.
 - Plan when the approach is uncertain, and clear the context after two failed corrections
@@ -27,8 +37,6 @@
   Claude Code resends the whole conversation on every request, so a long session pays for its history on each turn, and the first message after an idle gap longer than the cache lifetime rewrites the whole context into the cache at the write price.
 - Treat git state as shared across sessions
   Assume another checkout, or a cloud session such as auto-fix on the pull request, can move your branch mid-run and strand uncommitted work; ask before switching and commit early.
-- Keep the committed settings narrow and the local settings local
-  Commit an allowlist covering the repo's own script surface and read-side platform commands, nothing broader, and authorize deploy and egress verbs through a skill instead.
 - Read a resume file as a harness artifact, not a handoff
   Treat a checkpoint file the harness writes as a record of where a session stopped, not a protocol the next session follows.
 - Hand off through the repo, not a standing issue
@@ -36,7 +44,7 @@
 - Check for a peer session before driving shared external state
   List the running agents before driving a shared application, database, or checkout; a peer session may already own it.
 - Don't
-  Don't lean on a hook's fine-grained filter for a hard allow or deny; match broadly and keep the decision in the script.
+  Don't create a branch in the main checkout, or ship from a main checkout another session occupies.
 
 ## .claude/rules/house/docs.md
 - Anchor every claim to a grep-able token

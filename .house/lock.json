@@ -4,7 +4,19 @@
       "path": ".claude/rules/house/claude-code.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code.md",
-      "bodySha256": "39402201f7dfe55b3d360feed9ca3092d34272599099a48078e7628d7b42d7e3"
+      "bodySha256": "f26b87417d037e55b90ef2485380c085a48f55f208bc36fb48b2caebe42f4ce8"
+    },
+    {
+      "path": ".claude/rules/house/claude-code-hooks.md",
+      "module": "claude-code",
+      "source": "modules/claude-code/rules/claude-code-hooks.md",
+      "bodySha256": "e4fed0de162014c30b376b9762151e09db87b5a8a7864b35c2500e371c9f940c"
+    },
+    {
+      "path": ".claude/rules/house/claude-code-sessions.md",
+      "module": "claude-code",
+      "source": "modules/claude-code/rules/claude-code-sessions.md",
+      "bodySha256": "ab0e4120cf02e18b7276562aed0fe8d3e42c1967e50ae20f6baab6fd2f24bb60"
     },
     {
       "path": "scripts/house/check-deep-research-upstream.mjs",
@@ -106,7 +118,7 @@
       "path": ".claude/rules/house/security.md",
       "module": "security",
       "source": "modules/security/rules/security.md",
-      "bodySha256": "cd84d278315dea911f310b8dee11a8603de3288d906b3fd5281b5e34c4196503"
+      "bodySha256": "9164e40d5bddeb0a2b4ff0b55afc12489722ff72e7b30e404f2d67c5b92819bc"
     },
     {
       "path": ".claude/rules/house/security-server.md",
@@ -118,13 +130,13 @@
       "path": ".claude/rules/house/testing.md",
       "module": "testing",
       "source": "modules/testing/rules/testing.md",
-      "bodySha256": "6b56b9f7a5a71b3ffc1910bf3a4c19d1223f20df4a5938a30f2ef92b3ff90a20"
+      "bodySha256": "84348dbdfec5e39161bc52105aaffcdf3ce7f3c3a7c640b79cc81146013d1f5d"
     },
     {
       "path": ".house/check.mjs",
       "module": "_payload",
       "source": "payload/check.mjs",
-      "bodySha256": "6d6109c3ccbf42a508f06df46a9f1bf70ba30e3d037da86054d7491d13b93a4f"
+      "bodySha256": "e264d6ad4145f856550afc5e4f46a140b90e6b7a958fee55a001f940d5fc3333"
     },
     {
       "path": "AGENTS.md",
@@ -189,17 +201,21 @@
   "modules": {
     "claude-code": {
       "default": "on",
-      "rules": 1,
+      "rules": 3,
       "config": {
         "claudeWorkflowGlobs": []
       },
       "pathSlots": [
         "claudeGlobs",
-        "claudeWorkflowGlobs"
+        "claudeWorkflowGlobs",
+        "claudeHookGlobs"
       ],
       "globs": [
         ".claude/**",
-        "CLAUDE.md"
+        "CLAUDE.md",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        ".claude/hooks/**"
       ]
     },
     "data-pipelines": {

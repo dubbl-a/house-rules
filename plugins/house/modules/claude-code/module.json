@@ -2,7 +2,9 @@
   "name": "claude-code",
   "default": "on",
   "rules": [
-    "rules/claude-code.md"
+    "rules/claude-code.md",
+    {"file": "rules/claude-code-hooks.md", "paths": ["$claudeHookGlobs"]},
+    "rules/claude-code-sessions.md"
   ],
   "files": [
     {
@@ -17,6 +19,14 @@
       "default": [
         ".claude/**",
         "CLAUDE.md"
+      ]
+    },
+    {
+      "name": "claudeHookGlobs",
+      "default": [
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        ".claude/hooks/**"
       ]
     }
   ],

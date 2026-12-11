@@ -412,7 +412,7 @@ function driveDoctor() {
   writeLog(config, `${key}-.claude-worktrees-old`, [{ ts: '2026-09-08T10:00:00.000Z', file_path: rule('docs.md'), load_reason: 'session_start', session_id: 's' }]);
   doctor('rule-load log, pooled, every target', seen, { env: { CLAUDE_CONFIG_DIR: config } });
   const allSeen = scratch('doctor-skill-config-');
-  writeLog(allSeen, 'k', ['claude-code.md', 'docs.md', 'engineering.md', 'github.md'].map((n) => ({ ts: '2026-09-08T10:05:00.000Z', file_path: rule(n), load_reason: 'session_start', session_id: 's' })));
+  writeLog(allSeen, 'k', ['claude-code.md', 'claude-code-hooks.md', 'claude-code-sessions.md', 'docs.md', 'engineering.md', 'github.md'].map((n) => ({ ts: '2026-09-08T10:05:00.000Z', file_path: rule(n), load_reason: 'session_start', session_id: 's' })));
   doctor('rule-load log, every rule seen', seen, { env: { CLAUDE_CONFIG_DIR: allSeen, CLAUDE_CODE_PROJECT_DIR_NAME: 'k' } });
   doctor('rule-load none wired', base, { cli: pluginCopy((dir) => rmSync(join(dir, 'hooks/hooks.json'))) });
 
