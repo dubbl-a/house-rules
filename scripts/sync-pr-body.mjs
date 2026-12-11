@@ -2,7 +2,10 @@
 // sync-pr-body.mjs: print the body of an adopter's sync pull request, the one
 // release.yml's sync job opens. Usage:
 //
-//   sync-pr-body.mjs <version> <house.json before render> <house.json after render> <render stdout file>
+//   sync-pr-body.mjs <version> <house.json before render> <house.json after render> <render stdout file> [--line]
+//
+// With --line only the "Co-load bytes:" line is printed, for adopter-preflight's
+// step summary (#675); the version is then unused.
 //
 // The body is the standing sentence, a blank line, and one "Co-load bytes:"
 // line: the byte total of the worst co-load set before the render, after it,
@@ -125,11 +128,12 @@ export function prBody(version, beforeText, afterText, render) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
-    const [version, beforePath, afterPath, renderPath] = process.argv.slice(2);
-    if (!version || !beforePath || !afterPath || !renderPath || process.argv.length > 6) throw new Error('usage: sync-pr-body.mjs <version> <house.json before> <house.json after> <render stdout file>');
+    const [version, beforePath, afterPath, renderPath, flag] = process.argv.slice(2);
+    if (!version || !beforePath || !afterPath || !renderPath || process.argv.length > 7 || (flag !== undefined && flag !== '--line')) throw new Error('usage: sync-pr-body.mjs <version> <house.json before> <house.json after> <render stdout file> [--line]');
     const after = readOrNull(afterPath);
     if (after === null) throw new Error(`cannot read ${afterPath}`);
-    process.stdout.write(prBody(version, readOrNull(beforePath), after, readOrNull(renderPath)));
+    const body = prBody(version, readOrNull(beforePath), after, readOrNull(renderPath));
+    process.stdout.write(flag ? body.split('\n\n')[1] : body);
   } catch (e) {
     console.error(`sync-pr-body: ${e instanceof Error ? e.message : e}`);
     process.exit(1);

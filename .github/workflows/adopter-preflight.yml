@@ -95,17 +95,28 @@ jobs:
           fi
           set -e
           git switch -c chore/house-preflight
-          node ../house-rules/plugins/house/scripts/house render --repo . --apply
+          # The co-load line (#675) needs house.json from before the render and
+          # the render's stdout; an adopter with no house.json reads as no record.
+          cp house.json "$RUNNER_TEMP/house-before.json" 2>/dev/null || true
+          if ! node ../house-rules/plugins/house/scripts/house render --repo . --apply > "$RUNNER_TEMP/render.txt"; then
+            cat "$RUNNER_TEMP/render.txt"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/render.txt"
           set +e
           node .house/check.mjs > "$RUNNER_TEMP/check.txt" 2>&1
           set -e
           cat "$RUNNER_TEMP/check.txt"
+          # Informational only: a failed or empty script never fails the step.
+          COLOAD=$(node ../house-rules/scripts/sync-pr-body.mjs preflight "$RUNNER_TEMP/house-before.json" house.json "$RUNNER_TEMP/render.txt" --line 2>/dev/null) || COLOAD=""
           {
             echo "### ${REPO}"
             echo
             echo '```'
             cat "$RUNNER_TEMP/check.txt"
             echo '```'
+            echo
+            echo "${COLOAD:-Co-load bytes: not available.}"
           } >> "$GITHUB_STEP_SUMMARY"
           if ! grep -q '^Summary: 0 finding(s)' "$RUNNER_TEMP/check.txt"; then
             if [ "$BASELINE_EXIT" != 0 ] || ! grep -q '^Summary: 0 finding(s)' "$RUNNER_TEMP/baseline.txt"; then

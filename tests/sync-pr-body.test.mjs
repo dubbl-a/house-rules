@@ -174,3 +174,39 @@ test('a failed or empty script falls back to the one-sentence body and the leg c
 test('no adopter-derived text is expanded in the sync job: no expression expansion of render output or file names', () => {
   assert.doesNotMatch(SYNC, /\$\{\{[^}]*(render|house\.json|coload)[^}]*\}\}/i);
 });
+
+// --line prints only the co-load line, for adopter-preflight's step summary (#675).
+test('--line prints only the co-load line, the same text the body carries', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sync-pr-body-line-'));
+  const files = { before: house(1000), after: house(1500), render: renderLine(RULES, ' (was 1000)') };
+  const paths = Object.entries(files).map(([name, text]) => { const p = join(dir, name); writeFileSync(p, text); return p; });
+  const r = spawnSync('node', [SCRIPT, 'preflight', ...paths, '--line'], { encoding: 'utf8' });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, 'Co-load bytes: 1000 before, 1500 after, +500. Largest rules in the worst set: `big.md` (900), `mid.md` (500), `small.md` (100).\n');
+  const full = spawnSync('node', [SCRIPT, '0.24.0', ...paths], { encoding: 'utf8' });
+  assert.ok(full.stdout.endsWith(r.stdout), 'the body ends with the same line');
+});
+
+test('--line with an unreadable house.json after render fails with no output', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sync-pr-body-line-'));
+  const r = spawnSync('node', [SCRIPT, 'preflight', join(dir, 'b'), join(dir, 'a'), join(dir, 'r'), '--line'], { encoding: 'utf8' });
+  assert.notEqual(r.status, 0);
+  assert.equal(r.stdout, '');
+});
+
+// adopter-preflight.yml wiring: text checks.
+const PREFLIGHT = readFileSync(join(HERE, '..', '.github', 'workflows', 'adopter-preflight.yml'), 'utf8');
+const PRE_STEP = PREFLIGHT.slice(PREFLIGHT.indexOf('      - name: Render and check\n'));
+
+test('preflight saves house.json before render and the render stdout, a render failure still fails the step', () => {
+  assert.match(PRE_STEP, /cp house\.json "\$RUNNER_TEMP\/house-before\.json" 2>\/dev\/null \|\| true/);
+  assert.ok(PRE_STEP.indexOf('house-before.json') < PRE_STEP.indexOf('house render'), 'saved before render');
+  assert.match(PRE_STEP, /if ! node \.\.\/house-rules\/plugins\/house\/scripts\/house render --repo \. --apply > "\$RUNNER_TEMP\/render\.txt"; then\n\s+cat "\$RUNNER_TEMP\/render\.txt"\n\s+exit 1\n\s+fi\n\s+cat "\$RUNNER_TEMP\/render\.txt"/);
+});
+
+test('preflight writes the co-load line into the adopter block, and the call cannot fail the step', () => {
+  assert.match(PRE_STEP, /COLOAD=\$\(node \.\.\/house-rules\/scripts\/sync-pr-body\.mjs preflight "\$RUNNER_TEMP\/house-before\.json" house\.json "\$RUNNER_TEMP\/render\.txt" --line 2>\/dev\/null\) \|\| COLOAD=""/);
+  assert.match(PRE_STEP, /echo "\$\{COLOAD:-Co-load bytes: not available\.\}"/);
+  const block = PRE_STEP.slice(PRE_STEP.indexOf('echo "### ${REPO}"'), PRE_STEP.indexOf('>> "$GITHUB_STEP_SUMMARY"'));
+  assert.ok(block.includes('COLOAD'), 'inside the summary group');
+});
