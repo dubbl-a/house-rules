@@ -1,4 +1,4 @@
-<!-- house handbook chapter; receipts for plugins/house/modules/claude-code/rules/claude-code.md -->
+<!-- house handbook chapter; receipts for claude-code.md, claude-code-hooks.md and claude-code-sessions.md under plugins/house/modules/claude-code/rules/ -->
 # Claude Code conventions: receipts
 
 ## Why this exists

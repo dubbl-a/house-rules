@@ -9,7 +9,7 @@ The module is opt-in: `house init` leaves it off, and a repo whose `house.json` 
 
 The rules rest on two kinds of evidence, and each section says which. The first is one deep-research run on 2026-10-03 that fanned out across five angles, fetched 22 sources, extracted 96 claims, and put the top 25 to a three-voter adversarial check: 22 were confirmed and 3 refuted, with none left unverified. Where a vote was split it is given below. That run's caveats apply throughout: most sources are vendors describing their own products, which is the right evidence for how a product behaves but goes stale quickly, so a harness setting named here should be rechecked by the harness-watch pipeline when Claude Code ships. The second is the published standards in the coverage map below (OWASP, NIST, OpenSSF, CIS), read on the same day. The incidents explain why the agent-facing rules exist; the standards are what the application-code rules and the widened parts of the others rest on, and a section that leans on a standard rather than an incident verified in this cycle says so.
 
-Each rule states a principle meant to outlive its incident, so dated specifics (a harness default, a fix version, a vote) live here and not in the rule file. Workflow permissions, action pins, branch protection, and where credentials live are `github.md`'s rules, and the committed allowlist is `claude-code.md`'s; the evidence here that also bears on those is recorded at the end for the next pass over `github.md`.
+Each rule states a principle meant to outlive its incident, so dated specifics (a harness default, a fix version, a vote) live here and not in the rule file. Workflow permissions, action pins, branch protection, and where credentials live are `github.md`'s rules, and the committed allowlist is `claude-code-hooks.md`'s; the evidence here that also bears on those is recorded at the end for the next pass over `github.md`.
 
 ## How this chapter stays current
 
@@ -333,7 +333,7 @@ Source: https://web.mit.edu/Saltzer/www/publications/protection/Basic.html
 | Complete mediation | Covered | S10 |
 | Separation of privilege | Covered | S3 |
 | Economy of mechanism | Partial | S11 prefers the vetted mechanism over a hand-rolled one; otherwise judgment |
-| Open design | Partial | claude-code.md asks a settings file to say it is not a boundary; no general rule |
+| Open design | Partial | claude-code-hooks.md asks a settings file to say it is not a boundary; no general rule |
 | Least common mechanism | Partial | S6 keeps the release cache apart; no general rule |
 | Psychological acceptability | Left out | A design aim of this package (low-friction controls), not a rule a session follows |
 

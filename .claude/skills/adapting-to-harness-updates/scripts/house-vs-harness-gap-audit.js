@@ -75,8 +75,10 @@ const TARGETS = args && args.targets ? args.targets.map(t => ({ ...t, path: `${R
     scope: 'exactly one rule, the heading "Don\'t document a command that does not exist" (it was skipped by the first audit because it begins with the word Don\'t; it is a full rule with a body, Anchor, and Receipts)' },
   { key: 'llm-output-vs-styles', path: `${REPO}/plugins/house/modules/llm-output/rules/llm-output.md`,
     scope: 'every rule in the file, judged against output styles, plan mode, and headless mode only; the first audit already judged them against memory, hooks, plugins, skills, evals, sessions, agents, and git' },
-  { key: 'guard-vs-mcp', path: `${REPO}/plugins/house/modules/claude-code/rules/claude-code.md`,
-    scope: 'the rules about hooks, permissions, settings, model selection, and subagents (headings containing hook, settings, model, subagent, peer session, or git state), judged against MCP permissioning and headless mode only; also the PreToolUse branch guard at ' + REPO + '/plugins/house/hooks/no-direct-master.sh as one extra entry with heading "PreToolUse branch guard"' },
+  { key: 'guard-vs-mcp', path: `${REPO}/plugins/house/modules/claude-code/rules/claude-code-hooks.md`,
+    scope: 'the rules about hooks, permissions, and settings (headings containing hook or settings), judged against MCP permissioning and headless mode only; also the PreToolUse branch guard at ' + REPO + '/plugins/house/hooks/no-direct-master.sh as one extra entry with heading "PreToolUse branch guard"' },
+  { key: 'sessions-vs-mcp', path: `${REPO}/plugins/house/modules/claude-code/rules/claude-code-sessions.md`,
+    scope: 'the rules about model selection, subagents, peer sessions, and git state (headings containing model, subagent, peer session, or git state), judged against MCP permissioning and headless mode only' },
   { key: 'engineering-vs-plan', path: `${REPO}/plugins/house/modules/engineering/rules/engineering.md`,
     scope: 'the rules about building the simplest thing, prior art, decision records, and measurement (headings containing simplest, prior art, decision, measuring, or reproducible), judged against plan mode, headless mode, and cost or telemetry reporting only' },
 ]
