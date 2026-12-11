@@ -3068,7 +3068,7 @@ const TEMPLATE_STEPS = [
     why: '`npm ci` accepts a stale nested lockfile entry a grouped bump left behind, and `npm ls` exits non-zero on an `invalid` or `missing` one',
   },
 ];
-const WORKFLOW_CHECKS = ['unpinned-uses', 'no-permissions', 'event-in-run', 'pr-target-checkout', 'dependabot-cooldown', 'codeowners', 'publish-token', 'unfrozen-install', 'binary', 'security-policy', 'pr-credential', 'pr-template-section', ...TEMPLATE_STEPS.map((t) => `template-step-${t.id}`)];
+const WORKFLOW_CHECKS = ['unpinned-uses', 'no-permissions', 'event-in-run', 'pr-target-checkout', 'dependabot-cooldown', 'codeowners', 'publish-token', 'unfrozen-install', 'binary', 'security-policy', 'pr-credential', 'pr-template-section', 'no-typecheck', ...TEMPLATE_STEPS.map((t) => `template-step-${t.id}`)];
 const FAILING_CHECKS = new Set(['unpinned-uses', 'no-permissions', 'event-in-run', 'pr-target-checkout']);
 const WORKFLOW_FILE_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 
@@ -3239,6 +3239,64 @@ function runCommands(lines) {
     for (const seg of text.split(/&&|\|\||;|\|/)) if (seg.trim()) out.push({ line, cmd: seg.trim() });
   }
   return out;
+}
+
+// #701: does a workflow reach a type check. A command is a type check when
+// `tsc`, `vue-tsc`, `svelte-check` or `astro check` is its command word (or
+// follows an exec wrapper such as `npx`); it reaches one through a package
+// script when it runs `npm run X` (or the pnpm, yarn and bun forms) and any
+// package.json's script X holds one, transitively. Scripts are matched by name
+// across every tracked package.json, so a workspace script counts wherever
+// it sits. Runners that take script names (`run-s`, `concurrently`) and
+// scripts behind `make` or `node script.mjs` are not followed.
+const TS_SOURCE_RE = /\.(?:[cm]?ts|tsx)$/;
+const TS_DECLARATION_RE = /\.d\.[cm]?ts$/;
+const TS_CHECKERS = new Set(['tsc', 'vue-tsc', 'svelte-check']);
+const PKG_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
+const EXEC_WRAPPERS = new Set(['npx', 'bunx', 'pnpx', 'env', 'cross-env', 'node']);
+const PKG_RUN_VERBS = new Set(['run', 'run-script', 'rum', 'urn']);
+const PKG_EXEC_VERBS = new Set(['exec', 'dlx', 'x']);
+const PKG_VALUE_OPTIONS = new Set(['-w', '--workspace', '--prefix', '-C', '--dir', '-F', '--filter', '--cwd']);
+const NPM_LIFECYCLE = new Map([['test', 'test'], ['t', 'test'], ['tst', 'test'], ['start', 'start'], ['stop', 'stop'], ['restart', 'restart']]);
+function typecheckRefs(cmd) {
+  const out = { direct: false, scripts: [] };
+  const words = cmd.split(/\s+/).map((w) => w.replace(/^[("'`{]+|[)"'`};]+$/g, '')).filter(Boolean);
+  while (words.length && /^[A-Za-z_]\w*=/.test(words[0])) words.shift();
+  if (!words.length) return out;
+  const base = (w) => w.slice(w.lastIndexOf('/') + 1);
+  const checkerAt = (i) => TS_CHECKERS.has(base(words[i])) || (base(words[i]) === 'astro' && words[i + 1] === 'check');
+  const checkerFrom = (from) => words.some((_, i) => i >= from && checkerAt(i));
+  if (checkerAt(0)) return { ...out, direct: true };
+  const head = base(words[0]);
+  if (EXEC_WRAPPERS.has(head)) return { ...out, direct: checkerFrom(1) };
+  if (!PKG_MANAGERS.has(head)) return out;
+  let i = 1;
+  const skipOptions = () => { while (i < words.length && words[i].startsWith('-')) i += PKG_VALUE_OPTIONS.has(words[i]) ? 2 : 1; };
+  skipOptions();
+  if (head === 'yarn' && words[i] === 'workspace') { i += 2; skipOptions(); }
+  const verb = words[i++];
+  if (verb === undefined) return out;
+  if (PKG_EXEC_VERBS.has(verb)) return { ...out, direct: checkerFrom(i) };
+  let name;
+  if (PKG_RUN_VERBS.has(verb)) { skipOptions(); name = words[i]; }
+  else if (head === 'npm') name = NPM_LIFECYCLE.get(verb);
+  else { name = verb; out.direct = checkerAt(i - 1); }
+  if (name) out.scripts.push(`pre${name}`, name, `post${name}`);
+  return out;
+}
+function reachesTypecheck(commands, scriptBodies) {
+  const seen = new Set();
+  const queue = [...commands];
+  while (queue.length) {
+    const { direct, scripts } = typecheckRefs(queue.pop());
+    if (direct) return true;
+    for (const name of scripts) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      for (const body of scriptBodies.get(name) || []) queue.push(...runCommands([{ line: 0, text: body }]).map((c) => c.cmd));
+    }
+  }
+  return false;
 }
 
 // Reads the `${{ }}` expressions in text. A small tokenizer for the GitHub
@@ -3646,6 +3704,24 @@ function checkWorkflows(ctx) {
   for (const t of TEMPLATE_STEPS) {
     if (t.applies(ctx) && !ranCommands.some((cmd) => t.re.test(cmd))) {
       warn(`template-step-${t.id}`, '.github/workflows', null, `runs no \`${t.step}\` in any workflow, a step the pr-checks template carries: ${t.why}. render writes the template only where it is absent, so a workflow scaffolded before the step never got it. Copy the step from plugins/house/templates/pr-checks.yml into \`.github/workflows/pr-checks.yml\`.`);
+    }
+  }
+
+  // 5c. #701: TypeScript of the repo's own and no type check in any workflow.
+  // Per repo, not per project: one gated project passes an ungated sibling.
+  const ownTs = ctx.allTracked.filter((p) => TS_SOURCE_RE.test(p) && !TS_DECLARATION_RE.test(p) && !/^(?:\.house|scripts\/house)\//.test(p) && !/(?:^|\/)node_modules\//.test(p));
+  if (ownTs.length) {
+    const scriptBodies = new Map();
+    for (const p of ctx.allTracked.filter((x) => /(?:^|\/)package\.json$/.test(x) && !/(?:^|\/)node_modules\//.test(x))) {
+      let scripts;
+      try { scripts = JSON.parse(safeRead(join(ctx.repoRoot, p))).scripts; } catch { continue; }
+      if (!isPlainObject(scripts)) continue;
+      for (const [name, body] of Object.entries(scripts)) {
+        if (typeof body === 'string') scriptBodies.set(name, [...(scriptBodies.get(name) || []), body]);
+      }
+    }
+    if (!reachesTypecheck(ranCommands, scriptBodies)) {
+      warn('no-typecheck', '.github/workflows', null, `tracks TypeScript (\`${ownTs[0]}\`${ownTs.length > 1 ? ` and ${ownTs.length - 1} more` : ''}) and no workflow runs a type check (\`tsc\`, \`astro check\`, \`vue-tsc\` or \`svelte-check\`, directly or through a package script). Node and most build tools run TypeScript without checking it, so a type error ships. Add a \`typecheck\` script that runs the type checker and run it in the pull-request workflow.`);
     }
   }
 

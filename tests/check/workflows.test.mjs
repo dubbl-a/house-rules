@@ -884,3 +884,105 @@ test('template-step-npm-ls: a recorded reason clears it, a malformed waiver does
   assert.deepEqual(warns(repo({ '.github/workflows/ci.yml': NO_LS, 'house.json': lsWaiver() })), []);
   assert.deepEqual(kinds(warns(repo({ '.github/workflows/ci.yml': NO_LS, 'house.json': lsWaiver({ why: '' }) }))), ['template-step-npm-ls', 'waiver']);
 });
+
+// #701: TypeScript of the repo's own and no type check reachable from any
+// workflow. Node and most build tools run .ts without checking it.
+const tsRepo = (cmd, scripts = {}, extra = {}) => repo({
+  '.github/workflows/ci.yml': CLEAN_WORKFLOW + `      - run: ${cmd}\n`,
+  'package.json': JSON.stringify({ name: 'x', scripts }),
+  'src/index.ts': 'export const x: number = 1;\n',
+  ...extra,
+});
+const tcWaiver = houseJson({ modules: { github: { enabled: true, config: { waivers: [{ check: 'no-typecheck', why: 'a Makefile target type-checks' }] } } } });
+
+test('no-typecheck: TypeScript, a workflow running only npm test, and a test script with no checker warns once, naming the fix', () => {
+  const ws = warns(tsRepo('npm test', { test: 'vitest run' }));
+  assert.deepEqual(kinds(ws), ['no-typecheck']);
+  assert.match(ws[0].message, /src\/index\.ts/);
+  assert.match(ws[0].message, /`typecheck` script/);
+  assert.match(ws[0].message, /pull-request workflow/);
+  assert.match(ws[0].message, /waivers/);
+});
+
+test('no-typecheck: no TypeScript, or only declaration files, vendored paths and node_modules, is silent', () => {
+  assert.deepEqual(warns(repo({ 'package.json': '{"scripts":{"test":"node --test"}}\n', 'src/index.js': 'export {};\n' })), []);
+  assert.deepEqual(warns(repo({ 'types/global.d.ts': 'declare const x: number;\n', 'types/a.d.mts': 'export {};\n', '.house/check.ts': 'export {};\n', 'scripts/house/x.ts': 'export {};\n', 'node_modules/p/index.ts': 'export {};\n' })), []);
+});
+
+test('no-typecheck: any other TypeScript extension counts', () => {
+  for (const f of ['a.tsx', 'a.mts', 'a.cts']) assert.deepEqual(kinds(warns(tsRepo('npm test', { test: 'vitest' }, { 'src/index.ts': null, [`src/${f}`]: 'export {};\n' }))), ['no-typecheck'], f);
+});
+
+test('no-typecheck: no workflow files is silent', () => {
+  assert.deepEqual(warns(repo({ '.github/workflows/ci.yml': null, '.github/CODEOWNERS': null, 'SECURITY.md': null, '.github/dependabot.yml': null, 'src/index.ts': 'export {};\n' })), []);
+});
+
+test('no-typecheck: a type checker named directly in a step is silent', () => {
+  for (const cmd of ['tsc --noEmit', 'npx tsc -p tsconfig.build.json', 'npm ci && tsc --noEmit', 'astro sync && tsc --noEmit', 'npx astro check', 'vue-tsc --noEmit', 'npx --no-install svelte-check', 'node_modules/.bin/tsc', 'pnpm exec tsc', 'npm exec -- tsc --noEmit', 'yarn tsc', 'cross-env CI=1 tsc', 'CI=1 tsc --noEmit', '(cd app && tsc --noEmit)']) {
+    assert.deepEqual(warns(tsRepo(cmd)), [], cmd);
+  }
+});
+
+test('no-typecheck: a package script that runs a checker is silent, by every package manager and spelling', () => {
+  const scripts = { typecheck: 'tsc --noEmit' };
+  for (const cmd of ['npm run typecheck', 'npm run typecheck --if-present', 'npm run-script typecheck', 'pnpm run typecheck', 'pnpm typecheck', 'yarn typecheck', 'yarn run typecheck', 'bun run typecheck', 'bun typecheck', 'npm run typecheck -- --pretty']) {
+    assert.deepEqual(warns(tsRepo(cmd, scripts)), [], cmd);
+  }
+});
+
+test('no-typecheck: npm test is silent when the test script, or its pretest, runs the checker', () => {
+  assert.deepEqual(warns(tsRepo('npm test', { test: 'tsc && vitest run' })), []);
+  assert.deepEqual(warns(tsRepo('npm test', { pretest: 'tsc --noEmit', test: 'vitest run' })), []);
+  assert.deepEqual(warns(tsRepo('pnpm test', { test: 'astro check && vitest run' })), []);
+  assert.deepEqual(warns(tsRepo('npm t', { test: 'tsc && vitest run' })), []);
+});
+
+test('no-typecheck: a pretest or posttest holding a checker counts only when the workflow reaches test', () => {
+  assert.deepEqual(kinds(warns(tsRepo('npm run lint', { lint: 'eslint .', pretest: 'tsc --noEmit', posttest: 'tsc', test: 'vitest' }))), ['no-typecheck']);
+  assert.deepEqual(kinds(warns(tsRepo('npm run build', { build: 'astro build', prebuild: 'eslint .', postlint: 'tsc', pretypecheck: 'tsc' }))), ['no-typecheck']);
+  assert.deepEqual(warns(tsRepo('npm run build', { build: 'astro build', prebuild: 'tsc --noEmit' })), []);
+});
+
+test('no-typecheck: a script reached through a workspace flag, a prefix, or a chain of scripts is silent', () => {
+  const root = { typecheck: 'npm run -w app typecheck' };
+  const app = { 'app/package.json': JSON.stringify({ name: 'app', scripts: { typecheck: 'tsc --noEmit' } }) };
+  assert.deepEqual(warns(tsRepo('npm run typecheck', root, app)), []);
+  assert.deepEqual(warns(tsRepo('npm run --workspace=app typecheck', {}, app)), []);
+  assert.deepEqual(warns(tsRepo('npm --prefix app run typecheck', {}, app)), []);
+  assert.deepEqual(warns(tsRepo('npm -w app run typecheck', {}, app)), []);
+  assert.deepEqual(warns(tsRepo('pnpm --filter app run typecheck', {}, app)), []);
+  assert.deepEqual(warns(tsRepo('npm run verify', { verify: 'npm run lint && npm run check', check: 'npm run typecheck', typecheck: 'tsc' })), []);
+});
+
+test('no-typecheck: a script that never reaches a checker still warns, however deep the chain', () => {
+  assert.deepEqual(kinds(warns(tsRepo('npm run verify', { verify: 'npm run lint && npm run check', check: 'npm run lint', lint: 'eslint .' }))), ['no-typecheck']);
+  assert.deepEqual(kinds(warns(tsRepo('npm run typecheck', {}))), ['no-typecheck']);
+});
+
+test('no-typecheck: tsc inside a longer word or a file path is not a type check', () => {
+  assert.deepEqual(kinds(warns(tsRepo('etsc --noEmit'))), ['no-typecheck']);
+  assert.deepEqual(kinds(warns(tsRepo('cat scripts/tsc-notes.md'))), ['no-typecheck']);
+  assert.deepEqual(kinds(warns(tsRepo('npm run lint', { lint: 'eslint . && cat docs/tsc-notes.md', 'tsc-notes': 'echo notes' }))), ['no-typecheck']);
+  assert.deepEqual(kinds(warns(tsRepo('npm run build', { build: 'astro build', typecheck: 'tsc' }))), ['no-typecheck']);
+});
+
+test('no-typecheck: scripts that call each other in a cycle end, and warn when no checker is in the loop', () => {
+  assert.deepEqual(kinds(warns(tsRepo('npm run a', { a: 'npm run b', b: 'npm run a' }))), ['no-typecheck']);
+  assert.deepEqual(warns(tsRepo('npm run a', { a: 'npm run b', b: 'npm run a && tsc' })), []);
+});
+
+test('no-typecheck: a checker in any workflow file counts, and a recorded reason clears the warning', () => {
+  assert.deepEqual(warns(tsRepo('npm test', { test: 'vitest' }, { '.github/workflows/types.yml': CLEAN_WORKFLOW + '      - run: tsc --noEmit\n' })), []);
+  assert.deepEqual(warns(tsRepo('npm test', { test: 'vitest' }, { 'house.json': tcWaiver })), []);
+});
+
+test('no-typecheck: a malformed package.json is skipped, not fatal', () => {
+  assert.deepEqual(kinds(warns(tsRepo('npm test', {}, { 'package.json': '{ not json', 'app/package.json': '[]' }))), ['no-typecheck']);
+});
+
+test('no-typecheck: it is a warning, so the exit code stays 0', () => {
+  const r = run(tsRepo('npm test', { test: 'vitest' }), ['--only=workflows', '--json']);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(r.json.findings.filter((f) => f.kind === 'no-typecheck'), []);
+  assert.equal(r.json.warnings.filter((w) => w.kind === 'no-typecheck').length, 1);
+});
