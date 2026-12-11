@@ -316,6 +316,18 @@ about 29,000 characters on 2026-10-24, inside it. A line ceiling does not bound 
 a rule line can run long, so the lengths family warns on a path-scoped rule or nested CLAUDE.md
 past 40,000 characters (`ON_DEMAND_INSTRUCTION_MAX_CHARS`), the smallest value the page lists.
 
+### Narrowing passed the checker and still dropped rules from files they guide
+
+On 2026-12-10 two adopter pull requests rescoped rule files by section (torrance-watch#884,
+sb-takeover#309) and one split a house rule (house-rules#688). The checker reported 0 findings on
+every first pass. Four refuter rounds each returned REWORK. Three of them found a rule that no
+longer loaded on a file it guided: a signup endpoint lost the sentence on where the local mail
+key lives; two Apps Script doors lost the CRM write policy and the ban on its connector; two
+stylesheets lost the rule describing the layout they implement; and a file reading voter address
+fields lost the security rules. Each was fixed by restoring a path. Separately, the #688 brief
+forbade new rule text, and the builder had to write a Don't section in two of the three files to
+pass the shape check.
+
 ## Opt a point-in-time doc out with a file-level reason
 
 House scans the archive tier by default, and a genuinely point-in-time document opts out at
