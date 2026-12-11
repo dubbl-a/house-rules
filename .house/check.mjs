@@ -15,7 +15,7 @@
 //   (--json always carries coloadBytes, the worst co-load set by rule bytes, or null when no rule loads)
 //
 // Families (default: all): drift, todo, tamper, behind, shape, lengths,
-// coload, manifest, minutes, guard, workflows, agent-config.
+// coload, manifest, minutes, guard, workflows, agent-config, lockfile, types.
 //
 // Repo root: `git rev-parse --show-toplevel` from cwd, or the literal path
 // given to --repo (used as-is, not re-resolved through git).
@@ -120,6 +120,13 @@
 //                                              A malformed entry clears nothing and warns.
 //   modules.claude-code.config.waivers       array<{check,path?,why}>, default []   agent-config family
 //                                              (check "agent-settings"), same shape and rules
+//   modules.engineering.config.typecheckJs   boolean, default false                 types family
+//                                              true opts in to type-checking existing JavaScript
+//                                              in place (render scaffolds tsconfig.checkjs.json;
+//                                              scripts/house/typecheck-baseline.mjs runs tsc);
+//                                              the types family reports and the workflows family
+//                                              warns on a missing `npm run typecheck` step only
+//                                              then. Any value but boolean true reads as off.
 //
 // Plus the schema's own top-level keys as already defined: version,
 // defaultBranch, branchPolicy, protectedBranches, carveOuts, guard, modules,
@@ -166,7 +173,7 @@ import { join, resolve, relative, sep, dirname, basename, isAbsolute, normalize,
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 
-const ALL_FAMILIES = ['drift', 'todo', 'tamper', 'behind', 'shape', 'lengths', 'coload', 'manifest', 'minutes', 'guard', 'workflows', 'agent-config', 'lockfile'];
+const ALL_FAMILIES = ['drift', 'todo', 'tamper', 'behind', 'shape', 'lengths', 'coload', 'manifest', 'minutes', 'guard', 'workflows', 'agent-config', 'lockfile', 'types'];
 const NEEDS_HOUSE_JSON = new Set(['tamper', 'manifest', 'coload', 'guard']);
 
 // ── generic helpers ─────────────────────────────────────────────────────
@@ -2344,7 +2351,7 @@ const MODULE_FACTS = {
   "database": {"default":"detect","rules":[{"file":"database.md","paths":["$dbGlobs"]}],"slots":{"dbGlobs":["db/**","migrations/**","src/lib/db/**","scripts/db-*"]}},
   "deployment": {"default":"detect","rules":[{"file":"deployment.md","paths":["$deployGlobs"]}],"slots":{"deployGlobs":[]}},
   "docs": {"default":"on","rules":[{"file":"docs.md","paths":["$docFiles"]}],"slots":{"roots":[],"excludeFiles":[],"archiveDirs":[],"scanArchive":[],"haystackDirs":[],"extraPathRoots":[],"packageRoots":[],"buildArtifactPrefixes":[],"classPrefixes":[],"componentSuffixes":[],"componentAllowlist":[],"bareScriptAllowlist":[],"lengthLimits":[],"maxCoLoadLines":[],"docFiles":["CLAUDE.md","README.md","CHANGELOG.md",".claude/rules/**",".claude/skills/**",".claude/commands/**","docs/**"],"emDash":[]}},
-  "engineering": {"default":"on","rules":[{"file":"engineering.md","paths":["$codeRoots","$codeGlobs","$gateGlobs"]}],"slots":{"codeGlobs":[],"gateGlobs":[],"codeRoots":["scripts/**","src/**","lib/**"]}},
+  "engineering": {"default":"on","rules":[{"file":"engineering.md","paths":["$codeRoots","$codeGlobs","$gateGlobs"]}],"slots":{"codeGlobs":[],"gateGlobs":[],"codeRoots":["scripts/**","src/**","lib/**"],"typecheckJs":[]}},
   "evals": {"default":"detect","rules":[{"file":"evals.md","paths":["$evalRoots","$evalGlobs"]}],"slots":{"evalGlobs":[],"evalRoots":["evals/**","eval/**"]}},
   "github": {"default":"on","rules":[{"file":"github.md","paths":["$githubGlobs","$secretGlobs"]}],"slots":{"actionsBudgetMinutes":[],"secretGlobs":[],"githubGlobs":[".github/**",".githooks/**",".env.example"],"worktreeKillProcesses":["node","npm"],"cloudArming":[]}},
   "llm-output": {"default":"detect","rules":[{"file":"llm-output.md","paths":["$llmGlobs"]}],"slots":{"llmGlobs":[]}},
@@ -3066,6 +3073,13 @@ const TEMPLATE_STEPS = [
     re: /^(?:[A-Za-z_]\w*=\S*\s+)*npm\s+(?:ls|list)\b.*(?:\s--all\b|\s-a\b)/,
     step: 'npm ls --all',
     why: '`npm ci` accepts a stale nested lockfile entry a grouped bump left behind, and `npm ls` exits non-zero on an `invalid` or `missing` one',
+  },
+  {
+    id: 'typecheck',
+    applies: (ctx) => moduleConfig(ctx.house, 'engineering').typecheckJs === true,
+    re: /^(?:[A-Za-z_]\w*=\S*\s+)*npm\s+run(?:-script)?\s+typecheck\b/,
+    step: 'npm run typecheck --if-present',
+    why: 'modules.engineering.config.typecheckJs is true, and without the step the baseline gate (scripts/house/typecheck-baseline.mjs) never runs in CI',
   },
 ];
 const WORKFLOW_CHECKS = ['unpinned-uses', 'no-permissions', 'event-in-run', 'pr-target-checkout', 'dependabot-cooldown', 'codeowners', 'publish-token', 'unfrozen-install', 'binary', 'security-policy', 'pr-credential', 'pr-template-section', ...TEMPLATE_STEPS.map((t) => `template-step-${t.id}`)];
@@ -3873,6 +3887,76 @@ function checkLockfileRoot(ctx, dir) {
   return { findings, warnings };
 }
 
+// ── types ────────────────────────────────────────────────────────────────
+
+// #691: advisory facts about a repo that opted in to type-checking its
+// existing JavaScript (modules.engineering.config.typecheckJs true). The check
+// itself is tsc, run by scripts/house/typecheck-baseline.mjs; this family runs
+// no tsc and only reads files. A suppression comment hides an error from that
+// gate where the baseline would show it, so their count is a warning; the
+// baseline's size and JSDoc `any` are info, read as a trend. Silent when the
+// slot is anything but boolean true, and never a finding.
+const TYPES_CONFIG = 'tsconfig.checkjs.json';
+const TYPES_BASELINE = '.house/typecheck-baseline.tsv';
+const TYPES_SKIP_PREFIXES = ['.house/', 'scripts/house/', '.claude/', '.githooks/'];
+const TYPE_SUPPRESSION_RE = /(?:\/\/|\/\*|^[ \t]*\*)[ \t*]*@ts-(?:ignore|expect-error|nocheck)\b/gm;
+const JSDOC_TYPE_TAG_RE = /@(?:type|param|returns?|typedef|property)\b/;
+
+// The text inside each top-level {...} on a line, nested braces included.
+function braceSpans(line) {
+  const spans = [];
+  let depth = 0;
+  let start = -1;
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === '{') { if (depth++ === 0) start = i + 1; } else if (line[i] === '}' && depth > 0 && --depth === 0) spans.push(line.slice(start, i));
+  }
+  return spans;
+}
+
+function checkTypes(ctx) {
+  const warnings = [];
+  const info = [];
+  if (moduleConfig(ctx.house, 'engineering').typecheckJs !== true) return { findings: [], warnings, info };
+  const files = ctx.allTracked.filter((f) => /\.[mc]?js$/.test(f) && !f.split('/').includes('node_modules') && !TYPES_SKIP_PREFIXES.some((p) => f.startsWith(p)));
+  const suppressed = [];
+  let anyCount = 0;
+  const anyFiles = new Set();
+  for (const f of files) {
+    const raw = safeRead(join(ctx.repoRoot, f));
+    const n = (raw.match(TYPE_SUPPRESSION_RE) || []).length;
+    if (n) suppressed.push({ file: f, n });
+    for (const line of raw.split('\n')) {
+      if (!JSDOC_TYPE_TAG_RE.test(line)) continue;
+      for (const span of braceSpans(line)) {
+        const k = (span.match(/\bany\b/g) || []).length;
+        if (k) { anyCount += k; anyFiles.add(f); }
+      }
+    }
+  }
+  if (suppressed.length) {
+    const total = suppressed.reduce((a, s) => a + s.n, 0);
+    const top = suppressed.sort((a, b) => b.n - a.n || (a.file < b.file ? -1 : 1)).slice(0, 3);
+    warnings.push(mk('types', top[0].file, null, 'suppression', `${total} type suppression comment(s) in ${suppressed.length} file(s); most in ${top.map((s) => `${s.file} (${s.n})`).join(', ')}. Each hides an error the baseline in ${TYPES_BASELINE} would hold and show; fix the error, or remove the comment and let the baseline carry it.`));
+  }
+  if (!existsSync(join(ctx.repoRoot, TYPES_CONFIG))) {
+    warnings.push(mk('types', TYPES_CONFIG, null, 'typecheck-config', `typecheckJs is true but ${TYPES_CONFIG} is missing, so scripts/house/typecheck-baseline.mjs has no project to check. Run \`house render --apply --scaffold\` to write it, or set typecheckJs false.`));
+  }
+  const baselineAbs = join(ctx.repoRoot, TYPES_BASELINE);
+  if (!existsSync(baselineAbs)) {
+    warnings.push(mk('types', TYPES_BASELINE, null, 'typecheck-baseline', `typecheckJs is true but ${TYPES_BASELINE} is missing, so every existing tsc error counts as new. Run \`node scripts/house/typecheck-baseline.mjs --init\` once and commit the file (this reads the script's default path only).`));
+  } else {
+    let errors = 0;
+    let baselined = 0;
+    for (const line of safeRead(baselineAbs).split('\n')) {
+      const m = line.match(/^(\d+)\t\S/);
+      if (m) { errors += Number(m[1]); baselined++; }
+    }
+    info.push(mk('types', TYPES_BASELINE, null, 'typecheck-baseline', `${errors} baselined error(s) in ${baselined} file(s)`));
+  }
+  info.push(mk('types', '.', null, 'jsdoc-any', `${anyCount} \`any\` in JSDoc types (@type, @param, @returns, @typedef, @property) across ${anyFiles.size} file(s)`));
+  return { findings: [], warnings, info };
+}
+
 // ── guard ────────────────────────────────────────────────────────────────
 
 // branchPolicy "pr" is only a promise if something actually stops a commit on
@@ -4391,6 +4475,7 @@ function main() {
       case 'workflows': r = checkWorkflows(ctx); break;
       case 'agent-config': r = checkAgentConfig(ctx); break;
       case 'lockfile': r = checkLockfile(ctx); break;
+      case 'types': r = checkTypes(ctx); break;
       default: r = { findings: [], warnings: [] };
     }
     results[fam] = r;

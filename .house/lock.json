@@ -43,6 +43,12 @@
       "bodySha256": "102e399e972c4d143d4a5839b7b33c9c6dd656837b0aae9aaf7a95c20a2b14da"
     },
     {
+      "path": "scripts/house/typecheck-baseline.mjs",
+      "module": "engineering",
+      "source": "modules/engineering/files/typecheck-baseline.mjs",
+      "bodySha256": "b3e77cc898ff8d337c7eeb233182671c64682665ea76e10fb19eb186e8364b58"
+    },
+    {
       "path": ".claude/rules/house/evals.md",
       "module": "evals",
       "source": "modules/evals/rules/evals.md",
@@ -136,7 +142,7 @@
       "path": ".house/check.mjs",
       "module": "_payload",
       "source": "payload/check.mjs",
-      "bodySha256": "51234b9c80632ddc5ce83a1dc75aa8c84b323eb4676c32200f7094539095eb4f"
+      "bodySha256": "09dbe61971ab76c0d61bdfedc0a0cb4608e66059c341db889101c8385f428656"
     },
     {
       "path": "AGENTS.md",
