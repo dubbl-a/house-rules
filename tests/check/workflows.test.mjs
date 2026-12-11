@@ -937,6 +937,12 @@ test('no-typecheck: npm test is silent when the test script, or its pretest, run
   assert.deepEqual(warns(tsRepo('npm t', { test: 'tsc && vitest run' })), []);
 });
 
+test('no-typecheck: a pretest or posttest holding a checker counts only when the workflow reaches test', () => {
+  assert.deepEqual(kinds(warns(tsRepo('npm run lint', { lint: 'eslint .', pretest: 'tsc --noEmit', posttest: 'tsc', test: 'vitest' }))), ['no-typecheck']);
+  assert.deepEqual(kinds(warns(tsRepo('npm run build', { build: 'astro build', prebuild: 'eslint .', postlint: 'tsc', pretypecheck: 'tsc' }))), ['no-typecheck']);
+  assert.deepEqual(warns(tsRepo('npm run build', { build: 'astro build', prebuild: 'tsc --noEmit' })), []);
+});
+
 test('no-typecheck: a script reached through a workspace flag, a prefix, or a chain of scripts is silent', () => {
   const root = { typecheck: 'npm run -w app typecheck' };
   const app = { 'app/package.json': JSON.stringify({ name: 'app', scripts: { typecheck: 'tsc --noEmit' } }) };
