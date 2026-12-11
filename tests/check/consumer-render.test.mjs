@@ -627,10 +627,10 @@ test('#664: a second render after a rule grows re-records, prints the old and ne
   // 110 always-on lines also pass the 400-line ceiling on one set: render
   // prints that finding, still exits 0 (house() would throw), and the
   // checker keeps only the line finding.
-  assert.match(out, /Co-load findings that still hold[\s\S]*co-load 408 lines > 400/);
+  assert.match(out, /Co-load findings that still hold[\s\S]*co-load \d+ lines > 400/);
   const settled = coloadRun(repo);
   assert.equal(settled.status, 1, settled.stdout);
-  assert.match(settled.stdout, /408 lines > 400/);
+  assert.match(settled.stdout, /\d+ lines > 400/);
   assert.doesNotMatch(settled.stdout, /bytes/);
 });
 

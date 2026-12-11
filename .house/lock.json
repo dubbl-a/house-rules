@@ -28,13 +28,13 @@
       "path": ".claude/rules/house/docs.md",
       "module": "docs",
       "source": "modules/docs/rules/docs.md",
-      "bodySha256": "affa6d286ddd132be3827e99793b66a0927985239e4a192fa01eded1ea2c1a89"
+      "bodySha256": "dcbb6b860860050f85ea4964a908cdfe906b4ec2d82236d27999705672c11542"
     },
     {
       "path": ".claude/rules/house/engineering.md",
       "module": "engineering",
       "source": "modules/engineering/rules/engineering.md",
-      "bodySha256": "13301b3d59223f1028f5a4b6718fd107fde84651e44e9857fcbada5e0e3c76c6"
+      "bodySha256": "cc14ec569d8b2d7605bc13853238c3e9d24f89ef0decb73440f78d84998d53b3"
     },
     {
       "path": "scripts/house/is-main.mjs",
@@ -136,7 +136,7 @@
       "path": ".house/check.mjs",
       "module": "_payload",
       "source": "payload/check.mjs",
-      "bodySha256": "51234b9c80632ddc5ce83a1dc75aa8c84b323eb4676c32200f7094539095eb4f"
+      "bodySha256": "1d00480cd1a48c91ed74e14b2617584af3f8652db070552f26fab414f628052e"
     },
     {
       "path": "AGENTS.md",

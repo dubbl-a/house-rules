@@ -4,7 +4,7 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.25.7 module=engineering source=modules/engineering/rules/engineering.md body-sha256=3458b6b925c5e95eb66776bb688faf396c2d2cdd3b7511b8216ed287d18ee360 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.7 module=engineering source=modules/engineering/rules/engineering.md body-sha256=f906a3746e9fd04db42f834c6f29b1d298ea20a8f870ac15c769bc064d60cd28 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Engineering
 
@@ -137,7 +137,7 @@ Receipts: `docs/handbook/engineering.md#read-config-from-the-environment-and-kee
 ## Keep shell for glue, and give every script that lives a check the gate runs
 
 Keep shell for glue, and when a script grows branching, parsing, or state, move the logic into any language that has a checker, since model-written shell degrades past one-liners. Give a script the repo owns and keeps its tests plus its language's checker where one exists, run by the gate, because a type annotation nothing checks is a comment; any language with a checker the gate can run satisfies this, and everything past it is a default a stated reason can override.
-Default to TypeScript or Python for new code with no existing stack and for building agents, on ecosystem coverage and not because agents write them better; keep a repo's existing language (moving JavaScript to TypeScript, or adding types in place, stays in it); in TypeScript, default to strict mode and a lint against `any`; hold the checker to code that will be kept.
+Default to TypeScript or Python for new code with no existing stack and for building agents, on ecosystem coverage and not because agents write them better; keep a repo's existing language (moving JavaScript to TypeScript, or adding types in place, stays in it, and neither is pushed), and port code to another language only for a stated reason; in TypeScript, default to strict mode and a lint against `any`, and where Node runs `.ts` directly, turn on `erasableSyntaxOnly` and keep `tsc --noEmit` in the gate, since Node strips types without checking them and ignores `tsconfig.json`; hold the checker to code that will be kept.
 Anchor: the gate runs each kept script's tests and its language's checker and fails on a non-zero exit; the harness runs a hook's command but never checks the script behind it, so wiring the checker into the gate is this repo's requirement
 Receipts: `docs/handbook/engineering.md#keep-shell-for-glue-and-give-every-script-that-lives-a-check-the-gate-runs`
 
