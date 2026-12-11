@@ -159,3 +159,14 @@ test('typecheck-baseline: under the scaffolded config a .mjs importing a .ts fil
   assert.doesNotMatch(r.out, /TS5097/);
   assert.equal(r.code, 0, r.out);
 });
+
+test('typecheck-baseline: under the scaffolded config test files are out of scope and a lib file is not', () => {
+  const template = readFileSync(join(ROOT, 'plugins/house/templates/tsconfig.checkjs.json'), 'utf8');
+  const tests = { 'tests/thing.test.mjs': bad(1), 'lib/x.test.mjs': bad(1) };
+  const quiet = runScript(repo({ 'tsconfig.checkjs.json': template, ...tests, 'lib/x.mjs': 'export const x = 1;\n' }));
+  assert.equal(quiet.code, 0, quiet.out);
+  const loud = runScript(repo({ 'tsconfig.checkjs.json': template, ...tests, 'lib/x.mjs': bad(1) }));
+  assert.equal(loud.code, 1, loud.out);
+  assert.match(loud.out, /^lib\/x\.mjs: 1 error\(s\)/m);
+  assert.doesNotMatch(loud.out, /\.test\.mjs/);
+});
