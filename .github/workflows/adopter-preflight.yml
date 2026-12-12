@@ -103,6 +103,9 @@ jobs:
             exit 1
           fi
           cat "$RUNNER_TEMP/render.txt"
+          # As the sync does: mark render's new files intent-to-add, so the
+          # checker sees the tree the sync pull request would carry.
+          git ls-files --others --exclude-standard -z | xargs -0 -r git add -N --
           set +e
           node .house/check.mjs > "$RUNNER_TEMP/check.txt" 2>&1
           set -e

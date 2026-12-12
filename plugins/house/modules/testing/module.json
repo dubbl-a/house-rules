@@ -4,7 +4,9 @@
   "rules": [
     "rules/testing.md"
   ],
-  "files": [],
+  "files": [
+    {"src": "files/gate-slot.mjs", "dest": "scripts/house/gate-slot.mjs"}
+  ],
   "configSlots": [
     "testGlobs",
     "gateGlobs",

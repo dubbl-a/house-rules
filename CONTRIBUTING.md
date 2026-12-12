@@ -31,7 +31,8 @@ less one when `CI` is set), so a laptop stays usable during the run; `TEST_CONCU
 before the command sets another number. `verify` also takes one of two machine-wide slots (one on
 a machine under 8 cores) before it starts, so runs from several sessions queue instead of
 overloading the machine; it says on stderr what it waits for, and runs anyway after 30 minutes.
-`VERIFY_SLOTS=<n>` sets the slot count (`0` turns the gate off). The hook suites run their cases in parallel parts; the header of
+The gate is the vendored `scripts/house/gate-slot.mjs`, which the testing module ships;
+`HOUSE_GATE_SLOTS=<n>` sets the slot count (`0` turns the gate off). The hook suites run their cases in parallel parts; the header of
 `tests/hooks/run.sh` says how to run one part, or all in one process. The last needs the
 `claude` CLI on `PATH`, a prerequisite for the local gate; a missing CLI fails the run rather
 than skipping it. Run `npm run verify` locally before every push; `.github/workflows/ci.yml` runs
