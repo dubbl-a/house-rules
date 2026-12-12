@@ -112,6 +112,11 @@ jobs:
           cat "$RUNNER_TEMP/check.txt"
           # Informational only: a failed or empty script never fails the step.
           COLOAD=$(node ../house-rules/scripts/sync-pr-body.mjs preflight "$RUNNER_TEMP/house-before.json" house.json "$RUNNER_TEMP/render.txt" --line 2>/dev/null) || COLOAD=""
+          # The worst co-load set in lines beside the adopter's ceiling (#696),
+          # so a set a line under it shows before a release pushes it over.
+          # Same rule: report only, never a failure.
+          node .house/check.mjs --only=coload --json > "$RUNNER_TEMP/coload.json" 2>/dev/null || true
+          HEADROOM=$(node ../house-rules/scripts/coload-headroom.mjs "$RUNNER_TEMP/coload.json" house.json 2>/dev/null) || HEADROOM=""
           {
             echo "### ${REPO}"
             echo
@@ -120,6 +125,8 @@ jobs:
             echo '```'
             echo
             echo "${COLOAD:-Co-load bytes: not available.}"
+            echo
+            echo "${HEADROOM:-Co-load lines: not available.}"
           } >> "$GITHUB_STEP_SUMMARY"
           if ! grep -q '^Summary: 0 finding(s)' "$RUNNER_TEMP/check.txt"; then
             if [ "$BASELINE_EXIT" != 0 ] || ! grep -q '^Summary: 0 finding(s)' "$RUNNER_TEMP/baseline.txt"; then

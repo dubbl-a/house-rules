@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Added
+
+- **The adopter preflight summary shows each adopter's worst co-load set beside its ceiling (#696).** After the render, `adopter-preflight.yml` writes one more line per adopter, such as `Co-load lines: worst set 399 of 400, 1 line of headroom, e.g. ...`, from `scripts/coload-headroom.mjs` reading the checker's `--only=coload --json` output and the adopter's `maxCoLoadLines`. A set a line or two under the ceiling was invisible before. It is a report line only: the step passes and fails exactly as before, and the checker's finding text is unchanged.
+
 ### Changed
 
 - **This repo's tests no longer leave temp directories behind (#708).** The substance did not move: no shipped file changed, and no test asserts anything different. `npm test` now preloads `tests/tmp-sandbox.mjs` into every test process, which points `TMPDIR` at one fresh directory per process and removes it, and whatever a test left in it, on exit, failure, throw, SIGINT, SIGTERM or SIGHUP. A full `npm test` into an empty `TMPDIR` used to leave about 1,400 entries and now leaves only Node's own `node-compile-cache`. `tests/tmp-sandbox.test.mjs` plants a leak and fails if it survives, if the `test` script drops the preload, or if a shell suite that calls `mktemp` has no `EXIT` trap that removes it; `tests/templates/pre-commit.test.sh` was the one that had none. Running `node --test` by hand without the flag gets no sandbox; use `npm test`.
