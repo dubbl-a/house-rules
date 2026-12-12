@@ -8,6 +8,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Changed
 
+- **An isolated agent's artifact goes to a path git does not ignore (#686).** The Delegation section of `ORCHESTRATION.md` told a worktree-isolated subagent to write inside its own worktree, "gitignored paths included". Tested on Claude Code 2.1.346 with three one-action agents: the harness removed the worktree and branch of the agent that wrote only a gitignored file, and the file with them, while an untracked file git does not ignore and an uncommitted edit to a tracked file each kept theirs. The bullet now has the brief name a destination git does not ignore, and says the harness removes a stopped agent's worktree when nothing changed or only ignored files did. The handbook's "Treat git state as shared across sessions" records the test.
 - **Security rule anchors describe the security-guidance plugin accurately (#715).** The anchor lines in `security.md` and `security-server.md` now say what the plugin does (checks each edit against pattern rules, has a model review each turn's diff and each commit and push, reports to the agent) as well as what it does not (block anything), and the `publish-token` rule in `security.md` names the checker's `publish-token` warning as its anchor in place of "none". Run `house render --apply` to take the vendored copies.
 
 ### Added

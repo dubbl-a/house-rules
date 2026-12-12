@@ -75,9 +75,9 @@ Loop: orchestrate, builder, refuter (when sent), orchestrate.
   agent's denial goes to the user, not the parent.
 - Stop a subagent by message or `TaskStop`, never by killing its children, then take over its work;
   a brief's STOP asks it to stop or hand over any background job it started before it reports.
-- A subagent with worktree isolation writes inside its own worktree, gitignored paths included; a
-  brief names a destination there and the session moves the artifact afterwards. If it stops having
-  changed nothing, the harness removes its worktree: dispatch a fresh agent, never resume it.
+- A subagent with worktree isolation writes inside its own worktree, to a destination, named in the
+  brief, that git does not ignore; the session moves the artifact afterwards. If it stops with nothing changed
+  or only ignored files, the harness removes its worktree: dispatch a fresh agent, never resume it.
 - Workflows run only when the user asks; when they do, name the agent count and state the same estimate, and treat the
   harness's workflow size guideline as advice to stay under rather than a target.
 
