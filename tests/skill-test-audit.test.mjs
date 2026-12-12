@@ -261,3 +261,25 @@ test('SKILL.md recommends apply:false first for a large suite and documents the 
   assert.match(skill, /large, recommend `apply: false` first/)
   assert.match(skill, /\| `branch` \|/)
 })
+
+test('repeat-input and not-a-result items always need proof, even when the merge agent left needsProof false', async () => {
+  const repeat = { id: 'P1', kind: 'repeat-input', file: 'tests/a.test.mjs', line: 40, test: 'same branch', claim: 'same branch, other input', fix: 'fold in', coveringTest: 'tests/a.test.mjs:200 other', needsProof: false }
+  const notResult = { id: 'N1', kind: 'not-a-result', file: 'tests/a.test.mjs', line: 50, test: 'greps source', claim: 'asserts source text', fix: 'remove', coveringTest: 'tests/a.test.mjs:200 other', needsProof: false }
+  const { calls, result } = await run(ARGS, { items: [repeat, notResult, ITEMS[2]], refuters: 'dead' })
+  assert.deepEqual(result.rejected.map(r => r.id).sort(), ['N1', 'P1'])
+  const [build] = byLabel(calls, /^build$/)
+  assert.ok(!build.prompt.includes('"id": "P1"') && !build.prompt.includes('"id": "N1"'))
+  const [refute] = byLabel(calls, /^refute/)
+  assert.ok(refute.prompt.includes('"id": "P1"') && refute.prompt.includes('"id": "N1"'), 'both are sent to a refuter')
+})
+
+test('the auditor is told about both new kinds, and the build report returns the net test count', async () => {
+  const { calls, result, logs } = await run(ARGS, { build: { branch: 'b', sha: 'sha0', applied: ['R1'], skipped: [], before: '', after: '', checks: 'ok', testsBefore: 100, testsAfter: 110 } })
+  const [audit] = byLabel(calls, /^audit 1$/)
+  assert.ok(audit.prompt.includes('repeat-input') && audit.prompt.includes('not-a-result'))
+  assert.equal(result.netTests, 10)
+  assert.ok(logs.some(l => /suite grew by 10/.test(l)), logs.join('\n'))
+  const shrunk = await run(ARGS, { build: { branch: 'b', sha: 'sha0', applied: ['R1'], skipped: [], before: '', after: '', checks: 'ok', testsBefore: 100, testsAfter: 90 } })
+  assert.equal(shrunk.result.netTests, -10)
+  assert.ok(!shrunk.logs.some(l => /suite grew/.test(l)))
+})
