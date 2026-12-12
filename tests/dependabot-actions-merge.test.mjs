@@ -16,6 +16,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { decide as realDecide } from '../scripts/dependabot-actions-merge.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(HERE, '..', 'scripts', 'dependabot-actions-merge.mjs');
@@ -37,7 +38,15 @@ const basePr = () => ({
 const run = (status, conclusion, sha = SHA) => ({ status, conclusion, head_sha: sha, name: 'pr-checks' });
 const baseRuns = () => ({ total_count: 1, workflow_runs: [run('completed', 'success')] });
 
-function decide(pr, runs, { rawPr, rawRuns } = {}) {
+// The rule logic is called in-process, on a JSON round trip of the inputs so
+// the function sees what the script reads from the files. Only the cases about
+// the script's own file reading, arguments and exit status, and one merge and
+// one skip end to end, run it as a subprocess through `spawned`.
+function decide(pr, runs) {
+  return { code: 0, out: realDecide(JSON.parse(JSON.stringify(pr)), JSON.parse(JSON.stringify(runs))) };
+}
+
+function spawned(pr, runs, { rawPr, rawRuns } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'dam-'));
   try {
     const prFile = join(dir, 'pr.json');
@@ -60,12 +69,12 @@ const skipped = (r, rule, reason) => {
 };
 
 test('the passing case merges, pinned to the head commit', () => {
-  assert.deepEqual(decide(basePr(), baseRuns()), { code: 0, out: MERGE });
+  assert.deepEqual(spawned(basePr(), baseRuns()), { code: 0, out: MERGE });
 });
 
 // author
 test('a human author is skipped', () => {
-  skipped(withPr({ author: { is_bot: false, login: 'dubbl-a' } }), 'author', /not the Dependabot bot/);
+  skipped(spawned({ ...basePr(), author: { is_bot: false, login: 'dubbl-a' } }, baseRuns()), 'author', /not the Dependabot bot/);
 });
 test('a user named dependabot who is not a bot is skipped', () => {
   skipped(withPr({ author: { is_bot: false, login: 'dependabot' } }), 'author', /not the Dependabot bot/);
@@ -288,12 +297,12 @@ test('a head that is not a commit hash is skipped even when the runs name the sa
 
 // unreadable input
 test('input that is not JSON is a skip with exit 1', () => {
-  const r = decide(null, null, { rawPr: 'not json', rawRuns: '{}' });
+  const r = spawned(null, null, { rawPr: 'not json', rawRuns: '{}' });
   assert.equal(r.code, 1);
   assert.match(r.out, /^skip: unreadable input/);
 });
 test('a pull request that is not an object is skipped', () => {
-  const r = decide(null, baseRuns(), { rawPr: '[]' });
+  const r = spawned(null, baseRuns(), { rawPr: '[]' });
   assert.deepEqual(r, { code: 0, out: 'skip: pull request unreadable' });
 });
 test('missing arguments are a skip with exit 1', () => {

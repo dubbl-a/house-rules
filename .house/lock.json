@@ -130,7 +130,7 @@
       "path": ".claude/rules/house/testing.md",
       "module": "testing",
       "source": "modules/testing/rules/testing.md",
-      "bodySha256": "78f461f93ef8230133c900a3d063869a60162610ff68a775c13c005314e139a9"
+      "bodySha256": "c4d9c6e465631c5e264006778d66e2c52dceeba6d2fdc1c8c303c8e2aefd3cf3"
     },
     {
       "path": "scripts/house/gate-slot.mjs",

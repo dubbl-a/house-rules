@@ -69,7 +69,8 @@ can lag until the next sync.
    worktree under `<root>/.claude/worktrees/`.
 5. When it returns, summarize for the user: how many findings were confirmed, refuted, and
    dropped (and why), the unread ranges if any, test counts and durations before and after, the
-   CI critical path, every round's verdict from `rounds`, and the final verdict.
+   net test count (`netTests`, after minus before), saying plainly when it is above 0 that the
+   suite grew, the CI critical path, every round's verdict from `rounds`, and the final verdict.
 6. Only when the returned `verdict === 'ACCEPT'`, push the branch and open a PR from the
    worktree, using the repo's PR template. A `null` verdict means the build or a review produced
    nothing (the log says which; a build stops when its branch already exists), so no reviewed
