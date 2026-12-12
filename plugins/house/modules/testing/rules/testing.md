@@ -14,9 +14,17 @@ Receipts: `docs/handbook/testing.md#give-the-agent-a-check-it-can-run-before-you
 Keep many fast unit tests, fewer integration tests, and very few end-to-end tests, because the slow tier is where a suite quietly stops being run at all.
 Route what the gate cannot afford, the tests wanting a database, a network, or a secret, to a scheduled run or to a pipeline retro, so the slow tier still runs somewhere on a stated cadence. What the gate itself may hold, and what it must name as ungated, is github.md's rule.
 Keep the pre-commit hook faster still and push everything else to CI, because a slow hook gets bypassed and then disabled.
-Before speeding up a slow suite, compare summed test time with wall time at two concurrency levels, since more concurrency helps only a suite that waits; shard a CPU-bound gated suite across jobs before raising its timeout, and state the minutes trade-off. Where database tests sit in the gate by deviation, build the migrated schema once per run or per process, never per test.
+Shard a CPU-bound gated suite across jobs before raising its timeout, after measuring it as the next rule says, and state the minutes trade-off. Where database tests sit in the gate by deviation, build the migrated schema once per run or per process, never per test.
 Anchor: the pr-checks template at `plugins/house/templates/pr-checks.yml`, whose steps need no credential and whose header names what is deliberately left ungated; `house render --apply` writes it only where it is absent, and either not offered before or run with --scaffold, and nothing checks the tiering or the routing afterwards.
 Receipts: `docs/handbook/testing.md#scale-the-pyramid-to-the-repo-you-have-and-route-what-the-pr-gate-cannot-afford`
+
+## Size the local gate for several sessions on one machine, and queue overlapping runs
+
+Several agent sessions run the local gate on one machine at once, and a per-run cap cannot bound overlapping runs, so run local tests on a share of the cores with an override, leaving the CI runner's own default alone.
+Once the local gate is heavy enough that overlapping runs load the machine, put `scripts/house/gate-slot.mjs` in front of it, so a further run waits for a slot instead of piling on.
+Measure before capping or speeding up a suite: compare summed test time with wall time at two concurrency levels, since a cap costs wall time on a suite that spawns processes and nothing on one that waits, and more concurrency helps only the second.
+Anchor: `scripts/house/gate-slot.mjs`, which the testing module ships and this package's `verify` runs its suites behind (`scripts/verify-suites.mjs`); nothing checks that an adopter wires it or caps its local workers.
+Receipts: `docs/handbook/testing.md#size-the-local-gate-for-several-sessions-on-one-machine-and-queue-overlapping-runs`
 
 ## Test the guard itself, as its own CI step
 
@@ -98,7 +106,7 @@ Receipts: `docs/handbook/testing.md#treat-coverage-as-a-search-light-never-as-a-
 ## Mirror the module layout in the test tree, and keep each fixture beside its test
 
 Name each test file after the module it mirrors and keep the tree flat enough to scan, because a reader who cannot find the test for a file assumes there is none and writes a second one.
-Keep each fixture beside the test that consumes it, and let a test build its own throwaway workspace instead of sharing one, so a case cannot inherit state from the case before it.
+Keep each fixture beside the test that consumes it, and let a test build its own throwaway workspace instead of sharing one and remove it when the test ends, so a case cannot inherit state from the case before it and runs do not pile up in the temp folder.
 Share setup only where the shared values do not hide what a test depends on, because a little duplication that lets a test read whole beats a helper that hides its inputs.
 Regenerate a sampled fixture from its source under a seed rather than curating it by hand, and commit a hand-authored fixture with a header saying how its cases were chosen and from what sources; the rule for making a measuring instrument reproducible lives in evals.md.
 Anchor: `tests/` mirroring the checker one file per family, with the shared sandbox helper beside them and every case building its own throwaway repo.
@@ -133,7 +141,8 @@ Receipts: `docs/handbook/testing.md#keep-a-demoted-check-running-reported-and-co
 - Don't remove a test as redundant without naming the test that still covers it, or remove half of a control pair.
 - Don't treat a smell detector's count as a backlog or a severity ranking.
 - Don't set a coverage number as a target, and don't read the summary figure instead of the branches.
-- Don't share one fixture workspace across cases.
+- Don't share one fixture workspace across cases, or leave one behind when the test ends.
+- Don't let overlapping local gate runs pile onto one machine once they load it.
 - Don't leave a test-runner setting unexplained.
 - Don't delete a check that has been wrong; demote it and count it.
 

@@ -130,7 +130,13 @@
       "path": ".claude/rules/house/testing.md",
       "module": "testing",
       "source": "modules/testing/rules/testing.md",
-      "bodySha256": "4df5c1d9a9f680a310187eed24a575c31cfd80dab345a5bdb64a30d1653b4760"
+      "bodySha256": "192615a1bf31ffd3a270008cb157eacc96284bc8d54097d2049cec0badbfa776"
+    },
+    {
+      "path": "scripts/house/gate-slot.mjs",
+      "module": "testing",
+      "source": "modules/testing/files/gate-slot.mjs",
+      "bodySha256": "6d181a920f1406a4d649f87bf33969af891575def4ec19519d0018a41d4b2b0b"
     },
     {
       "path": ".house/check.mjs",
@@ -144,7 +150,7 @@
       "source": "targets",
       "kind": "block",
       "sep": "",
-      "bodySha256": "1e74796857e0a86bc98c0d714af6919c912733e8f9b05b387c33e36c2336f6c2"
+      "bodySha256": "c6b618ac996140041fce2b6977fa920cf44e1f9c7a60481e8b5de4ee52fd963b"
     }
   ],
   "scaffolds": [

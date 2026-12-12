@@ -221,6 +221,8 @@
   Ship one command that answers "did this work" with nobody watching, exiting non-zero on failure and chaining the suite, the guard tests, and the repo checker, and name it in the root file so an agent finds it without being told; when the repo ships it as a project skill, name the skill `verify`, since the harness then tells Claude to run it before each commit, docs-only and tests-only commits excepted, and a `verify` skill a plugin supplies does not trigger this, so keep it in the repo's own skills directory; making it enforced rather than advised is claude-code-hooks.md's hook ladder.
 - Scale the pyramid to the repo you have, and route what the PR gate cannot afford
   Keep many fast unit tests, fewer integration tests, and very few end-to-end tests, because the slow tier is where a suite quietly stops being run at all.
+- Size the local gate for several sessions on one machine, and queue overlapping runs
+  Several agent sessions run the local gate on one machine at once, and a per-run cap cannot bound overlapping runs, so run local tests on a share of the cores with an override, leaving the CI runner's own default alone.
 - Test the guard itself, as its own CI step
   Test the hook, the gate, and the guard script that protect the workflow, because code that decides whether a change is allowed to land deserves a test more than the code it guards.
 - Feed a real payload through the real wiring, and never re-implement the logic under test
