@@ -44,7 +44,7 @@ Receipts: `docs/handbook/testing.md#feed-a-real-payload-through-the-real-wiring-
 
 ## Test behavior through the public interface, so a test changes only when a requirement changes
 
-Assert on the state or result a call produces, never on the calls made to get there, because a test that breaks on a refactor that changed no behavior is a defect in the test, and that brittleness is a main maintenance cost of a suite.
+Assert on the state or result a call produces, never on the calls made to get there, because a test that breaks on a refactor that changed no behavior is a defect in the test, and that brittleness is a main maintenance cost of a suite. Before adding a test, look for one that already takes the same branch of the code and add the new input to it as a case, and write a new test only for a branch or requirement no test reaches, because agents add tests far more often than they remove them and a test that repeats a covered branch adds reading and run time and catches nothing new.
 Prefer a real collaborator when it is fast and deterministic, because a test coupled to how the code works breaks when the code is reworked; a double is right for an awkward or non-deterministic collaborator such as a remote service, and some behavior has no observable state (whether a cache was hit), so an interaction assertion is the right check there. Feeding a hook a real payload, the rule above, is the same obligation for one kind of entry point.
 Anchor: `tests/cli-house.test.mjs`, whose header has every test drive the real CLI as a subprocess against a throwaway repo and assert on what it prints and exits with, never on its internals; whether a test reaches past the interface is an editorial call no checker can look up, so an adopter holds this by review.
 Receipts: `docs/handbook/testing.md#test-behavior-through-the-public-interface-so-a-test-changes-only-when-a-requirement-changes`
@@ -133,7 +133,7 @@ Receipts: `docs/handbook/testing.md#keep-a-demoted-check-running-reported-and-co
 - Don't leave the guard that protects the workflow as the one thing with no test.
 - Don't assert against a value the test computed the way the code computes it.
 - Don't reach past the entry point and call the result an integration test.
-- Don't pin a test to the calls an implementation makes when the result it produces can be asserted.
+- Don't pin a test to the calls an implementation makes when the result it produces can be asserted. Don't add a test for a branch another test already takes when a case in that test would do.
 - Don't call a suite of passing cases proof that a check can still fail.
 - Don't accept a snapshot whose diff you have not read.
 - Don't retry a flaky test where nobody sees it, and don't delete it quietly.
