@@ -36,6 +36,9 @@ Under 1500 tokens unless the brief says otherwise.
 
 - Say what checked it. Documentation says what is documented, which is not the same as
   what a running system does. Label which one you have.
+- For what a tool, plugin or package does, cite the files that run (command, agent, hook,
+  script). Label a claim that rests on a README or listing page README ONLY: a README
+  drifts from the code beside it.
 - If the answer requires running something, say so and mark the claim UNVERIFIED. A
   prediction is not a result.
 - Never fill a gap with a plausible answer. "I could not determine X" is the correct

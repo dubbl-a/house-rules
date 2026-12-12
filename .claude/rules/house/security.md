@@ -6,7 +6,7 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.25.7 module=security source=modules/security/rules/security.md body-sha256=f6115e66c9d50a9bcc59d5b6c7f2343e49585c9d031faf81a468f75393e8ecb3 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.7 module=security source=modules/security/rules/security.md body-sha256=c38c2a0fe626e0c0db22f0113f2b19a71b5b750b12fe2da1b19bd683463ece48 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Security: agents and the supply chain
 
@@ -58,7 +58,7 @@ Receipts: `docs/handbook/security.md#install-only-what-was-reviewed-and-let-a-ne
 
 Publish through the registry's trusted-publishing route rather than a long-lived token in CI secrets, attest each release artifact, keep the publishing job's cache apart from any job an outside contributor can trigger, and revoke a token the moment a disclosure names it.
 Harden that job anyway, since a short-lived credential does not stop code already inside it, and delete a token trusted publishing replaced.
-Anchor: none (because the publishing route is registry-side configuration); a workflow that still reads a stored publish token is the sign in review that the move is not done.
+Anchor: the checker's `publish-token` warning on a workflow that publishes with a stored registry token and does not request `id-token: write`; the publishing route itself is registry-side configuration no check reads, so that warning is the sign the move is not done.
 Receipts: `docs/handbook/security.md#release-with-a-short-lived-identity-and-attest-what-you-ship`
 
 ## Scan code and dependencies for known flaws, and give every finding an end
@@ -66,7 +66,7 @@ Receipts: `docs/handbook/security.md#release-with-a-short-lived-identity-and-att
 Run static analysis on every change and a dependency vulnerability scan on a schedule, since a flaw published after the merge reaches code no pull request touches.
 Give each finding one of three ends: fixed, dismissed with the reason written down, or tracked with an owner; a finding left open with no decision trains everyone to ignore the scanner.
 Look for the same flaw elsewhere once one is confirmed, since a root cause rarely appears once.
-Anchor: the platform's code scanning and dependency alerts, turned on at adoption like push protection; a scheduled scan opens an issue, per github.md's scheduled-run rule; `/security-review` runs only when asked and the security-guidance plugin blocks nothing, so both sit beside the CI scan, not in place of it.
+Anchor: the platform's code scanning and dependency alerts, turned on at adoption like push protection; a scheduled scan opens an issue, per github.md's scheduled-run rule; `/security-review` runs only when asked, and the security-guidance plugin checks each edit against pattern rules and has a model review each turn's diff and each commit and push, reporting to the agent and blocking nothing, so both sit beside the CI scan, not in place of it.
 Receipts: `docs/handbook/security.md#scan-code-and-dependencies-for-known-flaws-and-give-every-finding-an-end`
 
 ## Don't

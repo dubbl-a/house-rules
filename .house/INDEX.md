@@ -31,6 +31,8 @@
   Name the model on every agent call, because the harness resolves an omitted one through the subagent model variable and then to the session's model, so a wide fan-out otherwise runs at whatever tier you happened to be in.
 - Run adversarial review in a fresh subagent with a named lens
   The harness ships a review that already runs in its own subagent over the branch diff and, on most models, reports only bugs and CLAUDE.md violations; start there and add what it lacks: a per-task named lens, and, on every model, a reviewer told to flag only correctness and requirement gaps. Send any other reviewer as an ordinary subagent, never a fork, since a fork inherits the whole conversation the reviewer is meant not to see.
+- Test a finding's conclusion before overturning it
+  A corrected detail does not refute the conclusion it sat under, so when validating another session's or agent's finding, restate the conclusion without the disputed detail and test that.
 - Plan when the approach is uncertain, and clear the context after two failed corrections
   Plan first when the approach is uncertain or the change spans files, and skip it when you could describe the diff in one sentence, since planning has real overhead.
 - Keep a session to one task, and start fresh rather than resume a large idle one

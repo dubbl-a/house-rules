@@ -425,6 +425,21 @@ lists it as `deep-research-pinned`), the session-start text says to run it by `s
 state the depth, and the harness-triage routine runs the checker and reinstalls on drift. The
 baseline is 2.1.288.
 
+A light run read two or three of its five angles, 2026-12-12 (#716): the fork's fetch loop
+runs every search first, then decrements one shared slot counter angle by angle in
+`scope.angles` order (the order #668 fixed), so the first-listed angles take every slot and the rest are logged as filtered (`AI agent test-writing guidance: 0
+novel (5 filtered)`) and counted in `stats.budgetDropped`. Five light runs for #710 and #711 each
+fetched 8 to 10 sources from two or three angles (the three whose counts were read dropped 14
+to 17), and the syntheses then reported no surviving claim on the unread angles (`research/test-reduction/2026-12-12.md`, Depth
+section; the same gap is in `research/test-concurrency/2026-12-11.md`). Resuming each with
+`budget.maxFetch: 40` read every source, and served only the scope and search agents and the fetches ahead of the first added one from cache
+("14 of the journal's 57 saved results served from cache"), because the added fetch calls start
+ahead of the verifiers: the five resumes ran about 1,090 agents on top of 444 for the first
+passes, and one quoted at 60 to 100 agents took 230. The machine slept during three of those
+resumes, seven verifier agents failed with "Your computer went to sleep mid-response", and six
+claims came back unverified. The rule therefore prices a raised fetch budget as a new run, reads
+an angle with nothing fetched as unread, and keeps the machine awake.
+
 The baseline moved to 2.1.323, 2026-11-13: the native body changed for the first time since
 2.1.288 (sha256 `9182a5e7634c`). Its URL dedup key now keeps the query string, minus `utm_*`,
 `gclid`, `fbclid`, and `msclkid`, so two pages that differ only by query no longer merge. Every
@@ -1098,6 +1113,24 @@ same day showed the category test misfiring: the 0.13.1 rule trim was "text only
 review round found 20 lost directives across text six repos follow. The trigger is now the cost
 of being wrong that the gates cannot catch, with "text many repos follow" named beside logic,
 guards, and actionable facts.
+
+## Test a finding's conclusion before overturning it
+
+On 2026-12-12 a research note on plugin overlap merged in pull request #714 and concluded that
+an earlier session's findings on code review and security "did not hold". It reached that by
+correcting two details: the official code-review command file has no git blame agent, and the
+security-guidance plugin registers no PreToolUse hook. The owner pushed back. A job-by-job
+comparison with both sides read in full, merged in #719, showed the earlier findings were closer
+to right on substance: the two corrections were true, and neither touched the conclusion they
+had sat under.
+
+The same note called the official plugin directory reviewed after reading about 13 of its 316
+manifest entries, and its first pass had taken a plugin's behaviour from a README that disagreed
+with the plugin's command file. The lesson is four habits: restate a finding's conclusion without
+the disputed detail and test that; give a comparison agent both sides' files and a table to fill;
+state the decision a piece of research serves before briefing it; and count a population before
+calling it covered. The note is `research/plugin-overlap/2026-12-12.md`, and follow-ups are
+tracked in issue #715.
 
 ## Plan when the approach is uncertain, and clear the context after two failed corrections
 
