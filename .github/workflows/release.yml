@@ -276,6 +276,11 @@ jobs:
             exit 1
           fi
           cat "$RUNNER_TEMP/render.txt"
+          # A file render created is untracked until the commit step, and the
+          # checker counts a path a rule names only once git knows it. Mark the
+          # new files intent-to-add so the check sees the tree this sync commits;
+          # the commit step still stages them, since git diff lists them.
+          git ls-files --others --exclude-standard -z | xargs -0 -r git add -N --
           set +e
           node .house/check.mjs > "$RUNNER_TEMP/check.txt" 2>&1
           set -e
