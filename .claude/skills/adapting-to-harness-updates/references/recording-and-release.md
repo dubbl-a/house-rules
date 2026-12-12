@@ -42,6 +42,11 @@ Release, per the repo's version rules:
    the branch rather than rebasing it: a rebase re-conflicts on `CHANGELOG.md` at every commit,
    while the merge conflicts once, and the squash-merge collapses the history either way. Move
    main's `## [Unreleased]` entries into the version section and rewrite the summary to name them.
+   Git places an entry by the lines around it, so a merge can put a new entry in the wrong
+   section, or repeat a `### ` heading, with no conflict to show it. After each merge of main,
+   check by count: the version section holds every entry of main's `## [Unreleased]` plus the
+   release's own, each `### ` heading appears once, and `## [Unreleased]` is empty. When a later
+   merge conflicts again, rebuild the section from main's entries instead of editing the conflict.
 4. Run `node plugins/house/scripts/house render --apply --repo .`, then run the gate with
    `npm run verify`.
 5. The maintainer squash-merges on green CI.
