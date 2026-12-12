@@ -136,13 +136,13 @@ const FINDING = {
   properties: {
     kind: {
       type: 'string',
-      enum: ['remove-duplicate', 'remove-obsolete', 'merge', 'share-fixture', 'eager-test', 'assertion-roulette', 'silent-skip', 'wall-clock-bound', 'slow', 'other'],
+      enum: ['remove-duplicate', 'remove-obsolete', 'repeat-input', 'not-a-result', 'merge', 'share-fixture', 'eager-test', 'assertion-roulette', 'silent-skip', 'wall-clock-bound', 'slow', 'other'],
     },
     file: { type: 'string' },
     line: { type: 'integer' },
     test: { type: 'string', description: 'the test name' },
     claim: { type: 'string', description: 'what is wrong, in one or two sentences' },
-    coveringTest: { type: 'string', description: 'for remove-duplicate and merge: file:line and name of the test that still covers this behavior' },
+    coveringTest: { type: 'string', description: 'for remove-duplicate, repeat-input, not-a-result and merge: file:line and name of the test that still covers this behavior' },
     fix: { type: 'string', description: 'the simplest change' },
   },
   required: ['kind', 'file', 'line', 'test', 'claim', 'fix'],
@@ -173,9 +173,11 @@ ${ranges
 Find, with file:line and the test name:
 - remove-duplicate: a test whose behavior another test already checks through the same entry point. Name the covering test (file:line and name). Not a duplicate if the two use different inputs that take different code paths.
 - remove-obsolete: a test for behavior or code that no longer exists.
+- repeat-input: a test that goes down the same branch of the code under test as a named covering test and differs only in input values. Name the covering test. Fix: remove it, or fold its input into the covering test as one more row of a case table when the input is a boundary worth keeping.
+- not-a-result: a test that asserts on source text, a pinned data or migration shape, metadata fields, a third-party tool's own behavior, or an input no caller in the repo can produce. Fix: remove it, or rewrite it to assert the result when no other test does. Name the covering test when one exists; for an unreachable input, list the callers that show it cannot arrive.
 - merge: two tests that check ONE behavior on ONE fixture. Two tests that build the same fixture but check different behaviors are share-fixture instead, never merge.
 - share-fixture: tests that rebuild an identical fixture; say whether any of them writes to it (then it cannot be shared).
-- eager-test (checks several behaviors at once) and assertion-roulette (many assertions, none saying which failed), only where it hides what broke.
+- eager-test (checks several behaviors at once) and assertion-roulette (many assertions, none saying which failed), only where it hides what broke. The fix is assertion messages, or a split only where one test hides what broke.
 - silent-skip: a test that returns early or passes when a tool, database, build or env var is missing, without skipping visibly and naming where it does run.
 - wall-clock-bound: a timing assertion on elapsed time that load can fail with nothing wrong.
 - slow: a test or setup that dominates the file's run time (say how you know).
@@ -238,7 +240,7 @@ const MERGED = {
         properties: {
           id: { type: 'string', description: 'short stable id like R1, S2' },
           ...FINDING.properties,
-          needsProof: { type: 'boolean', description: 'true for remove-duplicate and merge, and any claim the code does not make obvious' },
+          needsProof: { type: 'boolean', description: 'true for remove-duplicate, repeat-input, not-a-result and merge, and any claim the code does not make obvious' },
         },
         required: ['id', 'kind', 'file', 'line', 'test', 'claim', 'fix', 'needsProof'],
       },
@@ -248,7 +250,7 @@ const MERGED = {
   required: ['items', 'dropped'],
 }
 const merged = await agent(
-  `Merge these test-audit findings for ${ROOT} into one list. Dedupe; drop any finding that is wrong on its face (say why in "dropped"); turn a "merge" of tests that check different behaviors into "share-fixture"; flag a removal whose covering test is itself proposed for removal (keep at most one of the pair). Keep every positive and negative control pair whole: never remove one half. Set needsProof for every remove-duplicate and merge, and for any other claim the code does not make obvious. Read the cited code where you need to decide.
+  `Merge these test-audit findings for ${ROOT} into one list. Dedupe; drop any finding that is wrong on its face (say why in "dropped"); turn a "merge" of tests that check different behaviors into "share-fixture"; flag a removal whose covering test is itself proposed for removal (keep at most one of the pair). Keep every positive and negative control pair whole: never remove one half. Set needsProof for every remove-duplicate, repeat-input, not-a-result and merge, and for any other claim the code does not make obvious. Read the cited code where you need to decide.
 
 Findings:
 ${JSON.stringify(allFindings, null, 1)}
@@ -283,7 +285,8 @@ const VERDICTS = {
 }
 const byFile = {}
 // Proof is mandatory for a removal or a merge, whatever the merge agent set.
-const items = merged.items.map(it => ({ ...it, needsProof: it.needsProof || it.kind === 'remove-duplicate' || it.kind === 'merge' }))
+const PROOF_KINDS = ['remove-duplicate', 'repeat-input', 'not-a-result', 'merge']
+const items = merged.items.map(it => ({ ...it, needsProof: it.needsProof || PROOF_KINDS.includes(it.kind) }))
 log(`merge: ${items.length} item(s), ${merged.dropped.length} dropped, ${items.filter(it => it.needsProof).length} need proof`)
 for (const it of items) (byFile[it.file] ||= []).push(it)
 const proveFiles = Object.entries(byFile).filter(([, items]) => items.some(it => it.needsProof))
@@ -294,7 +297,7 @@ proveFiles.forEach((entry, i) => toProve[i % nRefuters].push(entry))
 let refuteDone = 0
 const refuted = await pipeline(toProve, async (group, _o, i) => {
   const r = await agent(
-    `Try to refute each claim below about tests in ${ROOT}. For every remove-duplicate and merge: plant the defect the removed test would catch (change the code under test, not the test), run the named covering test, and report whether it fails. A covering test that still passes means the claim is refuted; if another test does catch it, mark "corrected" and name that test. For other claims with needsProof, run what settles them.
+    `Try to refute each claim below about tests in ${ROOT}. For every remove-duplicate and merge: plant the defect the removed test would catch (change the code under test, not the test), run the named covering test, and report whether it fails. A covering test that still passes means the claim is refuted; if another test does catch it, mark "corrected" and name that test. For a repeat-input claim, plant the defect in the branch the two tests share. For a not-a-result claim, plant it in the behavior the test claims to guard; when the claim is an input no caller can produce, the proof is the list of callers showing the input cannot arrive. For other claims with needsProof, run what settles them.
 
 Work ONLY in a scratch copy, never in ${ROOT}: \`mkdir -p ${SCRATCH}/refute/r${i + 1} && git -C ${ROOT} archive ${survey.headSha} | tar -x -C ${SCRATCH}/refute/r${i + 1}\`, install there as the suite's CI does, run there. Remove the scratch copy when done.
 
@@ -331,16 +334,18 @@ const BUILD = {
     skipped: { type: 'array', items: { type: 'string' }, description: 'ids not applied, each with why' },
     before: { type: 'string', description: 'per suite: test count and duration, with load average' },
     after: { type: 'string' },
+    testsBefore: { type: 'integer', description: 'test count before the change, summed over all suites' },
+    testsAfter: { type: 'integer', description: 'test count after the change, summed over all suites' },
     checks: { type: 'string', description: 'commands run and their results' },
   },
-  required: ['branch', 'sha', 'applied', 'skipped', 'before', 'after', 'checks'],
+  required: ['branch', 'sha', 'applied', 'skipped', 'before', 'after', 'testsBefore', 'testsAfter', 'checks'],
 }
 const built = await agent(
   `Apply the confirmed test-audit list below to ${ROOT}.
 
 1. Create your worktree from the commit the claims were proved against, not from a fresh fetch. First check that neither branch ${BRANCH} (\`git -C ${ROOT} rev-parse --verify --quiet refs/heads/${BRANCH}\`) nor the path ${WORKTREE} exists; if either does, stop, create nothing, and report it in "checks" with an empty "sha" and every id in "skipped". Otherwise run \`git -C ${ROOT} worktree add -b ${BRANCH} ${WORKTREE} ${survey.headSha}\`. If that command fails read-only (the Bash sandbox), stop, create nothing, and report it in "checks" with an empty "sha" and every id in "skipped", the same as the existing-branch stop; never fall back to an unpinned base. Work only there.
-2. Before changing anything, run each suite (${survey.suites.map(s => `${s.name}: \`${s.command}\``).join('; ')}) and record test count and duration, with \`sysctl -n vm.loadavg\`.
-3. Apply each item's fix. A removal names its covering test in the commit body. A share-fixture item shares only a read-only build. Do not change what any kept test asserts, except to fix an eager test or assertion roulette by splitting it or adding messages. A silent skip becomes a visible skip naming where the test does run.
+2. Before changing anything, run each suite (${survey.suites.map(s => `${s.name}: \`${s.command}\``).join('; ')}) and record test count and duration, with \`sysctl -n vm.loadavg\`. Report the counts summed over all suites as integers testsBefore and testsAfter.
+3. Apply each item's fix. A removal names its covering test in the commit body. A share-fixture item shares only a read-only build. Do not change what any kept test asserts, except to fix an eager test or assertion roulette by adding messages or splitting it. A split must be justified: name what a failure of the unsplit test would hide, or add messages instead. A repeat-input item folded into its covering test becomes one more row of that test's case table. A not-a-result item rewritten to assert the result keeps its test. A silent skip becomes a visible skip naming where the test does run.
 4. Rerun every suite, record counts and durations the same way, and run the repo's own gate (its verify script if one exists, else \`node .house/check.mjs\`).
 5. Commit everything on ${BRANCH}: subject "Tests: audit pass", a body listing each change with its id and, for removals, the covering test and the planted-defect evidence below; end with a blank line and the attribution lines the harness gives you.
 
@@ -351,6 +356,8 @@ Skip an item you find wrong while applying it, and say why. ${COMMON_DONT}`,
   { label: 'build', phase: 'Build', schema: BUILD, model: 'sonnet', effort: 'high', agentType: 'house-rules:builder' },
 )
 if (built && built.sha) log(`build: commit ${built.sha} on ${BRANCH}, ${built.applied.length} applied, ${built.skipped.length} skipped`)
+const netTests = built && built.sha && Number.isInteger(built.testsBefore) && Number.isInteger(built.testsAfter) ? built.testsAfter - built.testsBefore : null
+if (netTests !== null) log(`net tests: ${netTests > 0 ? '+' : ''}${netTests} (${built.testsBefore} to ${built.testsAfter})${netTests > 0 ? `; the suite grew by ${netTests}` : ''}`)
 if (!built || !built.sha) {
   log(`build produced no commit${built ? `: ${built.checks}` : ''}; nothing to review`)
   return { ...result, build: built || null, verdict: null }
@@ -371,7 +378,7 @@ const REVIEW = {
 const review = await agent(
   `Review commit ${built.sha} on branch ${BRANCH} in ${WORKTREE} against the brief it answered: apply only the confirmed list below; every removal names a covering test that a planted defect showed failing; no kept test's assertions weakened; positive and negative control pairs kept whole; skips visible and naming where they run; counts and durations recorded before and after.
 
-Confirm the commit exists (\`git -C ${WORKTREE} log -1 --format=%H\`): the builder's report can be a placeholder, so check the worktree, not the report. Run \`git -C ${WORKTREE} status --short\` first and last, and do not edit, stage or commit anything. Attack it: diff test names before and after per suite and match every missing one to a confirmed removal; reread each changed test body; rerun every suite; plant at least two defects the removed tests caught (in a scratch copy, as \`mkdir -p ${SCRATCH}/review && git -C ${WORKTREE} archive HEAD | tar -x -C ${SCRATCH}/review\`) and show the covering tests fail. Return ACCEPT or REWORK; each must-fix names a concrete failure and the simplest fix.
+Confirm the commit exists (\`git -C ${WORKTREE} log -1 --format=%H\`): the builder's report can be a placeholder, so check the worktree, not the report. Run \`git -C ${WORKTREE} status --short\` first and last, and do not edit, stage or commit anything. Attack it: diff test names before and after per suite and match every missing one to a confirmed removal (remove-duplicate, remove-obsolete, repeat-input or not-a-result, or a repeat-input folded into its covering test as a case row); reread each changed test body; rerun every suite; plant at least two defects the removed tests caught (in a scratch copy, as \`mkdir -p ${SCRATCH}/review && git -C ${WORKTREE} archive HEAD | tar -x -C ${SCRATCH}/review\`) and show the covering tests fail. Return ACCEPT or REWORK; each must-fix names a concrete failure and the simplest fix.
 
 Confirmed list:
 ${JSON.stringify(confirmed.map(c => ({ id: c.id, kind: c.kind, file: c.file, test: c.test, coveringTest: c.proof?.correctedCoveringTest || c.coveringTest })), null, 1)}
@@ -453,4 +460,4 @@ if (remainingMustFix.length) {
   for (const r of rounds) log(`round ${r.round}: ${r.verdict || 'not reviewed'}, ${r.mustFix.length} must-fix(es)`)
 }
 
-return { ...result, build: built, review, rounds, tip, branch: BRANCH, worktree: WORKTREE, verdict, remainingMustFix }
+return { ...result, build: built, netTests, review, rounds, tip, branch: BRANCH, worktree: WORKTREE, verdict, remainingMustFix }
