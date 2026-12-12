@@ -425,6 +425,21 @@ lists it as `deep-research-pinned`), the session-start text says to run it by `s
 state the depth, and the harness-triage routine runs the checker and reinstalls on drift. The
 baseline is 2.1.288.
 
+A light run read two or three of its five angles, 2026-12-12 (#716): the fork's fetch loop
+decrements one shared slot counter in the order search results arrive, so the first angles to
+return take every slot and the rest are logged as filtered (`AI agent test-writing guidance: 0
+novel (5 filtered)`) and counted in `stats.budgetDropped`. Five light runs for #710 and #711 each
+fetched 8 to 10 sources from two or three angles (the three whose counts were read dropped 14
+to 17), and the syntheses then reported no surviving claim on the unread angles (`research/test-reduction/2026-12-12.md`, Depth
+section; the same gap is in `research/test-concurrency/2026-12-11.md`). Resuming each with
+`budget.maxFetch: 40` read every source, and served only the scope and search agents from cache
+("14 of the journal's 57 saved results served from cache"), because the added fetch calls start
+ahead of the verifiers: the five resumes ran about 1,090 agents on top of 444 for the first
+passes, and one quoted at 60 to 100 agents took 230. The machine slept during three of those
+resumes, seven verifier agents failed with "Your computer went to sleep mid-response", and six
+claims came back unverified. The rule therefore prices a raised fetch budget as a new run, reads
+an angle with nothing fetched as unread, and keeps the machine awake.
+
 The baseline moved to 2.1.323, 2026-11-13: the native body changed for the first time since
 2.1.288 (sha256 `9182a5e7634c`). Its URL dedup key now keeps the query string, minus `utm_*`,
 `gclid`, `fbclid`, and `msclkid`, so two pages that differ only by query no longer merge. Every
