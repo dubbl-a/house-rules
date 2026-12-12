@@ -102,6 +102,7 @@ Applies to: `**/tests/**`, `**/*.test.*`, `tests/**`, `.github/workflows/**`
 Full text: `.claude/rules/house/testing.md`
 - Give the agent a check it can run before you walk away
 - Scale the pyramid to the repo you have, and route what the PR gate cannot afford
+- Size the local gate for several sessions on one machine, and queue overlapping runs
 - Test the guard itself, as its own CI step
 - Feed a real payload through the real wiring, and never re-implement the logic under test
 - Test behavior through the public interface, so a test changes only when a requirement changes

@@ -1,9 +1,9 @@
-// Worker thread for tests/verify-slot.test.mjs: waits until workerData.startAt, calls takeSlot once
-// on workerData.dir (one slot), and if it wins holds the slot for workerData.holdMs, then releases
-// it. Posts {won, start, end} (the hold interval in epoch ms) or {error}. Not a test file.
+// Worker thread for tests/module-files-testing.test.mjs: waits until workerData.startAt, calls
+// takeSlot once on workerData.dir (one slot), and if it wins holds the slot for workerData.holdMs,
+// then releases it. Posts {won, start, end} (the hold interval in epoch ms) or {error}. Not a test file.
 
 import { workerData, parentPort } from 'node:worker_threads';
-import { takeSlot, releaseSlot, slotPath } from '../scripts/verify-slot.mjs';
+import { takeSlot, releaseSlot, slotPath } from '../plugins/house/modules/testing/files/gate-slot.mjs';
 
 const { dir, startAt, holdMs } = workerData;
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
