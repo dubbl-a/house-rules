@@ -772,15 +772,20 @@ test('#305 doctor: a malformed response prints not checked', () => {
 // A throwaway releases server in its own process (runCli blocks this one with
 // spawnSync). Modes: hang (accept, never answer), log (answer 200, append each
 // request's Authorization header to a file), auth401 (401 when a token is sent),
-// hangfirst (never answer the first request, then 200), err500 (always 500).
+// hangfirst (never answer the first request, then 200), err500 (always 500),
+// hangslow (never answer, and log the second request only after a 4 s stall).
+// GET /__sync answers once every request already received has been logged and is
+// never logged itself (#680).
 const RELEASES_SERVER_SRC = `
 const http = require('http'); const fs = require('fs');
 const [mode, logFile] = process.argv.slice(1);
 let n = 0;
 const srv = http.createServer((req, res) => {
+  if (req.url === '/__sync') return setImmediate(() => res.end('ok'));
   const a = req.headers.authorization || '';
+  if (mode === 'hangslow' && ++n === 2) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 4000);
   fs.appendFileSync(logFile, JSON.stringify(a) + '\\n');
-  if (mode === 'hang' || (mode === 'hangfirst' && ++n === 1)) return;
+  if (mode === 'hang' || mode === 'hangslow' || (mode === 'hangfirst' && ++n === 1)) return;
   if (mode === 'err500') { res.statusCode = 500; return res.end('{}'); }
   if (mode === 'auth401' && a) { res.statusCode = 401; return res.end('{}'); }
   res.end(JSON.stringify([{ tag_name: 'v10.0.0', draft: false, prerelease: false }]));
@@ -794,7 +799,11 @@ async function withReleasesServer(mode, fn) {
   const child = spawn(process.execPath, ['-e', RELEASES_SERVER_SRC, mode, logFile], { stdio: ['ignore', 'pipe', 'inherit'] });
   try {
     const port = await new Promise((resolve) => child.stdout.once('data', (d) => resolve(String(d).trim())));
-    return await fn(`http://127.0.0.1:${port}/`, () => readFileSync(logFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)));
+    const url = `http://127.0.0.1:${port}/`;
+    // The CLI can exit while the server has a request received but not yet logged
+    // (a stalled or starved server process); settled() waits that out. #680
+    const settled = async () => { await (await fetch(`${url}__sync`)).text(); };
+    return await fn(url, () => readFileSync(logFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)), settled);
   } finally { child.kill(); }
 }
 
@@ -825,9 +834,12 @@ test('#499 doctor: a first response that times out is retried once and then read
 test('#499 doctor: a server that never answers gets exactly two requests', async () => {
   const { cliPath } = buildFixturePlugin();
   const repo = buildTargetRepo();
-  await withReleasesServer('hang', (url, seen) => {
+  // hangslow stalls the server on the second request past the CLI's exit: the
+  // count is read only after settled(), so a slow server cannot make it one short.
+  await withReleasesServer('hangslow', async (url, seen, settled) => {
     const r = runCli(cliPath, ['doctor', '--repo', repo], { HOUSE_RELEASES_URL: url });
     assert.match(r.out, /^latest release: not checked \(timed out after 3s\)$/m);
+    await settled();
     assert.equal(seen().length, 2);
   });
 });
