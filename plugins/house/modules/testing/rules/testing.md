@@ -140,7 +140,8 @@ Receipts: `docs/handbook/testing.md#keep-a-demoted-check-running-reported-and-co
 - Don't remove a test as redundant without naming the test that still covers it, or remove half of a control pair.
 - Don't treat a smell detector's count as a backlog or a severity ranking.
 - Don't set a coverage number as a target, and don't read the summary figure instead of the branches.
-- Don't share one fixture workspace across cases, or leave one behind when the test ends.- Don't leave a test-runner setting unexplained.
+- Don't share one fixture workspace across cases, or leave one behind when the test ends.
+- Don't leave a test-runner setting unexplained.
 - Don't delete a check that has been wrong; demote it and count it.
 
 Anchor: each prohibition is the negative of a rule above and inherits that rule's enforcement.

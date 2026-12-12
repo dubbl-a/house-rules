@@ -5,7 +5,7 @@ paths:
   - "tests/**"
   - ".github/workflows/**"
 ---
-<!-- house-managed v0.25.6 module=testing source=modules/testing/rules/testing.md body-sha256=8e50fefaf4ebf461d13e5a379604d5ceb982fdf78389bfd2df506108520fe841 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.6 module=testing source=modules/testing/rules/testing.md body-sha256=54fb8653af7cc2043e88124c097566ddde860e0f0593e55b353f7546a8408a10 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Testing
 
@@ -148,7 +148,8 @@ Receipts: `docs/handbook/testing.md#keep-a-demoted-check-running-reported-and-co
 - Don't remove a test as redundant without naming the test that still covers it, or remove half of a control pair.
 - Don't treat a smell detector's count as a backlog or a severity ranking.
 - Don't set a coverage number as a target, and don't read the summary figure instead of the branches.
-- Don't share one fixture workspace across cases, or leave one behind when the test ends.- Don't leave a test-runner setting unexplained.
+- Don't share one fixture workspace across cases, or leave one behind when the test ends.
+- Don't leave a test-runner setting unexplained.
 - Don't delete a check that has been wrong; demote it and count it.
 
 Anchor: each prohibition is the negative of a rule above and inherits that rule's enforcement.
