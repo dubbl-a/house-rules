@@ -20,16 +20,18 @@
 // sessions queue instead of loading the machine past its cores. A slot is a directory
 // slot-<n> under VERIFY_SLOT_DIR (default house-verify-slots in the temp directory), made with
 // mkdir, which only one process can win, and holding the owner's pid. A slot whose pid is dead, or
-// that has no pid file after a few seconds, is stale and taken over. A run with no free slot says so
+// that has no pid file after a few seconds, is stale and taken over, under a lock so two runs that
+// both judge it stale cannot both end up holding it (scripts/verify-slot.mjs). A run with no free slot says so
 // on stderr, naming the holders, and polls every VERIFY_SLOT_POLL_MS (default 2000), repeating the
 // line every VERIFY_PROGRESS_S. The gate fails open: after VERIFY_SLOT_WAIT_S seconds (default 1800)
 // without a slot, or on any filesystem error, verify warns and runs without one. The slot is
 // removed when verify ends, however it ends, and only if it still holds this process's pid.
 import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { holders, releaseSlot, slotPath, takeSlot } from './verify-slot.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const numFromEnv = (name, fallback) => {
@@ -41,9 +43,6 @@ const PROGRESS_S = numFromEnv('VERIFY_PROGRESS_S', 60);
 const SLOT_POLL_MS = numFromEnv('VERIFY_SLOT_POLL_MS', 2000);
 const SLOT_WAIT_S = numFromEnv('VERIFY_SLOT_WAIT_S', 1800);
 const SLOT_DIR = process.env.VERIFY_SLOT_DIR || join(tmpdir(), 'house-verify-slots');
-// How long a slot with no pid file may stand before it counts as abandoned: the window between
-// its mkdir and the pid write is milliseconds, so this is generous.
-const SLOT_NOPID_GRACE_MS = 5000;
 const slotCount = () => {
   const n = Number(process.env.VERIFY_SLOTS);
   if (process.env.VERIFY_SLOTS && Number.isInteger(n) && n >= 0) return n;
@@ -56,61 +55,14 @@ const running = new Map();
 
 const say = (line) => process.stderr.write(`verify: ${line}\n`);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const slotPath = (n) => join(SLOT_DIR, `slot-${n}`);
-const slotPid = (dir) => {
-  try {
-    const pid = Number(readFileSync(join(dir, 'pid'), 'utf8'));
-    return Number.isInteger(pid) && pid > 0 ? pid : 0;
-  } catch { return 0; }
-};
-// Only ESRCH means gone; EPERM is a live process owned by someone else.
-const isAlive = (pid) => {
-  try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
-};
-// Why a slot is stale ('pid 123' or 'no pid'), or '' when it is held or already gone.
-const staleReason = (dir) => {
-  const pid = slotPid(dir);
-  if (pid) return isAlive(pid) ? '' : `pid ${pid}`;
-  try { return Date.now() - statSync(dir).mtimeMs > SLOT_NOPID_GRACE_MS ? 'no pid' : ''; } catch { return ''; }
-};
-// Takes the first free slot of `count` and returns its number, or 0 when all are held. mkdir without
-// recursive is the arbiter: of several processes that find a slot free or stale, one mkdir succeeds.
-// A stale slot is removed only if it is still stale for the same reason at the moment of removal,
-// so a slot another process has just taken over is left alone.
-const takeSlot = (count) => {
-  for (let n = 1; n <= count; n++) {
-    const dir = slotPath(n);
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        mkdirSync(dir);
-      } catch (e) {
-        if (e.code !== 'EEXIST') throw e;
-        const reason = staleReason(dir);
-        if (reason && attempt === 0 && staleReason(dir) === reason) rmSync(dir, { recursive: true, force: true });
-        else break;
-        continue;
-      }
-      try {
-        writeFileSync(join(dir, 'pid'), String(process.pid));
-      } catch (e) {
-        rmSync(dir, { recursive: true, force: true });
-        throw e;
-      }
-      return n;
-    }
-  }
-  return 0;
-};
 let heldSlot = '';
-const releaseSlot = () => {
-  const dir = heldSlot;
+const releaseHeld = () => {
+  const slot = heldSlot;
   heldSlot = '';
-  // Never remove a slot that no longer records this process.
-  try { if (dir && slotPid(dir) === process.pid) rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
+  releaseSlot(slot);
 };
-const holders = (count) => {
-  const pids = [];
-  for (let n = 1; n <= count; n++) { const pid = slotPid(slotPath(n)); if (pid) pids.push(pid); }
+const holderList = (count) => {
+  const pids = holders(SLOT_DIR, count);
   return pids.length > 0 ? pids.join(', ') : 'unknown';
 };
 const acquireSlot = async () => {
@@ -122,9 +74,9 @@ const acquireSlot = async () => {
     mkdirSync(SLOT_DIR, { recursive: true });
     let lastNote = 0;
     for (;;) {
-      const n = takeSlot(count);
+      const n = takeSlot(SLOT_DIR, count);
       if (n) {
-        heldSlot = slotPath(n);
+        heldSlot = slotPath(SLOT_DIR, n);
         if (lastNote) say(`took slot ${n} after waiting ${waited()}s`);
         return;
       }
@@ -133,8 +85,8 @@ const acquireSlot = async () => {
         return;
       }
       const now = Date.now();
-      if (!lastNote) say(`waiting for a slot (${count} at once, held by pid ${holders(count)})`);
-      else if (now - lastNote >= PROGRESS_S * 1000) say(`still waiting for a slot (${waited()}s, held by pid ${holders(count)})`);
+      if (!lastNote) say(`waiting for a slot (${count} at once, held by pid ${holderList(count)})`);
+      else if (now - lastNote >= PROGRESS_S * 1000) say(`still waiting for a slot (${waited()}s, held by pid ${holderList(count)})`);
       if (!lastNote || now - lastNote >= PROGRESS_S * 1000) lastNote = now;
       await sleep(SLOT_POLL_MS);
     }
@@ -142,7 +94,7 @@ const acquireSlot = async () => {
     say(`warning: slot gate unavailable (${e.message}), running without a slot`);
   }
 };
-process.on('exit', releaseSlot);
+process.on('exit', releaseHeld);
 
 const run = ({ name, argv }) => new Promise((resolve) => {
   const started = Date.now();
@@ -179,7 +131,7 @@ for (const [sig, code] of Object.entries({ SIGINT: 130, SIGTERM: 143, SIGHUP: 12
     for (const { pid } of running.values()) {
       try { process.kill(-pid, 'SIGTERM'); } catch { /* already gone */ }
     }
-    releaseSlot();
+    releaseHeld();
     process.exit(code);
   });
 }
