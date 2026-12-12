@@ -964,6 +964,12 @@ the hook found its own folder from its script location. This is how
 showed issue reports in anthropics/claude-code of the file not being applied on resume (#98933 among
 them), so treat a resumed session as unverified. The account's copy did not follow a push to the
 marketplace repo until it was updated by hand.
+On 2026-12-12 the account's copy of house-rules did follow a release: claude.ai showed v0.25.7
+within hours of its release, and the maintainer had neither turned on "Sync automatically" nor
+selected "Check for updates" (#638). The probe had looked ten minutes after its push, so a refresh
+slower than that fits both observations; the lag is not measured, and no cloud session was started
+to confirm the version it runs. The rules therefore say the copy can lag a release, and no longer
+say it is updated by hand.
 It reaches only the account that added it: a plugin declared by a repo's settings or by local user
 settings is still not installed in a cloud session. In a multi-repo session the plugin's SessionStart
 hook runs with cwd `/home/user`, above the clones, and no repository hook runs (#639; `arm-git-hooks.sh`
