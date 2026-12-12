@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Added
+
+- **The adopter preflight summary shows each adopter's worst co-load set beside its ceiling (#696).** After the render, `adopter-preflight.yml` writes one more line per adopter, such as `Co-load lines: worst set 399 of 400, 1 line of headroom, e.g. ...`, from `scripts/coload-headroom.mjs` reading the checker's `--only=coload --json` output and the adopter's `maxCoLoadLines`. A set a line or two under the ceiling was invisible before. It is a report line only: the step passes and fails exactly as before, and the checker's finding text is unchanged.
+
 ### Changed
 
 - **Two rules stop saying the claude.ai account's copy of a plugin is updated by hand (#638).** The substance moved a little: `claude-code-hooks.md` and `claude-code-sessions.md` said a plugin added to a claude.ai account "is updated by hand", from one probe that looked ten minutes after a push. The account's copy of house-rules followed the 0.25.7 release within hours with no action from the maintainer, so both now say only that the copy can lag a release. How long it lags is not measured. The handbook records both observations. Run `house render --apply` to take the vendored copies.
