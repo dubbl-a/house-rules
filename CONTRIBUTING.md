@@ -26,9 +26,12 @@ before merging.
 printed whole when all three finish, and a failure names its suite), then chains
 `npm run test:hooks:wall` (the guard's wall-clock check, which runs alone because load would fail it),
 `npm run check:traceability`, `npm run check:house`, `npm run test:smoke`, and
-`npm run check:plugin`. `npm test` runs at most six test files at once (fewer on a machine with
-fewer cores), so a many-core laptop stays usable during the run; `TEST_CONCURRENCY=<n>` before the
-command sets another number. The hook suites run their cases in parallel parts; the header of
+`npm run check:plugin`. `npm test` runs one test file per three cores at once (one per core
+less one when `CI` is set), so a laptop stays usable during the run; `TEST_CONCURRENCY=<n>`
+before the command sets another number. `verify` also takes one of two machine-wide slots (one on
+a machine under 8 cores) before it starts, so runs from several sessions queue instead of
+overloading the machine; it says on stderr what it waits for, and runs anyway after 30 minutes.
+`VERIFY_SLOTS=<n>` sets the slot count (`0` turns the gate off). The hook suites run their cases in parallel parts; the header of
 `tests/hooks/run.sh` says how to run one part, or all in one process. The last needs the
 `claude` CLI on `PATH`, a prerequisite for the local gate; a missing CLI fails the run rather
 than skipping it. Run `npm run verify` locally before every push; `.github/workflows/ci.yml` runs
