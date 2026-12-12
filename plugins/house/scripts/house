@@ -2258,6 +2258,45 @@ function isPackageCheckout(repoRoot) {
   catch { return false; }
 }
 
+// #694: the rules a render narrows. Each vendored rule on disk loads on the
+// tracked paths its `paths:` match (every path when it has none), counted the
+// way the checker's coload family does (ruleFrontmatterGlobs and globToRegExp,
+// the same two it reads). A rule the plan rewrites with fewer matches, or that
+// the sweep removes, loses the tracked files that matched before and do not
+// now. Read from disk before anything writes, so it holds in a dry run and
+// under --apply. A rule that is new, or only widens, reports nothing.
+function narrowedRules(repoRoot, plan, removals) {
+  const tracked = gitLsFiles(repoRoot);
+  const loadsOn = (globs) => {
+    const res = globs.map(globToRegExp);
+    return (f) => globs.length === 0 || res.some((re) => re.test(f));
+  };
+  const before = (rel) => {
+    try { return loadsOn(ruleFrontmatterGlobs(readFileSync(path.join(repoRoot, rel), 'utf8'))); } catch { return null; }
+  };
+  const out = [];
+  const consider = (rel, after, removed) => {
+    const was = before(rel);
+    if (!was) return;
+    const lost = tracked.filter((f) => was(f) && !after(f));
+    if (lost.length) out.push({ path: rel, removed, lost });
+  };
+  for (const p of plan) if (p.target.kind === 'rule') consider(p.target.path, loadsOn(p.target.globs), false);
+  for (const rel of removals) if (/^\.claude\/rules\/house\/[^/]+\.md$/.test(rel)) consider(rel, () => false, true);
+  return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+const NARROWED_LISTED = 5;
+function printNarrowedRules(narrowed, apply) {
+  if (!narrowed.length) return;
+  console.log(`\nNarrowed paths (${apply ? 'these rules no longer load' : 'a render with --apply would stop these rules loading'} on tracked files they loaded on before this render):`);
+  for (const n of narrowed) {
+    console.log(`  ${n.path}${n.removed ? ' (removed)' : ''}: ${n.lost.length} tracked file(s)`);
+    for (const f of n.lost.slice(0, NARROWED_LISTED)) console.log(`    ${f}`);
+    if (n.lost.length > NARROWED_LISTED) console.log(`    ... and ${n.lost.length - NARROWED_LISTED} more`);
+  }
+}
+
 function cmdRender(args) {
   const expectProblem = expectModuleProblem(args);
   if (expectProblem) { console.error(`house render: ${expectProblem}`); process.exit(2); }
@@ -2374,7 +2413,12 @@ function cmdRender(args) {
   if (floorHold.held.length) { console.error(floorHoldMessage('render', floorHold.hold, 'To keep the module on, set modules.github.enabled back to true.')); process.exit(1); }
   if (refusals.length > 0 || editedOrphans.length > 0 || unsafeOrphans.length > 0 || (blockRemoval && blockRemoval.status === 'refuse')) process.exit(1);
 
-  if (!args.apply) process.exit(0);
+  // #694: read before the write loop below rewrites the vendored front matter.
+  const narrowed = narrowedRules(repoRoot, plan, sweepRemovals.filter((rel) => !floorHold.held.includes(rel)));
+  if (!args.apply) {
+    if (!args.json) printNarrowedRules(narrowed, false);
+    process.exit(0);
+  }
 
   // The migration first: the dispatcher's own dest is what it vacates, so it
   // has to be out of the way before the write loop puts the dispatcher there.
@@ -2544,6 +2588,7 @@ function cmdRender(args) {
     for (const f of followUps) console.log(`  ${f.path}: ${f.count} lines (limit ${f.limit})`);
   }
 
+  if (!args.json) printNarrowedRules(narrowed, true);
   recordColoadBytes(repoRoot, housePath, houseData, args.json);
 
   process.exit(0);
