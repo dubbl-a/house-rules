@@ -52,31 +52,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const DEFAULT_THRESHOLD_USD = 5;
-// Cache write list prices in USD per million tokens, [5 min, 1 h], from the
-// platform.claude.com pricing page on 2026-11-09 (the same figures as
-// research/token-cost/scripts/cost.py). A model matching no row gets no
-// estimate and no message.
-const WRITE_PRICE = {
-  'claude-fable-5-2': [10, 16],
-  'claude-fable-5-1': [12.5, 20],
-  'claude-fable-5': [12.5, 20],
-  'claude-opus-5-5': [5, 8],
-  'claude-opus-5': [6.25, 10],
-  'claude-opus-4-8': [6.25, 10],
-  'claude-sonnet-5-5': [2.5, 4],
-  'claude-sonnet-5': [2.5, 4],
-};
+// Cache write list prices come from the price table in ../scripts/cost-report.mjs
+// (priceFor), the one the cost report uses, so the two cannot disagree on a model.
+// A model with no row there gets no estimate and no message.
 const TAIL_BYTES = [1 << 20, 8 << 20, 32 << 20];
 const STATE_DIR = join(tmpdir(), 'house-idle-cache-hold');
-
-function price(model) {
-  if (typeof model !== 'string') return null;
-  let best = null;
-  for (const key of Object.keys(WRITE_PRICE)) {
-    if ((model === key || model.startsWith(key + '-') || model.startsWith(key + '[')) && (!best || key.length > best.length)) best = key;
-  }
-  return best && WRITE_PRICE[best];
-}
 
 function idle(seconds) {
   const minutes = Math.round(seconds / 60);
@@ -198,7 +178,9 @@ try {
         const { entry, ttl } = found;
         const u = entry.message.usage;
         const gap = (Date.now() - Date.parse(entry.timestamp)) / 1000;
-        const rates = price(entry.message.model);
+        const { priceFor } = await import('../scripts/cost-report.mjs');
+        const row = priceFor(entry.message.model);
+        const rates = row && [row[1], row[2]];
         const context = tokens(u.input_tokens) + tokens(u.cache_creation_input_tokens) + tokens(u.cache_read_input_tokens) + tokens(u.output_tokens);
         const override = Number.parseFloat(process.env.HOUSE_IDLE_CACHE_HOLD_USD);
         const threshold = Number.isFinite(override) && override >= 0 ? override : DEFAULT_THRESHOLD_USD;

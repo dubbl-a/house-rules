@@ -30,9 +30,10 @@ import { fileURLToPath } from 'node:url';
 import { autoCompactStatus } from './auto-compact.mjs';
 
 // Per MTok: [input, 5m cache write, 1h cache write, cache read, output].
-// Source: https://platform.claude.com/docs/en/about-claude/pricing (verified 2026-11-09).
+// Source: https://platform.claude.com/docs/en/about-claude/pricing (verified 2026-12-12).
+// The idle-cache-hold hook reads its cache-write rates from this table through priceFor().
 export const PRICES_SOURCE = 'https://platform.claude.com/docs/en/about-claude/pricing';
-export const PRICES_DATE = '2026-11-09';
+export const PRICES_DATE = '2026-12-12';
 export const PRICES = {
   'claude-fable-5-2': [8, 10, 16, 0.2, 40],
   'claude-fable-5-1': [10, 12.5, 20, 0.25, 50],
@@ -40,20 +41,53 @@ export const PRICES = {
   'claude-opus-5-5': [4, 5, 8, 0.2, 20],
   'claude-opus-5': [5, 6.25, 10, 0.5, 25],
   'claude-opus-4-8': [5, 6.25, 10, 0.5, 25],
+  'claude-opus-4-7': [5, 6.25, 10, 0.5, 25],
+  'claude-opus-4-6': [5, 6.25, 10, 0.5, 25],
+  'claude-opus-4-5': [5, 6.25, 10, 0.5, 25],
+  'claude-opus-4-1': [15, 18.75, 30, 1.5, 75],
+  'claude-opus-4': [15, 18.75, 30, 1.5, 75],
   'claude-sonnet-5-5': [2, 2.5, 4, 0.1, 10],
   'claude-sonnet-5': [2, 2.5, 4, 0.2, 10],
+  'claude-sonnet-4-6': [3, 3.75, 6, 0.3, 15],
+  'claude-sonnet-4-5': [3, 3.75, 6, 0.3, 15],
+  'claude-sonnet-4': [3, 3.75, 6, 0.3, 15],
   'claude-haiku-5-5': [0.1, 0.125, 0.2, 0.01, 0.5],
+  'claude-haiku-4-5': [1, 1.25, 2, 0.1, 5],
 };
+
+// The table row for a model id as a transcript writes it: the id itself, with an optional
+// date (-YYYYMMDD) and an optional context suffix ([1m]). Any other tail is another model
+// (claude-opus-5-6 is not Opus 5), so it has no price.
+export function priceKey(model) {
+  if (typeof model !== 'string') return null;
+  const m = /^(.*?)(?:-\d{8})?(?:\[[^\]]*\])?$/.exec(model);
+  return m && Object.hasOwn(PRICES, m[1]) ? m[1] : null;
+}
+
+// The per-MTok row [input, 5m cache write, 1h cache write, cache read, output] for a model id, or null.
+export function priceFor(model) {
+  const key = priceKey(model);
+  return key ? PRICES[key] : null;
+}
 // Haiku 5.5 prices rise when a request's total input exceeds 100,000 tokens.
 const HAIKU_LONG = { model: 'claude-haiku-5-5', over: 100000, prices: [0.5, 0.625, 1, 0.05, 2.5] };
 // Fast mode is 2x for these models (input and output; cache scaled the same, an estimate).
+// The pricing page no longer listed Opus 4.8 for fast mode on 2026-12-12; its factor stays so
+// that older transcripts, written while it was listed, are not underpriced.
 const FAST_FACTOR = { 'claude-fable-5-2': 2, 'claude-opus-5-5': 2, 'claude-opus-5': 2, 'claude-opus-4-8': 2 };
 const US_FACTOR = 1.1;
 // Current successor of each legacy model, for the legacy-model premium.
-const SUCCESSOR = { 'claude-opus-5': 'claude-opus-5-5', 'claude-opus-4-8': 'claude-opus-5-5', 'claude-fable-5': 'claude-fable-5-2', 'claude-fable-5-1': 'claude-fable-5-2', 'claude-sonnet-5': 'claude-sonnet-5-5' };
+const SUCCESSOR = {
+  'claude-opus-5': 'claude-opus-5-5', 'claude-opus-4-8': 'claude-opus-5-5', 'claude-opus-4-7': 'claude-opus-5-5', 'claude-opus-4-6': 'claude-opus-5-5',
+  'claude-opus-4-5': 'claude-opus-5-5', 'claude-opus-4-1': 'claude-opus-5-5', 'claude-opus-4': 'claude-opus-5-5',
+  'claude-fable-5': 'claude-fable-5-2', 'claude-fable-5-1': 'claude-fable-5-2',
+  'claude-sonnet-5': 'claude-sonnet-5-5', 'claude-sonnet-4-6': 'claude-sonnet-5-5', 'claude-sonnet-4-5': 'claude-sonnet-5-5', 'claude-sonnet-4': 'claude-sonnet-5-5',
+  'claude-haiku-4-5': 'claude-haiku-5-5',
+};
 const BANDS = [['under 200k', 0], ['200k-500k', 200000], ['500k and over', 500000]];
 const REBUILD_TOKENS = 50000;
-const CAUSES = ['model switch', 'idle >1h', 'idle 5m-1h', 'no idle gap'];
+// 'after compaction' is a rebuild whose history was replaced by a compaction since the previous request, so no cache could have served it.
+const CAUSES = ['model switch', 'idle >1h', 'idle 5m-1h', 'no idle gap', 'after compaction'];
 const AVOIDABLE = ['idle >1h', 'idle 5m-1h', 'model switch'];
 const BASELINE_DAYS = 30;
 const DEFAULT_ADVISOR_USD = 5;
@@ -75,11 +109,12 @@ const MIN_WORKFLOW_AGENTS = 50;
 // `drop` removes one price factor: 'fast', 'us' or 'legacy' (price at the successor model), or 'all' for all three.
 function priceRow(r, drop) {
   const off = (f) => drop === f || drop === 'all';
-  const model = (off('legacy') && SUCCESSOR[r.model]) || r.model;
+  const own = priceKey(r.model);
+  const model = (off('legacy') && SUCCESSOR[own]) || own;
   let p = PRICES[model];
   if (!p) return null;
   if (model === HAIKU_LONG.model && r.inTok + r.w5 + r.w1 + r.read > HAIKU_LONG.over) p = HAIKU_LONG.prices;
-  let f = r.speed === 'fast' && !off('fast') ? FAST_FACTOR[r.model] || 1 : 1;
+  let f = r.speed === 'fast' && !off('fast') ? FAST_FACTOR[own] || 1 : 1;
   if (r.geo === 'us' && !off('us')) f *= US_FACTOR;
   return p.map((x) => x * f);
 }
@@ -112,10 +147,33 @@ function* walk(dir) {
   }
 }
 
-async function readFile(file, origin, seen) {
+// The two entries Claude Code writes when it compacts a conversation (the markers
+// hooks/idle-cache-hold.mjs looks for); the rebuild after one is not an idle rebuild.
+const isCompaction = (e) => !!e && (e.isCompactSummary === true || (e.type === 'system' && e.subtype === 'compact_boundary'));
+
+// One response can appear as several entries (one per content block). Their usage fields
+// are merged field by field with a maximum, as Anthropic's receipts do, so the entry that
+// wins on output does not also drop a larger input or cache figure from another entry.
+function mergeUsage(old, rec) {
+  const merged = { ...(rec.out > old.out ? rec : old) };
+  for (const k of ['out', 'inTok', 'read', 'w1']) merged[k] = Math.max(old[k], rec[k]);
+  merged.w5 = Math.max(old.w5 + old.w1, rec.w5 + rec.w1) - merged.w1;
+  return merged;
+}
+
+async function readFile(file, origin, seen, compactions = new Map()) {
   const rl = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
   let n = 0;
   for await (const line of rl) {
+    if (line.includes('"compact_boundary"') || line.includes('"isCompactSummary":true')) {
+      let c;
+      try { c = JSON.parse(line); } catch { c = null; }
+      if (isCompaction(c)) {
+        const t = Date.parse(c.timestamp);
+        if (Number.isFinite(t)) (compactions.get(file) || compactions.set(file, []).get(file)).push(t);
+        continue;
+      }
+    }
     if (!line.includes('"usage"')) continue;
     let e;
     try { e = JSON.parse(line); } catch { continue; }
@@ -131,7 +189,7 @@ async function readFile(file, origin, seen) {
     };
     const key = m.id || e.requestId ? `${m.id}\u0000${e.requestId}` : `${file}\u0000${n++}`;
     const old = seen.get(key);
-    if (!old || rec.out > old.out) seen.set(key, rec);
+    seen.set(key, old ? mergeUsage(old, rec) : rec);
   }
 }
 
@@ -160,7 +218,7 @@ function summarize(costs) {
 function sessionBaselines(recs, sinceMs) {
   const byFile = new Map();
   for (const r of recs) {
-    if (r.sub || !(r.ts >= sinceMs) || !PRICES[r.model]) continue;
+    if (r.sub || !(r.ts >= sinceMs) || !priceKey(r.model)) continue;
     const s = byFile.get(r.file) || byFile.set(r.file, { project: r.project, usd: 0 }).get(r.file);
     s.usd += costOf(r);
   }
@@ -174,7 +232,7 @@ function sessionBaselines(recs, sinceMs) {
 function workflowAgentCost(recs, sinceMs) {
   const byFile = new Map();
   for (const r of recs) {
-    if (!r.workflow || !(r.ts >= sinceMs) || !PRICES[r.model]) continue;
+    if (!r.workflow || !(r.ts >= sinceMs) || !priceKey(r.model)) continue;
     byFile.set(r.file, (byFile.get(r.file) || 0) + costOf(r));
   }
   let usd = 0;
@@ -186,14 +244,23 @@ function workflowAgentCost(recs, sinceMs) {
 export async function scan({ dir, sinceMs, project, baselineSinceMs } = {}) {
   const root = dir || join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
   const seen = new Map();
+  const compactions = new Map();
   // One pass over the files: the wider window, when baselines are asked for.
   const filesSinceMs = baselineSinceMs === undefined ? sinceMs : Math.min(sinceMs, baselineSinceMs);
+  const found = [];
   for (const file of walk(root)) {
     const parts = relative(root, file).split(sep);
     if (project && !parts[0].includes(project)) continue;
     try { if (statSync(file).mtimeMs < filesSinceMs) continue; } catch { continue; }
     const at = parts.indexOf('subagents');
-    await readFile(file, { sub: at >= 0, workflow: at >= 0 && parts.slice(at + 1).includes('workflows'), project: parts[0] }, seen);
+    found.push({ file, at, parts });
+  }
+  // Main transcripts before subagent ones, each in path order: a request a fork replays into
+  // its subagents folder is deduped to the first copy read, and must stay the main one
+  // whatever order the directory lists its entries in.
+  found.sort((a, b) => Number(a.at >= 0) - Number(b.at >= 0) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  for (const { file, at, parts } of found) {
+    await readFile(file, { sub: at >= 0, workflow: at >= 0 && parts.slice(at + 1).includes('workflows'), project: parts[0] }, seen, compactions);
   }
   const recs = [...seen.values()];
   const byModel = {};
@@ -213,8 +280,8 @@ export async function scan({ dir, sinceMs, project, baselineSinceMs } = {}) {
       band.requests++;
       band.usd += c;
     }
-    if (!PRICES[r.model]) unpriced.add(r.model);
-    if (r.speed === 'fast' && FAST_FACTOR[r.model]) fastRequests++;
+    if (!priceKey(r.model)) unpriced.add(r.model);
+    if (r.speed === 'fast' && FAST_FACTOR[priceKey(r.model)]) fastRequests++;
     const b = (byModel[r.model] ||= { mainUsd: 0, subUsd: 0, requests: 0 });
     b[r.sub ? 'subUsd' : 'mainUsd'] += c;
     b.requests++;
@@ -231,9 +298,10 @@ export async function scan({ dir, sinceMs, project, baselineSinceMs } = {}) {
     list.sort((a, b) => a.ts - b.ts);
     for (let i = 1; i < list.length; i++) {
       const r = list[i], prev = list[i - 1];
-      if (r.ts < sinceMs || r.w5 + r.w1 <= REBUILD_TOKENS || !PRICES[r.model]) continue;
+      if (r.ts < sinceMs || r.w5 + r.w1 <= REBUILD_TOKENS || !priceKey(r.model)) continue;
       const dt = (r.ts - prev.ts) / 1000;
-      const why = prev.model !== r.model ? 'model switch' : dt > 3600 ? 'idle >1h' : dt > 300 ? 'idle 5m-1h' : 'no idle gap';
+      const compacted = (compactions.get(r.file) || []).some((t) => t > prev.ts && t <= r.ts);
+      const why = compacted ? 'after compaction' : prev.model !== r.model ? 'model switch' : dt > 3600 ? 'idle >1h' : dt > 300 ? 'idle 5m-1h' : 'no idle gap';
       byCause[why].count++;
       byCause[why].usd += writeCostOf(r);
       if (why === 'idle 5m-1h' && r.w5 > r.w1) {

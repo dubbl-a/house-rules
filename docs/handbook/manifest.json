@@ -395,12 +395,14 @@
         "EXT-032",
         "EXT-033",
         "EXT-034",
-        "PA-057"
+        "PA-057",
+        "PA-058"
       ],
       "crossRefs": [],
       "headings": [
         "Set the model explicitly on every subagent and workflow agent",
         "Run adversarial review in a fresh subagent with a named lens",
+        "Test a finding's conclusion before overturning it",
         "Plan when the approach is uncertain, and clear the context after two failed corrections",
         "Keep a session to one task, and start fresh rather than resume a large idle one",
         "Treat git state as shared across sessions",

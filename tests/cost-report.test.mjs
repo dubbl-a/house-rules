@@ -214,7 +214,7 @@ test('text output carries the totals, caveats and pointers; bad flags exit non-z
   put(d, 'p/s.jsonl', [entry({ ts: ago(60), inTok: 1e6 })]);
   const r = spawnSync(process.execPath, [CLI, '--dir', d], { encoding: 'utf8' });
   assert.equal(r.status, 0);
-  for (const re of [/\$5\.00 at list price/, /claude-opus-5/, /Avoidable rebuilds/, /undercounted/, /before 2\.1\.307/, /2026-11-09/, /platform\.claude\.com/, /\/session-report/, /@rixtay\/mcp-usage/, /\/usage/]) assert.match(r.stdout, re);
+  for (const re of [/\$5\.00 at list price/, /claude-opus-5/, /Avoidable rebuilds/, /undercounted/, /before 2\.1\.307/, /2026-12-12/, /platform\.claude\.com/, /\/session-report/, /@rixtay\/mcp-usage/, /\/usage/]) assert.match(r.stdout, re);
   const bad = spawnSync(process.execPath, [CLI, '--bogus'], { encoding: 'utf8' });
   assert.notEqual(bad.status, 0);
   assert.equal(spawnSync(process.execPath, [CLI, '--help'], { encoding: 'utf8' }).status, 0);
@@ -1169,4 +1169,123 @@ test('hook: when last period\'s top pattern differs, the notice says how it move
   const cfg = tmp();
   seed(cfg, { avoidableUsd: 2, previous: { premiums: premiums(70) } });
   assert.equal(hook(cfg).out.systemMessage, undefined);
+});
+
+// ---- #715: compaction, model-name lookup, attribution order, usage merge, older models ----
+
+const compactBoundary = (ts) => JSON.stringify({ type: 'system', subtype: 'compact_boundary', timestamp: ts });
+const compactSummary = (ts) => JSON.stringify({ type: 'user', isCompactSummary: true, timestamp: ts, message: { role: 'user', content: 'summary' } });
+const rebuild = { inTok: 1, w5: 60000 };
+
+test('a rebuild directly after a compaction is its own cause and is not avoidable', () => {
+  const d = tmp();
+  put(d, 'p/s.jsonl', [
+    entry({ ts: ago(20000), ...rebuild }),
+    compactBoundary(ago(19990)),
+    compactSummary(ago(19989)),
+    entry({ ts: ago(10000), ...rebuild }), // 9990 s after the previous request, but the history was replaced
+  ]);
+  const r = report(d);
+  assert.equal(r.avoidableCount, 0);
+  assert.equal(r.avoidableUsd, 0);
+  assert.equal(r.byCause['idle >1h'].count, 0);
+  assert.equal(r.byCause['after compaction'].count, 1);
+  near(r.byCause['after compaction'].usd, 60000 * 6.25 / 1e6);
+});
+
+test('either compaction marker alone keeps the rebuild out of the avoidable total', () => {
+  for (const marker of [compactBoundary, compactSummary]) {
+    const d = tmp();
+    put(d, 'p/s.jsonl', [entry({ ts: ago(20000), ...rebuild }), marker(ago(19990)), entry({ ts: ago(10000), ...rebuild })]);
+    const r = report(d);
+    assert.equal(r.avoidableCount, 0);
+    assert.equal(r.byCause['after compaction'].count, 1);
+  }
+});
+
+test('the same gap with no compaction between the requests stays an idle rebuild', () => {
+  const none = tmp();
+  put(none, 'p/s.jsonl', [entry({ ts: ago(20000), ...rebuild }), entry({ ts: ago(10000), ...rebuild })]);
+  assert.equal(report(none).byCause['idle >1h'].count, 1);
+  // A compaction before the previous request does not excuse a later idle gap.
+  const before = tmp();
+  put(before, 'p/s.jsonl', [compactBoundary(ago(21000)), entry({ ts: ago(20000), ...rebuild }), entry({ ts: ago(10000), ...rebuild })]);
+  const r = report(before);
+  assert.equal(r.byCause['idle >1h'].count, 1);
+  assert.equal(r.byCause['after compaction']?.count ?? 0, 0);
+  // Another session's compaction does not either.
+  const other = tmp();
+  put(other, 'p/s.jsonl', [entry({ ts: ago(20000), ...rebuild }), entry({ ts: ago(10000), ...rebuild })]);
+  put(other, 'p/t.jsonl', [compactBoundary(ago(15000))]);
+  assert.equal(report(other).byCause['idle >1h'].count, 1);
+});
+
+test('a compaction line is read as data: assistant text that mentions the marker is not a compaction', () => {
+  const d = tmp();
+  const talk = JSON.stringify({ type: 'assistant', timestamp: ago(15000), requestId: 'rt', message: { id: 'mt', model: 'claude-opus-5', content: [{ type: 'text', text: 'the "compact_boundary" entry' }], usage: { input_tokens: 1, output_tokens: 1 } } });
+  put(d, 'p/s.jsonl', [entry({ ts: ago(20000), ...rebuild }), talk, entry({ ts: ago(10000), ...rebuild })]);
+  assert.equal(report(d).byCause['after compaction']?.count ?? 0, 0);
+});
+
+test('a suffixed or dated model id is priced as its base id; an unlisted version is not', () => {
+  const d = tmp();
+  put(d, 'p/s.jsonl', [
+    entry({ model: 'claude-opus-5-5[1m]', ts: ago(90), inTok: 1e6 }),
+    entry({ model: 'claude-opus-5-5-20261201', ts: ago(80), inTok: 1e6 }),
+    entry({ model: 'claude-opus-5-6', ts: ago(70), inTok: 1e6 }),
+  ]);
+  const r = report(d);
+  near(r.byModel['claude-opus-5-5[1m]'].mainUsd, 4);
+  near(r.byModel['claude-opus-5-5-20261201'].mainUsd, 4);
+  assert.deepEqual(r.unpriced, ['claude-opus-5-6']);
+});
+
+test('a request in a session file and in its subagents folder is main whichever file is read first', () => {
+  // The folder name is the session id and sorts before "<id>.jsonl", so a name-ordered walk reads the
+  // subagent copy first; several sessions also cover an unsorted walk. All must come out as main.
+  const d = tmp();
+  for (let i = 0; i < 12; i++) {
+    const copy = { id: `m${i}`, req: `q${i}`, ts: ago(60 + i), inTok: 1e6 };
+    put(d, `p/s${i}.jsonl`, [entry(copy)]);
+    put(d, `p/s${i}/subagents/agent-1.jsonl`, [entry({ ...copy, sidechain: true })]);
+  }
+  const b = report(d).byModel['claude-opus-5'];
+  assert.equal(b.requests, 12);
+  near(b.mainUsd, 60);
+  near(b.subUsd, 0);
+});
+
+test('entries of one response carrying different usage fields merge field by field with a maximum', () => {
+  const d = tmp();
+  const part = (over) => entry({ id: 'a', req: 'x', ts: ago(60), ...over });
+  put(d, 'p/s.jsonl', [
+    part({ inTok: 1000, w5: 2000, w1: 3000, read: 4000, out: 5 }), // start of the stream: input and cache figures, placeholder output
+    part({ inTok: 10, w5: 1000, w1: 500, read: 9000, out: 400 }), // last entry: final output, other figures smaller or larger
+  ]);
+  const r = report(d);
+  assert.equal(r.byModel['claude-opus-5'].requests, 1);
+  // max input 1000, max total write 5000 with max 1 h write 3000 (so 2000 at 5 min), max read 9000, max output 400.
+  near(r.totalUsd, (1000 * 5 + 2000 * 6.25 + 3000 * 10 + 9000 * 0.5 + 400 * 25) / 1e6);
+});
+
+test('older models are priced from the pricing page rows', () => {
+  const rows = {
+    'claude-opus-4-7': [5, 6.25, 10, 0.5, 25], 'claude-opus-4-6': [5, 6.25, 10, 0.5, 25], 'claude-opus-4-5': [5, 6.25, 10, 0.5, 25],
+    'claude-opus-4-1': [15, 18.75, 30, 1.5, 75], 'claude-opus-4': [15, 18.75, 30, 1.5, 75],
+    'claude-sonnet-4-6': [3, 3.75, 6, 0.3, 15], 'claude-sonnet-4-5': [3, 3.75, 6, 0.3, 15], 'claude-sonnet-4': [3, 3.75, 6, 0.3, 15],
+    'claude-haiku-4-5': [1, 1.25, 2, 0.1, 5],
+  };
+  const d = tmp();
+  put(d, 'p/s.jsonl', Object.keys(rows).map((model, i) => entry({ model, ts: ago(100 - i), inTok: 1e6, w5: 1e6, w1: 1e6, read: 1e6, out: 1e6 })));
+  const r = report(d);
+  assert.deepEqual(r.unpriced, []);
+  // One million of each of the five token kinds, so a model's cost is the sum of its row.
+  for (const [model, row] of Object.entries(rows)) near(r.byModel[model].mainUsd, row.reduce((a, b) => a + b, 0));
+});
+
+test('premiums: an older model counts a legacy premium against the current model of its tier', () => {
+  const d = tmp();
+  put(d, 'p/s.jsonl', [entry({ model: 'claude-opus-4-1', ts: ago(60), inTok: 1e6, w5: 1e6, w1: 1e6, read: 1e6, out: 1e6 })]);
+  // 15 + 18.75 + 30 + 1.5 + 75 = 140.25 at Opus 4.1; 4 + 5 + 8 + 0.2 + 20 = 37.2 at Opus 5.5.
+  near(report(d).premiums.legacyModelUsd, 140.25 - 37.2);
 });
