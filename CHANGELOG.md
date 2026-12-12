@@ -12,6 +12,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Changed
 
+- **This repo's tests no longer leave temp directories behind (#708).** The substance did not move: no shipped file changed, and no test asserts anything different. `npm test` now preloads `tests/tmp-sandbox.mjs` into every test process, which points `TMPDIR` at one fresh directory per process and removes it, and whatever a test left in it, on exit, failure, throw, SIGINT, SIGTERM or SIGHUP. A full `npm test` into an empty `TMPDIR` used to leave about 1,400 entries and now leaves only Node's own `node-compile-cache`. `tests/tmp-sandbox.test.mjs` plants a leak and fails if it survives, if the `test` script drops the preload, or if a shell suite that calls `mktemp` has no `EXIT` trap that removes it; `tests/templates/pre-commit.test.sh` was the one that had none. Running `node --test` by hand without the flag gets no sandbox; use `npm test`.
 - **Two rules stop saying the claude.ai account's copy of a plugin is updated by hand (#638).** The substance moved a little: `claude-code-hooks.md` and `claude-code-sessions.md` said a plugin added to a claude.ai account "is updated by hand", from one probe that looked ten minutes after a push. The account's copy of house-rules followed the 0.25.7 release within hours with no action from the maintainer, so both now say only that the copy can lag a release. How long it lags is not measured. The handbook records both observations. Run `house render --apply` to take the vendored copies.
 
 ### Fixed
