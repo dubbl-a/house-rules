@@ -15,21 +15,86 @@
 // its own process group, so on SIGINT, SIGTERM or SIGHUP verify signals every
 // suite still running before it exits; without that, Ctrl-C leaves them going.
 // The exit status is set, not forced, so a pipe reader still gets every byte.
+// Before any suite starts, verify takes one of VERIFY_SLOTS machine-wide slots (default 2, or 1 on a
+// machine under 8 cores; VERIFY_SLOTS=0 turns the gate off), so overlapping runs from several
+// sessions queue instead of loading the machine past its cores. A slot is a directory
+// slot-<n> under VERIFY_SLOT_DIR (default house-verify-slots in the temp directory), made with
+// mkdir, which only one process can win, and holding the owner's pid. A slot whose pid is dead, or
+// that has no pid file after a few seconds, is stale and taken over, under a lock so two runs that
+// both judge it stale cannot both end up holding it (scripts/verify-slot.mjs). A run with no free slot says so
+// on stderr, naming the holders, and polls every VERIFY_SLOT_POLL_MS (default 2000), repeating the
+// line every VERIFY_PROGRESS_S. The gate fails open: after VERIFY_SLOT_WAIT_S seconds (default 1800)
+// without a slot, or on any filesystem error, verify warns and runs without one. The slot is
+// removed when verify ends, however it ends, and only if it still holds this process's pid.
 import { spawn } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { holders, releaseSlot, slotPath, takeSlot } from './verify-slot.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const secsFromEnv = (name, fallback) => {
+const numFromEnv = (name, fallback) => {
   const n = Number(process.env[name]);
   return Number.isFinite(n) && n > 0 ? n : fallback;
 };
-const TIMEOUT_S = secsFromEnv('VERIFY_SUITE_TIMEOUT_S', 1800);
-const PROGRESS_S = secsFromEnv('VERIFY_PROGRESS_S', 60);
+const TIMEOUT_S = numFromEnv('VERIFY_SUITE_TIMEOUT_S', 1800);
+const PROGRESS_S = numFromEnv('VERIFY_PROGRESS_S', 60);
+const SLOT_POLL_MS = numFromEnv('VERIFY_SLOT_POLL_MS', 2000);
+const SLOT_WAIT_S = numFromEnv('VERIFY_SLOT_WAIT_S', 1800);
+const SLOT_DIR = process.env.VERIFY_SLOT_DIR || join(tmpdir(), 'house-verify-slots');
+const slotCount = () => {
+  const n = Number(process.env.VERIFY_SLOTS);
+  if (process.env.VERIFY_SLOTS && Number.isInteger(n) && n >= 0) return n;
+  return availableParallelism() < 8 ? 1 : 2;
+};
 const SUITES = process.env.VERIFY_SUITES_JSON
   ? JSON.parse(process.env.VERIFY_SUITES_JSON)
   : ['test', 'test:hooks', 'test:githooks'].map((name) => ({ name, argv: ['npm', 'run', name] }));
 const running = new Map();
+
+const say = (line) => process.stderr.write(`verify: ${line}\n`);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let heldSlot = '';
+const releaseHeld = () => {
+  const slot = heldSlot;
+  heldSlot = '';
+  releaseSlot(slot);
+};
+const holderList = (count) => {
+  const pids = holders(SLOT_DIR, count);
+  return pids.length > 0 ? pids.join(', ') : 'unknown';
+};
+const acquireSlot = async () => {
+  const count = slotCount();
+  if (count === 0) return;
+  const began = Date.now();
+  const waited = () => Math.round((Date.now() - began) / 1000);
+  try {
+    mkdirSync(SLOT_DIR, { recursive: true });
+    let lastNote = 0;
+    for (;;) {
+      const n = takeSlot(SLOT_DIR, count);
+      if (n) {
+        heldSlot = slotPath(SLOT_DIR, n);
+        if (lastNote) say(`took slot ${n} after waiting ${waited()}s`);
+        return;
+      }
+      if (Date.now() - began >= SLOT_WAIT_S * 1000) {
+        say(`warning: no slot after ${SLOT_WAIT_S}s, running without one`);
+        return;
+      }
+      const now = Date.now();
+      if (!lastNote) say(`waiting for a slot (${count} at once, held by pid ${holderList(count)})`);
+      else if (now - lastNote >= PROGRESS_S * 1000) say(`still waiting for a slot (${waited()}s, held by pid ${holderList(count)})`);
+      if (!lastNote || now - lastNote >= PROGRESS_S * 1000) lastNote = now;
+      await sleep(SLOT_POLL_MS);
+    }
+  } catch (e) {
+    say(`warning: slot gate unavailable (${e.message}), running without a slot`);
+  }
+};
+process.on('exit', releaseHeld);
 
 const run = ({ name, argv }) => new Promise((resolve) => {
   const started = Date.now();
@@ -66,9 +131,12 @@ for (const [sig, code] of Object.entries({ SIGINT: 130, SIGTERM: 143, SIGHUP: 12
     for (const { pid } of running.values()) {
       try { process.kill(-pid, 'SIGTERM'); } catch { /* already gone */ }
     }
+    releaseHeld();
     process.exit(code);
   });
 }
+
+await acquireSlot();
 
 const progress = setInterval(() => {
   const now = Date.now();
