@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **Security rule anchors describe the security-guidance plugin accurately (#715).** The anchor lines in `security.md` and `security-server.md` now say what the plugin does (checks each edit against pattern rules, has a model review each turn's diff and each commit and push, reports to the agent) as well as what it does not (block anything), and the `publish-token` rule in `security.md` names the checker's `publish-token` warning as its anchor in place of "none". Run `house render --apply` to take the vendored copies.
+
 ### Added
 
 - **A `no-typecheck` warning for TypeScript no workflow type-checks (#701).** The `workflows` family now warns once per repo when it tracks its own `.ts`, `.tsx`, `.mts` or `.cts` file (not a declaration file, not under `.house/`, `scripts/house/` or `node_modules/`) and no workflow runs `tsc`, `astro check`, `vue-tsc` or `svelte-check`, directly or through a package script (an `npm run` of a script name, `npm test`, and the `pnpm`, `yarn` and `bun` forms, followed from script to script by name across every tracked `package.json`). Node and the Astro build run TypeScript without checking it, and two of five adopters held such code. It is a warning only, cleared by a `no-typecheck` waiver, with no new config slot; it is per repo, so one gated project hides an ungated sibling. Nothing else in the checker changes.

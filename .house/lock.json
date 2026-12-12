@@ -118,13 +118,13 @@
       "path": ".claude/rules/house/security.md",
       "module": "security",
       "source": "modules/security/rules/security.md",
-      "bodySha256": "9164e40d5bddeb0a2b4ff0b55afc12489722ff72e7b30e404f2d67c5b92819bc"
+      "bodySha256": "599e9135eaf9f643cb9935b2f63934d7846d02db258a11e4c28c4eff5076f153"
     },
     {
       "path": ".claude/rules/house/security-server.md",
       "module": "security",
       "source": "modules/security/rules/security-server.md",
-      "bodySha256": "e5d1882c67d821ed34915ff7dec9efa01f630e28433d784b0ec6ec0efd084a32"
+      "bodySha256": "5d4349955197eb0f090375b311645a4224e935cde42e7e01f97e98ba42893ab9"
     },
     {
       "path": ".claude/rules/house/testing.md",
