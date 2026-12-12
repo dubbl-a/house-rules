@@ -136,7 +136,7 @@
       "path": "scripts/house/gate-slot.mjs",
       "module": "testing",
       "source": "modules/testing/files/gate-slot.mjs",
-      "bodySha256": "114bc9ef478250e31b3557d8e7379caa44641ce0de78fe9f5d1d85857454e6f0"
+      "bodySha256": "3577982a507c8d209896a9450931661e17adcb69000f63ea0a4b0ad568933ff3"
     },
     {
       "path": ".house/check.mjs",

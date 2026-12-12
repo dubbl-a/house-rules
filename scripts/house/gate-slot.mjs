@@ -22,6 +22,7 @@
 // on any filesystem error, it warns and runs without one. A slot is removed only by the process
 // whose pid it records. While it holds a slot it runs the command with HOUSE_GATE_SLOTS=0, so a
 // gate nested inside it (a gated `npm test` under a gated verify) runs at once instead of queuing.
+// The variable is inherited, so every gated run started under a held slot skips the queue, related or not.
 //
 // As a module it exports the same functions, so a repo's own gate script can take a slot itself.
 

@@ -61,12 +61,19 @@ test('a suite still running is named on stderr', () => {
   assert.match(r.err, /still running: slow \(\d+s\)/);
 });
 
-test('SIGINT to verify takes its running suites down with it', async () => {
+// The timeout is above the loops' own bounds; on abort verify's group and the stub's are killed.
+test('SIGINT to verify takes its running suites down with it', { timeout: 60000 }, async (t) => {
   const pidFile = join(mkdtempSync(join(tmpdir(), 'verify-sig-')), 'pid');
   const stubCode = `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 600000)`;
   const child = spawn('node', [SCRIPT], {
     stdio: 'ignore',
     env: { ...process.env, HOUSE_GATE_SLOTS: '0', VERIFY_SUITES_JSON: JSON.stringify([stub('sleeper', stubCode)]) },
+    detached: true,
+  });
+  t.signal.addEventListener('abort', () => {
+    for (const pid of [child.pid, stubPid]) {
+      if (pid > 0) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone (ESRCH), or a zombie group (EPERM, #425) */ } }
+    }
   });
   const exited = new Promise((resolve) => child.on('close', (code, signal) => resolve({ code, signal })));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -119,12 +126,20 @@ const gateEnv = (dir, extra = {}) => ({
   ...extra,
 });
 
-// Starts a verify run without waiting for it; err() is its stderr so far.
-function start(suites, env) {
+// Starts a verify run without waiting for it; err() is its stderr so far. Verify leads its own
+// process group and test context `t` kills that group when it aborts (its timeout passed), so a
+// test parked on `done` ends instead of hanging; signals a test sends itself reach verify alone.
+const WAITS = { timeout: 30000 };
+const killOnAbort = (t, child) => t?.signal.addEventListener('abort', () => {
+  try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone (ESRCH), or a zombie group (EPERM, #425) */ }
+});
+function start(suites, env, t) {
   const child = spawn('node', [SCRIPT], {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, VERIFY_SUITES_JSON: JSON.stringify(suites), ...env },
+    detached: true,
   });
+  killOnAbort(t, child);
   let out = '';
   let err = '';
   child.stdout.on('data', (c) => { out += c; });
@@ -140,11 +155,11 @@ const plant = (dir, n, pid) => {
 };
 const listing = (dir) => readdirSync(join(dir, 'slots'));
 
-test('with one slot, a second run waits, says so, and starts only after the first ends', () => withDir(async (dir) => {
+test('with one slot, a second run waits, says so, and starts only after the first ends', WAITS, (t) => withDir(async (dir) => {
   const at = (f) => join(dir, f);
-  const a = start([stub('a', `${mark(at('a-started'))}; setTimeout(() => { ${mark(at('a-ended'))} }, 1200)`)], gateEnv(dir));
+  const a = start([stub('a', `${mark(at('a-started'))}; setTimeout(() => { ${mark(at('a-ended'))} }, 1200)`)], gateEnv(dir), t);
   assert.ok(await waitFor(() => existsSync(at('a-started'))), 'the first run took its slot and started');
-  const b = start([stub('b', mark(at('b-started')))], gateEnv(dir));
+  const b = start([stub('b', mark(at('b-started')))], gateEnv(dir), t);
   const [ra, rb] = await Promise.all([a.done, b.done]);
   assert.equal(ra.code, 0);
   assert.equal(rb.code, 0);
@@ -154,13 +169,13 @@ test('with one slot, a second run waits, says so, and starts only after the firs
   assert.doesNotMatch(ra.err, /waiting for a slot/);
 }));
 
-test('with two slots, two runs overlap', () => withDir(async (dir) => {
+test('with two slots, two runs overlap', WAITS, (t) => withDir(async (dir) => {
   const at = (f) => join(dir, f);
   // Each run exits 1 unless it sees the other start within 3 s, so one slot would fail it.
   const peer = (me, other) => stub(me, `const fs = require('fs'); ${mark(at(me))}; const t = Date.now();
     const i = setInterval(() => { if (fs.existsSync(${JSON.stringify(at(other))})) clearInterval(i); else if (Date.now() - t > 3000) process.exit(1); }, 25)`);
-  const a = start([peer('a-started', 'b-started')], gateEnv(dir, { HOUSE_GATE_SLOTS: '2' }));
-  const b = start([peer('b-started', 'a-started')], gateEnv(dir, { HOUSE_GATE_SLOTS: '2' }));
+  const a = start([peer('a-started', 'b-started')], gateEnv(dir, { HOUSE_GATE_SLOTS: '2' }), t);
+  const b = start([peer('b-started', 'a-started')], gateEnv(dir, { HOUSE_GATE_SLOTS: '2' }), t);
   const [ra, rb] = await Promise.all([a.done, b.done]);
   assert.equal(ra.code, 0, ra.out);
   assert.equal(rb.code, 0, rb.out);
@@ -247,8 +262,8 @@ test('the slot is gone after a failing suite', () => withDir((dir) => {
   assert.deepEqual(listing(dir), []);
 }));
 
-test('the slot is gone after SIGTERM', () => withDir(async (dir) => {
-  const run = start([stub('sleeper', 'setTimeout(() => {}, 600000)')], gateEnv(dir));
+test('the slot is gone after SIGTERM', WAITS, (t) => withDir(async (dir) => {
+  const run = start([stub('sleeper', 'setTimeout(() => {}, 600000)')], gateEnv(dir), t);
   try {
     assert.ok(await waitFor(() => existsSync(join(dir, 'slots', 'slot-1', 'pid'))), 'the run took its slot');
     run.child.kill('SIGTERM');
@@ -262,14 +277,14 @@ test('the slot is gone after SIGTERM', () => withDir(async (dir) => {
 // Negative control for the waiting tests: the same planted holder, once with the gate on and once off.
 // With the gate on, the run must not start (and SIGTERM during the wait must not remove the holder's
 // slot); with it off, the run starts at once, so the "did not start" check can tell the two apart.
-test('a live holder that never releases keeps the next run waiting; with the gate off it starts', () => withDir(async (dir) => {
+test('a live holder that never releases keeps the next run waiting; with the gate off it starts', WAITS, (t) => withDir(async (dir) => {
   const started = join(dir, 'b-started');
   plant(dir, 1, process.pid);
   const off = verify([stub('b', mark(started))], gateEnv(dir, { HOUSE_GATE_SLOTS: '0' }));
   assert.equal(off.code, 0);
   assert.ok(existsSync(started), 'gate off: the run starts');
   rmSync(started);
-  const b = start([stub('b', mark(started))], gateEnv(dir, { HOUSE_GATE_WAIT_S: '600' }));
+  const b = start([stub('b', mark(started))], gateEnv(dir, { HOUSE_GATE_WAIT_S: '600' }), t);
   try {
     assert.ok(await waitFor(() => /waiting for a slot/.test(b.err())), 'the run reports that it waits');
     await sleep(1000);
