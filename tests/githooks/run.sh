@@ -332,6 +332,8 @@ git -C "$r" commit -q -m "feature work"
 expect_ok "push a feature branch passes" "$r" push -q origin feat/x
 expect_refused "push HEAD:master from a feature branch is refused" "needs a PR" \
   "$r" push origin HEAD:master
+expect_refused "push a feature branch onto refs/heads/master is refused" "needs a PR" \
+  "$r" push origin feat/x:refs/heads/master
 expect_ok "push a glob refspec of feature branches passes" \
   "$r" push origin 'refs/heads/feat/*:refs/heads/feat/*'
 
@@ -351,11 +353,31 @@ unguarded "$r" add -A
 unguarded "$r" commit -m "unpushed work on master"
 expect_refused "push master from master is refused" "needs a PR" "$r" push origin master
 
+git -C "$r" config push.default upstream
+expect_refused "a bare push on master (push.default=upstream) is refused" "needs a PR" \
+  "$r" push
+git -C "$r" config --unset push.default
+
+git -C "$r" config alias.pm "push origin master"
+expect_refused "an alias for the push is refused (git expands it before the hook)" \
+  "needs a PR" "$r" pm
+git -C "$r" config --unset alias.pm
+
+RUN_OUT=$(echo "push origin master" | (cd "$r" && xargs git) 2>&1)
+RUN_CODE=$?
+if [[ "$RUN_CODE" -ne 0 && "$RUN_OUT" == *"needs a PR"* ]]; then
+  pass "the push through xargs is refused"
+else
+  fail "the push through xargs is refused" "exit $RUN_CODE: $RUN_OUT"
+fi
+
 expect_refused "deleting master on the remote is refused" "needs a PR" \
   "$r" push origin --delete master
 
 git -C "$r" tag v1.0.0
 expect_ok "pushing a tag from master passes" "$r" push -q origin v1.0.0
+git -C "$r" tag v1.0.1
+expect_ok "push --tags from master passes" "$r" push -q --tags
 
 # --- 4. the --no-verify escape ----------------------------------------------
 echo "-- the --no-verify escape --"
@@ -667,7 +689,11 @@ if [[ "$RT_SUPPORTED" -ne 1 ]]; then
     "update-ref moving master to an unpublished commit is refused" \
     "branch -f master origin/master is allowed" \
     "pack-refs --all with master ahead of the remote is allowed" \
+    "reset --hard HEAD with master ahead of the remote is allowed" \
+    "stash push with master ahead of the remote is allowed" \
     "gc packs refs with master ahead of the remote" \
+    "branch -f master master, a no-op force update, is allowed" \
+    "worktree add on a protected branch ahead of the remote is allowed" \
     "fetch origin master:master is allowed and moves master" \
     "a replace ref cannot make an unpublished commit look published"
   do
@@ -747,6 +773,11 @@ else
   unguarded "$r" commit -m "unpushed work on master"
   expect_ok "pack-refs --all with master ahead of the remote is allowed" \
     "$r" pack-refs --all
+  expect_ok "reset --hard HEAD with master ahead of the remote is allowed" \
+    "$r" reset --hard HEAD
+  echo "dirty" >>"$r/src/seed.js"
+  expect_ok "stash push with master ahead of the remote is allowed" \
+    "$r" stash push -m "work in progress"
   # gc exits 0 even when its pack-refs transaction is aborted, so the exit code
   # alone would pass vacuously; the refusal text is the real assertion.
   run_git "$r" gc --quiet
@@ -755,6 +786,16 @@ else
   else
     fail "gc packs refs with master ahead of the remote" "exit $RUN_CODE: $RUN_OUT"
   fi
+
+  r="$TMP_ROOT/c22"; new_adopted_repo "$r"
+  echo "local only" >"$r/src/local.js"
+  unguarded "$r" add -A
+  unguarded "$r" commit -m "unpushed work on master"
+  git -C "$r" checkout -q -b feat/x
+  expect_ok "branch -f master master, a no-op force update, is allowed" \
+    "$r" branch -f master master
+  expect_ok "worktree add on a protected branch ahead of the remote is allowed" \
+    "$r" worktree add -q "$TMP_ROOT/c22-wt" master
 
   # F2: the same transaction publishes the remote-tracking ref, so the remote
   # does have this commit. `git fetch origin master:master` is the shape.
@@ -881,6 +922,20 @@ else
     "needs a PR" "$r" push origin master
 fi
 
+# core.hooksPath is machine state, and a config include can set it: this pins
+# that `git config --get` (what house doctor and the PreToolUse hook read)
+# reports the included value, so a disarmed clone reads as disarmed.
+r="$TMP_ROOT/c29"; new_adopted_repo "$r"
+printf '[core]\n\thooksPath = /dev/null\n' >"$r/.git/extra-config"
+git -C "$r" config include.path ./extra-config
+run_git "$r" config --get core.hooksPath
+if [[ "$RUN_CODE" -eq 0 && "$RUN_OUT" == "/dev/null" ]]; then
+  pass "an include.path that sets core.hooksPath is what git config reports"
+else
+  fail "an include.path that sets core.hooksPath is what git config reports" \
+    "exit $RUN_CODE: $RUN_OUT"
+fi
+
 # --- 11. worktrees share the hooks path --------------------------------------
 echo "-- worktrees --"
 
@@ -960,6 +1015,20 @@ if git -C "$r" worktree add -q "$TMP_ROOT/c20e-wt" -b feat/untracked master 2>/d
 else
   fail "issue #68: an untracked .d hook still refuses from a linked worktree" \
     "could not add the worktree"
+fi
+
+# --- 12. the seam the floor cannot see ----------------------------------------
+echo "-- documented seams --"
+
+# `git send-pack` writes refs on a remote without ever running pre-push: git
+# calls that hook from `git push` only. No hook can close it, so the guard that
+# owns pushes has to say in its own header where it IS closed (the PreToolUse
+# hook's disable list), rather than leaving the gap unstated.
+if grep -q 'send-pack' "$SRC/pre-push.d/10-house-branch"; then
+  pass "the pre-push guard's header names the send-pack seam"
+else
+  fail "the pre-push guard's header names the send-pack seam" \
+    "no mention of send-pack in $SRC/pre-push.d/10-house-branch"
 fi
 fi
 
