@@ -35,6 +35,15 @@ After an interrupt, work inline; a killed workflow relaunched with the same scri
 Anchor: none (because a lens is prose, not a flag; the review report is the only artifact).
 Receipts: `docs/handbook/claude-code.md#run-adversarial-review-in-a-fresh-subagent-with-a-named-lens`
 
+## Test a finding's conclusion before overturning it
+
+A corrected detail does not refute the conclusion it sat under, so when validating another session's or agent's finding, restate the conclusion without the disputed detail and test that.
+Give a comparison agent both sides' files and a job-by-job table to fill, briefed to refute the session's current view, since a pairing judged from one side's source is a guess about the other.
+Before briefing research, state the decision it serves, and ask when it is not stated.
+Before calling a directory, list or population covered, count it and say how much was read.
+Anchor: none (because a conclusion is prose; the provenance label on each finding in the research note is the only artifact).
+Receipts: `docs/handbook/claude-code.md#test-a-findings-conclusion-before-overturning-it`
+
 ## Plan when the approach is uncertain, and clear the context after two failed corrections
 
 Plan first when the approach is uncertain or the change spans files, and skip it when you could describe the diff in one sentence, since planning has real overhead.

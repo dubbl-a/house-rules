@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.25.6 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=1a1699bd4e12f5ea37b1927ca2cc9ae4db2f61c6d17ec67e89f747c07ef2c52c DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.6 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=8dfe3444e56d9abc55af3583006ee4ad5776c37e63f63ae09f2ec3abc82e98a8 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code: sessions
 
@@ -40,6 +40,15 @@ Remember that a background review applies its fixes outside the session's checkp
 After an interrupt, work inline; a killed workflow relaunched with the same script in the same or a resumed session may return its finished agents' saved results. A script whose agents start in a fixed order reruns its unfinished agents plus every agent started after a failed one (stopping one agent alone counts as failing): price those. For a script whose start order depends on completion, such as a `pipeline()` with no barrier, or when unsure, give the user the cost of a full rerun before resuming (one such resume served 22 of 348). Recover a killed fan-out of plain agent calls from its transcripts rather than re-running it.
 Anchor: none (because a lens is prose, not a flag; the review report is the only artifact).
 Receipts: `docs/handbook/claude-code.md#run-adversarial-review-in-a-fresh-subagent-with-a-named-lens`
+
+## Test a finding's conclusion before overturning it
+
+A corrected detail does not refute the conclusion it sat under, so when validating another session's or agent's finding, restate the conclusion without the disputed detail and test that.
+Give a comparison agent both sides' files and a job-by-job table to fill, briefed to refute the session's current view, since a pairing judged from one side's source is a guess about the other.
+Before briefing research, state the decision it serves, and ask when it is not stated.
+Before calling a directory, list or population covered, count it and say how much was read.
+Anchor: none (because a conclusion is prose; the provenance label on each finding in the research note is the only artifact).
+Receipts: `docs/handbook/claude-code.md#test-a-findings-conclusion-before-overturning-it`
 
 ## Plan when the approach is uncertain, and clear the context after two failed corrections
 

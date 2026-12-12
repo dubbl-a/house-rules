@@ -1103,6 +1103,24 @@ review round found 20 lost directives across text six repos follow. The trigger 
 of being wrong that the gates cannot catch, with "text many repos follow" named beside logic,
 guards, and actionable facts.
 
+## Test a finding's conclusion before overturning it
+
+On 2026-12-12 a research note on plugin overlap merged in pull request #714 and concluded that
+an earlier session's findings on code review and security "did not hold". It reached that by
+correcting two details: the official code-review command file has no git blame agent, and the
+security-guidance plugin registers no PreToolUse hook. The owner pushed back. A job-by-job
+comparison with both sides read in full, merged in #719, showed the earlier findings were closer
+to right on substance: the two corrections were true, and neither touched the conclusion they
+had sat under.
+
+The same note called the official plugin directory reviewed after reading about 13 of its 316
+manifest entries, and its first pass had taken a plugin's behaviour from a README that disagreed
+with the plugin's command file. The lesson is four habits: restate a finding's conclusion without
+the disputed detail and test that; give a comparison agent both sides' files and a table to fill;
+state the decision a piece of research serves before briefing it; and count a population before
+calling it covered. The note is `research/plugin-overlap/2026-12-12.md`, and follow-ups are
+tracked in issue #715.
+
 ## Plan when the approach is uncertain, and clear the context after two failed corrections
 
 repo-e's `resume_instructions.md` carries the incident behind "re-read the source of a

@@ -118,6 +118,8 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
   the next checks, and why it converges. If must-fixes land in the prior round's fixes or a defect
   class recurs, hand it to the user, offering a simplification pass. The user can stop or extend.
 - Each agent gets its own source of truth; two agents reading one file is one agent. Run what running can settle.
+- To check a finding, restate its conclusion without the disputed detail and test that; a
+  comparison agent reads both sides in full. Count a population before claiming it covered.
 - Never accept "done" or "tests pass". The refuter reruns them, else the session does.
 - Run `git status --short` before and after a refuter or debugger; if it differs, the agent edited
   files: discard its verdict. Where another agent can still write the branch, run status in a
