@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test --test-concurrency=${TEST_CONCURRENCY:-$(node -p 'Math.max(1,process.env.CI?os.availableParallelism()-1:Math.floor(os.availableParallelism()/3))')} ${TEST_SHARD:+--test-shard=$TEST_SHARD} tests/*.test.mjs tests/check/*.test.mjs",
+    "test": "node --import ./tests/tmp-sandbox.mjs --test --test-concurrency=${TEST_CONCURRENCY:-$(node -p 'Math.max(1,process.env.CI?os.availableParallelism()-1:Math.floor(os.availableParallelism()/3))')} ${TEST_SHARD:+--test-shard=$TEST_SHARD} tests/*.test.mjs tests/check/*.test.mjs",
     "test:hooks": "bash tests/hooks/run.sh && bash tests/hooks/cloud-arming.sh",
     "test:hooks:wall": "bash tests/hooks/wall-clock.sh",
     "test:githooks": "bash tests/githooks/run.sh && bash tests/templates/pre-commit.test.sh",
