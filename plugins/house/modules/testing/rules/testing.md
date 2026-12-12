@@ -20,10 +20,9 @@ Receipts: `docs/handbook/testing.md#scale-the-pyramid-to-the-repo-you-have-and-r
 
 ## Size the local gate for several sessions on one machine, and queue overlapping runs
 
-Several agent sessions run the local gate on one machine at once, and a per-run cap cannot bound overlapping runs, so run local tests on a share of the cores with an override, leaving the CI runner's own default alone.
-Once the local gate is heavy enough that overlapping runs load the machine, put `scripts/house/gate-slot.mjs` in front of it, so a further run waits for a slot instead of piling on.
+Several agent sessions run the local gate on one machine at once and a per-run cap cannot bound overlapping runs, so run local tests on a share of the cores with an override, leaving CI's own default alone, and once overlapping runs load the machine put `scripts/house/gate-slot.mjs` in front of the gate so a further run waits for a slot.
 Measure before capping or speeding up a suite: compare summed test time with wall time at two concurrency levels, since a cap costs wall time on a suite that spawns processes and nothing on one that waits, and more concurrency helps only the second.
-Anchor: `scripts/house/gate-slot.mjs`, which the testing module ships and this package's `verify` runs its suites behind (`scripts/verify-suites.mjs`); nothing checks that an adopter wires it or caps its local workers.
+Anchor: `scripts/house/gate-slot.mjs`, which the testing module ships and this package's own `verify` runs its suites behind; nothing checks that an adopter wires it or caps its local workers.
 Receipts: `docs/handbook/testing.md#size-the-local-gate-for-several-sessions-on-one-machine-and-queue-overlapping-runs`
 
 ## Test the guard itself, as its own CI step
@@ -141,9 +140,7 @@ Receipts: `docs/handbook/testing.md#keep-a-demoted-check-running-reported-and-co
 - Don't remove a test as redundant without naming the test that still covers it, or remove half of a control pair.
 - Don't treat a smell detector's count as a backlog or a severity ranking.
 - Don't set a coverage number as a target, and don't read the summary figure instead of the branches.
-- Don't share one fixture workspace across cases, or leave one behind when the test ends.
-- Don't let overlapping local gate runs pile onto one machine once they load it.
-- Don't leave a test-runner setting unexplained.
+- Don't share one fixture workspace across cases, or leave one behind when the test ends.- Don't leave a test-runner setting unexplained.
 - Don't delete a check that has been wrong; demote it and count it.
 
 Anchor: each prohibition is the negative of a rule above and inherits that rule's enforcement.

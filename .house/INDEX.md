@@ -222,7 +222,7 @@
 - Scale the pyramid to the repo you have, and route what the PR gate cannot afford
   Keep many fast unit tests, fewer integration tests, and very few end-to-end tests, because the slow tier is where a suite quietly stops being run at all.
 - Size the local gate for several sessions on one machine, and queue overlapping runs
-  Several agent sessions run the local gate on one machine at once, and a per-run cap cannot bound overlapping runs, so run local tests on a share of the cores with an override, leaving the CI runner's own default alone.
+  Several agent sessions run the local gate on one machine at once and a per-run cap cannot bound overlapping runs, so run local tests on a share of the cores with an override, leaving CI's own default alone, and once overlapping runs load the machine put `scripts/house/gate-slot.mjs` in front of the gate so a further run waits for a slot.
 - Test the guard itself, as its own CI step
   Test the hook, the gate, and the guard script that protect the workflow, because code that decides whether a change is allowed to land deserves a test more than the code it guards.
 - Feed a real payload through the real wiring, and never re-implement the logic under test
