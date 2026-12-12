@@ -1321,6 +1321,77 @@ test('#12: render --apply removes a rule orphaned by a narrow-to-zero module; in
   assert.ok(lock.files.some((e) => e.path === '.claude/rules/house/alpha.md'), 'alpha still in the lock');
 });
 
+// ── #694: render names the tracked files a narrowed rule stops loading on ──
+
+function narrowingRepo(libFiles = 2) {
+  const { cliPath } = buildFixturePlugin();
+  const files = { 'README.md': '# hi\n', 'src/a.js': '//a\n', 'src/b.js': '//b\n', 'scripts/s.mjs': '//s\n' };
+  for (let i = 0; i < libFiles; i++) files[`lib/f${i}.js`] = `//f${i}\n`;
+  const repo = buildTargetRepo(files);
+  const house = (slot) => ({ ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} }, beta: { enabled: true, config: { slot } } } });
+  writeHouseJson(repo, house(['src/**', 'lib/**']));
+  const first = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(first.code, 0, first.out + first.err);
+  assert.doesNotMatch(first.out, /Narrowed paths/, 'a first render narrows nothing');
+  commitAll(repo, 'adopt');
+  return { cliPath, repo, house };
+}
+
+test('#694 render: a narrowed slot names the tracked files the rule stopped loading on, in a dry run and under --apply', () => {
+  const { cliPath, repo, house } = narrowingRepo(2);
+  writeHouseJson(repo, house(['src/**']));
+  const beta = join(repo, '.claude', 'rules', 'house', 'beta.md');
+  const before = readFileSync(beta, 'utf8');
+  const dry = runCli(cliPath, ['render', '--repo', repo]);
+  assert.equal(dry.code, 0, dry.out + dry.err);
+  assert.match(dry.out, /Narrowed paths \(a render with --apply would stop/);
+  assert.match(dry.out, /\.claude\/rules\/house\/beta\.md: 2 tracked file\(s\)/);
+  assert.match(dry.out, /lib\/f0\.js\n\s+lib\/f1\.js/);
+  assert.doesNotMatch(dry.out, /alpha\.md: \d+ tracked/, 'alpha did not narrow');
+  assert.equal(readFileSync(beta, 'utf8'), before, 'a dry run writes nothing');
+  const applied = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(applied.code, 0, applied.out + applied.err);
+  assert.match(applied.out, /Narrowed paths \(these rules no longer load/);
+  assert.match(applied.out, /beta\.md: 2 tracked file\(s\)[^]*lib\/f0\.js[^]*lib\/f1\.js/);
+  const again = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.doesNotMatch(again.out, /Narrowed paths/, 'once rendered the vendored paths are the new ones, so nothing narrows');
+});
+
+test('#694 render: silent when a rule widens or nothing changes (negative control)', () => {
+  const { cliPath, repo, house } = narrowingRepo(2);
+  const same = runCli(cliPath, ['render', '--repo', repo]);
+  assert.equal(same.code, 0, same.out + same.err);
+  assert.doesNotMatch(same.out, /Narrowed paths/);
+  writeHouseJson(repo, house(['src/**', 'lib/**', 'scripts/**']));
+  const wider = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(wider.code, 0, wider.out + wider.err);
+  assert.doesNotMatch(wider.out, /Narrowed paths/);
+  // Control: a glob dropped for matching nothing changes the paths but loses no tracked file.
+  writeHouseJson(repo, house(['src/**', 'lib/**', 'scripts/**', 'nothing/**']));
+  const dead = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.doesNotMatch(dead.out, /Narrowed paths/);
+});
+
+test('#694 render: a long list of lost files is bounded and says how many were left out', () => {
+  const { cliPath, repo, house } = narrowingRepo(9);
+  writeHouseJson(repo, house(['src/**']));
+  const r = runCli(cliPath, ['render', '--repo', repo]);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /beta\.md: 9 tracked file\(s\)/);
+  assert.equal(r.out.split('\n').filter((l) => /^\s+lib\/f\d\.js$/.test(l)).length, 5);
+  assert.match(r.out, /\.\.\. and 4 more/);
+});
+
+test('#694 render: a rule the render removes outright reports the files it was loading on', () => {
+  const { cliPath, repo, house } = narrowingRepo(2);
+  writeHouseJson(repo, house([]));
+  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.ok(!existsSync(join(repo, '.claude', 'rules', 'house', 'beta.md')));
+  assert.match(r.out, /beta\.md \(removed\): 4 tracked file\(s\)/);
+  assert.match(r.out, /lib\/f0\.js/);
+});
+
 // ── #18: a gitignored house destination is invisible to the checker ──────
 //
 // repo-e's .gitignore blanket-ignored `.claude/`, so the vendored
