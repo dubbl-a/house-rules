@@ -99,22 +99,6 @@ test('guard: a well-formed recorded plugin guard clears the warning', () => {
   assert.equal(guardWarnings(json).length, 0, 'a recorded plugin guard must clear the warning');
 });
 
-test('guard: a malformed guard record does NOT clear the warning (positive controls)', () => {
-  const bads = [
-    { by: 'repo', decided: '2026-08-31', why: 'x' },
-    { by: 'plugin', decided: '2026-8-31', why: 'x' },
-    { by: 'plugin', decided: '2026-08-31', why: '' },
-    { by: 'plugin', why: 'x' },
-    { by: 'plugin', decided: '2026-08-31', why: 'x', note: 'y' },
-    true,
-  ];
-  for (const guard of bads) {
-    const dir = sandbox({ 'house.json': houseJson({ guard }) });
-    const { json } = run(dir, ['--only=guard', '--json']);
-    assert.equal(guardWarnings(json).length, 1, `${JSON.stringify(guard)} must still warn`);
-  }
-});
-
 // ── the git-hook floor (#58, ADR 0013) ───────────────────────────────────
 //
 // The text scan above only sees what a model typed in a session. The floor is
@@ -447,13 +431,15 @@ test('guard by remote: a partly vendored floor is still a finding (negative cont
   assert.equal(floorFindings(json).length, 1, JSON.stringify(json.findings));
 });
 
-test('guard by floor or remote: a record without a why or date, or with an unknown by, does NOT clear the warning (negative controls)', () => {
+test('guard by floor or remote: a record without a why or date, with an unknown by or an extra key, or a non-object, does NOT clear the warning (negative controls)', () => {
   const bads = [
     { by: 'remote', decided: '2026-10-16', why: '' },
     { by: 'remote', why: 'x' },
     { by: 'floor', decided: '2026-10-16' },
     { by: 'floor', decided: '2026-1-16', why: 'x' },
     { by: 'server', decided: '2026-10-16', why: 'x' },
+    { by: 'plugin', decided: '2026-08-31', why: 'x', note: 'y' },
+    true,
   ];
   for (const guard of bads) {
     const dir = sandbox({ 'house.json': houseJson({ guard }) });

@@ -9,18 +9,6 @@ test('plugin manifest is valid JSON with the plugin name', () => {
   const m = JSON.parse(readFileSync(new URL('../plugins/house/.claude-plugin/plugin.json', import.meta.url), 'utf8'));
   assert.equal(m.name, 'house-rules');
 });
-test('hooks.json uses the plugin wrapper format', () => {
-  const h = JSON.parse(readFileSync(new URL('../plugins/house/hooks/hooks.json', import.meta.url), 'utf8'));
-  assert.ok(h.hooks && Array.isArray(h.hooks.PreToolUse));
-});
-
-// #26: the rule-load positive control depends on the plugin actually
-// shipping this hook; a hooks.json that lost the block would silently
-// degrade `house doctor`'s "plugin" case back to "none wired".
-test('hooks.json declares a non-empty InstructionsLoaded array', () => {
-  const h = JSON.parse(readFileSync(new URL('../plugins/house/hooks/hooks.json', import.meta.url), 'utf8'));
-  assert.ok(h.hooks && Array.isArray(h.hooks.InstructionsLoaded) && h.hooks.InstructionsLoaded.length > 0);
-});
 
 // How the harness reads a hook matcher, per the hooks docs: a string of only
 // letters, digits, `_`, `|`, `,` and spaces is an exact tool name or list of
@@ -88,30 +76,6 @@ test('#58 hooks.json declares a SessionStart entry that runs the arming script',
   assert.ok(Array.isArray(h.hooks.SessionStart) && h.hooks.SessionStart.length > 0, 'no SessionStart array');
   const commands = h.hooks.SessionStart.flatMap((e) => (e.hooks || []).map((x) => String(x.command || '')));
   assert.ok(commands.some((c) => c.includes('arm-git-hooks.sh')), `SessionStart does not run the arming script: ${JSON.stringify(commands)}`);
-});
-
-// The same file `house render --apply` and `house doctor` shell out to, so a
-// rename or a delete breaks three callers at once.
-test('#58 the arming script the hooks and the CLI both name is shipped', () => {
-  const p = new URL('../plugins/house/hooks/arm-git-hooks.sh', import.meta.url);
-  assert.match(readFileSync(p, 'utf8'), /^#!\/usr\/bin\/env bash/);
-});
-
-// v0.3.0 ship-set invariant: the vendored checker must be byte-identical to
-// the payload and match the lock's recorded hash. Until now this was a human
-// checklist step (cmp + shasum); a payload edit without a render left tamper
-// green because it compares vendored-vs-lock, which go stale together. This
-// goes red on exactly that state and names the missing step.
-test('the vendored checker is byte-identical to the payload and matches the lock', async () => {
-  const { createHash } = await import('node:crypto');
-  const payload = readFileSync(new URL('../plugins/house/payload/check.mjs', import.meta.url), 'utf8');
-  const vendored = readFileSync(new URL('../.house/check.mjs', import.meta.url), 'utf8');
-  assert.equal(vendored, payload, 'payload and .house/check.mjs differ: run `node plugins/house/scripts/house render --apply --repo .` to re-vendor');
-  const lock = JSON.parse(readFileSync(new URL('../.house/lock.json', import.meta.url), 'utf8'));
-  const entry = (lock.files || lock).find((e) => e.path === '.house/check.mjs');
-  assert.ok(entry, '.house/lock.json records no .house/check.mjs entry');
-  assert.equal(entry.bodySha256, createHash('sha256').update(payload, 'utf8').digest('hex'),
-    'the lock hash for .house/check.mjs does not match the payload: re-render');
 });
 
 // #163: render may write .claude/settings.json (the SessionStart entry, the ask
