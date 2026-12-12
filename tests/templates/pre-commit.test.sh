@@ -15,9 +15,14 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOOK_SRC="$REPO_ROOT/plugins/house/templates/pre-commit.d/20-secrets"
 fail=0
 
+# Every repo lives under one root, removed on any exit, so a case that dies
+# under set -e before its own rm -rf does not leave one behind (#708).
+TMP_ROOT=$(mktemp -d)
+trap 'rm -rf "$TMP_ROOT"' EXIT
+
 new_repo() {
   local dir
-  dir=$(mktemp -d)
+  dir=$(mktemp -d "$TMP_ROOT/repo.XXXXXX")
   git -C "$dir" init -q
   git -C "$dir" config user.email "test@example.com"
   git -C "$dir" config user.name "pre-commit test"
