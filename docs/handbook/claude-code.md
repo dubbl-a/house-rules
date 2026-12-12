@@ -1406,7 +1406,7 @@ agents each took one action and stopped, with no message sent to any of them as 
 one that wrote only a gitignored file had its worktree and branch removed, and the file was gone
 with them. The one that wrote an untracked file git does not ignore, and the one that edited a
 tracked file without committing, each kept worktree, branch and file. So the harness judges
-"unchanged" as `git status` does without `--ignored`. The orchestration text used to tell an
+uncommitted work as `git status` does without `--ignored`. The orchestration text used to tell an
 isolated agent to write its artifact inside its worktree, "gitignored paths included", which loses
 the artifact of an agent that writes nothing else; it now names a destination git does not
 ignore. The cost is that such a file is staged by an agent that commits with `git add -A`, so a
