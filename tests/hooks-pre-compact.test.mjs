@@ -64,11 +64,8 @@ test('an unexpected trigger value is not echoed', () => {
   assertSteers(r);
 });
 
-test('empty stdin still exits 0 with the instruction', () => {
+test('empty or garbage stdin still exits 0 with the instruction', () => {
   assertSteers(run(''));
-});
-
-test('garbage stdin still exits 0 with the instruction', () => {
   assertSteers(run('not json {{{'));
   assertSteers(run('null'));
   assertSteers(run('[1,2]'));

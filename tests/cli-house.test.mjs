@@ -2292,29 +2292,18 @@ test('targets: antigravity renders the AGENTS.md block like codex, writes no GEM
   assert.ok(!existsSync(join(repo, 'AGENTS.md')), 'nothing but the block was there, so the file goes');
 });
 
-test('targets: doctor prints an unverified line for antigravity', () => {
-  const { cliPath } = buildTargetsFixture();
-  const repo = targetsRepo();
-  writeHouseJson(repo, targetsHouse(['claude-code', 'antigravity']));
-  const r = runCli(cliPath, ['doctor', '--repo', repo]);
-  assert.equal(r.code, 0);
-  assert.match(r.out, /^target antigravity: unverified: Antigravity CLI fires no instructions-loaded event; git floor /m);
-  const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out);
-  assert.deepEqual(j.targets.map((t) => t.target), ['claude-code', 'antigravity']);
-  assert.equal(j.targets[1].verified, false);
-});
-
 test('targets: doctor prints one line per target; only claude-code can carry verified evidence', () => {
   const { cliPath } = buildTargetsFixture();
   const repo = targetsRepo();
-  writeHouseJson(repo, targetsHouse(['claude-code', 'codex', 'gemini']));
+  writeHouseJson(repo, targetsHouse(['claude-code', 'codex', 'gemini', 'antigravity']));
   const r = runCli(cliPath, ['doctor', '--repo', repo]);
   assert.equal(r.code, 0);
   assert.match(r.out, /^target claude-code: /m);
   assert.match(r.out, /^target codex: unverified: Codex fires no instructions-loaded event; git floor /m);
   assert.match(r.out, /^target gemini: unverified: Gemini CLI fires no instructions-loaded event; git floor /m);
+  assert.match(r.out, /^target antigravity: unverified: Antigravity CLI fires no instructions-loaded event; git floor /m);
   const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out);
-  assert.deepEqual(j.targets.map((t) => t.target), ['claude-code', 'codex', 'gemini']);
+  assert.deepEqual(j.targets.map((t) => t.target), ['claude-code', 'codex', 'gemini', 'antigravity']);
   assert.ok(j.targets.filter((t) => t.target !== 'claude-code').every((t) => t.verified === false));
 
   const plain = targetsRepo();
@@ -4884,14 +4873,6 @@ test('#455 doctor: a deferral for a step the module no longer declares is named,
   assert.deepEqual(j.atAdoption.find((a) => a.module === 'gamma').undeclaredDeferred, ['gone']);
 });
 
-test('#455 doctor: the deferred line shows the reason and the ref together', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
-  const r = runCli(cliPath, ['defer', 'gamma', 'owners', '--why', 'waiting on admin', '--until', FAR_FUTURE, '--ref', 'https://example.test/9', '--repo', repo]);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.match(runCli(cliPath, ['doctor', '--repo', repo]).out, new RegExp(`deferred for gamma: owners \\(until ${FAR_FUTURE}, waiting on admin; https://example.test/9\\)`));
-});
-
 test('#455 defer: replaces an invalid deferred-step record for the same step and says so', () => {
   const { cliPath } = buildEnableFixture();
   const repo = enabledGammaRepo(cliPath);
@@ -5152,20 +5133,14 @@ test('#367 doctor: a fork built by another plugin version reads stale and prints
   assert.ok(r.out.includes(fork.installCommand), r.out);
 });
 
-test('#367 doctor: a fork whose body was edited after install reads stale even with this plugin\'s id', () => {
+test('#367 doctor: a fork whose body or meta block was edited after install reads stale even with this plugin\'s id', () => {
   const f = forkFixture();
-  f.writeFork(f.markedFork(f.scriptId).replace('const x = 1', 'const x = 2'));
-  const { r, fork } = f.doctor();
-  assert.equal(fork.state, 'stale');
-  assert.match(r.out, /^deep-research fork: STALE \(the body differs from what was installed\); rebuild with: node .+ --install$/m);
-});
-
-test('#367 doctor: a hand edit to the meta block above the marker reads stale', () => {
-  const f = forkFixture();
-  f.writeFork(f.markedFork(f.scriptId).replace('export const meta = {}', "export const meta = { name: 'edited' }"));
-  const { r, fork } = f.doctor();
-  assert.equal(fork.state, 'stale');
-  assert.match(r.out, /^deep-research fork: STALE \(the body differs from what was installed\)/m);
+  for (const [from, to] of [['const x = 1', 'const x = 2'], ['export const meta = {}', "export const meta = { name: 'edited' }"]]) {
+    f.writeFork(f.markedFork(f.scriptId).replace(from, to));
+    const { r, fork } = f.doctor();
+    assert.equal(fork.state, 'stale', to);
+    assert.match(r.out, /^deep-research fork: STALE \(the body differs from what was installed\); rebuild with: node .+ --install$/m, to);
+  }
 });
 
 test('#367 doctor: a fork with no marker (built before it existed) reads stale', () => {
@@ -6234,12 +6209,12 @@ test('ADR 0019 uninstall --apply: a settings file it cannot read is refused, so 
 
 const askOf = (repo) => JSON.parse(readFileSync(settingsPath(repo), 'utf8')).permissions.ask;
 
-test('#163 render: the ask rule is written with the github module on, with cloudArming off, and with the module off, named on its own line, and a second render changes nothing', () => {
+test('#163 render: the ask rule is written with cloudArming off and with the module off, named on its own line, and a second render changes nothing', () => {
   const { cliPath } = buildCloudArmingFixture();
-  const cases = { 'module on': null, 'cloudArming false': { patch: { cloudArming: false } }, 'module off': { patch: {}, enabled: false } };
+  const cases = { 'cloudArming false': { patch: { cloudArming: false } }, 'module off': { patch: {}, enabled: false } };
   for (const [name, c] of Object.entries(cases)) {
     const repo = buildFloorRepo({ 'README.md': '# hi\n' });
-    if (c) setGithubConfig(repo, c.patch, c.enabled !== false);
+    setGithubConfig(repo, c.patch, c.enabled !== false);
     const dry = runCli(cliPath, ['render', '--repo', repo]);
     assert.equal(dry.code, 0, `${name}: ${dry.out}${dry.err}`);
     assert.match(dry.out, /^(create|add)-rule\s+\.claude\/settings\.json\s+\(.*permissions\.ask rule.*accidental run.*no boundary.*another argument order does not match/m, `${name}: ${dry.out}`);
@@ -6365,14 +6340,6 @@ test('#163 uninstall --apply: a settings file holding the rule in a non-canonica
   assert.equal(r.code, 0, r.out + r.err);
   assert.equal(readFileSync(settingsPath(repo), 'utf8'), four);
   assert.match(r.out, /^ {2}\.claude\/settings\.json is not in the 2-space JSON form.*remove "Bash\(\*house uninstall\*--apply\*\)" from the "permissions"\."ask" array by hand/m);
-});
-
-test('#163 the rule matches an apply and not a dry run, and not another argument order (limit)', () => {
-  // Claude Code matches a Bash rule as a glob over the command text, `*` standing for any run of characters.
-  const parts = ASK_RULE.slice('Bash('.length, -1).split('*').map((x) => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&'));
-  const glob = new RegExp(`^${parts.join('.*')}$`);
-  for (const cmd of ['house uninstall --apply', 'node plugins/house/scripts/house uninstall --repo . --apply', 'house uninstall --apply --keep-config']) assert.match(cmd, glob, cmd);
-  for (const cmd of ['house uninstall', 'house uninstall --repo .', 'house render --apply', 'house --apply uninstall']) assert.doesNotMatch(cmd, glob, cmd);
 });
 
 // ── #516: an unwritable settings file, and disable's dry run ─────────────

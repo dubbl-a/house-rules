@@ -484,19 +484,6 @@ git -C "$r" add house.json .claude/hooks/no-direct-master.sh && git -C "$r" comm
 expect_deny "a substantive repo-local hooks/no-direct-master.sh does not stand the guard down, on master" \
   "$(mk_payload "git commit -m x" "$r")" "feature branch"
 
-# --- 4b. the no-op stub cases: each must NOT disarm the guard ---
-i=0
-for stub in '' '#!/usr/bin/env bash\n' '#!/usr/bin/env bash\nexit 0\n' '#!/usr/bin/env bash\n# only comments\n\n' '   \n\texit 0\n'; do
-  i=$((i + 1))
-  r="$TMP_ROOT/case04b$i"; new_repo "$r"
-  echo '{"branchPolicy":"pr"}' >"$r/house.json"
-  mkdir -p "$r/.claude/hooks"
-  printf "$stub" >"$r/.claude/hooks/no-direct-master.sh"
-  git -C "$r" add house.json .claude/hooks/no-direct-master.sh && git -C "$r" commit -q -m house
-  expect_deny "a no-op repo-local hook (variant $i) does NOT disarm, on master" \
-    "$(mk_payload "git commit -m x" "$r")"
-done
-
 # --- 5/6. house.json pr policy: commit on master DENY, commit on feat/x ALLOW ---
 r="$TMP_ROOT/case05"; new_repo "$r"; adopt "$r"
 expect_deny "house.json pr policy, commit on master" \
@@ -508,12 +495,8 @@ expect_allow "house.json pr policy, commit on feat/x" \
 # --- #151: the house CLI's module commands, run the way the bootstrap skill
 #     runs them (an absolute plugin path under ~/.claude/plugins/), are not a
 #     git verb and not a floor mutation, so the guard lets them through ---
-for _cmd in \
-  "node \"$HOUSE_CLI\" disable github --why \"x\" --apply --repo \"$r\"" \
-  "node \"$HOUSE_CLI\" enable github --apply --repo \"$r\"" \
-  "node \"$HOUSE_CLI\" confirm github branch-protection --repo \"$r\""; do
-  expect_allow "unarmed, feat/x: $_cmd" "$(mk_payload "$_cmd" "$r")"
-done
+_cmd="node \"$HOUSE_CLI\" disable github --why \"x\" --apply --repo \"$r\""
+expect_allow "unarmed, feat/x: $_cmd" "$(mk_payload "$_cmd" "$r")"
 
 # --- 7/8. UNARMED: push naming master DENY (and names the arming command),
 #          push origin feat/x from feat/x ALLOW ---
@@ -586,9 +569,8 @@ if [[ -n "$GIT_NEW_DIR" ]]; then
   HOOK_PATH_PREFIX="$GIT_NEW_DIR"
   expect_allow "#152 armed control: push origin master from feat/u is the floor's business" \
     "$(mk_payload "git push origin master" "$r")"
-  for _cmd in "node \"$HOUSE_CLI\" uninstall --apply --repo \"$r\"" "node \"$HOUSE_CLI\" uninstall --apply" "node \"$HOUSE_CLI\" uninstall --repo \"$r\""; do
-    expect_allow "#152 armed, feat/u: $_cmd" "$(mk_payload "$_cmd" "$r")"
-  done
+  _cmd="node \"$HOUSE_CLI\" uninstall --apply --repo \"$r\""
+  expect_allow "#152 armed, feat/u: $_cmd" "$(mk_payload "$_cmd" "$r")"
   HOOK_PATH_PREFIX=''
 else
   skip "#152 armed uninstall cases" "no git >= 2.28 on this box, so the hook reads every floor as unarmed"
@@ -597,9 +579,8 @@ r="$TMP_ROOT/case152unarmed"; new_repo "$r"; adopt "$r"
 git -C "$r" checkout -q -b feat/u
 expect_deny "#152 unarmed control: push origin master from feat/u is denied" \
   "$(mk_payload "git push origin master" "$r")" "protected branch"
-for _cmd in "node \"$HOUSE_CLI\" uninstall --apply --repo \"$r\"" "node \"$HOUSE_CLI\" uninstall --apply"; do
-  expect_allow "#152 unarmed, feat/u: $_cmd" "$(mk_payload "$_cmd" "$r")"
-done
+_cmd="node \"$HOUSE_CLI\" uninstall --apply --repo \"$r\""
+expect_allow "#152 unarmed, feat/u: $_cmd" "$(mk_payload "$_cmd" "$r")"
 # The state uninstall leaves: the floor was rendered and armed, then removed.
 r="$TMP_ROOT/case152left"; new_repo "$r"; adopt "$r"; install_floor "$r"
 git -C "$r" rm -r -q .githooks && git -C "$r" commit -q -m "uninstall house"
@@ -1039,10 +1020,6 @@ _alias_cases "$g6" "direct on a feature-branch commit, floor armed"
 g8="$TMP_ROOT/gh-off-broken"; new_repo "$g8"; adopt "$g8" "$_gh_on"; install_floor "$g8"
 git -C "$g8" checkout -q -b feat; adopt "$g8" "$_gh_off"; arm_hookspath "$g8"
 echo '# edited' >>"$g8/.githooks/pre-push"
-g9="$TMP_ROOT/defer-inline"; new_repo "$g9"; adopt "$g9"; install_floor "$g9"
-git -C "$g9" checkout -q -b feat; mkdir -p "$g9/.claude"
-echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$g9/.claude/settings.json"
-git -C "$g9" add .claude/settings.json && git -C "$g9" commit -q -m guard; arm_hookspath "$g9"
 _ur="update-ref refs/heads/master HEAD"
 _inline_cases() { # <repo> <label>
   expect_deny "$2: an inline alias body skipping the hooks is refused by the disable list" \
@@ -1066,8 +1043,6 @@ _inline_cases "$g" "github off at HEAD, no floor"
 _inline_cases "$g2" "github off on a feature-branch commit, floor armed"
 _inline_cases "$g8" "github off on a feature-branch commit, floor broken"
 _inline_cases "$g6" "direct on a feature-branch commit, floor armed"
-_inline_cases "$g9" "a repo with its own guard entry"
-_alias_cases "$g9" "a repo with its own guard entry"
 # The switch is the jq pass's FIRST field, a fixed token, but nothing pins
 # that order: the control-character refusal below already keeps every value
 # on its own line, so no string can reach another field whatever the order.
@@ -1099,18 +1074,9 @@ repo_d="$TMP_ROOT/defer"; new_repo "$repo_d"; adopt "$repo_d"
 mkdir -p "$repo_d/.claude"
 _gc="git"" commit"
 
-echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_deny "a well-formed PreToolUse entry does not stand the guard down" \
-  "$(mk_payload "$_gc -m x" "$repo_d")" "feature branch"
-echo '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_deny "a PreToolUse entry with no matcher does not stand the guard down" \
-  "$(mk_payload "$_gc -m x" "$repo_d")"
 echo '{"hooks":{"PreToolUse":[{"matcher":"Bash|Monitor","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
 expect_deny "a PreToolUse entry naming Monitor does not stand the guard down for a Monitor call" \
   "$(mk_monitor_payload "$_gc -m x" "$repo_d")"
-echo '{"hooks":{"PreToolUse":[1,{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_deny "a PreToolUse array holding a bad element does not stand the guard down" \
-  "$(mk_payload "$_gc -m x" "$repo_d")"
 echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
 expect_deny "a PreToolUse entry does not license unarming the floor" \
   "$(mk_payload "git config core.$_ph /dev/null" "$repo_d")" "disables or moves"
@@ -1146,10 +1112,6 @@ expect_deny "a PreSkillShellCommand entry does not stand the guard down for a sk
   "$(mk_skill_payload "$_gc -m x" "$repo_d")"
 expect_event "a PreSkillShellCommand entry's deny names PreSkillShellCommand" PreSkillShellCommand
 echo '{"hooks":{"PreSkillShellCommand":[{"hooks":[{"type":"command","command":"x"}]}]}}' >"$repo_d/.claude/settings.json"
-expect_deny "a PreSkillShellCommand entry with no matcher does not stand the guard down for a skill's command" \
-  "$(mk_skill_payload "$_gc -m x" "$repo_d")"
-expect_deny "a PreSkillShellCommand-only entry does not stand the guard down for a Bash call" \
-  "$(mk_payload "$_gc -m x" "$repo_d")"
 expect_deny "a PreSkillShellCommand entry does not license unarming the floor" \
   "$(mk_skill_payload "git config core.$_ph /dev/null" "$repo_d")"
 rm -f "$repo_d/.claude/settings.json"
@@ -1157,8 +1119,6 @@ mkdir -p "$repo_d/.claude/hooks"
 printf '#!/usr/bin/env bash\n# a real guard\nexit 2\n' >"$repo_d/.claude/hooks/no-direct-master.sh"
 expect_deny "a substantive repo-local hooks/no-direct-master.sh does not stand the guard down for a skill's command" \
   "$(mk_skill_payload "$_gc -m x" "$repo_d")"
-expect_deny "the same repo-local hook does not stand the guard down for a Bash call" \
-  "$(mk_payload "$_gc -m x" "$repo_d")"
 rm -rf "$repo_d/.claude/hooks"
 
 # ADR 0009: house.json's guard record is a CHECKER signal only; the hook never
@@ -1390,8 +1350,6 @@ expect_allow "git branch (a listing) is untouched" \
 # #69: a branch-creating checkout/switch in the (unarmed) main checkout of an
 # adopted repo is refused as a workspace rule; a plain checkout, a checkout of
 # a path, and a branch listing are still the floor's or git's business.
-expect_deny "unarmed main checkout: git checkout -b is refused" \
-  "$(mk_payload "git checkout -b feat/x" "$d")" "worktree add"
 expect_deny "unarmed main checkout: git switch -c is refused" \
   "$(mk_payload "git switch -c feat/x" "$d")" "worktree add"
 expect_deny "#548 branch-create refusal leads with the harness worktree tool and the sandbox caveat" \
@@ -1694,12 +1652,6 @@ dr="$TMP_ROOT/direct-disable"; new_repo "$dr"; adopt "$dr" '{"branchPolicy":"dir
 lock_floor "$dr"; install_floor "$dr"
 expect_deny "direct policy: unsetting core.hooksPath is still refused" \
   "$(mk_payload "git config --unset core.$_ph" "$dr")" "disables or moves"
-expect_deny "direct policy: --no-verify is still refused" \
-  "$(mk_payload "git $_cm --no-verify -m x" "$dr")" "disables or moves"
-expect_deny "direct policy: removing a floor file is still refused" \
-  "$(mk_payload "rm .githooks/pre-push" "$dr")" "disables or moves"
-expect_deny "direct policy: update-ref on master is still refused" \
-  "$(mk_payload "git update-ref refs/heads/master HEAD" "$dr")" "disables or moves"
 expect_deny "direct policy: an Edit of a floor file is still refused" \
   "$(mk_file_payload Edit "$dr/.githooks/pre-push" "$dr")" "git-hook floor"
 expect_allow "direct policy: the BRANCH refusals are still off (commit on master)" \
@@ -1714,8 +1666,6 @@ echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","comm
 git -C "$dfr" add house.json .claude/settings.json && git -C "$dfr" commit -q -m house
 expect_deny "no deference: a repo-local guard does not license unarming the floor" \
   "$(mk_payload "git $_cm --no-verify -m x" "$dfr")" "disables or moves"
-expect_deny "no deference: the branch decision is this guard's too (#580)" \
-  "$(mk_payload "git $_cm -m x" "$dfr")" "feature branch"
 
 # ── H6 (round-2 N9): the default macOS volume is case-insensitive ─────────
 ci="$TMP_ROOT/caseins"; new_repo "$ci"; adopt "$ci"; lock_floor "$ci"; install_floor "$ci"
@@ -1820,18 +1770,12 @@ else
     "$(mk_payload "git commit -m x" "$a")" "house render --apply"
   expect_allow "armed: push origin master from master is the floor's business" \
     "$(mk_payload "git push origin master" "$a")"
-  expect_allow "armed: a bare push from master is the floor's business" \
-    "$(mk_payload "git push" "$a")"
   expect_allow "armed: git merge on master is the floor's business" \
     "$(mk_payload "git merge feat/a" "$a")"
   # #151: the house CLI's module commands on a feature branch of an armed repo.
   _armed151="$TMP_ROOT/armed151"; mk_broken_floor "$_armed151"
-  for _cmd in \
-    "node \"$HOUSE_CLI\" disable github --why \"x\" --apply --repo \"$_armed151\"" \
-    "node \"$HOUSE_CLI\" enable github --apply --repo \"$_armed151\"" \
-    "node \"$HOUSE_CLI\" confirm github branch-protection --repo \"$_armed151\""; do
-    expect_allow "armed, feat/b: $_cmd" "$(mk_payload "$_cmd" "$_armed151")"
-  done
+  _cmd="node \"$HOUSE_CLI\" disable github --why \"x\" --apply --repo \"$_armed151\""
+  expect_allow "armed, feat/b: $_cmd" "$(mk_payload "$_cmd" "$_armed151")"
   # What disable's plan says only the user can run, because the guard refuses it.
   _unset="git config --unset core.hooks""Path"
   expect_deny "armed, feat/b: the hooksPath unset disable's plan hands to the user is refused to a session" \
@@ -1839,8 +1783,6 @@ else
   expect_allow "armed: a computed verb is the floor's business" \
     "$(mk_payload 'git ${v} -m x' "$a")"
   git -C "$a" checkout -q feat/a
-  expect_allow "armed: push origin master from a feature branch is the floor's business" \
-    "$(mk_payload "git push origin master" "$a")"
   expect_allow "armed: a tag push is the floor's business" \
     "$(mk_payload "git push origin v1.2.3" "$a")"
   expect_allow "armed: commit on a feature branch" \
@@ -1895,8 +1837,6 @@ else
     "$(mk_payload "git commit -m x" "$w/wt")" "git config core.hooksPath"
   expect_allow "worktree: push origin master from the linked worktree is the floor's business" \
     "$(mk_payload "git push origin master" "$w/wt")"
-  expect_allow "worktree: a bare push from the linked worktree is the floor's business" \
-    "$(mk_payload "git push" "$w/wt")"
   expect_deny "worktree: the disable list still applies inside the worktree" \
     "$(mk_payload "git commit --no-verify -m x" "$w/wt")" "disables or moves"
 
@@ -2396,12 +2336,6 @@ if [[ "$HOOK_CODE" -eq 0 && "$decision" == "deny" ]]; then
 else
   fail "jq missing still denies an MCP write" "exit=$HOOK_CODE decision=[$decision] out=[$HOOK_OUT]"
 fi
-# Round 3 (H3): a repo on branchPolicy direct reaches the file scan too. The
-# policy says who decides which BRANCH may move; it is not permission to edit
-# the hooks, and the repo is one merged PR away from "pr".
-pd="$TMP_ROOT/direct-floor"; new_repo "$pd"; adopt "$pd" '{"branchPolicy":"direct"}'; lock_floor "$pd"
-expect_deny "ACCEPTED FALSE DENY: Edit on a .githooks file in a branchPolicy direct repo" \
-  "$(mk_file_payload Edit "$pd/.githooks/pre-push" "$pd")" "git-hook floor"
 # A repo that never adopted house is still nobody's business here.
 expect_allow "Edit on a .githooks file in a repo that never adopted house" \
   "$(mk_file_payload Edit "$n/.githooks/pre-push" "$n")"

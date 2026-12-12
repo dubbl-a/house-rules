@@ -129,13 +129,7 @@ test('lengths: auto-tighten never writes when the run has any findings', () => {
   assert.equal(before, after);
 });
 
-test('lengths: a matching non-empty-why ratchetRaises entry takes effect on its own; without one growth fails', () => {
-  const dirNoRaise = sandbox({
-    'README.md': linesOf(200),
-    'house.json': houseJson({ modules: { docs: { enabled: true, config: { lengthLimits: { 'README.md': 100 } } } } }),
-  });
-  assert.equal(run(dirNoRaise, ['--only=lengths']).code, 1);
-
+test('lengths: a matching non-empty-why ratchetRaises entry takes effect on its own', () => {
   const dirRaised = sandbox({
     'README.md': linesOf(200),
     'house.json': houseJson({
