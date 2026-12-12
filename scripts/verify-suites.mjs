@@ -21,7 +21,8 @@
 // loading the machine past its cores. HOUSE_GATE_SLOTS, HOUSE_GATE_SLOT_DIR, HOUSE_GATE_POLL_MS and
 // HOUSE_GATE_WAIT_S set it as they set the gate everywhere; HOUSE_GATE_SLOTS=0 turns it off. A run
 // with no free slot says so on stderr, repeating the line every VERIFY_PROGRESS_S, and the gate
-// fails open after the wait limit or on a filesystem error. The slot is removed when verify ends,
+// fails open after the wait limit or on a filesystem error. While it holds a slot the suites run
+// with HOUSE_GATE_SLOTS=0, so a gate inside one does not queue again. The slot is removed when verify ends,
 // however it ends, and only if it still holds this process's pid.
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -54,7 +55,9 @@ const run = ({ name, argv }) => new Promise((resolve) => {
   const chunks = [];
   const label = argv.join(' ');
   // Its own process group, so a timeout reaches npm's children, not just npm.
-  const child = spawn(argv[0], argv.slice(1), { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  // While verify holds a slot its suites see the gate off, so one that runs the gate itself does not queue behind it.
+  const env = heldSlot ? { ...process.env, HOUSE_GATE_SLOTS: '0' } : process.env;
+  const child = spawn(argv[0], argv.slice(1), { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env });
   child.stdout.on('data', (c) => chunks.push(c));
   child.stderr.on('data', (c) => chunks.push(c));
   running.set(name, { started, pid: child.pid });

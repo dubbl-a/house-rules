@@ -5,7 +5,7 @@ paths:
   - "tests/**"
   - ".github/workflows/**"
 ---
-<!-- house-managed v0.25.6 module=testing source=modules/testing/rules/testing.md body-sha256=54fb8653af7cc2043e88124c097566ddde860e0f0593e55b353f7546a8408a10 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.6 module=testing source=modules/testing/rules/testing.md body-sha256=d6e014eb39b691b709890d01658d65e5e7266c3ecf85f761cb74b98ef822d266 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Testing
 
@@ -29,7 +29,7 @@ Receipts: `docs/handbook/testing.md#scale-the-pyramid-to-the-repo-you-have-and-r
 ## Size the local gate for several sessions on one machine, and queue overlapping runs
 
 Several agent sessions run the local gate on one machine at once and a per-run cap cannot bound overlapping runs, so run local tests on a share of the cores with an override, leaving CI's own default alone, and once overlapping runs load the machine put `scripts/house/gate-slot.mjs` in front of the gate so a further run waits for a slot.
-Measure before capping or speeding up a suite: compare summed test time with wall time at two concurrency levels, since a cap costs wall time on a suite that spawns processes and nothing on one that waits, and more concurrency helps only the second.
+Measure before capping or speeding up a suite: run it at two concurrency levels and compare wall time with summed test time, since a cap costs wall time only where the extra workers were shortening the run.
 Anchor: `scripts/house/gate-slot.mjs`, which the testing module ships and this package's own `verify` runs its suites behind; nothing checks that an adopter wires it or caps its local workers.
 Receipts: `docs/handbook/testing.md#size-the-local-gate-for-several-sessions-on-one-machine-and-queue-overlapping-runs`
 

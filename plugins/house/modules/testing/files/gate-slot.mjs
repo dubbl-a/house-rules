@@ -20,7 +20,8 @@
 // free slot says so on stderr, naming the holders, and polls every HOUSE_GATE_POLL_MS (default
 // 2000). The gate fails open: after HOUSE_GATE_WAIT_S seconds (default 1800) without a slot, or
 // on any filesystem error, it warns and runs without one. A slot is removed only by the process
-// whose pid it records.
+// whose pid it records. While it holds a slot it runs the command with HOUSE_GATE_SLOTS=0, so a
+// gate nested inside it (a gated `npm test` under a gated verify) runs at once instead of queuing.
 //
 // As a module it exports the same functions, so a repo's own gate script can take a slot itself.
 
@@ -227,7 +228,7 @@ const main = async (args) => {
     });
   }
   held = await acquireSlot(gateSettings());
-  child = spawn(cmd, cmdArgs, { stdio: 'inherit' });
+  child = spawn(cmd, cmdArgs, { stdio: 'inherit', env: held ? { ...process.env, HOUSE_GATE_SLOTS: '0' } : process.env });
   let failed = false;
   child.on('error', (e) => {
     failed = true;

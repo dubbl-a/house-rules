@@ -229,6 +229,18 @@ test('the slot is gone after a normal end', () => withDir((dir) => {
   assert.deepEqual(listing(dir), []);
 }));
 
+// A suite that runs the gate itself (npm test behind scripts/house/gate-slot.mjs) must not queue
+// behind the slot verify holds for it.
+test('a suite run while verify holds a slot sees the gate off, and one run without a slot does not', () => withDir((dir) => {
+  const seen = join(dir, 'seen');
+  const suite = [stub('s', `require('fs').writeFileSync(${JSON.stringify(seen)}, String(process.env.HOUSE_GATE_SLOTS))`)];
+  assert.equal(verify(suite, gateEnv(dir)).code, 0);
+  assert.equal(readFileSync(seen, 'utf8'), '0', 'holding a slot: the suite sees HOUSE_GATE_SLOTS=0');
+  plant(dir, 1, process.pid);
+  assert.equal(verify(suite, gateEnv(dir, { HOUSE_GATE_WAIT_S: '1' })).code, 0);
+  assert.equal(readFileSync(seen, 'utf8'), '1', 'failed open, holding no slot: unchanged');
+}));
+
 test('the slot is gone after a failing suite', () => withDir((dir) => {
   const r = verify([stub('bad', 'process.exit(3)')], gateEnv(dir));
   assert.equal(r.code, 1);

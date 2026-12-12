@@ -141,7 +141,10 @@ test('gate-slot: a command that cannot start exits 127 and releases the slot', (
   assert.deepEqual(listing(dir), []);
 });
 
-test('gate-slot: SIGTERM reaches the command and the slot is released', async () => {
+// A test that waits on a child has a timeout, so a broken gate fails the run instead of hanging it.
+const WAITS = { timeout: 15000 };
+
+test('gate-slot: SIGTERM reaches the command and the slot is released', WAITS, async () => {
   const dir = mktemp('gate-slot-cmd-');
   const got = join(dir, 'got-term');
   const code = `process.on('SIGTERM', () => { require('fs').writeFileSync(${JSON.stringify(got)}, ''); process.exit(0); }); setInterval(() => {}, 1000)`;
@@ -171,7 +174,7 @@ test('gate-slot: with no command, or an unknown argument, prints usage and exits
 
 // Negative control for the waiting test: with the gate off the command starts at once, so the
 // "did not start" check below can tell a waiting gate from one that never runs the command.
-test('gate-slot: with the one slot held, the command waits, says so, and runs once the slot frees', async () => {
+test('gate-slot: with the one slot held, the command waits, says so, and runs once the slot frees', WAITS, async () => {
   const dir = mktemp('gate-slot-cmd-');
   const started = join(dir, 'started');
   const cmd = ['--', process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(started)}, '')`];
@@ -207,4 +210,52 @@ test('gate-slot: a held slot past the wait limit warns and runs anyway, leaving 
   assert.equal(r.stdout, 'ran anyway\n');
   assert.match(r.stderr, /warning: no slot after 1s, running without one/);
   assert.equal(readFileSync(join(dir, 'slots', 'slot-1', 'pid'), 'utf8'), String(process.pid));
+});
+
+// A gate nested inside a gated command (a gated `verify` that runs a gated `npm test`) must not
+// wait on its own parent's slot. The spawnSync timeout is below the 60 s wait limit gateEnv sets,
+// so an inner run that queued would be killed and fail the test instead of passing late.
+test('gate-slot: with one slot, a gate nested in a gated command runs at once and takes no slot', () => {
+  const dir = mktemp('gate-slot-cmd-');
+  const r = spawnSync(process.execPath, [GATE, '--', process.execPath, GATE, '--', process.execPath, '-e', 'console.log("inner ran")'], { encoding: 'utf8', timeout: 10000, env: gateEnv(dir) });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, 'inner ran\n');
+  assert.doesNotMatch(r.stderr, /waiting for a slot/);
+  assert.deepEqual(listing(dir), []);
+});
+
+const printSlots = ['--', process.execPath, '-e', 'console.log(process.env.HOUSE_GATE_SLOTS)'];
+
+test('gate-slot: a command run while holding a slot sees the gate off; one run without a slot sees the variable as it was', () => {
+  const dir = mktemp('gate-slot-cmd-');
+  assert.equal(gate(dir, printSlots).stdout, '0\n', 'holding a slot: the child sees HOUSE_GATE_SLOTS=0');
+  assert.equal(gate(dir, printSlots, { HOUSE_GATE_SLOTS: '0' }).stdout, '0\n', 'gate off: unchanged');
+  mkdirSync(join(dir, 'slots', 'slot-1'), { recursive: true });
+  writeFileSync(join(dir, 'slots', 'slot-1', 'pid'), String(process.pid));
+  const open = gate(dir, printSlots, { HOUSE_GATE_WAIT_S: '1' });
+  assert.match(open.stderr, /running without one/);
+  assert.equal(open.stdout, '1\n', 'failed open, holding no slot: unchanged');
+});
+
+// Control for the nested case: a second run that is not nested still queues behind a real holder.
+test('gate-slot: a sibling run, not nested, still waits for the slot a running gate holds', WAITS, async () => {
+  const dir = mktemp('gate-slot-cmd-');
+  const release = join(dir, 'release');
+  const holder = start(dir, ['--', process.execPath, '-e', `const fs = require('fs'); const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(release)})) clearInterval(t); }, 50)`]);
+  let sibling = { child: { kill: () => {} } };
+  try {
+    assert.ok(await waitFor(() => existsSync(join(dir, 'slots', 'slot-1', 'pid'))), 'the holder took its slot');
+    sibling = start(dir, ['--', process.execPath, '-e', '']);
+    assert.ok(await waitFor(() => /waiting for a slot/.test(sibling.err())), 'the sibling reports that it waits');
+    assert.match(sibling.err(), new RegExp(`held by pid ${holder.child.pid}`));
+    writeFileSync(release, '');
+    assert.equal((await holder.done).code, 0);
+    const r = await sibling.done;
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.err, /took slot 1 after waiting \d+s/);
+    assert.deepEqual(listing(dir), []);
+  } finally {
+    holder.child.kill('SIGKILL');
+    sibling.child.kill('SIGKILL');
+  }
 });
