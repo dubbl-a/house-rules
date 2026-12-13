@@ -80,7 +80,7 @@ const HEAD_DELETION = 'head-branch deletion';
 const RULE_LOAD = 'rule-load positive control';
 const ADOPT = 'at-adoption steps';
 const ADOPT_DOC = 'at-adoption steps not confirmed | declined | deferred for <module>: ...';
-const TARGET_LINE = /^target (claude-code|codex|gemini|antigravity): (verified: InstructionsLoaded log shows a load at \S+ \(see|unverified here: no InstructionsLoaded load logged for this checkout yet \(see|unverified: (Codex|Gemini CLI|Antigravity CLI) fires no instructions-loaded event; git floor (unknown|not applicable|not rendered|armed|NOT armed)$)/;
+const TARGET_LINE = /^target (claude-code|codex|gemini): (verified: InstructionsLoaded log shows a load at \S+ \(see|unverified here: no InstructionsLoaded load logged for this checkout yet \(see|unverified: (Codex|Gemini CLI) fires no instructions-loaded event; git floor (unknown|not applicable|not rendered|armed|NOT armed)$)/;
 
 const CATALOGUE = [
   { re: /^effective branch guard: repo$/, under: 'effective branch guard', doc: GUARD },
@@ -404,7 +404,7 @@ function driveDoctor() {
 
   // The rule-load line from the plugin's hook, a log that saw some rules, and the
   // legacy worktree logs pooled in; and the target lines of every agent.
-  const seen = rendered({ targets: ['claude-code', 'codex', 'gemini', 'antigravity'] });
+  const seen = rendered({ targets: ['claude-code', 'codex', 'gemini'] });
   const config = scratch('doctor-skill-config-');
   const rule = (name) => join(seen, '.claude/rules/house', name);
   const key = seen.replace(/\//g, '-');

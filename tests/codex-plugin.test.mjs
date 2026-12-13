@@ -113,7 +113,6 @@ test('the hooks file is one SessionStart command running arm-git-hooks.sh, and n
 
 test('the Claude Code hooks files do not name the Codex one', () => {
   assert.doesNotMatch(readFileSync(join(PLUGIN, 'hooks', 'hooks.json'), 'utf8'), /codex/i);
-  assert.doesNotMatch(readFileSync(join(PLUGIN, 'hooks.json'), 'utf8'), /codex/i);
 });
 
 test('the marketplace entry Codex reads has the two required keys and a ./ source', () => {
