@@ -44,8 +44,6 @@ the plan first, for every module named, in one run:
 node ${CLAUDE_PLUGIN_ROOT}/scripts/house enable <module...> --repo <path>
 ```
 
-Outside Claude Code (Antigravity CLI), where `${CLAUDE_PLUGIN_ROOT}` is not set, run `node <plugin folder>/scripts/house <args>` instead of `node ${CLAUDE_PLUGIN_ROOT}/scripts/house <args>`, where `<plugin folder>` is the plugin's installed path, the directory holding this `skills/` folder; `${CLAUDE_PLUGIN_ROOT}` paths elsewhere in this skill are relative to it.
-
 On Codex, where `${CLAUDE_PLUGIN_ROOT}` is likewise unconfirmed, run `node <that directory>/scripts/house <args>`, where `<that directory>` is the one holding this `skills/` folder.
 
 It writes nothing. It prints the `house.json` change, the files render would write, the paths

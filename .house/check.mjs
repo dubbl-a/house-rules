@@ -2283,7 +2283,7 @@ function checkCoload(ctx) {
 const MANIFEST_TOP_KEYS = new Set(['version', 'defaultBranch', 'branchPolicy', 'protectedBranches', 'carveOuts', 'guard', 'targets', 'modules', 'deviations', 'ratchet', 'ratchetRaises']);
 // ADR 0015. Absent means ["claude-code"]; the package ships as a Claude Code
 // plugin, so claude-code is required whenever the key is present.
-const TARGETS = ['claude-code', 'codex', 'gemini', 'antigravity'];
+const TARGETS = ['claude-code', 'codex', 'gemini'];
 const DEVIATION_KINDS = new Set(['disabled-module', 'branch-policy', 'carve-out', 'unmanaged-file', 'coload-ceiling', 'declined-step', 'deferred-step', 'other']);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // A real calendar date: the shape, and it survives a round trip through Date.
@@ -4135,12 +4135,11 @@ function checkGuardFloor(ctx, d) {
 // ADR 0015: one verdict line per declared target, as info, since a verdict is
 // not a defect. Printed only when house.json declares `targets`, so a repo on
 // the implicit ["claude-code"] reads exactly what it read before. Findings are
-// only what a repo can fix: codex, gemini, or antigravity with no block in AGENTS.md (when
+// only what a repo can fix: codex or gemini with no block in AGENTS.md (when
 // the lock records one, tamper owns the report), and gemini left unwired.
-const TARGET_AGENT_NAMES = { codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity CLI' };
+const TARGET_AGENT_NAMES = { codex: 'Codex', gemini: 'Gemini CLI' };
 // Targets whose agent loads the house-rules plugin: its SessionStart hook arms the floor.
 const PLUGIN_HOOK_NOTES = {
-  antigravity: 'the house-rules plugin SessionStart hook arms the floor once installed; no tool-call hook',
   codex: 'the house-rules plugin SessionStart hook arms the floor once installed and trusted; no tool-call hook',
 };
 function geminiReadsAgents(repoRoot) {
@@ -4162,7 +4161,7 @@ function checkTargets(ctx, d) {
       ? `claude-code: instructions via .claude/rules/house/ (loaded by path); guard = ${pr ? 'PreToolUse hook plus git floor' : 'none (branchPolicy direct)'}; load = verifiable (InstructionsLoaded; \`house doctor\` reports it)`
       : `${t}: instructions via AGENTS.md block; guard = ${pr ? `git floor plus remote ruleset (${PLUGIN_HOOK_NOTES[t] || 'no native hook yet'})` : 'none (branchPolicy direct; no native hook yet)'}; load = unverified (${TARGET_AGENT_NAMES[t]} fires no load event)`));
   }
-  if (targets.includes('codex') || targets.includes('gemini') || targets.includes('antigravity')) {
+  if (targets.includes('codex') || targets.includes('gemini')) {
     const lockHasBlock = (readLockEntries(ctx.repoRoot) || []).some((e) => isPlainObject(e) && e.path === 'AGENTS.md' && e.kind === 'block');
     const abs = join(ctx.repoRoot, 'AGENTS.md');
     if (!lockHasBlock && (!existsSync(abs) || agentsBlock(safeRead(abs)).status === 'absent')) {
