@@ -90,7 +90,7 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
 2. DO NEXT        ONE objective, one sentence
 3. DO NOT         no scope expansion, no adjacent work, no next task
 4. CONTEXT        exact files, commands, constraints, nothing more
-5. SUCCESS        exact completion condition, checkable by a stranger
+5. SUCCESS        exact completion condition and output shape, checkable by a stranger
 6. STOP           report found, changed, need-to-know, blockers, then halt
 ```
 

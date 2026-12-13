@@ -543,6 +543,17 @@ paraphrase it because one session's briefs turned a note's "hard to verify" into
 verified", stated a claim the research had refuted as fact, and misquoted; only a refuter that
 checked against the source caught them, so the brief is not the thing to check against.
 
+The SUCCESS row of the Briefs section asks for the output shape as well as the completion
+condition because on 2026-12-13 two builders given the same job on two repos, with briefs that named the
+result file and the summary's sections but not the file's keys, each wrote an `analysis.json` of
+its own design: one keyed its
+per-test rows `perTest` with `k1removable`, the other `tests` with `removableK1`. The session's
+one script that read both crashed on the second repo with a `TypeError` until it was patched to
+accept either. One occurrence, one session; the cost was a patch and a rerun, not a wrong result.
+The text sat at its size budget (`tests/orchestration.test.mjs`), so the point went onto an
+existing row as three words, not a new bullet; it matters most when several agents feed one
+script or table.
+
 The "fail loudly" floor the rule once stated does not hold on v2.1.278. The same binary's strings
 show the real behavior: "Subagent model … is not in the availableModels allowlist; using the newest
 allowed model in its family" and, on the workflows doc, "that agent runs on a substituted model
