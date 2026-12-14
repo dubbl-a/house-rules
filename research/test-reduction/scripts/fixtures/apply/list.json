@@ -1,0 +1,8 @@
+{
+  "list": [
+    { "file": "sample-suite.ts", "line": 6, "name": "calc adds", "testId": "t1" },
+    { "file": "sample-suite.ts", "line": 17, "name": "calc edge cases adds zero", "testId": "t2" },
+    { "file": "sample-suite.ts", "line": 21, "name": "calc edge cases adds negatives", "testId": "t3" },
+    { "file": "sample-suite.ts", "line": 28, "name": "calc nested deep deep one", "testId": "t4" }
+  ]
+}
