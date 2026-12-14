@@ -4,7 +4,7 @@
 // directly above it, and so does any describe left with no statements. Edits are text ranges
 // from the TypeScript AST, so the rest of each file is kept byte for byte. All files are
 // checked before any is written: one unmatched line changes nothing anywhere.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 
@@ -104,10 +104,12 @@ const { list } = JSON.parse(readFileSync(listPath, 'utf8'));
 if (!Array.isArray(list)) die(`${listPath} has no list array`);
 
 const root = path.resolve(repoDir);
-// Keyed by resolved path, so `./a.ts` and `a.ts` are one file and one write.
+// Keyed by the on-disk path, so `./a.ts`, `A.ts` on a case-insensitive disk, and a
+// symlinked spelling are one file and one write.
+const canonical = (p) => { try { return realpathSync.native(p); } catch { return p; } };
 const byFile = new Map();
 for (const entry of list) {
-  const abs = path.resolve(root, entry.file);
+  const abs = canonical(path.resolve(root, entry.file));
   if (!byFile.has(abs)) byFile.set(abs, { file: entry.file, entries: [] });
   byFile.get(abs).entries.push(entry);
 }
@@ -174,7 +176,8 @@ for (const [abs, { file, entries }] of byFile) {
       // Stryker names run "describe > ... > title"; the written title must end the name.
       const title = hits[0].expression.arguments[0];
       const written = title && (ts.isStringLiteral(title) || ts.isNoSubstitutionTemplateLiteral(title)) ? title.text : null;
-      if (written === null || !String(entry.name).endsWith(written)) {
+      const name = String(entry.name);
+      if (!written || !(name === written || name.endsWith(` ${written}`))) {
         errors.push(`${file}:${entry.line}: title ${written === null ? 'is not a string literal' : JSON.stringify(written)} does not end the listed name ${JSON.stringify(entry.name)}`);
       } else {
         gone.add(hits[0]);

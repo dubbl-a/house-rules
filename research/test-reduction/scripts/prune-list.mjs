@@ -98,7 +98,8 @@ for (const [file, fr] of Object.entries(report.files ?? {})) {
     for (const id of m.coveredBy ?? []) coveredIds.add(id);
     if (m.status === 'Timeout') timeouts.push(m.coveredBy ?? []);
     if (m.status === 'Killed') {
-      if (!m.killedBy?.length) killedNoKiller++;
+      // A kill with no recorded killer is protected like a Timeout: keep one coverer.
+      if (!m.killedBy?.length) { killedNoKiller++; timeouts.push(m.coveredBy ?? []); }
       const killers = [...new Set(m.killedBy ?? [])].filter((id) => testsById.has(id));
       if (killers.length) killedBy.set(mk, killers);
     }
