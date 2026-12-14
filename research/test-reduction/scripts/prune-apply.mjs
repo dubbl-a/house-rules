@@ -104,10 +104,12 @@ const { list } = JSON.parse(readFileSync(listPath, 'utf8'));
 if (!Array.isArray(list)) die(`${listPath} has no list array`);
 
 const root = path.resolve(repoDir);
+// Keyed by resolved path, so `./a.ts` and `a.ts` are one file and one write.
 const byFile = new Map();
 for (const entry of list) {
-  if (!byFile.has(entry.file)) byFile.set(entry.file, []);
-  byFile.get(entry.file).push(entry);
+  const abs = path.resolve(root, entry.file);
+  if (!byFile.has(abs)) byFile.set(abs, { file: entry.file, entries: [] });
+  byFile.get(abs).entries.push(entry);
 }
 
 const errors = [];
@@ -116,8 +118,7 @@ const rows = [];
 let removedTests = 0;
 let removedDescribes = 0;
 
-for (const [file, entries] of byFile) {
-  const abs = path.resolve(root, file);
+for (const [abs, { file, entries }] of byFile) {
   if (abs !== root && !abs.startsWith(root + path.sep)) {
     errors.push(`${file}: resolves outside ${repoDir}`);
     continue;
@@ -136,12 +137,25 @@ for (const [file, entries] of byFile) {
   }
   const sf = ts.createSourceFile(abs, text, ts.ScriptTarget.Latest, true, SCRIPT_KINDS[ext]);
 
+  // parseDiagnostics is on every SourceFile but not in the public types.
+  const syntax = sf.parseDiagnostics?.[0];
+  if (syntax) {
+    const at = sf.getLineAndCharacterOfPosition(syntax.start ?? 0).line + 1;
+    errors.push(`${file}:${at}: syntax error, refusing to edit (${ts.flattenDiagnosticMessageText(syntax.messageText, ' ')})`);
+    continue;
+  }
+
+  // Only a statement in a block or at file level can be cut; under an unbraced if/for the
+  // next statement would take its place in the condition.
   const tests = new Map();
+  const unbraced = new Set();
   (function walk(node) {
     if (isTestStatement(node)) {
       const line = startLine(sf, node);
-      if (!tests.has(line)) tests.set(line, []);
-      tests.get(line).push(node);
+      if (ts.isBlock(node.parent) || ts.isSourceFile(node.parent)) {
+        if (!tests.has(line)) tests.set(line, []);
+        tests.get(line).push(node);
+      } else unbraced.add(line);
     }
     ts.forEachChild(node, walk);
   })(sf);
@@ -150,13 +164,22 @@ for (const [file, entries] of byFile) {
   const fileRows = [];
   for (const entry of entries) {
     const hits = tests.get(entry.line) ?? [];
-    if (hits.length !== 1) {
+    if (unbraced.has(entry.line)) {
+      errors.push(`${file}:${entry.line}: the test is not directly in a block or the file (unbraced if/for/while), refusing (${entry.name})`);
+    } else if (hits.length !== 1) {
       errors.push(`${file}:${entry.line}: ${hits.length ? 'more than one test statement starts' : 'no it/test statement starts'} on this line (${entry.name})`);
     } else if (gone.has(hits[0])) {
       errors.push(`${file}:${entry.line}: listed twice`);
     } else {
-      gone.add(hits[0]);
-      fileRows.push(entry);
+      // Stryker names run "describe > ... > title"; the written title must end the name.
+      const title = hits[0].expression.arguments[0];
+      const written = title && (ts.isStringLiteral(title) || ts.isNoSubstitutionTemplateLiteral(title)) ? title.text : null;
+      if (written === null || !String(entry.name).endsWith(written)) {
+        errors.push(`${file}:${entry.line}: title ${written === null ? 'is not a string literal' : JSON.stringify(written)} does not end the listed name ${JSON.stringify(entry.name)}`);
+      } else {
+        gone.add(hits[0]);
+        fileRows.push(entry);
+      }
     }
   }
   if (fileRows.length !== entries.length) continue;
@@ -167,7 +190,7 @@ for (const [file, entries] of byFile) {
   (function prune(node) {
     ts.forEachChild(node, prune);
     const body = describeBody(node);
-    if (body && body.length && body.every((s) => removed.has(s))) {
+    if (body && body.length && body.every((s) => removed.has(s)) && (ts.isBlock(node.parent) || ts.isSourceFile(node.parent))) {
       removed.add(node);
       describes++;
     }

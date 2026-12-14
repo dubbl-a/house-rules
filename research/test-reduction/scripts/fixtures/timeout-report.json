@@ -1,0 +1,26 @@
+{
+  "schemaVersion": "2",
+  "thresholds": { "high": 80, "low": 60 },
+  "files": {
+    "src/calc.ts": {
+      "language": "typescript",
+      "source": "",
+      "mutants": [
+        { "id": "1", "mutatorName": "ArithmeticOperator", "replacement": "a - b", "location": { "start": { "line": 2, "column": 10 }, "end": { "line": 2, "column": 15 } }, "status": "Killed", "killedBy": ["t1", "t2"], "coveredBy": ["t1", "t2"] },
+        { "id": "2", "mutatorName": "EqualityOperator", "replacement": "a !== b", "location": { "start": { "line": 5, "column": 10 }, "end": { "line": 5, "column": 16 } }, "status": "Timeout", "coveredBy": ["t2"] },
+        { "id": "3", "mutatorName": "BooleanLiteral", "replacement": "false", "location": { "start": { "line": 8, "column": 10 }, "end": { "line": 8, "column": 14 } }, "status": "Killed", "killedBy": ["t4", "t5"], "coveredBy": ["t4", "t5"] },
+        { "id": "4", "mutatorName": "StringLiteral", "replacement": "\"\"", "location": { "start": { "line": 11, "column": 10 }, "end": { "line": 11, "column": 16 } }, "status": "Killed", "coveredBy": ["t4"] }
+      ]
+    }
+  },
+  "testFiles": {
+    "tests/calc.test.ts": {
+      "tests": [
+        { "id": "t1", "name": "first shared killer", "location": { "start": { "line": 3, "column": 3 } } },
+        { "id": "t2", "name": "second shared killer, only coverer of a Timeout", "location": { "start": { "line": 7, "column": 3 } } },
+        { "id": "t4", "name": "third shared killer", "location": { "start": { "line": 11, "column": 3 } } },
+        { "id": "t5", "name": "fourth shared killer", "location": { "start": { "line": 15, "column": 3 } } }
+      ]
+    }
+  }
+}

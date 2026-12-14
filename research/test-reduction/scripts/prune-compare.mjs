@@ -24,8 +24,12 @@ const DETECTED = new Set(['Killed', 'Timeout']);
 // key -> { detected: count of detected mutants, statuses: every status seen }
 function load(file) {
   const report = JSON.parse(readFileSync(file, 'utf8'));
+  if (report.files === null || typeof report.files !== 'object') {
+    console.error(`${file}: no files object, not a Stryker report`);
+    process.exit(2);
+  }
   const byKey = new Map();
-  for (const [name, fr] of Object.entries(report.files ?? {})) {
+  for (const [name, fr] of Object.entries(report.files)) {
     for (const m of fr.mutants ?? []) {
       const { start, end } = m.location;
       const key = `${name}:${start.line}:${start.column}-${end.line}:${end.column} ${m.mutatorName} => ${m.replacement ?? ''}`;
@@ -34,6 +38,10 @@ function load(file) {
       if (DETECTED.has(m.status)) e.detected++;
       e.statuses.push(m.status);
     }
+  }
+  if (!byKey.size) {
+    console.error(`${file}: no mutants, so nothing to compare`);
+    process.exit(2);
   }
   return byKey;
 }

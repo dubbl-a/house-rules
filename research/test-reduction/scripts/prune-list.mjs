@@ -71,6 +71,12 @@ function makeMatcher(globs) {
 const { report: reportPath, keep, out } = parseArgs(process.argv.slice(2));
 const report = JSON.parse(readFileSync(reportPath, 'utf8'));
 const isKept = makeMatcher(keep);
+// A glob that matches no test file is a typo that would list tests the caller meant to keep.
+const unmatched = keep.filter((g) => !Object.keys(report.testFiles ?? {}).some((f) => makeMatcher([g])(f)));
+if (unmatched.length) {
+  console.error(`--keep matches no test file in the report: ${unmatched.join(', ')}`);
+  process.exit(2);
+}
 
 // Tests by id, then regrouped into declarations (file + start line).
 const testsById = new Map();
@@ -80,14 +86,19 @@ for (const [file, tf] of Object.entries(report.testFiles ?? {})) {
   }
 }
 
-// Killed mutants and who kills / covers them. Timeout has no killer to attribute.
+// Killed mutants and who kills / covers them. Timeout has no killer to attribute, so each
+// one is kept in view as the list of tests covering it, for the check after the cover.
 const killedBy = new Map();
 const coveredIds = new Set();
+const timeouts = [];
+let killedNoKiller = 0;
 for (const [file, fr] of Object.entries(report.files ?? {})) {
   for (const m of fr.mutants ?? []) {
     const mk = `${file}\0${m.id}`;
     for (const id of m.coveredBy ?? []) coveredIds.add(id);
+    if (m.status === 'Timeout') timeouts.push(m.coveredBy ?? []);
     if (m.status === 'Killed') {
+      if (!m.killedBy?.length) killedNoKiller++;
       const killers = [...new Set(m.killedBy ?? [])].filter((id) => testsById.has(id));
       if (killers.length) killedBy.set(mk, killers);
     }
@@ -105,10 +116,12 @@ for (const [mk, killers] of killedBy) {
 
 // Declarations. A test with no location stands alone, keyed by its id.
 const decls = new Map();
+const declOf = new Map();
 for (const t of testsById.values()) {
   const key = t.line === null ? `${t.file}\0id:${t.id}` : `${t.file}\0${t.line}`;
   if (!decls.has(key)) decls.set(key, { file: t.file, line: t.line, tests: [] });
   decls.get(key).tests.push(t);
+  declOf.set(t.id, decls.get(key));
 }
 
 const counts = {
@@ -118,6 +131,8 @@ const counts = {
   keptByGlob: 0,
   multiCaseSkipped: 0,
   noLocationSkipped: 0,
+  killedNoKiller,
+  timeoutUnlisted: 0,
 };
 const fixedCovered = new Set();
 const candidates = [];
@@ -161,9 +176,20 @@ while (uncovered.size) {
   for (const mk of best.kills) uncovered.delete(mk);
 }
 
+// A Timeout mutant records no killer, so the cover never protected it. Keep at least one
+// declaration that covers it: when every coverer is listed, unlist the earliest by file and line.
+const listedDecls = new Set(candidates.filter((d) => !chosen.has(d)));
+for (const covered of timeouts) {
+  const coverers = [...new Set(covered.map((id) => declOf.get(id)).filter(Boolean))].sort(order);
+  if (coverers.length && coverers.every((d) => listedDecls.has(d))) {
+    listedDecls.delete(coverers[0]);
+    counts.timeoutUnlisted++;
+  }
+}
+
 const list = candidates
-  .filter((d) => !chosen.has(d))
-  .map((d) => ({ file: d.file, line: d.line, name: d.tests[0].name, testId: d.tests[0].id }));
+  .filter((d) => listedDecls.has(d))
+  .map((d) =>({ file: d.file, line: d.line, name: d.tests[0].name, testId: d.tests[0].id }));
 counts.listed = list.length;
 const sharePct = counts.declarationsInReport
   ? Math.round((list.length / counts.declarationsInReport) * 10000) / 100
