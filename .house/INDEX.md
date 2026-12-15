@@ -16,7 +16,7 @@
 - Disable model invocation on a skill with side effects
   Set `disable-model-invocation: true` on any skill that writes, deploys, or spends, or `user-invocable-only` in `skillOverrides` for one whose file you do not edit (a plugin skill ignores that setting); the harness then blocks a model-initiated call but cannot decide which effects count, and a print-mode run still expands a named skill, so the caller who wrote the string is the gate. Either one also drops a skill named verify or simplify from the run before each commit.
 - Don't
-  Don't leave a rule file without a `paths:` list, or put a multi-step procedure in a rule where a skill would hold it.
+  Don't leave a rule file without a `paths:` list, other than the list of rule headings render writes beside the vendored rules, or put a multi-step procedure in a rule where a skill would hold it.
 
 ## .claude/rules/house/claude-code-hooks.md
 - Make a must-hold rule a hook, fail it closed, and test it with real payloads
@@ -50,7 +50,7 @@
 - Run the docs gate before pushing and in the build
   Run the docs gate locally before pushing any branch that touches documents, and wire it into the build and the pull-request check: local is the loop, the build and the check are the net.
 - Give every rule file a paths list whose first segment resolves
-  Give every rule file a `paths:` list, and make each glob's first segment resolve on disk. A glob resolving to nothing means the rule never loads, so it rots with no warning.
+  Give every rule file a `paths:` list, and make each glob's first segment resolve on disk; the one exception is the list of rule headings render writes beside the vendored rules, which has none so it loads in every session. A glob resolving to nothing means the rule never loads, so it rots with no warning.
 - Put a fact where its litmus test says it belongs
   Give working rules, a runbook, strategy, the changelog, reference, and orientation each their own document (the README for a landing human, the archive for a dated observation), restating neither the code nor the manifest, and index a reference set with a start-here pointer; say outright when a method doc is meant to be copied, and keep its worked examples: moves transfer, tables do not.
 - State a rule as imperative, why, anchor, receipts

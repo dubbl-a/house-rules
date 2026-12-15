@@ -73,6 +73,13 @@ not, it needs a scope.
 No incident recorded; the failure mode (a rule that silently never loads) is a reasoned
 prediction from how the frontmatter is consumed, not an observed break.
 
+The one exception is generated, not written: `house render` puts a list of every rendered rule's
+headings at `.claude/rules/house/all-rules.md` with no `paths:`, so it loads at launch and a
+session knows which rules exist before it reads a matching file (ADR 0021, issue #810). The
+checker exempts it only where `.house/lock.json` records it as `kind: "rules-list"`; the same file
+written by hand, or any other rule with no `paths:`, still fails. `"rulesList": false` in
+`house.json` turns it off.
+
 ## Put a fact where its litmus test says it belongs
 
 repo-a routes a fact by litmus test across four tiers: the root `CLAUDE.md` for facts a

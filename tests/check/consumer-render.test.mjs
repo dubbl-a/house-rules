@@ -632,7 +632,7 @@ test('#664: a second render after a rule grows re-records, prints the old and ne
   const settled = coloadRun(repo);
   assert.equal(settled.status, 1, settled.stdout);
   assert.match(settled.stdout, /\d+ lines > 400/);
-  assert.doesNotMatch(settled.stdout, /bytes/);
+  assert.doesNotMatch(settled.stdout, /bytes > the recorded/);
 });
 
 // #177: before the split, securityRoots carried the agent config too, and the

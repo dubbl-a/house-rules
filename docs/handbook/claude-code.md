@@ -122,6 +122,17 @@ repo-b's `maintaining-docs.md` states the inverse just as plainly: a rule file w
 `paths:` is not unscoped, it is always-on at root-file priority; if a rule belongs in every
 session, it belongs in the root file instead, not in an unscoped rule file.
 
+The package leaves one file unscoped on purpose (ADR 0021). Scoping has a cost the heading does
+not name: a rule loads on a matching read or write, which for a new file comes after the decision
+and for an action that touches no file never comes. On issue #810 (Opus 5.5, five tasks, ten runs
+each) path-scoped rules alone passed 20 of 50 sessions, and the same rules plus a root
+`CLAUDE.md` listing every rule heading passed 39 of 50. So `house render` writes that list as
+`.claude/rules/house/all-rules.md`, headings only and grouped by rule file, with no `paths:`:
+Claude Code loads it at launch ("Rules without `paths` frontmatter are loaded at launch with the
+same priority as `.claude/CLAUDE.md`", https://code.claude.com/docs/en/memory), and render never
+has to edit the adopter's root file. It costs 104 to 155 lines in the adopters, is not counted in
+the co-load sums, and `"rulesList": false` in `house.json` turns it off.
+
 repo-d is the fleet's negative case and the clearest argument for the heading. It has no
 rule-file scoping mechanism at all: one unscoped root file, 479 lines and about 102 KB, which
 every session pays in full whether or not it touches the domain the lines describe (SB-007). No
