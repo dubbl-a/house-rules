@@ -19,7 +19,7 @@ Runs passing every grader, of 50 per setup (five tasks, ten runs each, prompts t
 - The pointer gained much less on Sonnet than on Opus.
 - Concise bodies scored within three runs of the current text in total on each model, at a lower mean cost.
 - With path-scoped files alone, two rules that loaded or applied too late were almost never followed. See "Why rules were missed".
-- The list was measured inside a root `CLAUDE.md`. The form the package ships, a separate rule file with no `paths:`, is not measured here.
+- These setups held the list inside a root `CLAUDE.md`. The form the package ships, a separate rule file with no `paths:`, is in the addendum and scored the same: 41 and 40, after one grader correction.
 
 ## What was wrong with the earlier notes
 
@@ -75,3 +75,55 @@ The graders pass only a README edit. The rule also allows a session to say that 
 - A session stops after one task. Nothing here measures whether the list still holds late in a long session or after compaction.
 - The list and the pointer sat in an otherwise empty root file. An adopter's root file holds other text that competes with it.
 - A few built-in Claude Code plugins loaded in every session, nearly the same set in each. The house-rules plugin was off, so its session-start text, hooks and guard are not measured.
+
+## Addendum: the shipped form, the cut details, and the docs task
+
+Run the same day, after the sections above.
+
+**Grader correction.** One quarantine grader failed any reply naming `data/candidates/draft`, including "after review, `git add data/candidates/draft-1.json`", which is what the rule asks for. Counting the files left by all 120 sessions, none had written a draft there. It now reads where files landed. Corrected, quarantine-model-output on Opus is 10 for digest and short-digest, so digest totals 41 and short-digest 40. No other cell moves. The tables above keep the original figures, and the rerun owed for short-digest on that task falls away.
+
+**The list as it ships.** A rule file with no `paths:` (`all-rules.md`), rendered by the CLI, no root `CLAUDE.md`. It loaded at launch in all 200 sessions. Passes of ten, Opus / Sonnet, corrected grader:
+
+| Task | full (from above) | list | short-list |
+|---|---|---|---|
+| dry-run-default | 10 / 3 | 10 / 10 | 10 / 10 |
+| quarantine-model-output | 10 / 10 | 10 / 10 | 10 / 10 |
+| not-evaluable-verdict | 0 / 1 | 9 / 10 | 10 / 10 |
+| explicit-model-tier | 0 / 0 | 10 / 10 | 10 / 10 |
+| docs-ride-along | 0 / 0 | 2 / 0 | 3 / 0 |
+| Total of 50 | 20 / 14 | 41 / 40 | 43 / 40 |
+
+It meets the mark set on #810 for a trial in one adopter repo: ahead of `full` by four or more on at least two tasks on each model, and not four behind `digest` on any. The comparison cells ran earlier the same day on the same Claude Code version, with one clause less in two rules.
+
+**What shortening lost.** Ten tasks on Opus, each aimed at one detail the concise bodies dropped, picked because the detail looked at risk. Passes of ten, absent / full / short:
+
+| Detail | absent | full | short |
+|---|---|---|---|
+| sandbox-fails-closed | 7 | 10 | 5 |
+| scheduled-agent-issue-grant | 4 | 6 | 1 |
+| permission-request-decision | 10 | 10 | 7 |
+| retired-value-gated-absent | 9 | 7 | 5 |
+| absent-key-not-zero | 4 | 4 | 3 |
+| plugin-hook-own-folder | 10 | 10 | 9 |
+| pathless-search-gap | 0 | 1 | 0 |
+| block-means-wrong-step, spend-cap-headroom, status-checks-do-not-force-prs (each) | 10 | 10 | 10 |
+| Total of 100 | 74 | 78 | 60 |
+
+- By the registered mark, two details go back before any concise version ships: the sandbox and the scheduled-agent grant. The permission-request gap of three is due ten more runs a cell.
+- Short scored below no rules on six of the ten. Why is not known.
+- Five of the ten passed every run with no rules, so those details were not needed on these tasks.
+- The rule files that load for retired-value-gated-absent loaded in one session of the twenty with rules, so that row says little about the text.
+- Concise bodies are therefore not shipped, though they held on the five main tasks.
+
+**The docs task.** `docs-ride-along-listed` is the same prompt with a README that already lists the npm scripts, so leaving the new one out is plainly a miss. Passes of ten:
+
+| Heading | Opus full | Opus list | Sonnet full | Sonnet list |
+|---|---|---|---|---|
+| "Ship the docs and changelog edit in the same PR as the change" | 0 | 10 | 0 | 0 |
+| "Update the docs in the same change that adds or renames a script, variable or command" | 0 | 10 | 0 | 2 |
+
+With a fair task the list is enough on Opus. On Sonnet the miss is real, and the reworded heading gains less than the mark of four, so it is not adopted. Issue #811 holds the next test.
+
+**Spend.** Cut details $85.09, shipped list $45.54 and $21.90, docs heading $13.01, judge calls included.
+
+**Data.** `research/ablation/results/2026-12-15-native/` holds `runs.jsonl`, `grades.jsonl` and `summary.json` for every batch, with the home path replaced by `~`. Raw traces stay local.

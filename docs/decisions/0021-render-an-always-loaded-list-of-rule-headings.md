@@ -16,9 +16,10 @@ house rules exist before it reads a matching file.
 
 ## Decision drivers
 
-* The measured effect: on issue #810 (Opus 5.5, five tasks, ten runs each), path-scoped rules
-  alone passed 20 of 50 sessions, and the same rules plus a root `CLAUDE.md` listing every rule
-  heading passed 39 of 50.
+* The measured effect, on issue #810 (five tasks, ten runs each): path-scoped rules alone passed
+  20 of 50 sessions on Opus 5.5 and 14 on Sonnet 5.5. With this list beside them, rendered as it
+  ships, 41 and 40 passed. The same list in a root `CLAUDE.md` scored 41 and 40, after one grader
+  fault was corrected.
 * Render never edits an adopter's own `CLAUDE.md`; the files it owns are the vendored tree, the
   checker, and the lock.
 * The list has to reach a session wherever the repo is opened, a cloud session included, without
@@ -72,8 +73,8 @@ shows only in the co-load info line, and the way to drop the cost is `"rulesList
 * Bad, because every session pays for it: 104 to 155 lines, 6.1 to 8.8 KB, across the adopters.
 * Bad, because the co-load ceiling no longer bounds everything that loads on a path; the info
   line is the only place the list's share shows.
-* Bad, because the measurement behind it put the list in `CLAUDE.md`, not in a rule file; that a
-  rule file with no `paths:` loads the same way rests on the documented loader, not on a run.
+* Bad, because a heading does not always carry the rule: on Sonnet the docs rule still passed 0 of
+  10 with the list, on a task where Opus passed 10 of 10 (issue #811).
 
 ### Confirmation
 
@@ -88,7 +89,7 @@ clean check.
 
 ### A. A block inside `CLAUDE.md`
 
-* Good, because it is exactly what was measured.
+* Good, because it scored the same as D in the measurement.
 * Bad, because render would edit a file the adopter owns and loads every session, with markers
   to reserve and a hand edit to attribute, for no load the harness does not already give D.
 
@@ -101,8 +102,8 @@ clean check.
 ### C. A pointer to `.house/INDEX.md`
 
 * Good, because it costs one line.
-* Bad, because a pointer arm scored 36 of 50 on issue #810, below the list, and cost more, since
-  each session has to open the index before it knows a rule's name.
+* Bad, because a pointer arm scored 36 of 50 on Opus and 23 on Sonnet on issue #810, below the
+  list on both, since a session has to open the index before it knows a rule's name.
 
 ### D. A rule file with no `paths:`
 
@@ -112,9 +113,10 @@ clean check.
 
 ## More information
 
-The measurement's limits: one model (Opus 5.5), five rules, headless sessions, and the list in a
-root `CLAUDE.md` rather than a rule file. Issue #810 holds the runs; `research/ablation/` holds the
-harness and the earlier arms.
+The measurement's limits: two models, five rules chosen because they respond, headless one-task
+sessions, and small fixture repos whose root file holds no other text. The figures and the grader
+correction are in `research/ablation/2026-12-15-native-load.md`, and issue #810 holds the plan posted
+before each run.
 
 Size, measured 2026-12-15 by rendering this change into a scratch clone of each adopter in
 `.github/workflows/adopter-preflight.yml`, with the list on and off; every check passed with zero

@@ -124,10 +124,10 @@ session, it belongs in the root file instead, not in an unscoped rule file.
 
 The package leaves one file unscoped on purpose (ADR 0021). Scoping has a cost the heading does
 not name: a rule loads on a matching read or write, which for a new file comes after the decision
-and for an action that touches no file never comes. On issue #810 (Opus 5.5, five tasks, ten runs
-each) path-scoped rules alone passed 20 of 50 sessions, and the same rules plus a root
-`CLAUDE.md` listing every rule heading passed 39 of 50. That list was measured inside
-`CLAUDE.md`; the separate-file form below is not measured yet. So `house render` writes that list as
+and for an action that touches no file never comes. On issue #810 (five tasks, ten runs each,
+headless) path-scoped rules alone passed 20 of 50 sessions on Opus 5.5 and 14 on Sonnet 5.5, and
+the same rules plus this list passed 41 and 40
+(`research/ablation/2026-12-15-native-load.md`). So `house render` writes the list as
 `.claude/rules/house/all-rules.md`, headings only and grouped by rule file, with no `paths:`:
 Claude Code loads it at launch ("Rules without `paths` frontmatter are loaded at launch with the
 same priority as `.claude/CLAUDE.md`", https://code.claude.com/docs/en/memory), and render never
