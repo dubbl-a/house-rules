@@ -21,7 +21,11 @@ export const ARMS = ['absent', 'index', 'full'];
 // rule heading. Both are built always, run only when --arms names them.
 export const POINTER_ARM = 'pointer';
 export const DIGEST_ARM = 'digest';
-export const BUILT_ARMS = [...ARMS, POINTER_ARM, DIGEST_ARM];
+// `short` is full with each rendered rule file's body replaced by its concise version, frontmatter kept. Built only
+// when a directory of concise files exists or is named with --short-rules; run only when --arms names it.
+export const SHORT_ARM = 'short';
+export const BUILT_ARMS = [...ARMS, POINTER_ARM, DIGEST_ARM, SHORT_ARM];
+export const DEFAULT_SHORT_RULES = process.env.ABLATION_SHORT_RULES ?? join(ABLATION_DIR, 'short-rules');
 // How many modules the non-absent arms enable. `case` (the default) enables only the case's own modules; `adopter`
 // enables the set a typical adopter does. build-fixtures writes the scale to <templates>/scale.json; a templates
 // directory without that file was built at case scale, before the flag existed.

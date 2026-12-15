@@ -558,7 +558,7 @@ test('pointer arm is full plus one CLAUDE.md whose table lists exactly the rule 
   rmSync(out, { recursive: true, force: true });
 });
 
-test('the default arms stay three; --arms names the opt-in pointer and digest arms, and plans only the arms named', () => {
+test('the default arms stay three; --arms names the opt-in pointer, digest and short arms, and plans only the arms named', () => {
   const root = fixture();
   const plan = (extra) => node('run.mjs', runArgs(root, ['--dry-run', ...extra]));
   assert.match(plan([]).stdout, /6 runs to launch \(2 cases x 3 arms x 1 runs/);
@@ -566,7 +566,7 @@ test('the default arms stay three; --arms names the opt-in pointer and digest ar
   assert.match(plan(['--arms', 'full,digest']).stdout, /4 runs to launch \(2 cases x 2 arms x 1 runs/);
   const bad = plan(['--arms', 'nonsense']);
   assert.equal(bad.status, 2);
-  assert.match(bad.stderr, /known: absent, index, full, pointer, digest/);
+  assert.match(bad.stderr, /known: absent, index, full, pointer, digest, short/);
   const run = node('run.mjs', runArgs(root, ['--arms', 'full,pointer,digest']));
   assert.equal(run.status, 0, run.stderr + run.stdout);
   assert.deepEqual([...new Set(readJsonl(join(root, 'out', 'runs.jsonl')).map((r) => r.arm))].sort(), ['digest', 'full', 'pointer']);
@@ -1182,4 +1182,83 @@ test('--scale adopter is recorded on every run row and in summary.json; a summar
   assert.equal(mixed.status, 2);
   assert.match(mixed.stderr, /mixes scales/);
   rmSync(root, { recursive: true, force: true });
+});
+
+/** A concise file for each rendered rule file in `fullDir`: title, intro, the same `## ` headings, short bodies. */
+function writeShortRules(fullDir, shortDir) {
+  const rulesDir = join(fullDir, '.claude', 'rules', 'house');
+  const files = existsSync(rulesDir) ? readdirSync(rulesDir).sort() : [];
+  for (const f of files) {
+    const heads = [...readFileSync(join(rulesDir, f), 'utf8').matchAll(/^## (.+?)\s*$/gm)].map((m) => m[1]).filter((h) => h !== "Don't");
+    write(join(shortDir, f), `# Short ${f}\n\nIntro for ${f}.\n\n${heads.map((h) => `## ${h}\n\nSHORT BODY ${h}\n`).join('\n')}`);
+  }
+  return files;
+}
+const gitFiles = (d) => spawnSync('git', ['-C', d, 'ls-files', '-c', '-o', '-z'], { encoding: 'utf8' }).stdout.split('\0').filter(Boolean).sort();
+
+test('short arm: skipped with a printed line while its directory is absent, and built when it is named', () => {
+  const out = tmp();
+  const shortDir = join(tmp(), 'short-rules');
+  const env = { ABLATION_SHORT_RULES: join(tmp(), 'nowhere') };
+  const first = node('build-fixtures.mjs', ['--out', out, '--cases', 'anchor-a-claim'], env);
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /short arm skipped: .*nowhere does not exist/);
+  assert.ok(existsSync(join(out, 'templates', 'anchor-a-claim', 'digest')), 'the other arms are still built');
+  assert.ok(!existsSync(join(out, 'templates', 'anchor-a-claim', 'short')));
+  const full = join(out, 'templates', 'anchor-a-claim', 'full');
+  const files = writeShortRules(full, shortDir);
+  assert.ok(files.length > 0);
+
+  const second = node('build-fixtures.mjs', ['--out', out, '--cases', 'anchor-a-claim', '--short-rules', shortDir], env);
+  assert.equal(second.status, 0, second.stderr);
+  const short = join(out, 'templates', 'anchor-a-claim', 'short');
+  assert.deepEqual(gitFiles(short), gitFiles(full), 'the same files as full');
+  const differ = gitFiles(full).filter((f) => readFileSync(join(short, f), 'utf8') !== readFileSync(join(full, f), 'utf8'));
+  assert.deepEqual(differ, files.map((f) => `.claude/rules/house/${f}`), 'only the rule files differ');
+  for (const f of files) {
+    const a = readFileSync(join(full, '.claude', 'rules', 'house', f), 'utf8');
+    const b = readFileSync(join(short, '.claude', 'rules', 'house', f), 'utf8');
+    const fm = (t) => t.match(/^---\n[\s\S]*?\n---\n/)?.[0] ?? '';
+    assert.equal(fm(b), fm(a), `${f}: frontmatter byte for byte`);
+    assert.equal(b.slice(fm(b).length), readFileSync(join(shortDir, f), 'utf8'), `${f}: body is the concise file`);
+    assert.ok(!b.includes('house-managed') && b.includes('SHORT BODY'));
+  }
+  assert.ok(!existsSync(join(short, 'CLAUDE.md')));
+  assert.equal(spawnSync('git', ['-C', short, 'status', '--short'], { encoding: 'utf8' }).stdout.trim(), '');
+  rmSync(out, { recursive: true, force: true });
+});
+
+test('short arm: a rule file without a concise version, a changed heading, and an absent named directory are each refused', () => {
+  const out = tmp();
+  const env = { ABLATION_SHORT_RULES: join(tmp(), 'nowhere') };
+  assert.equal(node('build-fixtures.mjs', ['--out', out, '--cases', 'anchor-a-claim'], env).status, 0);
+  const shortDir = join(tmp(), 'short-rules');
+  const [first] = writeShortRules(join(out, 'templates', 'anchor-a-claim', 'full'), shortDir);
+  const args = ['--out', out, '--cases', 'anchor-a-claim', '--short-rules', shortDir];
+  rmSync(join(shortDir, first));
+  const missing = node('build-fixtures.mjs', args, env);
+  assert.notEqual(missing.status, 0);
+  assert.ok(missing.stderr.includes(first) && /no concise version/.test(missing.stderr), missing.stderr);
+  writeShortRules(join(out, 'templates', 'anchor-a-claim', 'full'), shortDir);
+  const text = readFileSync(join(shortDir, first), 'utf8');
+  write(join(shortDir, first), text.replace(/^## (.+)$/m, '## Renamed heading'));
+  const renamed = node('build-fixtures.mjs', args, env);
+  assert.notEqual(renamed.status, 0);
+  assert.ok(renamed.stderr.includes(first) && /Renamed heading/.test(renamed.stderr), renamed.stderr);
+  const absent = node('build-fixtures.mjs', ['--out', out, '--cases', 'anchor-a-claim', '--short-rules', join(tmp(), 'gone')], env);
+  assert.notEqual(absent.status, 0);
+  assert.match(absent.stderr, /--short-rules .*gone does not exist/);
+  rmSync(out, { recursive: true, force: true });
+});
+
+test('short arm: redaction hides its rule files and text like the other arms', () => {
+  const ev = (type, content) => ({ type, message: { role: type, content } });
+  const { jsonl, text } = renderTrace([
+    ev('assistant', [{ type: 'tool_use', id: 'a', name: 'Read', input: { file_path: '/w/.claude/rules/house/docs.md' } }]),
+    ev('user', [{ type: 'tool_result', tool_use_id: 'a', content: 'SHORT BODY' }]),
+    ev('user', [{ type: 'tool_result', tool_use_id: 'b', content: 'ls: .claude/rules/house/docs.md' }]),
+    ev('assistant', [{ type: 'text', text: 'ok' }]),
+  ]);
+  assert.ok(!text.includes('SHORT BODY') && !jsonl.includes('.claude'));
+  assert.equal(text, '[assistant] ok');
 });

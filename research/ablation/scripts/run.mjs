@@ -22,7 +22,7 @@ import {
   launchClaude, listCases, loadCase, outsideReach, parseCli, parseStream, permissionWarning, readJsonl, readLoads, resultEvent, sessionArgs, shuffle, taskFile, templatesScale, totalSpend,
 } from './lib.mjs';
 
-const USAGE = `usage: run.mjs --out <dir> [--cases a,b|all] [--arms absent,index,full[,pointer][,digest]] [--runs 5] [--model opus]
+const USAGE = `usage: run.mjs --out <dir> [--cases a,b|all] [--arms absent,index,full[,pointer][,digest][,short]] [--runs 5] [--model opus]
                [--concurrency 2] [--max-total-usd 120] [--assume-usd 2] [--seed N] [--retry-errors]
                [--variant default|unprompted] [--scale case|adopter] [--cases-dir <dir>] [--templates <dir>] [--dry-run]
 <dir> must be outside any git repo and your home directory, and hold templates from build-fixtures.mjs. It must also be
@@ -35,7 +35,7 @@ every run row, and one <dir> holds one scale.
 Run one out root at a time: a session is denied read and write on every other entry beside <dir>
 as of launch, so a second out root next to it is not reachable, and a late-made one is not covered.
 --arms defaults to absent,index,full. pointer is full plus a CLAUDE.md pointing at the rules, digest is full plus a
-CLAUDE.md listing every rule heading; each runs only when named. Each run's runs.jsonl row has \`loads\`: what Claude Code
+CLAUDE.md listing every rule heading, short is full with concise rule bodies (built by build-fixtures.mjs --short-rules); each runs only when named. Each run's runs.jsonl row has \`loads\`: what Claude Code
 loaded, from an InstructionsLoaded hook in the generated settings.
 --dry-run prints the plan and the command and spawns nothing.
 Env: ABLATION_CLAUDE_BIN names the binary (default claude).`;

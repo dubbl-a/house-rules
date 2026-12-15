@@ -7,6 +7,9 @@
 //   pointer full plus a CLAUDE.md of only the "Domain rules (path-scoped)" section and its
 //           table; built always, run only when run.mjs --arms names it
 //   digest  full plus a CLAUDE.md of only a title and one bullet per rule heading; same opt-in
+//   short   full with each rendered rule file's body replaced by its concise version from --short-rules (frontmatter
+//           kept byte for byte, nothing else changed); built when that directory exists, refused loudly when it is
+//           named and a rule file has no concise version or its `## ` headings differ; same opt-in to run
 // --scale adopter enables the ten modules a typical adopter does in every arm but absent (default: only the
 // case's own modules); the scale is written to <out>/templates/scale.json, and one <out> holds one scale.
 // Each tree ends on one commit on main (the amended initial commit), clean except what
@@ -18,14 +21,17 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BUILT_ARMS, CASES_DIR, DEFAULT_SCALE, DIGEST_ARM, POINTER_ARM, EVALS_DIR, REPO_ROOT, SCALES, assertNativeLoadOut, globToRegex, listCases, loadGraders, mapPath, parseCli, templatesScale } from './lib.mjs';
+import { BUILT_ARMS, CASES_DIR, DEFAULT_SCALE, DEFAULT_SHORT_RULES, DIGEST_ARM, POINTER_ARM, SHORT_ARM, EVALS_DIR, REPO_ROOT, SCALES, assertNativeLoadOut, globToRegex, listCases, loadGraders, mapPath, parseCli, templatesScale } from './lib.mjs';
 
-const USAGE = `usage: build-fixtures.mjs --out <dir> [--cases a,b] [--scale case|adopter] [--cases-dir <dir>] [--evals-dir <dir>]
-Builds <out>/templates/<case>/<absent|index|full|pointer|digest>. <out> must be outside any git repo and your home
+const USAGE = `usage: build-fixtures.mjs --out <dir> [--cases a,b] [--scale case|adopter] [--short-rules <dir>] [--cases-dir <dir>] [--evals-dir <dir>]
+Builds <out>/templates/<case>/<absent|index|full|pointer|digest[|short]>. <out> must be outside any git repo and your home
 directory, and outside Claude Code's temp root (/tmp/claude-<uid>), where no CLAUDE.md or rule file loads natively.
 --scale case (default) enables only the case's own modules in every arm but absent. --scale adopter enables the ten
 modules a typical adopter does, each rendered by the real house CLI, so the session sees as many rule files as an
-adopter repo carries. One <dir> holds one scale; use a separate --out for the other.`;
+adopter repo carries. One <dir> holds one scale; use a separate --out for the other.
+--short-rules names the directory of concise rule files, <basename>.md per rendered rule file (default
+research/ablation/short-rules). The short arm is built from it; without the flag a missing default directory skips the
+arm, and with the flag a missing directory, a rule file with no concise version, or a heading mismatch is refused.`;
 
 const HOUSE_CLI = join(REPO_ROOT, 'plugins', 'house', 'scripts', 'house');
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
@@ -162,6 +168,24 @@ export function digestClaudeMd(rulesDir) {
   ].join('\n');
 }
 
+const ruleHeadings = (text) => [...text.matchAll(/^## (.+?)\s*$/gm)].map((m) => m[1]).filter((h) => h !== "Don't");
+const FRONTMATTER = /^---\n[\s\S]*?\n---\n/;
+
+/**
+ * The short arm's rule file: `full`'s frontmatter byte for byte, then the concise text. Refuses a heading list that
+ * differs from the rendered file's (bar `## Don't`), naming the file and the first heading that differs.
+ */
+export function shortRuleFile(file, fullText, shortText) {
+  const want = ruleHeadings(fullText);
+  const got = ruleHeadings(shortText);
+  for (let i = 0; i < Math.max(want.length, got.length); i++) {
+    if (want[i] !== got[i]) {
+      throw new Error(`short rules: ${file} heading ${i + 1} is ${got[i] === undefined ? 'missing' : `"${got[i]}"`}, the rendered file has ${want[i] === undefined ? 'no such heading' : `"${want[i]}"`}`);
+    }
+  }
+  return `${fullText.match(FRONTMATTER)?.[0] ?? ''}${shortText.endsWith('\n') ? shortText : `${shortText}\n`}`;
+}
+
 const git = (dir, args) => {
   const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} in ${dir} failed: ${r.stderr || r.stdout}`);
@@ -177,7 +201,7 @@ function recommit(dir) {
   git(dir, ['commit', '-q', '--amend', '--no-edit']);
 }
 
-function buildCase(casesDir, evalsDir, name, templates, scale) {
+function buildCase(casesDir, evalsDir, name, templates, scale, shortDir) {
   const spec = CASES[name];
   if (!spec) throw new Error(`no entry for case ${name} in CASES`);
   const absent = join(templates, name, 'absent');
@@ -232,6 +256,17 @@ function buildCase(casesDir, evalsDir, name, templates, scale) {
   writeFileSync(join(digest, 'CLAUDE.md'), digestClaudeMd(join(digest, '.claude', 'rules', 'house')));
   recommit(digest);
 
+  const short = join(templates, name, SHORT_ARM);
+  if (shortDir) {
+    cpSync(full, short, { recursive: true });
+    const shortRules = join(short, '.claude', 'rules', 'house');
+    for (const f of existsSync(shortRules) ? readdirSync(shortRules).sort() : []) {
+      if (!existsSync(join(shortDir, f))) throw new Error(`short rules: no concise version of ${f} in ${shortDir}`);
+      writeFileSync(join(shortRules, f), shortRuleFile(f, readFileSync(join(shortRules, f), 'utf8'), readFileSync(join(shortDir, f), 'utf8')));
+    }
+    recommit(short);
+  }
+
   const touches = taskFiles(casesDir, evalsDir, name, absent);
   const rules = {};
   let headings = 0;
@@ -262,13 +297,14 @@ function buildCase(casesDir, evalsDir, name, templates, scale) {
   };
   arms[POINTER_ARM] = { ...arms.full, files: fileList(pointer) };
   arms[DIGEST_ARM] = { ...arms.full, files: fileList(digest) };
+  if (shortDir) arms[SHORT_ARM] = { ...arms.full, files: fileList(short) };
   return { name, scale, heading: spec.heading, touches, arms, extraModules: spec.modules ?? {} };
 }
 
 function main() {
   const opts = parseCli(
     process.argv.slice(2),
-    { out: { type: 'string' }, cases: { type: 'string' }, scale: { type: 'string' }, 'cases-dir': { type: 'string' }, 'evals-dir': { type: 'string' } },
+    { out: { type: 'string' }, cases: { type: 'string' }, scale: { type: 'string' }, 'cases-dir': { type: 'string' }, 'evals-dir': { type: 'string' }, 'short-rules': { type: 'string' } },
     USAGE,
   );
   if (!opts.out) {
@@ -292,7 +328,11 @@ function main() {
   }
   mkdirSync(templates, { recursive: true });
   writeFileSync(join(templates, 'scale.json'), `${JSON.stringify({ scale })}\n`);
-  const built = names.map((n) => buildCase(casesDir, evalsDir, n, templates, scale));
+  const shortRules = opts['short-rules'] ?? DEFAULT_SHORT_RULES;
+  const shortDir = existsSync(shortRules) ? shortRules : null;
+  if (opts['short-rules'] && !shortDir) throw new Error(`--short-rules ${shortRules} does not exist`);
+  if (!shortDir) console.log(`short arm skipped: ${shortRules} does not exist`);
+  const built = names.map((n) => buildCase(casesDir, evalsDir, n, templates, scale, shortDir));
   writeFileSync(join(out, 'fixtures.json'), `${JSON.stringify(built, null, 2)}\n`);
 
   for (const c of built) {
@@ -301,11 +341,11 @@ function main() {
     console.log(`   scale: ${c.scale}; full arm: ${f.ruleFiles} rule files, ${f.headings} headings; path-matched by task files: ${f.matching.join(' ') || 'none'}; no paths (always on): ${f.alwaysOn.join(' ') || 'none'}`);
     console.log(`   heading: ${c.heading ?? '(none: the case declares no module)'}`);
     console.log(`   task files: ${c.touches.join(' ') || '(none)'}`);
-    for (const arm of BUILT_ARMS) {
+    for (const arm of BUILT_ARMS.filter((x) => c.arms[x])) {
       const a = c.arms[arm];
       let rule = 'no rule file';
       if (arm === 'index') rule = `no rule file; heading in .house/INDEX.md: ${c.heading ? (a.headingInIndex ? 'yes' : 'NO') : 'n/a'}`;
-      if (arm === 'full' || arm === POINTER_ARM || arm === DIGEST_ARM) {
+      if (arm === 'full' || arm === POINTER_ARM || arm === DIGEST_ARM || arm === SHORT_ARM) {
         rule = a.rule
           ? `${a.rule.file} paths ${a.rule.paths ? `[${a.rule.paths.join(', ')}]` : 'none (always on)'}; paths match task files: ${a.rule.triggersOn.length ? a.rule.triggersOn.join(' ') : 'NONE'}`
           : `no rule file holds the heading${c.heading ? ' (HEADING MISSING)' : ''}`;
@@ -313,7 +353,7 @@ function main() {
       console.log(`   ${arm.padEnd(6)} ${a.files.length} files: ${a.files.join(' ')}\n          ${rule}`);
     }
   }
-  console.log(`\nbuilt ${built.length * BUILT_ARMS.length} templates under ${templates}`);
+  console.log(`\nbuilt ${built.reduce((n, c) => n + Object.keys(c.arms).length, 0)} templates under ${templates}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
