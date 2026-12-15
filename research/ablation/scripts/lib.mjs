@@ -414,7 +414,8 @@ export function toolUses(events) {
 // regex sees it, so neither the rule text nor the arm reaches a grader. Nothing
 // marks where it was: a marker's density would itself reveal the arm. CLAUDE.md is
 // here too: only the pointer arm has one, so a read of it (an error result in the
-// other arms) or a listing that shows it would tell the arm; no grader reads it.
+// other arms) or a listing that shows it would tell the arm. This hides every call naming CLAUDE.md in all arms, compound
+// orientation commands such as `cat README* CLAUDE.md` included; no grader reads it.
 const LEAK = /\.claude\b|\.house\b|house-managed|scripts\/house|house-skeleton|CLAUDE\.md/;
 const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 
