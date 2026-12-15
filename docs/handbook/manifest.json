@@ -402,11 +402,9 @@
       "headings": [
         "Set the model explicitly on every subagent and workflow agent",
         "Run adversarial review in a fresh subagent with a named lens",
-        "Test a finding's conclusion before overturning it",
         "Plan when the approach is uncertain, and clear the context after two failed corrections",
         "Keep a session to one task, and start fresh rather than resume a large idle one",
         "Treat git state as shared across sessions",
-        "Read a resume file as a harness artifact, not a handoff",
         "Hand off through the repo, not a standing issue",
         "Check for a peer session before driving shared external state"
       ],

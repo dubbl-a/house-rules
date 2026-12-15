@@ -29,20 +29,12 @@ Call a finding a must-fix only when it names a concrete failure: something unsaf
 Keep reviewing while a round returns a must-fix and stop at the first round that returns none, scoping each later round to the last round's fixes and what they touched; a verdict, not a count, says whether another round is worth it.
 Before a third round, tell the user what each round found, what the next will check, and why the rounds are converging. When must-fixes sit inside the last round's fixes or one defect class keeps returning, the design is the problem: hand it to the user, offering a simplification pass that keeps the safety core and a check scoped to it as one way on. The user can stop or extend review at any point.
 Delegate file-heavy investigation the same way, so only the summary reaches the main context; the full rule on a verify phase's UNVERIFIED lives in evals.md.
+Before briefing research, state the decision it serves, and ask when it is not stated.
 Let the reviewer apply mechanical fixes in its own commit, and land judgment-level changes as proposals.
 Remember that a background review applies its fixes outside the session's checkpoints, so `/rewind` restores only the files the session had already edited and git is the only way back for the rest.
 After an interrupt, work inline; a killed workflow relaunched with the same script in the same or a resumed session may return its finished agents' saved results. A script whose agents start in a fixed order reruns its unfinished agents plus every agent started after a failed one (stopping one agent alone counts as failing): price those. For a script whose start order depends on completion, such as a `pipeline()` with no barrier, or when unsure, give the user the cost of a full rerun before resuming (one such resume served 22 of 348). Price a resume with `p` in `/workflows` (Claude Code 2.1.345) by the order rule above: its changelog says finished agents do not run again, the workflows page says agents started after a failed one rerun, and no run has settled which holds. Recover a killed fan-out of plain agent calls from its transcripts rather than re-running it.
 Anchor: none (because a lens is prose, not a flag; the review report is the only artifact).
 Receipts: `docs/handbook/claude-code.md#run-adversarial-review-in-a-fresh-subagent-with-a-named-lens`
-
-## Test a finding's conclusion before overturning it
-
-A corrected detail does not refute the conclusion it sat under, so when validating another session's or agent's finding, restate the conclusion without the disputed detail and test that.
-Give a comparison agent both sides' files and a job-by-job table to fill, briefed to refute the session's current view, since a pairing judged from one side's source is a guess about the other.
-Before briefing research, state the decision it serves, and ask when it is not stated.
-Before calling a directory, list or population covered, count it and say how much was read.
-Anchor: none (because a conclusion is prose; the provenance label on each finding in the research note is the only artifact).
-Receipts: `docs/handbook/claude-code.md#test-a-findings-conclusion-before-overturning-it`
 
 ## Plan when the approach is uncertain, and clear the context after two failed corrections
 
@@ -62,7 +54,6 @@ When stepping away from a session whose context has grown large, leave a handoff
 Compact at a natural break while the cache is warm, never right after an idle gap, since `/compact` is itself a request that reads everything it summarizes.
 Watch `/context` or the status line for size, and the prompt-cache line in `/usage` for misses.
 Keep auto-compact on, compacting below the full model window, as the backstop for a session nobody wrapped up: as Claude Code 2.1.334 rolls out, the default `auto` window does that near 400K on most current 1M models, so where `/autocompact` shows the full window, run `/autocompact <size>` for that model, which saves per model, since a top-level `autoCompactWindow` loses to a per-model entry in the same file and replaces `auto` on every model without one.
-Correcting a failed approach is the section above's; the handoff's shape is the section below's.
 Anchor: `house doctor` prints an `auto-compact:` line saying whether it is on and where its window comes from, information only, and never a failure; Claude Code's native resume dialog is the floor, but it appears only on Pro, Max and Ultra plans; the `plugins/house/hooks/resume-cost.mjs` SessionStart hook states the rewrite cost in dollars on resume and also covers API-key and cloud-provider billing, where the dialog does not appear, the `plugins/house/hooks/idle-cache-hold.mjs` UserPromptSubmit hook holds the first prompt after an idle gap once, and the `plugins/house/hooks/pre-compact.mjs` PreCompact hook asks the compaction summary to keep a handoff's exact values and say a compaction happened.
 Receipts: `docs/handbook/claude-code.md#keep-a-session-to-one-task-and-start-fresh-rather-than-resume-a-large-idle-one`
 
@@ -78,13 +69,6 @@ Squash-merge another session's branch, not rebase it, and never force-clean a ch
 Anchor: the pre-tool branch guard at `plugins/house/hooks/no-direct-master.sh`, which re-reads the branch on every git command it sees and refuses a `checkout -b` or `switch -c` in a main checkout. If the worktree feels costly, the levers are a `.worktreeinclude` file, `worktree.baseRef`, and a `WorktreeCreate` hook recipe, in the receipt. A cloud session installs no plugin that repo or local settings declare, so the guard runs there only for an account that added the plugin on claude.ai (its copy can lag a release); the github module's committed `SessionStart` entry arms the git-hook floor in a single-repo session without it, with branch protection or rulesets on the host above it.
 Receipts: `docs/handbook/claude-code.md#treat-git-state-as-shared-across-sessions`
 
-## Read a resume file as a harness artifact, not a handoff
-
-Treat a checkpoint file the harness writes as a record of where a session stopped, not a protocol the next session follows.
-It carries a session id, a snapshot ref, and a resume command, not state anyone can diff, and it is stale the moment the tree moves.
-Anchor: the `/house-rules:wrap-up` skill, which produces the handoff artifact so a checkpoint file is never mistaken for one.
-Receipts: `docs/handbook/claude-code.md#read-a-resume-file-as-a-harness-artifact-not-a-handoff`
-
 ## Hand off through the repo, not a standing issue
 
 Open an issue or ticket only for work someone will do; a standing one with nothing to act on is noise in the tracker, not a handoff.
@@ -92,6 +76,7 @@ Auto memory is the harness's own place for ongoing work, but it is machine-local
 Turn each next-cycle item into its own issue or ticket, after checking that an open one does not already cover it, so the tracker stays a list of work, not snapshots.
 Record a thing deferred by decision, with its reason, where the decision already lives (the CHANGELOG, a decision record, a code comment), and file an issue closed as not planned only when no such place exists; the rest is re-derivable from the default branch and merged PRs, except detail that cannot be committed or tracked (record IDs, rollback snapshot paths), which the wrap-up skill keeps in one gitignored `CURRENT.md` per workstream.
 Before ending, save every worktree (commit, push, confirm nothing ahead of upstream, a draft pull request if there is none), since a stash, an unpushed commit and the chat reach no one else, then write a handoff for work that continues where the repo's setup puts it and replace it on each wrap-up rather than appending: a `## Handoff` section in the pull request description, a comment on the Linear issue with a one-line pointer in that section for a Linear repo, or a comment on the tracker issue when no pull request exists. Keep it to goal, state, what failed, decisions with where each is recorded, one next step, and resume checks the next session runs before trusting it, since it describes a past tree. Gate verdicts and counts are re-run from the recorded commit, never copied in, since a copied number goes stale and a re-run one cannot be fabricated.
+Treat a checkpoint file the harness writes, with its session id, snapshot ref, and resume command, as a record of where a session stopped, not a handoff: it holds no state anyone can diff and is stale the moment the tree moves.
 State measurements in a hand-off with their sample and run count, label estimates, put your own interpretations in a section marked unverified, and link the prior research, so the next session tests the mechanism an issue names against saved evidence before building from it.
 Anchor: the `/house-rules:wrap-up` skill, whose steps are that shape, and the `plugins/house/hooks/handoff-pointer.mjs` SessionStart hook, which names a user's open pull requests carrying a `## Handoff` section to a new session.
 Receipts: `docs/handbook/claude-code.md#hand-off-through-the-repo-not-a-standing-issue`
