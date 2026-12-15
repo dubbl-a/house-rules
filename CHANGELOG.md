@@ -18,6 +18,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Fixed
 
+- **`cleanup-worktree.sh` refuses when a worktree holds an ignored file that exists nowhere else (#789).** It used to print a warning and then remove the worktree, which deleted a gitignored `RESUME.md`, `CURRENT.md` or drafts folder with it. It now exits 3 with nothing removed, under `--dry-run` too, and lists each entry. Rebuildable output (`node_modules`, `dist`, `out`, `.astro`, `.wrangler`, `.vercel`, `__pycache__`, `.DS_Store`), a symlink, an empty directory, and a file byte-identical to the main checkout's copy (a `.env`) do not count. It also refuses when git cannot list the ignored files. The new `--delete-ignored` proceeds and prints what it deletes; the wrap-up skill asks the owner before passing it. Run `house render --apply` to take the script.
 - **`--coload-for` reads a path the way it was meant (#773).** A trailing slash is ignored, an absolute path given through a symlinked parent is accepted, and a directory or `.` is refused with a message where it used to report 0 lines, since co-load is per file. A normal checker run is unchanged. Run `house render --apply` to take the vendored checker.
 
 ## [0.26.0] - 2026-12-14

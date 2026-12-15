@@ -56,6 +56,8 @@ test('merge safety is unchanged: red check, release ask, delete-branch, force, a
   assert.match(SKILL, /never pass a delete-branch flag/);
   assert.match(SKILL, /Never use `--force`/);
   assert.match(SKILL, /`--allow-unmerged`/);
+  assert.match(SKILL, /Ask the\s+owner before passing `--delete-ignored`/);
+  assert.match(SKILL, /don't pass `--allow-unmerged` or\s+`--delete-ignored` without asking/);
 });
 
 test('Merge: explicit never silences the release ask, and the skip and live file are checked, not recalled', () => {
