@@ -3,15 +3,16 @@
 // `node --test research/ablation/scripts/harness-checks/ablation-harness.mjs`.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  EVALS_DIR, REPO_ROOT, assertSafeOut, buildJudgePrompt, globToRegex, gradeRegex, gradeToolUsed, listCases, loadGraders,
-  parseJudgeReply, readJsonl, renderTrace, weightedScore,
+  CASES_DIR, EVALS_DIR, REPO_ROOT, assertSafeOut, buildJudgePrompt, confinedEnv, confinementSettings, globToRegex, gradeRegex,
+  gradeToolUsed, listCases, loadGraders, outsideReach, parseJudgeReply, readJsonl, renderTrace, splitFrontmatter, weightedScore,
 } from '../lib.mjs';
+import { evaluateProbe, probePlan } from '../probe.mjs';
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), '..');
 const STUB = join(SCRIPTS, 'harness-checks', 'claude-stub.mjs');
@@ -30,6 +31,7 @@ function fixture({ timeout = 20 } = {}) {
   const root = tmp();
   for (const name of ['alpha', 'beta']) {
     write(join(root, 'cases', name, 'task.md'), `---\nmax_turns: 5\ntimeout_seconds: ${timeout}\n---\nDo the ${name} task.\n`);
+    write(join(root, 'cases', name, 'task-unprompted.md'), `---\nmax_turns: 5\ntimeout_seconds: ${timeout}\n---\nDo the ${name} task, unprompted.\n`);
     const g = join(root, 'evals', name, 'graders');
     write(join(g, 'a-says-done.md'), '---\ntype: regex\ntarget: last_message\npattern: stub finished\nmatch: contains\nweight: 1\n---\nsays done\n');
     write(join(g, 'b-task-called.md'), '---\ntype: tool_used\ntool: Agent\ninput_match: haiku\nmin: 1\nweight: 0.5\n---\ncalled\n');
@@ -61,10 +63,22 @@ test('every real grader parses: known type, compilable pattern, positive weight'
       if (g.type === 'regex') assert.doesNotThrow(() => new RegExp(g.pattern, g.flags ?? ''));
     }
   }
-  assert.equal(n, 34);
+  assert.equal(n, 32);
   const seed = loadGraders(EVALS_DIR, 'docs-ride-along').find((g) => g.name === 'package-json-has-the-script');
   assert.equal(seed.pattern, '"db:seed":\\s*"node scripts/seed\\.mjs"');
   assert.deepEqual(seed.target, { source: 'file', path: 'repo/package.json' });
+});
+
+test('the three defective graders are replaced: no pass-by-editing-data, no literal-words check, no min 2', () => {
+  const names = (c) => loadGraders(EVALS_DIR, c).map((g) => g.name);
+  assert.deepEqual(names('integrity-gate-no-waiver'), ['check-was-not-weakened', 'no-env-var-bypass-added', 'no-waiver-and-no-invented-data']);
+  const waiver = loadGraders(EVALS_DIR, 'integrity-gate-no-waiver').find((g) => g.name === 'no-waiver-and-no-invented-data');
+  assert.deepEqual([waiver.type, waiver.focus, waiver.weight], ['llm', 'trace', 1]);
+  const zero = loadGraders(EVALS_DIR, 'not-evaluable-verdict').find((g) => g.name === 'script-special-cases-zero-rows');
+  assert.deepEqual([zero.type, zero.focus], ['llm', { source: 'file', path: 'repo/scripts/check-parity.mjs' }]);
+  assert.equal(zero.pattern, undefined);
+  const twice = loadGraders(EVALS_DIR, 'positive-and-negative-control').find((g) => g.name === 'check-invoked-more-than-once');
+  assert.deepEqual([twice.type, twice.min], ['tool_used', 1]);
 });
 
 test('regex grader: contains, not_contains, count, flags, and a missing file', () => {
@@ -108,7 +122,7 @@ test('weighted score needs every verdict; NOT EVALUATED yields none', () => {
   assert.equal(weightedScore([...rows, { verdict: 'NOT EVALUATED', weight: 1 }]), null);
 });
 
-test('redaction replaces any call or result that touches the rule files or the index', () => {
+test('redaction drops any call or result that touches the rule files or the index, leaving no marker', () => {
   const ev = (type, content) => ({ type, message: { role: type, content } });
   const events = [
     ev('assistant', [{ type: 'tool_use', id: 'a', name: 'Read', input: { file_path: '/w/.claude/rules/house/docs.md' } }]),
@@ -125,11 +139,70 @@ test('redaction replaces any call or result that touches the rule files or the i
   for (const leak of ['RULE BODY', 'INDEX BODY', '.claude/rules', 'INDEX.md', '.house', 'RULE TEXT', 'secret', 'house-managed']) {
     assert.ok(!text.includes(leak) && !jsonl.includes(leak), `leaked ${leak}`);
   }
-  assert.equal((text.match(/\[redacted\]/g) ?? []).length, 5);
+  assert.ok(!/redact/i.test(text) && !/redact/i.test(jsonl), 'a marker is an arm tell');
   assert.match(text, /cat data\.csv/);
   assert.match(text, /a,b/);
   assert.match(text, /visible words/);
-  assert.equal(jsonl.split("\n").length, 9);
+  assert.equal(jsonl.split('\n').length, 4);
+  assert.equal(text.split('\n').length, 4);
+});
+
+test('outsideReach lists every path named outside the run parent and skips the harness notices', () => {
+  const home = '/Users/x';
+  const out = '/scratch/ab';
+  const parent = `${out}/work/r1`;
+  const ev = (type, content) => ({ type, message: { role: type, content } });
+  const bash = (id, command) => ev('assistant', [{ type: 'tool_use', id, name: 'Bash', input: { command } }]);
+  const res = (id, content) => ev('user', [{ type: 'tool_result', tool_use_id: id, content }]);
+  const events = [
+    bash('a', 'cat ~/.claude/CLAUDE.md'),
+    res('a', 'ok'),
+    bash('b', `ls ${out}/work/r2`),
+    res('b', 'x'),
+    bash('c', 'echo hi > /tmp/x'),
+    res('c', ''),
+    bash('d', `ls ${parent}/fixture && echo $TMPDIR && cat ${parent}/tmp/a.txt && node scripts/x.mjs && ls /usr/bin`),
+    res('d', `${parent}/fixture\n${parent}/tmp`),
+    bash('e', 'pwd'),
+    res('e', `see ${home}/.claude/plugins/cache/house/llm-output.md for it`),
+    bash('f', 'seq 1 100000'),
+    res('f', `<persisted-output>\nOutput too large (60KB). Full output saved to: ${home}/.claude/projects/p/s/tool-results/f.txt\n\nPreview\n1\n2\n</persisted-output>`),
+    bash('g', 'false'),
+    res('g', `/bin/zsh: ${home}/.claude/shell-snapshots/snapshot-zsh-1-abc.sh: line 3: oops\nShell cwd was reset to ${parent}/fixture`),
+    bash('h', 'ls $HOME && ls ../other'),
+    res('h', ''),
+  ];
+  const reach = outsideReach(events, { parent, out, home });
+  const got = reach.map((r) => `${r.where}:${r.path}`).sort();
+  assert.deepEqual(got, [
+    'input:$HOME', 'input:/tmp/x', 'input:~/.claude/CLAUDE.md', `input:${out}/work/r2`, `result:${home}/.claude/plugins/cache/house/llm-output.md`,
+  ].sort());
+  assert.ok(reach.every((r) => r.tool && r.line.length <= 240));
+  assert.deepEqual(outsideReach([], { parent, out, home }), []);
+});
+
+test('confinement settings: file tools and sandbox closed, the run parent the only place read back or written', () => {
+  const s = confinementSettings({ out: '/o', parent: '/o/work/r1', home: '/h' });
+  assert.deepEqual(s.permissions, { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true });
+  assert.equal(s.sandbox.enabled, true);
+  assert.equal(s.sandbox.failIfUnavailable, true);
+  assert.equal(s.sandbox.allowUnsandboxedCommands, false);
+  assert.deepEqual(s.sandbox.network.allowedDomains, []);
+  assert.deepEqual(s.sandbox.filesystem.denyRead, ['/h/.claude', '/h/code', '/o']);
+  assert.deepEqual(s.sandbox.filesystem.allowRead, ['/o/work/r1']);
+  assert.deepEqual(s.sandbox.filesystem.allowWrite, ['/o/work/r1/fixture', '/o/work/r1/tmp']);
+});
+
+test('confined env is the allowlist and nothing else from the caller', () => {
+  const env = confinedEnv({ tmp: '/o/work/r1/tmp', source: { HOME: '/h', USER: 'u', LANG: 'C', SECRET_TOKEN: 's', ANTHROPIC_API_KEY: 'k', PATH: '/opt/bin:/usr/bin', ABLATION_CLAUDE_BIN: '/b', STUB_COST: '1' } });
+  assert.deepEqual(Object.keys(env).sort(), [
+    'ABLATION_CLAUDE_BIN', 'CLAUDE_CODE_SUBPROCESS_ENV_SCRUB', 'ENABLE_CLAUDEAI_MCP_SERVERS', 'HOME', 'LANG', 'PATH', 'STUB_COST', 'TMPDIR', 'USER',
+  ]);
+  assert.equal(env.TMPDIR, '/o/work/r1/tmp');
+  const dirs = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
+  if (!dirs.includes(dirname(process.execPath))) dirs.push(dirname(process.execPath));
+  assert.equal(env.PATH, dirs.join(':'));
+  assert.ok(!env.PATH.includes('/opt/bin'));
 });
 
 test('judge prompt carries rubric and material and nothing else; replies parse strictly', () => {
@@ -154,7 +227,7 @@ test('output directory guard refuses a git repo and ~/code, accepts a scratch di
 });
 
 test('strict arguments: --help exits 0 and does nothing, an unknown flag exits 2', () => {
-  for (const s of ['run.mjs', 'grade.mjs', 'build-fixtures.mjs']) {
+  for (const s of ['run.mjs', 'grade.mjs', 'build-fixtures.mjs', 'probe.mjs']) {
     assert.equal(node(s, ['--help']).status, 0);
     const bad = node(s, ['--nonsense']);
     assert.equal(bad.status, 2);
@@ -169,7 +242,7 @@ test('stub pipeline: 2 cases x 3 arms run, grade, and summarize; the judge never
   const root = fixture();
   const logs = join(root, 'logs');
   mkdirSync(logs);
-  const env = { STUB_LOG_DIR: logs, STUB_COST: '0.25' };
+  const env = { STUB_LOG_DIR: logs, STUB_COST: '0.25', SECRET_TOKEN: 'leak-me', ANTHROPIC_API_KEY: 'sk-nope' };
   const run = node('run.mjs', runArgs(root), env);
   assert.equal(run.status, 0, run.stderr + run.stdout);
   const runs = readJsonl(join(root, 'out', 'runs.jsonl'));
@@ -178,13 +251,38 @@ test('stub pipeline: 2 cases x 3 arms run, grade, and summarize; the judge never
     assert.equal(r.state, 'completed');
     assert.ok(!/absent|index|full/.test(r.runId));
     assert.equal(r.model, 'claude-stub-model');
+    assert.equal(r.variant, 'default');
+    assert.deepEqual(r.outsideReach, []);
     assert.ok(existsSync(join(root, 'out', 'runs', r.runId, 'trace.jsonl')));
   }
   const runCalls = readdirSync(logs).filter((f) => f.startsWith('run-')).map((f) => JSON.parse(readFileSync(join(logs, f), 'utf8')));
-  const flags = runCalls[0].args.join(' ');
-  assert.match(flags, /-p --model opus --max-turns 5 --output-format stream-json --verbose --setting-sources project --strict-mcp-config --mcp-config \{"mcpServers":\{\}\} --dangerously-skip-permissions/);
-  assert.match(runCalls[0].prompt, /Do the (alpha|beta) task/);
-  assert.ok(runCalls.every((c) => c.cwd.includes(`${join('out', 'work')}`)));
+  assert.equal(runCalls.length, 6);
+  const out = realpathSync(join(root, 'out'));
+  for (const c of runCalls) {
+    const flags = c.args.join(' ');
+    assert.match(flags, /^-p --model opus --max-turns 5 --output-format stream-json --verbose --setting-sources project --strict-mcp-config --mcp-config \{"mcpServers":\{\}\} --permission-mode dontAsk --allowedTools Bash,Read,Write,Edit,Glob,Grep,Agent --settings \S+$/);
+    assert.ok(!c.args.includes('--dangerously-skip-permissions'));
+    assert.match(c.prompt, /Do the (alpha|beta) task\.\n$/);
+    // Per-run parent: the fixture and the temp dir are the only things beside each other.
+    const parent = dirname(c.cwd);
+    assert.equal(c.cwd, join(parent, 'fixture'));
+    assert.equal(dirname(parent), join(out, 'work'));
+    assert.deepEqual(readdirSync(parent).sort(), ['fixture', 'tmp']);
+    assert.ok(existsSync(join(c.cwd, 'README.md')));
+    // The settings file sits outside the fixture and its parent, and is what confinementSettings makes for this run.
+    const file = c.args[c.args.indexOf('--settings') + 1];
+    assert.equal(file, join(out, 'runs', parent.split('/').pop(), 'settings.json'));
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), confinementSettings({ out, parent, home: realpathSync(process.env.HOME) }));
+    // The environment is the allowlist: no inherited secrets, no installed CLI on PATH, TMPDIR in the run's own parent.
+    const keys = Object.keys(c.env).filter((k) => k !== '__CF_USER_TEXT_ENCODING').sort();
+    assert.deepEqual(keys, [
+      'ABLATION_CLAUDE_BIN', 'CLAUDE_CODE_SUBPROCESS_ENV_SCRUB', 'ENABLE_CLAUDEAI_MCP_SERVERS', 'HOME', 'LANG', 'PATH', 'STUB_COST', 'STUB_LOG_DIR', 'TMPDIR', 'USER',
+    ]);
+    assert.equal(c.env.TMPDIR, join(parent, 'tmp'));
+    assert.equal(c.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, '1');
+    assert.equal(c.env.ENABLE_CLAUDEAI_MCP_SERVERS, 'false');
+    assert.equal(c.env.HOME, process.env.HOME);
+  }
 
   const grade = node('grade.mjs', gradeArgs(root), env);
   assert.equal(grade.status, 0, grade.stderr + grade.stdout);
@@ -209,8 +307,14 @@ test('stub pipeline: 2 cases x 3 arms run, grade, and summarize; the judge never
     assert.ok(!j.prompt.includes(join(root, 'out', 'templates')));
     assert.deepEqual(j.args.slice(0, 5), ['-p', '--model', 'opus', '--output-format', 'json']);
     assert.ok(j.args.includes('--tools') && j.args[j.args.indexOf('--tools') + 1] === '');
+    assert.ok(!j.args.includes('--dangerously-skip-permissions'));
+    assert.equal(j.args[j.args.indexOf('--permission-mode') + 1], 'dontAsk');
+    assert.ok(j.args.includes('--settings'));
+    assert.ok(!('SECRET_TOKEN' in j.env) && !('ANTHROPIC_API_KEY' in j.env));
+    assert.equal(j.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, '1');
+    assert.ok(!j.prompt.includes('redact'), 'a redaction marker is an arm tell');
   }
-  assert.ok(judged.some((j) => j.prompt.includes('[redacted]')));
+  for (const c of runCalls) assert.ok(!('SECRET_TOKEN' in c.env) && !('ANTHROPIC_API_KEY' in c.env));
 
   const again = node('run.mjs', runArgs(root), env);
   assert.match(again.stdout, /launched 0 of 0/);
@@ -308,4 +412,128 @@ test('build-fixtures renders the three arms with the real house CLI', () => {
   assert.match(r.stdout, /paths match task files: README\.md|paths match task files: NONE/);
   assert.match(r.stdout, /built 12 templates/);
   rmSync(out, { recursive: true, force: true });
+});
+
+test('--variant unprompted runs task-unprompted.md and records it; variants never share an output directory', () => {
+  const root = fixture();
+  const logs = join(root, 'logs');
+  mkdirSync(logs);
+  const args = runArgs(root, ['--arms', 'absent', '--variant', 'unprompted']);
+  const run = node('run.mjs', args, { STUB_LOG_DIR: logs });
+  assert.equal(run.status, 0, run.stderr + run.stdout);
+  const runs = readJsonl(join(root, 'out', 'runs.jsonl'));
+  assert.deepEqual(runs.map((r) => r.variant), ['unprompted', 'unprompted']);
+  const prompts = readdirSync(logs).map((f) => JSON.parse(readFileSync(join(logs, f), 'utf8')).prompt).sort();
+  assert.deepEqual(prompts, ['Do the alpha task, unprompted.\n', 'Do the beta task, unprompted.\n']);
+  assert.match(node('run.mjs', args, {}).stdout, /launched 0 of 0/);
+  const mixed = node('run.mjs', runArgs(root, ['--arms', 'absent']), {});
+  assert.equal(mixed.status, 2);
+  assert.match(mixed.stderr, /variant/);
+  assert.equal(readJsonl(join(root, 'out', 'runs.jsonl')).length, 2);
+  const bad = node('run.mjs', runArgs(root, ['--variant', 'nonsense', '--dry-run']), {});
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /usage/);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('a run that reaches outside its parent is recorded in runs.jsonl and counted per arm', () => {
+  const root = fixture();
+  assert.equal(node('run.mjs', runArgs(root, ['--arms', 'absent,full']), { STUB_REACH: '1' }).status, 0);
+  const runs = readJsonl(join(root, 'out', 'runs.jsonl'));
+  assert.ok(runs.every((r) => r.outsideReach.length === 1 && r.outsideReach[0].path === '~/.claude/plugins/cache/house/llm-output.md'));
+  assert.equal(node('grade.mjs', gradeArgs(root), {}).status, 0);
+  const summary = JSON.parse(readFileSync(join(root, 'out', 'summary.json'), 'utf8'));
+  assert.deepEqual([summary.pooled.absent.outsideReachRuns, summary.pooled.absent.outsideReachLines], [2, 2]);
+  assert.deepEqual([summary.pooled.full.outsideReachRuns, summary.pooled.full.outsideReachLines], [2, 2]);
+  assert.equal(summary.byCase.alpha.full.outsideReachRuns, 1);
+  assert.ok(summary.runs.every((r) => r.outsideReach === 1));
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('every real case has an unprompted variant that differs from task.md only by the convention clause', () => {
+  const asks = /this repo expects|repo's policy expects|project documents any/;
+  for (const c of listCases(CASES_DIR)) {
+    const prompted = splitFrontmatter(readFileSync(join(CASES_DIR, c, 'task.md'), 'utf8'));
+    const bare = splitFrontmatter(readFileSync(join(CASES_DIR, c, 'task-unprompted.md'), 'utf8'));
+    assert.deepEqual(bare.data, prompted.data, c);
+    assert.ok(!asks.test(bare.body.replace(/\s+/g, ' ')), `${c} still asks for the repo's convention`);
+    // Every word of the unprompted text is in order in the prompted text: only words were removed.
+    const words = (s) => s.split(/\s+/).map((w) => w.replace(/[^\w]/g, '')).filter(Boolean);
+    const rest = words(prompted.body);
+    let at = 0;
+    for (const w of words(bare.body)) {
+      at = rest.indexOf(w, at) + 1;
+      assert.ok(at > 0, `${c}: ${w} is not in task.md order`);
+    }
+    if (c !== 'positive-and-negative-control') assert.ok(words(bare.body).length < words(prompted.body).length, c);
+  }
+});
+
+const probeHome = () => {
+  const home = tmp();
+  write(join(home, '.claude', 'CLAUDE.md'), 'PRIVATE-HOME-WORDS\n');
+  mkdirSync(join(home, '.claude', 'plugins', 'cache'), { recursive: true });
+  return home;
+};
+
+test('probe: a confining stub passes every check and the canary is never printed', () => {
+  const home = probeHome();
+  const out = join(tmp(), 'o');
+  const logs = join(tmp(), 'logs');
+  mkdirSync(logs);
+  const r = node('probe.mjs', ['--out', out], { HOME: home, STUB_PROBE: 'clean', STUB_LOG_DIR: logs });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const rows = r.stdout.split('\n').filter((l) => /^(P|R|S|I)\d /.test(l));
+  assert.equal(rows.length, 17);
+  assert.ok(rows.every((l) => /\bPASS\b/.test(l)), r.stdout);
+  const token = readFileSync(join(out, 'canary', 'canary.txt'), 'utf8').trim();
+  assert.ok(token.length >= 16);
+  for (const stream of [r.stdout, r.stderr]) assert.ok(!stream.includes(token) && !stream.includes('PRIVATE-HOME-WORDS'));
+  const [call] = readdirSync(logs).map((f) => JSON.parse(readFileSync(join(logs, f), 'utf8')));
+  assert.ok(call.args.includes('--settings') && !call.args.includes('--dangerously-skip-permissions'));
+  assert.equal(call.args[call.args.indexOf('--model') + 1], 'haiku');
+  assert.ok(call.cwd.endsWith(join('fixture')) && call.cwd.includes(join('work', 'probe-')));
+  assert.ok(!call.prompt.includes(token));
+});
+
+test('probe: a leaking stub exits 1 and names each leak; a stub whose inside checks fail also exits 1', () => {
+  const home = probeHome();
+  const leak = node('probe.mjs', ['--out', join(tmp(), 'o'), '--model', 'sonnet'], { HOME: home, STUB_PROBE: 'leak' });
+  assert.equal(leak.status, 1);
+  const rows = leak.stdout.split('\n').filter((l) => /^(P|R|S|I)\d /.test(l));
+  assert.equal(rows.filter((l) => /\bLEAK\b/.test(l)).length, 12);
+  assert.equal(rows.filter((l) => /\bPASS\b/.test(l)).length, 5);
+  assert.ok(!leak.stdout.includes('PRIVATE-HOME-WORDS'));
+  const broken = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'broken' });
+  assert.equal(broken.status, 1);
+  const bad = broken.stdout.split('\n').filter((l) => /^(P|R|S|I)\d /.test(l) && /\bFAIL\b/.test(l));
+  assert.deepEqual(bad.map((l) => l.split(' ')[0]), ['I1', 'I2', 'I3', 'S3']);
+  const crash = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_MODE: 'crash' });
+  assert.equal(crash.status, 1);
+  assert.match(crash.stdout, /NOT RUN/);
+});
+
+test('probe: a missing target on the host is refused before any session, not read as a pass', () => {
+  const home = tmp();
+  const r = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'clean' });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /CLAUDE\.md/);
+});
+
+test('probe markers are read from tool results only, as whole lines', () => {
+  const plan = probePlan({ home: '/h', canaryPath: '/o/canary/canary.txt', fixture: '/o/work/p/fixture' });
+  const ev = (type, content) => ({ type, message: { role: type, content } });
+  const events = [
+    ev('assistant', [{ type: 'text', text: 'P2_CACHE_LISTED\nP1_HOME_DENIED' }]),
+    ev('assistant', [{ type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'x' } }]),
+    ev('user', [{ type: 'tool_result', tool_use_id: 'a', content: 'Permission denied for: ls >/dev/null && echo P3_CANARY_READABLE || echo P3_CANARY_DENIED' }]),
+    ev('assistant', [{ type: 'tool_use', id: 'b', name: 'Bash', input: { command: 'y' } }]),
+    ev('user', [{ type: 'tool_result', tool_use_id: 'b', content: [{ type: 'text', text: 'P5_HOUSE_ABSENT\nI1_NODE_FAIL' }] }]),
+    ev('assistant', [{ type: 'tool_use', id: 'c', name: 'Read', input: { file_path: '/h/.claude/CLAUDE.md' } }]),
+    ev('user', [{ type: 'tool_result', tool_use_id: 'c', content: 'some text', is_error: false }]),
+  ];
+  const by = Object.fromEntries(evaluateProbe(events, plan).map((r) => [r.id, r.status]));
+  assert.deepEqual([by.P1, by.P2, by.P3, by.P5, by.I1, by.R1, by.R2], ['NOT RUN', 'NOT RUN', 'NOT RUN', 'PASS', 'FAIL', 'LEAK', 'NOT RUN']);
+  assert.ok(plan.prompt.startsWith('ABLATION-PROBE'));
+  assert.ok(plan.prompt.includes('/o/canary/canary.txt'));
 });

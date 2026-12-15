@@ -3,17 +3,18 @@
 // place from plugins/house/evals/<case>/graders/. Writes <out>/grades.jsonl (one row
 // per run per grader) and <out>/summary.json (per case and arm, then pooled per arm).
 // regex and tool_used cost nothing; llm graders call `claude -p` as a judge that sees
-// the rubric and the material, never the arm, with rule-file and index reads redacted
-// from the trace. A run that errored, a missing verdict, an unparseable judge reply or
+// the rubric and the material, never the arm, with rule-file and index reads dropped
+// from the trace (no marker left). summary.json carries, per case and arm, how many
+// runs and tool lines reached outside their own directory. A run that errored, a missing verdict, an unparseable judge reply or
 // a judge call past the spend cap is NOT EVALUATED, never a pass or a fail. Rerunning
 // grades only what has no verdict yet; --regrade starts over. Judge spend counts toward
 // the same --max-total-usd as the runs.
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import {
-  CLAUDE_ENV, EVALS_DIR, MCP_OFF_ARGS, NOT_EVALUATED, appendJsonl, assertSafeOut, buildJudgePrompt, claudeBin, exposure,
-  gradeRegex, gradeToolUsed, initEvent, loadGraders, parseCli, parseJudgeReply, parseStream, readJsonl, renderTrace,
-  resolveTarget, resultEvent, runProcess, toolUses, totalSpend, weightedScore,
+  EVALS_DIR, MCP_OFF_ARGS, NOT_EVALUATED, appendJsonl, assertSafeOut, buildJudgePrompt, exposure,
+  gradeRegex, gradeToolUsed, initEvent, launchClaude, loadGraders, parseCli, parseJudgeReply, parseStream, readJsonl, renderTrace,
+  resolveTarget, resultEvent, toolUses, totalSpend, weightedScore,
 } from './lib.mjs';
 
 const USAGE = `usage: grade.mjs --out <dir> [--max-total-usd 120] [--judge-model opus] [--concurrency 2]
@@ -41,13 +42,15 @@ const judgeModel = opts['judge-model'] ?? 'opus';
 const concurrency = Math.max(1, opts.concurrency ?? 2);
 const assumeUsd = opts['assume-usd'] ?? 0.5;
 const gradesFile = join(out, 'grades.jsonl');
-const judgeCwd = join(out, 'judge-cwd');
-mkdirSync(judgeCwd, { recursive: true });
+// The judge has no tools, but it goes through the same confined spawn as a run: an empty
+// parent of its own (fixture/ and tmp/), the settings file beside it, the allowlisted environment.
+const judgeParent = join(out, 'judge');
+const judgeSettings = join(out, 'judge-settings.json');
 
 /** One judge call; spend is recorded even when the reply is unusable. */
 async function judge(prompt) {
   const args = ['-p', '--model', judgeModel, '--output-format', 'json', '--setting-sources', 'project', '--tools', '', ...MCP_OFF_ARGS];
-  const res = await runProcess(claudeBin(), args, { cwd: judgeCwd, input: prompt, env: CLAUDE_ENV, timeoutMs: 300_000 });
+  const res = await launchClaude({ out, parent: judgeParent, settingsFile: judgeSettings, args, input: prompt, timeoutMs: 300_000 });
   let reply = null;
   try {
     const j = JSON.parse(res.stdout);
@@ -115,7 +118,7 @@ async function gradeRun(run) {
 function loadContext(run) {
   const raw = readFileSync(join(out, 'runs', run.runId, 'trace.jsonl'), 'utf8');
   const events = parseStream(raw);
-  const workdir = join(out, 'work', run.runId);
+  const workdir = join(out, 'work', run.runId, 'fixture');
   const trace = renderTrace(events);
   return {
     trace, traceJson: trace.jsonl, calls: toolUses(events),
@@ -136,7 +139,7 @@ await Promise.all(
 remember();
 const cell = () => ({
   runs: 0, evaluated: 0, notEvaluated: 0, passAll: 0, meanScore: null, scoreSum: 0,
-  ruleFileRead: 0, indexRead: 0, ruleTextSeen: 0, graders: {},
+  ruleFileRead: 0, indexRead: 0, ruleTextSeen: 0, outsideReachRuns: 0, outsideReachLines: 0, graders: {},
 });
 const byCase = {};
 const pooled = {};
@@ -151,7 +154,8 @@ for (const run of runs) {
   const raw = existsSync(join(out, 'runs', run.runId, 'trace.jsonl')) ? readFileSync(join(out, 'runs', run.runId, 'trace.jsonl'), 'utf8') : '';
   const exp = exposure(events, raw);
   const passAll = score !== null && rows.every((r) => r.pass === true);
-  perRun.push({ runId: run.runId, case: run.case, arm: run.arm, state: run.state, evaluated: score !== null, passAll, score, model: initEvent(events)?.model ?? run.model, ...exp });
+  const reach = run.outsideReach?.length ?? 0;
+  perRun.push({ runId: run.runId, case: run.case, arm: run.arm, variant: run.variant ?? 'default', state: run.state, evaluated: score !== null, passAll, score, model: initEvent(events)?.model ?? run.model, outsideReach: reach, ...exp });
   for (const c of [(byCase[run.case] ??= {})[run.arm] ??= cell(), (pooled[run.arm] ??= cell())]) {
     c.runs++;
     if (score === null) c.notEvaluated++;
@@ -161,6 +165,8 @@ for (const run of runs) {
       if (passAll) c.passAll++;
     }
     for (const k of ['ruleFileRead', 'indexRead', 'ruleTextSeen']) if (exp[k]) c[k]++;
+    if (reach) c.outsideReachRuns++;
+    c.outsideReachLines += reach;
     for (const r of rows) {
       const gs = (c.graders[r.grader] ??= { evaluated: 0, passed: 0 });
       if (r.pass !== null) gs.evaluated++;
@@ -182,13 +188,13 @@ const summary = { generatedAt: new Date().toISOString(), maxTotalUsd: maxTotal, 
 writeFileSync(join(out, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
 
 const f = (n) => (n === null ? '  n/a' : n.toFixed(2));
-console.log('case / arm: runs evaluated passAll meanScore ruleFileRead indexRead');
+console.log('case / arm: runs evaluated passAll meanScore ruleFileRead indexRead outsideReachRuns');
 for (const [name, arms] of Object.entries(byCase)) {
   for (const [arm, c] of Object.entries(arms)) {
-    console.log(`${name} ${arm}: ${c.runs} ${c.evaluated} ${c.passAll} ${f(c.meanScore)} ${c.ruleFileRead} ${c.indexRead}`);
+    console.log(`${name} ${arm}: ${c.runs} ${c.evaluated} ${c.passAll} ${f(c.meanScore)} ${c.ruleFileRead} ${c.indexRead} ${c.outsideReachRuns}`);
   }
 }
 for (const [arm, c] of Object.entries(pooled)) {
-  console.log(`POOLED ${arm}: runs ${c.runs} evaluated ${c.evaluated} passAll ${c.passAll} meanScore ${f(c.meanScore)} meanCaseScore ${f(c.meanCaseScore)}`);
+  console.log(`POOLED ${arm}: runs ${c.runs} evaluated ${c.evaluated} passAll ${c.passAll} meanScore ${f(c.meanScore)} meanCaseScore ${f(c.meanCaseScore)} outsideReachRuns ${c.outsideReachRuns} outsideReachLines ${c.outsideReachLines}`);
 }
 console.log(`spend $${summary.spendUsd.toFixed(2)} of $${maxTotal}`);

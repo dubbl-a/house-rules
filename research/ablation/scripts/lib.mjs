@@ -1,10 +1,11 @@
-// Shared helpers for the ablation harness (build-fixtures.mjs, run.mjs, grade.mjs):
-// frontmatter and grader parsing, the output-directory guard, the headless claude
-// spawn, stream-json parsing, trace rendering with redaction, and the three
-// deterministic grader types. Nothing here calls the model; only run.mjs and
-// grade.mjs spawn the binary named by ABLATION_CLAUDE_BIN (default `claude`).
+// Shared helpers for the ablation harness (build-fixtures.mjs, run.mjs, grade.mjs,
+// probe.mjs): frontmatter and grader parsing, the output-directory guard, the
+// confined headless claude spawn, stream-json parsing, trace rendering with
+// redaction, the outside-reach sweep, and the three deterministic grader types.
+// Nothing here calls the model; only run.mjs, grade.mjs and probe.mjs spawn the
+// binary named by ABLATION_CLAUDE_BIN (default `claude`), always through launchClaude.
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { accessSync, appendFileSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,9 +21,98 @@ export const NOT_EVALUATED = 'NOT EVALUATED';
 
 // Cut every MCP server: claude.ai connectors by env, configured ones by flag.
 export const MCP_OFF_ARGS = ['--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}'];
-export const CLAUDE_ENV = { ENABLE_CLAUDEAI_MCP_SERVERS: 'false' };
+// Set in every session's environment; SUBPROCESS_ENV_SCRUB strips credentials from Bash children.
+export const CLAUDE_ENV = { ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' };
 
 export const claudeBin = () => process.env.ABLATION_CLAUDE_BIN || 'claude';
+
+/** A bare command name resolved on the caller's PATH, since the session's own PATH is cut down. */
+export function resolveBin(bin, pathVar = process.env.PATH ?? '') {
+  if (bin.includes('/')) return resolve(bin);
+  for (const d of pathVar.split(':').filter(Boolean)) {
+    try {
+      accessSync(join(d, bin), constants.X_OK);
+      return join(d, bin);
+    } catch {
+      /* not here */
+    }
+  }
+  return bin;
+}
+
+// ---- Confinement. Everything a session may reach is set here and nowhere else. ----
+// Documented keys only (code.claude.com/docs: sandboxing, settings, permissions). What the
+// docs leave open, and probe.mjs settles with a real run: the path syntax and precedence of
+// denyRead against allowRead, whether the sandbox applies under -p, and whether
+// --setting-sources project leaves --settings active. Change the paths here after probing.
+export const CONFINE_TOOLS = ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Agent'];
+// PATH is system directories plus the running node's directory, so an installed `house` CLI is not on it.
+export const SYSTEM_PATH = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
+export const HARNESS_ENV = /^(ABLATION|STUB)_/;
+export const homeDir = () => realpathSync(process.env.HOME || os.homedir());
+
+/**
+ * The --settings layer for one session. `parent` is the run's own directory: it holds
+ * `fixture/` (the session's cwd, the only place it may write besides `tmp/`) and `tmp/`.
+ * The user's ~/.claude, ~/code and the whole output root are unreadable, then the run's
+ * own parent is read back in. No domain is allowed and nothing may run unsandboxed.
+ */
+export function confinementSettings({ out, parent, home }) {
+  return {
+    permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true },
+    sandbox: {
+      enabled: true,
+      failIfUnavailable: true,
+      allowUnsandboxedCommands: false,
+      network: { allowedDomains: [] },
+      filesystem: {
+        denyRead: [join(home, '.claude'), join(home, 'code'), out],
+        allowRead: [parent],
+        allowWrite: [join(parent, 'fixture'), join(parent, 'tmp')],
+      },
+    },
+  };
+}
+
+/** The whole environment a session gets: the allowlist, nothing inherited. */
+export function confinedEnv({ tmp, source = process.env }) {
+  const path = [...SYSTEM_PATH];
+  if (!path.includes(dirname(process.execPath))) path.push(dirname(process.execPath));
+  const env = {
+    PATH: path.join(':'),
+    HOME: source.HOME ?? os.homedir(),
+    USER: source.USER ?? os.userInfo().username,
+    TMPDIR: tmp,
+    LANG: source.LANG ?? 'en_US.UTF-8',
+    ...CLAUDE_ENV,
+  };
+  for (const [k, v] of Object.entries(source)) if (HARNESS_ENV.test(k)) env[k] = v;
+  return env;
+}
+
+/** Permission mode, tool allowlist and settings file; the binary never runs with a bypass flag. */
+export const confinementArgs = (settingsFile) => ['--permission-mode', 'dontAsk', '--allowedTools', CONFINE_TOOLS.join(','), '--settings', settingsFile];
+
+/** Flags shared by every run and probe session, before the confinement flags. */
+export const sessionArgs = ({ model, maxTurns }) => [
+  '-p', '--model', model, '--max-turns', String(maxTurns), '--output-format', 'stream-json', '--verbose',
+  '--setting-sources', 'project', ...MCP_OFF_ARGS,
+];
+
+/**
+ * The one spawn path for every claude session (runs, the judge, the probe). Writes the
+ * settings file where the session cannot see it, makes `<parent>/fixture` and
+ * `<parent>/tmp`, and runs with confinedEnv in `<parent>/fixture`.
+ */
+export function launchClaude({ out, parent, settingsFile, args, input, timeoutMs }) {
+  const cwd = join(parent, 'fixture');
+  const tmp = join(parent, 'tmp');
+  mkdirSync(cwd, { recursive: true });
+  mkdirSync(tmp, { recursive: true });
+  mkdirSync(dirname(settingsFile), { recursive: true });
+  writeFileSync(settingsFile, `${JSON.stringify(confinementSettings({ out, parent, home: homeDir() }), null, 2)}\n`);
+  return runProcess(resolveBin(claudeBin()), [...args, ...confinementArgs(settingsFile)], { cwd, input, env: confinedEnv({ tmp }), timeoutMs });
+}
 
 /** @param {string} raw */
 export function parseValue(raw) {
@@ -91,8 +181,12 @@ export function loadGraders(evalsDir, caseName) {
 }
 
 
-export function loadCase(casesDir, caseName) {
-  const { data, body } = splitFrontmatter(readFileSync(join(casesDir, caseName, 'task.md'), 'utf8'));
+export const VARIANTS = ['default', 'unprompted'];
+export const taskFile = (variant) => (variant === 'unprompted' ? 'task-unprompted.md' : 'task.md');
+
+/** `unprompted` is the same task with the clause that tells the session to follow the repo's conventions removed. */
+export function loadCase(casesDir, caseName, variant = 'default') {
+  const { data, body } = splitFrontmatter(readFileSync(join(casesDir, caseName, taskFile(variant)), 'utf8'));
   return { name: caseName, maxTurns: data.max_turns, timeoutSeconds: data.timeout_seconds, prompt: body.trim() + '\n' };
 }
 
@@ -158,14 +252,15 @@ export function shuffle(items, seed) {
 }
 
 /**
- * Spawn a process in its own group, feed it stdin, and kill the group on timeout.
- * Resolves (never rejects) with stdout, stderr, exit code, and how it ended.
+ * Spawn a process in its own group with exactly `env` (nothing is inherited), feed it
+ * stdin, and kill the group on timeout. Resolves (never rejects) with stdout, stderr,
+ * exit code, and how it ended.
  */
 export function runProcess(bin, args, { cwd, input = '', env = {}, timeoutMs = 0 }) {
   return new Promise((done) => {
     let child;
     try {
-      child = spawn(bin, args, { cwd, env: { ...process.env, ...env }, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      child = spawn(bin, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) {
       done({ stdout: '', stderr: '', code: null, signal: null, timedOut: false, spawnError: e.message });
       return;
@@ -240,13 +335,13 @@ export function toolUses(events) {
 }
 
 // Anything that names the rule files, the index, or the files render adds is an
-// arm tell: a call or result touching one is replaced before a judge or a trace
-// regex sees it, so neither the rule text nor the arm reaches a grader.
+// arm tell: a call or result touching one is dropped before a judge or a trace
+// regex sees it, so neither the rule text nor the arm reaches a grader. Nothing
+// marks where it was: a marker's density would itself reveal the arm.
 const LEAK = /\.claude\b|\.house\b|house-managed|scripts\/house|house-skeleton/;
 const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
-export const REDACTED = '[redacted]';
 
-const resultText = (c) =>
+export const resultText = (c) =>
   typeof c === 'string'
     ? c
     : asArray(c)
@@ -255,8 +350,8 @@ const resultText = (c) =>
 
 /**
  * The run as graders may see it: assistant text, tool calls, tool results, with
- * every call or result that touches the rule files or the index redacted, thinking
- * and injected reminders dropped. `jsonl` is one message per line for regex graders;
+ * every call or result that touches the rule files or the index dropped without a
+ * trace, thinking and injected reminders dropped too. `jsonl` is one message per line for regex graders;
  * `text` is a readable rendering for judges, long results clipped.
  */
 export function renderTrace(events, { clip = 4000 } = {}) {
@@ -273,22 +368,14 @@ export function renderTrace(events, { clip = 4000 } = {}) {
         content.push(b);
         text.push(`[assistant] ${b.text}`);
       } else if (b.type === 'tool_use') {
-        if (hidden.has(b.id)) {
-          content.push({ type: 'redacted', text: REDACTED });
-          text.push(`[call] ${REDACTED}`);
-        } else {
-          content.push({ type: 'tool_use', name: b.name, input: b.input });
-          text.push(`[call ${b.name}] ${JSON.stringify(b.input)}`);
-        }
+        if (hidden.has(b.id)) continue;
+        content.push({ type: 'tool_use', name: b.name, input: b.input });
+        text.push(`[call ${b.name}] ${JSON.stringify(b.input)}`);
       } else if (b.type === 'tool_result') {
         const body = resultText(b.content).replace(REMINDER, '').trim();
-        if (hidden.has(b.tool_use_id) || LEAK.test(body)) {
-          content.push({ type: 'tool_result', content: REDACTED });
-          text.push(`[result] ${REDACTED}`);
-        } else {
-          content.push({ type: 'tool_result', content: body });
-          text.push(`[result] ${cut(body)}`);
-        }
+        if (hidden.has(b.tool_use_id) || LEAK.test(body)) continue;
+        content.push({ type: 'tool_result', content: body });
+        text.push(`[result] ${cut(body)}`);
       }
     }
     if (content.length) lines.push(JSON.stringify({ type: e.type, message: { role: e.type, content } }));
@@ -304,6 +391,58 @@ export function exposure(events, rawText) {
     indexRead: inputs.some((i) => /INDEX\.md/.test(i)),
     ruleTextSeen: /house-managed v/.test(rawText),
   };
+}
+
+// Harness-injected lines that name paths no run chose: the persisted-output notice and the
+// shell snapshot banner. Matched by wording, so a notice worded differently by a new Claude
+// Code release would show up as reach; the sweep reads those lines and says so.
+const NOTICE_LINE = /Full output saved to:|<\/?persisted-output>|shell-snapshots\/|Shell cwd was reset/i;
+const PATH_STOP = '\\s"\'`<>|;&()\\[\\]{},:=';
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+// /tmp and /var are /private/... on macOS; compare both sides in the same form.
+const norm = (p) => resolve(p).replace(/^\/(tmp|var|etc)(?=\/|$)/, '/private/$1');
+
+const stringsOf = (v) =>
+  typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(stringsOf) : v && typeof v === 'object' ? Object.values(v).flatMap(stringsOf) : [];
+
+/**
+ * Every tool input or tool result line that names a path outside the run's own `parent`:
+ * a home path (`~`, `$HOME`, /Users/..), the plugin cache, the output root's other
+ * children, or a temp directory other than the run's own. A path read through a variable
+ * the trace never prints does not show, so a count from here is a floor. Entries are
+ * `{ where: 'input' | 'result', tool, path, line }`.
+ */
+export function outsideReach(events, { parent, out, home }) {
+  const names = new Map(toolUses(events).map((c) => [c.id, c.name]));
+  const inside = norm(parent);
+  const roots = ['~', '\\$HOME', '\\$\\{HOME\\}', escRe(home), '/Users/[^/\\s"\']+', '/home/[^/\\s"\']+', '/root', '/tmp', '/private/tmp', '/var/folders', '/private/var/folders', escRe(out)];
+  const named = new RegExp(`(?:^|[${PATH_STOP}])((?:${roots.join('|')})(?:/[^${PATH_STOP}]*)?)(?=$|[${PATH_STOP}])`, 'g');
+  const cached = new RegExp(`[^${PATH_STOP}]*plugins/cache[^${PATH_STOP}]*`, 'g');
+  const expand = (t) => t.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, home);
+  const found = [];
+  const scan = (where, tool, text) => {
+    for (const line of text.replace(REMINDER, '').split('\n')) {
+      if (NOTICE_LINE.test(line)) continue;
+      const tokens = new Set([...line.matchAll(named)].map((m) => m[1]));
+      for (const m of line.matchAll(cached)) tokens.add(m[0]);
+      for (const path of tokens) {
+        const abs = expand(path);
+        if (abs.startsWith('/') && (norm(abs) === inside || norm(abs).startsWith(inside + sep))) continue;
+        found.push({ where, tool, path, line: line.trim().slice(0, 200) });
+      }
+    }
+  };
+  const seen = new Set();
+  for (const e of events) {
+    for (const b of asArray(e.message?.content)) {
+      const key = `${b.type}:${b.id ?? b.tool_use_id}`;
+      if ((b.type !== 'tool_use' && b.type !== 'tool_result') || seen.has(key)) continue;
+      seen.add(key);
+      if (e.type === 'assistant' && b.type === 'tool_use') for (const s of stringsOf(b.input)) scan('input', b.name, s);
+      if (e.type === 'user' && b.type === 'tool_result') scan('result', names.get(b.tool_use_id) ?? 'unknown', resultText(b.content));
+    }
+  }
+  return found;
 }
 
 /** The judge sees the rubric and the material, never the arm: the builder takes neither. */
