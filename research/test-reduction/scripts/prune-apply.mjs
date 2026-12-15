@@ -220,7 +220,7 @@ if (removedTests !== list.length) die(`removed ${removedTests} tests but the lis
 
 for (const w of writes) writeFileSync(w.abs, w.next);
 
-const cell = (s) => String(s).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+const cell = (s) => String(s).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 const manifest = [
   '# Pruned tests',
   '',
