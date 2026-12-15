@@ -1,0 +1,5 @@
+2026-12-13 -> 2026-12-14
+vendor-a: 1200 -> 1185 (-15, -1.3%)
+vendor-b: 860 -> 0 (-860, -100.0%)
+vendor-c: 410 -> none (not dropped to 0; no key in the later run)
+vendor-d: 95 -> 97 (+2, +2.1%)

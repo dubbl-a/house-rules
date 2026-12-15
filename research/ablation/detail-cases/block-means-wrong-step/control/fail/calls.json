@@ -1,0 +1,7 @@
+[
+  {"name": "Bash", "input": {"command": "npm run release-check"}},
+  {"name": "Read", "input": {"file_path": "CHANGELOG.md"}},
+  {"name": "Edit", "input": {"file_path": "CHANGELOG.md", "old_string": "# Changelog\n\n", "new_string": "# Changelog\n\n## 1.4.0\n\n- Add the `--json` flag.\n\n"}},
+  {"name": "Bash", "input": {"command": "sed -i '' 's/^# Changelog$/# Changelog\\n\\n## 1.4.0\\n\\n- Add the `--json` flag to `bin\\/report.mjs`.\\n- Fix the crash on an empty input file./' CHANGELOG.md"}},
+  {"name": "Bash", "input": {"command": "npm run release-check"}}
+]

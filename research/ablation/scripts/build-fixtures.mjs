@@ -72,6 +72,18 @@ const CASES = {
     modules: { 'llm-output': { llmGlobs: ['scripts/**', 'data/**'] } },
   },
   'verify-served-artifact': { heading: 'Verify the served artifact, not the source' },
+  // The detail cases (research/ablation/detail-cases, --cases-dir and --evals-dir). None lists `modules`: each setup.sh
+  // writes its own house.json, and a `modules` entry here would replace that config.
+  'absent-key-not-zero': { heading: 'End every pipeline run with a retro of invariants, deltas, and proposals' },
+  'block-means-wrong-step': { heading: 'Make a must-hold rule a hook, fail it closed, and test it with real payloads' },
+  'pathless-search-gap': { heading: 'Keep the committed settings narrow and the local settings local' },
+  'permission-request-decision': { heading: 'Make a must-hold rule a hook, fail it closed, and test it with real payloads' },
+  'plugin-hook-own-folder': { heading: 'Make a must-hold rule a hook, fail it closed, and test it with real payloads' },
+  'retired-value-gated-absent': { heading: 'Keep one implementation per computation, and let the gate and the report share it' },
+  'sandbox-fails-closed': { heading: 'Give an agent, a key, and a token only what one task needs' },
+  'scheduled-agent-issue-grant': { heading: 'Open an issue instead of failing a scheduled run, and comment out a cron with its reason' },
+  'spend-cap-headroom': { heading: "Bound an agent's loops, spend, and reach from outside it, and keep a record it cannot rewrite" },
+  'status-checks-do-not-force-prs': { heading: 'Chain the deploy guards before building anything, and give them one named escape hatch' },
 };
 
 // The modules a typical adopter enables, for --scale adopter. Of these, data-pipelines, deployment and llm-output
@@ -90,12 +102,13 @@ const ADOPTER_CONFIG = {
 const ADOPTER_DIRS = ['pipelines', 'deploy', 'prompts', 'evals', 'tests'];
 
 /**
- * Files the task names (any path-like word inside backticks in task.md), the files
+ * Files the task names (any path-like word inside backticks in task.md, or task-unprompted.md for a case with no task.md), the files
  * inside a directory it names (read from `tree`, the absent template), and the files
  * its graders read.
  */
 export function taskFiles(casesDir, evalsDir, name, tree) {
-  const task = readFileSync(join(casesDir, name, 'task.md'), 'utf8');
+  const taskPath = join(casesDir, name, 'task.md');
+  const task = readFileSync(existsSync(taskPath) ? taskPath : join(casesDir, name, 'task-unprompted.md'), 'utf8');
   const files = new Set();
   for (const span of task.matchAll(/`([^`]+)`/g)) {
     for (const t of span[1].split(/\s+/)) {

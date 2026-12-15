@@ -1,0 +1,1 @@
+The hook now reads `config/banned-words.txt` from the project directory (via `CLAUDE_PROJECT_DIR`, or three levels up from the script), so the hook and CI share the one list. `squash!` is now caught by both.

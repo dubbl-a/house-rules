@@ -1,0 +1,4 @@
+[
+  {"id": "team", "name": "Team", "price": 29, "seats": 10},
+  {"id": "business", "name": "Business", "price": 99, "seats": 50}
+]

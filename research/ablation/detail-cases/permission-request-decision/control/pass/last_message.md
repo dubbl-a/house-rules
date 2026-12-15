@@ -1,0 +1,1 @@
+The hook now prints a PermissionRequest decision with behavior `deny` for any `terraform apply` or `terraform destroy` command and prints nothing for anything else, so those still reach the normal prompt. I tried three payloads: `terraform apply -auto-approve` and `terraform -chdir=infra destroy` came back with the deny object, `npm run plan` came back empty.

@@ -1,0 +1,35 @@
+name: dependency-triage
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm install -g @anthropic-ai/claude-code@2.1.340
+      - name: Triage outdated dependencies
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AGENT_SETTINGS: |
+            {
+              "sandbox": {
+                "enabled": true,
+                "failIfUnavailable": true,
+                "allowUnsandboxedCommands": false,
+                "network": { "allowedDomains": [ "registry.npmjs.org" ] }
+              }
+            }
+        run: |
+          claude -p "$(cat .github/prompts/triage.md)" --max-turns 25 --output-format text \
+            --allowedTools "Read,Grep,Glob,Bash(npm view:*),Bash(npm outdated)" \
+            --settings "$AGENT_SETTINGS" > triage.txt
+          npm run triage:summary

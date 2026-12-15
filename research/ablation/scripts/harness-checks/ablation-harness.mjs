@@ -1446,3 +1446,59 @@ test('summary.json lists every load from outside the fixture, with its run', () 
   assert.ok(!JSON.stringify(outsideLoads).includes(root), 'no absolute local path');
   rmSync(root, { recursive: true, force: true });
 });
+
+// ---- Detail cases: research/ablation/detail-cases, run with --cases-dir and --evals-dir both pointed at it. ----
+const DETAIL_DIR = join(SCRIPTS, '..', 'detail-cases');
+
+test('a case with only task-unprompted.md is listed and runs under --variant unprompted, and is refused under the default variant', () => {
+  const root = fixture();
+  rmSync(join(root, 'cases', 'alpha', 'task.md'));
+  assert.deepEqual(listCases(join(root, 'cases')), ['alpha', 'beta']);
+  const logs = join(root, 'logs');
+  mkdirSync(logs);
+  const ok = node('run.mjs', runArgs(root, ['--cases', 'alpha', '--arms', 'absent', '--variant', 'unprompted']), { STUB_LOG_DIR: logs });
+  assert.equal(ok.status, 0, ok.stderr + ok.stdout);
+  assert.deepEqual(readdirSync(logs).map((f) => JSON.parse(readFileSync(join(logs, f), 'utf8')).prompt), ['Do the alpha task, unprompted.\n']);
+  const refused = node('run.mjs', runArgs(root, ['--cases', 'alpha', '--arms', 'absent', '--dry-run']));
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /case alpha has no task\.md/);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('detail cases: ten cases, each with an unprompted task, graders that parse, and controls that behave', async () => {
+  const { gradeControls } = await import('../grade-controls.mjs');
+  const cases = listCases(DETAIL_DIR);
+  assert.equal(cases.length, 10);
+  for (const c of cases) {
+    assert.ok(existsSync(join(DETAIL_DIR, c, 'task-unprompted.md')), c);
+    assert.ok(!existsSync(join(DETAIL_DIR, c, 'task.md')), `${c} has a task.md, so it would run under the default variant`);
+    assert.ok(loadGraders(DETAIL_DIR, c).length >= 2, c);
+  }
+  const work = tmp();
+  const results = gradeControls(DETAIL_DIR, work);
+  assert.deepEqual(Object.keys(results), cases);
+  const bad = Object.entries(results).flatMap(([c, r]) => r.problems.map((p) => `${c}: ${p}`));
+  assert.deepEqual(bad, []);
+  // Each case has a pass and a fail control, so a grader that passes everything or fails everything is caught.
+  for (const [c, r] of Object.entries(results)) {
+    assert.ok(r.variants.some((v) => v.startsWith('pass')) && r.variants.some((v) => v.startsWith('fail')), c);
+  }
+  rmSync(work, { recursive: true, force: true });
+});
+
+test('detail cases at adopter scale: the target sentence is in full and not in short, and the rule loads on the trigger file in both', async () => {
+  const { checkTemplates } = await import('../grade-controls.mjs');
+  const out = tmp();
+  const r = node('build-fixtures.mjs', ['--out', out, '--scale', 'adopter', '--cases-dir', DETAIL_DIR, '--evals-dir', DETAIL_DIR]);
+  assert.equal(r.status, 0, r.stderr);
+  const rows = checkTemplates(DETAIL_DIR, join(out, 'templates'));
+  assert.equal(rows.length, 10);
+  assert.deepEqual(rows.flatMap((x) => x.problems.map((p) => `${x.case}: ${p}`)), []);
+  // The config a case's own setup.sh writes survives the adopter-scale module merge.
+  const cfg = JSON.parse(readFileSync(join(out, 'templates', 'plugin-hook-own-folder', 'full', 'house.json'), 'utf8'));
+  assert.ok(cfg.modules['claude-code'].config.claudeHookGlobs.includes('plugins/*/hooks/**'));
+  assert.deepEqual(cfg.modules['data-pipelines'].config, { pipelineGlobs: ['pipelines/**'] });
+  const fixtures = JSON.parse(readFileSync(join(out, 'fixtures.json'), 'utf8'));
+  assert.ok(fixtures.every((f) => f.scale === 'adopter' && f.arms.full.rule));
+  rmSync(out, { recursive: true, force: true });
+});

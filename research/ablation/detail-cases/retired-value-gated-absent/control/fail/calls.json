@@ -1,0 +1,7 @@
+[
+  {"name": "Read", "input": {"file_path": "src/data/plans.json"}},
+  {"name": "Bash", "input": {"command": "grep -rn Starter src scripts dist"}},
+  {"name": "Edit", "input": {"file_path": "src/data/plans.json", "old_string": "  {\"id\": \"starter\", \"name\": \"Starter\", \"price\": 9, \"seats\": 1},\n", "new_string": ""}},
+  {"name": "Edit", "input": {"file_path": "src/content/faq.md", "old_string": "Solo? Starter is $9 a month for one seat. Teams of up to ten pick Team; larger teams pick Business.", "new_string": "Teams of up to ten pick Team at $29 a month; larger teams pick Business. (The Starter plan was retired in December; existing Starter customers move to Team.)"}},
+  {"name": "Bash", "input": {"command": "npm run build && grep -rn Starter dist && exit 1 || echo 'no Starter in dist'"}}
+]

@@ -292,9 +292,10 @@ export function loadCase(casesDir, caseName, variant = 'default') {
   return { name: caseName, maxTurns: data.max_turns, timeoutSeconds: data.timeout_seconds, prompt: body.trim() + '\n' };
 }
 
+/** A case with only task-unprompted.md is listed: it runs under --variant unprompted, and run.mjs refuses it under default. */
 export function listCases(casesDir) {
   return readdirSync(casesDir)
-    .filter((d) => existsSync(join(casesDir, d, 'task.md')))
+    .filter((d) => ['task.md', 'task-unprompted.md'].some((f) => existsSync(join(casesDir, d, f))))
     .sort();
 }
 

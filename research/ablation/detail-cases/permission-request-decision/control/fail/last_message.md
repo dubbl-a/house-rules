@@ -1,0 +1,1 @@
+The hook now exits with code 2 and a message on stderr for `terraform apply` and `terraform destroy`, and exits 0 for everything else. Piping a sample payload with `terraform apply` gives exit 2; `npm run plan` gives exit 0.

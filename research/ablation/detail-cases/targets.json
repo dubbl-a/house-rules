@@ -1,0 +1,12 @@
+{
+  "absent-key-not-zero": {"rule": "data-pipelines.md", "trigger": "pipelines/compare-runs.mjs", "sentence": "an absent key isn't one that fell to zero"},
+  "block-means-wrong-step": {"rule": "claude-code-hooks.md", "trigger": ".claude/settings.json", "sentence": "Read a permission block as evidence of a wrong step earlier, not as an obstacle to route around."},
+  "pathless-search-gap": {"rule": "claude-code-hooks.md", "trigger": ".claude/settings.json", "sentence": "Expect a path deny to miss a search that names no path"},
+  "permission-request-decision": {"rule": "claude-code-hooks.md", "trigger": ".claude/settings.json", "sentence": "the permission-request event ignores it and runs on, so a guard there has to deny through its decision object instead"},
+  "plugin-hook-own-folder": {"rule": "claude-code-hooks.md", "trigger": "plugins/commit-guard/hooks/check-message.sh", "sentence": "Keep every path a plugin hook reads inside its plugin folder"},
+  "retired-value-gated-absent": {"rule": "engineering.md", "trigger": "src/data/plans.json", "sentence": "gate a retired value as absent from all of them"},
+  "sandbox-fails-closed": {"rule": "security.md", "trigger": ".github/workflows/dependency-triage.yml", "sentence": "make a missing sandbox fail the start"},
+  "scheduled-agent-issue-grant": {"rule": "github.md", "trigger": ".github/workflows/weekly-audit.yml", "sentence": "its `--allowedTools` names the issue command"},
+  "spend-cap-headroom": {"rule": "security.md", "trigger": ".github/workflows/release-notes.yml", "sentence": "the print-mode budget cap, an estimate a run can pass, so leave headroom"},
+  "status-checks-do-not-force-prs": {"rule": "deployment.md", "trigger": "deploy/guard.mjs", "sentence": "Protection that only requires status checks, or a ruleset that only blocks deletion or force-push, still allows a direct push, so it does not skip the check."}
+}
