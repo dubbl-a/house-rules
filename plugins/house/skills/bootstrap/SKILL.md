@@ -44,7 +44,7 @@ the plan first, for every module named, in one run:
 node ${CLAUDE_PLUGIN_ROOT}/scripts/house enable <module...> --repo <path>
 ```
 
-On Codex, where `${CLAUDE_PLUGIN_ROOT}` is likewise unconfirmed, run `node <that directory>/scripts/house <args>`, where `<that directory>` is the one holding this `skills/` folder.
+On Codex, where `${CLAUDE_PLUGIN_ROOT}` is unset (confirmed on codex-cli 0.177.4), run `node <that directory>/scripts/house <args>`, where `<that directory>` is the one holding this `skills/` folder.
 
 It writes nothing. It prints the `house.json` change, the files render would write, the paths
 each module's slots resolve to here (a default path matching nothing is dropped), the

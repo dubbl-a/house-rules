@@ -11,7 +11,7 @@ Run `house doctor` on a repo and explain each line it prints, with the next acti
 node ${CLAUDE_PLUGIN_ROOT}/scripts/house doctor --repo <root>
 ```
 
-On Codex, where `${CLAUDE_PLUGIN_ROOT}` is likewise unconfirmed, run `node <that directory>/scripts/house <args>`, where `<that directory>` is the one holding this `skills/` folder.
+On Codex, where `${CLAUDE_PLUGIN_ROOT}` is unset (confirmed on codex-cli 0.177.4), run `node <that directory>/scripts/house <args>`, where `<that directory>` is the one holding this `skills/` folder.
 
 `<root>` is the repo root (the current directory when omitted). `--json` prints the same facts as one object. Report the lines the user needs to act on first, then the rest. Do not compute any line by hand; this skill reports what the doctor printed. The doctor always exits 0, so a clean exit proves nothing: read the lines.
 
