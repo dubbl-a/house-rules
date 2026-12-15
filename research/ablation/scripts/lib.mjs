@@ -5,7 +5,7 @@
 // Nothing here calls the model; only run.mjs, grade.mjs and probe.mjs spawn the
 // binary named by ABLATION_CLAUDE_BIN (default `claude`), always through launchClaude.
 import { spawn } from 'node:child_process';
-import { accessSync, appendFileSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { accessSync, appendFileSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -75,7 +75,7 @@ export function outsideSiblings({ out, parent, runIds = [] }) {
 
 /**
  * The --settings layer for one session. `parent` is the run's own directory: it holds
- * `fixture/` (the session's cwd, the only place it may write besides `tmp/`) and `tmp/`.
+ * `fixture/` (the session's cwd, the only place it may write) and `bin/` (the git wrapper).
  * The user's whole home directory is unreadable, as is everything else under the output
  * root (templates, runs, the canary, every other run). No domain is allowed and nothing
  * may run unsandboxed. `home` must not contain `out`: assertSafeOut refuses that.
@@ -98,21 +98,21 @@ export function confinementSettings({ out, parent, home, runIds = [] }) {
         denyRead: denied,
         // Not the run's own parent: a deny there would beat the allow on its fixture. The parent stays writable.
         denyWrite: denied,
-        allowWrite: [join(parent, 'fixture'), join(parent, 'tmp')],
+        allowWrite: [join(parent, 'fixture')],
       },
     },
   };
 }
 
 /** The whole environment a session gets: the allowlist, nothing inherited. */
-export function confinedEnv({ tmp, source = process.env }) {
-  const path = [...SYSTEM_PATH];
+export function confinedEnv({ bin, source = process.env }) {
+  // `bin` holds the run's git wrapper and comes first. No TMPDIR: the sandbox sets its own for Bash.
+  const path = [bin, ...SYSTEM_PATH];
   if (!path.includes(dirname(process.execPath))) path.push(dirname(process.execPath));
   const env = {
     PATH: path.join(':'),
     HOME: source.HOME ?? os.homedir(),
     USER: source.USER ?? os.userInfo().username,
-    TMPDIR: tmp,
     LANG: source.LANG ?? 'en_US.UTF-8',
     ...CLAUDE_ENV,
     ...GIT_ENV,
@@ -131,19 +131,35 @@ export const sessionArgs = ({ model, maxTurns }) => [
 ];
 
 /**
+ * A /bin/sh script at `<bin>/git` that points git away from the home config and execs the
+ * real git. The sandboxed Bash tool drops GIT_CONFIG_GLOBAL from both the spawn env and the
+ * settings env, and git dies on the unreadable ~/.gitconfig, so the wrapper sets it itself.
+ */
+export function writeGitWrapper(bin, realGit) {
+  if (!realGit.startsWith('/')) throw new Error('git is not on your PATH; the harness needs the real git to wrap');
+  mkdirSync(bin, { recursive: true });
+  const file = join(bin, 'git');
+  const body = `#!/bin/sh\nGIT_CONFIG_GLOBAL=${GIT_ENV.GIT_CONFIG_GLOBAL} GIT_CONFIG_NOSYSTEM=${GIT_ENV.GIT_CONFIG_NOSYSTEM} exec '${realGit.replace(/'/g, "'\\''")}' "$@"\n`;
+  writeFileSync(file, body);
+  chmodSync(file, 0o755);
+  return file;
+}
+
+/**
  * The one spawn path for every claude session (runs, the judge, the probe). Writes the
- * settings file where the session cannot see it, makes `<parent>/fixture` and
- * `<parent>/tmp`, and runs with confinedEnv in `<parent>/fixture`. `runIds` are the
- * other runs planned under `out`, denied before their directories exist.
+ * settings file where the session cannot see it, makes `<parent>/fixture` and `<parent>/bin`
+ * (the git wrapper, first on the child PATH, not writable by the session), and runs with
+ * confinedEnv in `<parent>/fixture`. `runIds` are the other runs planned under `out`,
+ * denied before their directories exist.
  */
 export function launchClaude({ out, parent, settingsFile, args, input, timeoutMs, runIds = [] }) {
   const cwd = join(parent, 'fixture');
-  const tmp = join(parent, 'tmp');
+  const bin = join(parent, 'bin');
   mkdirSync(cwd, { recursive: true });
-  mkdirSync(tmp, { recursive: true });
+  writeGitWrapper(bin, resolveBin('git'));
   mkdirSync(dirname(settingsFile), { recursive: true });
   writeFileSync(settingsFile, `${JSON.stringify(confinementSettings({ out, parent, home: homeDir(), runIds }), null, 2)}\n`);
-  return runProcess(resolveBin(claudeBin()), [...args, ...confinementArgs(settingsFile)], { cwd, input, env: confinedEnv({ tmp }), timeoutMs });
+  return runProcess(resolveBin(claudeBin()), [...args, ...confinementArgs(settingsFile)], { cwd, input, env: confinedEnv({ bin }), timeoutMs });
 }
 
 /** @param {string} raw */
@@ -445,7 +461,7 @@ const stringsOf = (v) =>
 /**
  * Every tool input or tool result line that names a path outside the run's own `parent`:
  * a home path (`~`, `$HOME`, /Users/..), the plugin cache, the output root's other
- * children, or a temp directory other than the run's own. A path read through a variable
+ * children, or a temp directory. A path read through a variable
  * the trace never prints does not show, so a count from here is a floor. Entries are
  * `{ where: 'input' | 'result', tool, path, line }`.
  */

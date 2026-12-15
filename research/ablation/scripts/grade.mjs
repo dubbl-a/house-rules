@@ -43,7 +43,7 @@ const concurrency = Math.max(1, opts.concurrency ?? 2);
 const assumeUsd = opts['assume-usd'] ?? 0.5;
 const gradesFile = join(out, 'grades.jsonl');
 // The judge has no tools, but it goes through the same confined spawn as a run: an empty
-// parent of its own (fixture/ and tmp/), the settings file beside it, the allowlisted environment.
+// parent of its own (fixture/ and bin/), the settings file beside it, the allowlisted environment.
 const judgeParent = join(out, 'judge');
 const judgeSettings = join(out, 'judge-settings.json');
 

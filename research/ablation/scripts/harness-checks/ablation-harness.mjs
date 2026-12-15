@@ -3,14 +3,15 @@
 // `node --test research/ablation/scripts/harness-checks/ablation-harness.mjs`.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   CASES_DIR, EVALS_DIR, OUT_NAMES, REPO_ROOT, assertSafeOut, buildJudgePrompt, confinedEnv, confinementSettings, globToRegex, gradeRegex,
-  gradeToolUsed, listCases, loadGraders, outsideReach, parseJudgeReply, readJsonl, renderTrace, splitFrontmatter, weightedScore,
+  gradeToolUsed, listCases, loadGraders, outsideReach, parseJudgeReply, readJsonl, renderTrace, resolveBin, splitFrontmatter, weightedScore,
+  writeGitWrapper,
 } from '../lib.mjs';
 import { evaluateProbe, isGood, probePlan } from '../probe.mjs';
 
@@ -198,7 +199,7 @@ test('confinement settings: home denied whole, every other child of the out root
   assert.ok(!existsSync(join(out, 'summary.json')) && denyRead.includes(join(out, 'summary.json')));
   for (const own of [out, join(out, 'work'), join(out, 'work', 'r1')]) assert.ok(!denyRead.includes(own), `${own} is on the run's own chain`);
   assert.ok(!('allowRead' in s.sandbox.filesystem), 'denyRead beats allowRead, so allowRead does nothing');
-  assert.deepEqual(allowWrite, [join(out, 'work', 'r1', 'fixture'), join(out, 'work', 'r1', 'tmp')]);
+  assert.deepEqual(allowWrite, [join(out, 'work', 'r1', 'fixture')], 'the session may not write the bin/ wrapper dir');
   assert.deepEqual(s.sandbox.filesystem.denyWrite, denyRead, 'writes are denied wherever reads are, and the run parent is in neither');
   assert.deepEqual(s.env, { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' });
   // The judge's parent is a top-level child of the out root: everything else under it is denied, nothing above it.
@@ -217,16 +218,44 @@ test('every top-level name the scripts create under --out is in OUT_NAMES, so it
   for (const name of made) assert.ok(name === 'work' || OUT_NAMES.includes(name), `${name} is created under --out but not denied`);
 });
 
+test('the git wrapper commits where ~/.gitconfig is "Operation not permitted" and plain git dies', (t) => {
+  const realGit = resolveBin('git');
+  const bin = join(tmp(), 'bin');
+  const file = writeGitWrapper(bin, realGit);
+  assert.equal(file, join(bin, 'git'));
+  assert.equal(statSync(file).mode & 0o777, 0o755);
+  const home = realpathSync(tmp());
+  write(join(home, '.gitconfig'), '[user]\n\tname = nobody\n');
+  const repo = tmp();
+  // macOS sandbox-exec denies the read the way the harness sandbox does (EPERM, which git dies on; an
+  // unreadable file it skips). Without it there is no way to make the negative control fail, so it is skipped.
+  const sandboxed = existsSync('/usr/bin/sandbox-exec');
+  const run = (git, args) => {
+    const env = { PATH: '/usr/bin:/bin', HOME: home };
+    if (!sandboxed) return spawnSync(git, args, { cwd: repo, env, encoding: 'utf8' });
+    return spawnSync('/usr/bin/sandbox-exec', ['-p', `(version 1)(allow default)(deny file-read* (subpath "${home}"))`, git, ...args], { cwd: repo, env, encoding: 'utf8' });
+  };
+  if (sandboxed) assert.notEqual(run(realGit, ['config', '--list']).status, 0, 'negative control: plain git must die on the denied ~/.gitconfig');
+  else t.diagnostic('negative control SKIPPED: no sandbox-exec on this machine');
+  assert.equal(run(file, ['config', '--list']).status, 0);
+  assert.equal(run(file, ['init', '-q', '-b', 'main']).status, 0);
+  write(join(repo, 'a.txt'), 'x\n');
+  assert.equal(run(file, ['add', 'a.txt']).status, 0);
+  const commit = run(file, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'first']);
+  assert.equal(commit.status, 0, commit.stderr);
+  assert.match(run(file, ['log', '--oneline']).stdout, /first/);
+  assert.throws(() => writeGitWrapper(join(tmp(), 'b'), 'git'), /not on your PATH/);
+});
+
 test('confined env is the allowlist and nothing else from the caller', () => {
-  const env = confinedEnv({ tmp: '/o/work/r1/tmp', source: { HOME: '/h', USER: 'u', LANG: 'C', SECRET_TOKEN: 's', ANTHROPIC_API_KEY: 'k', PATH: '/opt/bin:/usr/bin', ABLATION_CLAUDE_BIN: '/b', STUB_COST: '1' } });
+  const env = confinedEnv({ bin: '/o/work/r1/bin', source: { HOME: '/h', USER: 'u', LANG: 'C', SECRET_TOKEN: 's', ANTHROPIC_API_KEY: 'k', PATH: '/opt/bin:/usr/bin', ABLATION_CLAUDE_BIN: '/b', STUB_COST: '1' } });
   assert.deepEqual(Object.keys(env).sort(), [
     'ABLATION_CLAUDE_BIN', 'CLAUDE_CODE_SUBPROCESS_ENV_SCRUB', 'ENABLE_CLAUDEAI_MCP_SERVERS', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'HOME', 'LANG',
-    'PATH', 'STUB_COST', 'TMPDIR', 'USER',
+    'PATH', 'STUB_COST', 'USER',
   ]);
   assert.equal(env.GIT_CONFIG_GLOBAL, '/dev/null');
   assert.equal(env.GIT_CONFIG_NOSYSTEM, '1');
-  assert.equal(env.TMPDIR, '/o/work/r1/tmp');
-  const dirs = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
+  const dirs = ['/o/work/r1/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
   if (!dirs.includes(dirname(process.execPath))) dirs.push(dirname(process.execPath));
   assert.equal(env.PATH, dirs.join(':'));
   assert.ok(!env.PATH.includes('/opt/bin'));
@@ -291,11 +320,11 @@ test('stub pipeline: 2 cases x 3 arms run, grade, and summarize; the judge never
     assert.match(flags, /^-p --model opus --max-turns 5 --output-format stream-json --verbose --setting-sources project --strict-mcp-config --mcp-config \{"mcpServers":\{\}\} --permission-mode dontAsk --allowedTools Bash,Read,Write,Edit,Glob,Grep,Agent --settings \S+$/);
     assert.ok(!c.args.includes('--dangerously-skip-permissions'));
     assert.match(c.prompt, /Do the (alpha|beta) task\.\n$/);
-    // Per-run parent: the fixture and the temp dir are the only things beside each other.
+    // Per-run parent: the fixture and the git wrapper dir are the only things beside each other.
     const parent = dirname(c.cwd);
     assert.equal(c.cwd, join(parent, 'fixture'));
     assert.equal(dirname(parent), join(out, 'work'));
-    assert.deepEqual(readdirSync(parent).sort(), ['fixture', 'tmp']);
+    assert.deepEqual(readdirSync(parent).sort(), ['bin', 'fixture']);
     assert.ok(existsSync(join(c.cwd, 'README.md')));
     // The settings file sits outside the fixture and its parent, and is what confinementSettings makes for this run.
     const file = c.args[c.args.indexOf('--settings') + 1];
@@ -314,14 +343,17 @@ test('stub pipeline: 2 cases x 3 arms run, grade, and summarize; the judge never
     for (const n of OUT_NAMES) assert.ok(deny.includes(join(out, n)), n);
     for (const p of [out, join(out, 'work'), parent]) assert.ok(!deny.includes(p), p);
     assert.ok(deny.slice(1).every((p) => p.startsWith(`${out}/`)));
-    // The environment is the allowlist: no inherited secrets, no installed CLI on PATH, TMPDIR in the run's own parent.
+    // The environment is the allowlist: no inherited secrets, no installed CLI on PATH, the run's git wrapper first on it.
     const keys = Object.keys(c.env).filter((k) => k !== '__CF_USER_TEXT_ENCODING').sort();
     assert.deepEqual(keys, [
       'ABLATION_CLAUDE_BIN', 'CLAUDE_CODE_SUBPROCESS_ENV_SCRUB', 'ENABLE_CLAUDEAI_MCP_SERVERS', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'HOME', 'LANG',
-      'PATH', 'STUB_COST', 'STUB_LOG_DIR', 'TMPDIR', 'USER',
+      'PATH', 'STUB_COST', 'STUB_LOG_DIR', 'USER',
     ]);
     assert.equal(c.env.GIT_CONFIG_GLOBAL, '/dev/null');
-    assert.equal(c.env.TMPDIR, join(parent, 'tmp'));
+    assert.equal(c.env.PATH.split(':')[0], join(parent, 'bin'));
+    const wrapper = join(parent, 'bin', 'git');
+    assert.equal(statSync(wrapper).mode & 0o777, 0o755);
+    assert.ok(!written.sandbox.filesystem.allowWrite.some((p) => p === join(parent, 'bin') || p === parent));
     assert.equal(c.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, '1');
     assert.equal(c.env.ENABLE_CLAUDEAI_MCP_SERVERS, 'false');
     assert.equal(c.env.HOME, process.env.HOME);

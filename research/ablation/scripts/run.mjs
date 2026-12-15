@@ -4,7 +4,7 @@
 // project's rules loading natively. The session is confined: no bypass flag, dontAsk
 // with a tool allowlist, a generated settings file at <out>/runs/<runId>/settings.json
 // (file tools and sandbox closed to everything but the run's own parent, which holds
-// only fixture/ and tmp/), and an allowlisted environment. Order is shuffled across
+// only fixture/ and the bin/ git wrapper), and an allowlisted environment. Order is shuffled across
 // arms; runIds are random and do not encode the arm. Each run writes
 // <out>/runs/<runId>/trace.jsonl (the raw stream) and one line to <out>/runs.jsonl,
 // with the variant and an outsideReach list of every tool line that named a path
@@ -98,7 +98,7 @@ if (opts['dry-run']) {
   console.log(`spend so far $${totalSpend(out).toFixed(2)} of $${maxTotal}`);
   console.log(`command (cwd ${sample}/fixture, task prompt on stdin):`);
   console.log(`  ${claudeBin()} ${argv.map((x) => (/[\s{]/.test(x) ? `'${x}'` : x)).join(' ')}`);
-  console.log(`env, and nothing else: ${Object.entries(confinedEnv({ tmp: join(sample, 'tmp') })).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+  console.log(`env, and nothing else: ${Object.entries(confinedEnv({ bin: join(sample, 'bin') })).map(([k, v]) => `${k}=${v}`).join(' ')}`);
   console.log(`settings (${join(out, 'runs', '<runId>', 'settings.json')}):`);
   console.log(JSON.stringify(confinementSettings({ out, parent: sample, home: homeDir(), runIds: plannedIds.slice(0, 2) }), null, 2));
   process.exit(0);
