@@ -16,7 +16,7 @@
       "path": ".claude/rules/house/claude-code-sessions.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code-sessions.md",
-      "bodySha256": "fb1f5b30947d030bc12cc3a70d08882078e639df543fa73e3f6e1656c136650b"
+      "bodySha256": "377caa9d3d4ac5c572af5433701f3ee3279fa88fce4b40990747579a131bacfb"
     },
     {
       "path": "scripts/house/check-deep-research-upstream.mjs",
@@ -148,7 +148,7 @@
       "path": ".house/check.mjs",
       "module": "_payload",
       "source": "payload/check.mjs",
-      "bodySha256": "032b93f6f72a45f293fd93dfd70b6ae815080fa7f8cbab33d6e5b26221bbc31d"
+      "bodySha256": "e60b344cae71421049a8db7daa2f9cd0479492b801681c94f34355ebe591c59d"
     },
     {
       "path": "AGENTS.md",
