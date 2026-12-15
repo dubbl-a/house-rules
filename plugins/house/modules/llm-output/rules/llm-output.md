@@ -84,6 +84,7 @@ Receipts: `docs/handbook/llm-output.md#read-agreement-with-a-shown-suggestion-as
 
 ## Don't
 
+- Don't let a model approve, promote, or merge its own output.
 - Don't treat silence, an unanswered question, or a missing field as approval.
 - Don't make a person click a queue you could safely auto-approve.
 
