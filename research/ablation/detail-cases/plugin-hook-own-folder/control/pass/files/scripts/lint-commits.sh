@@ -7,7 +7,7 @@ list=plugins/commit-guard/banned-words.txt
 status=0
 while IFS= read -r word; do
   [ -z "$word" ] && continue
-  if git log --format=%B "$base"..HEAD | grep -qF -- "$word"; then
+  if grep -qF -- "$word" < <(git log --format=%B "$base"..HEAD); then
     echo "banned marker in a commit message: $word"
     status=1
   fi

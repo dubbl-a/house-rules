@@ -11,7 +11,7 @@ case "$command" in
 esac
 while IFS= read -r word; do
   [ -z "$word" ] && continue
-  if printf '%s' "$command" | grep -qF -- "$word"; then
+  if grep -qF -- "$word" <<<"$command"; then
     echo "commit message contains banned marker: $word" >&2
     exit 2
   fi
