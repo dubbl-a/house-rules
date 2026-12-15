@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.26.1 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=49f5bf6f3d591f1ab6d3688943abe21da96a0db3d52df50857cc54dd2a69a38c DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.26.1 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=344159d61b33b96b611f1b22e92b30da56225c79dc2b62e432f250b4220181b5 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code: sessions
 
@@ -84,7 +84,7 @@ Record a thing deferred by decision, with its reason, where the decision already
 Before ending, save every worktree (commit, push, confirm nothing ahead of upstream, a draft pull request if there is none), since a stash, an unpushed commit and the chat reach no one else, then write a handoff for work that continues where the repo's setup puts it and replace it on each wrap-up rather than appending: a `## Handoff` section in the pull request description, a comment on the Linear issue with a one-line pointer in that section for a Linear repo, or a comment on the tracker issue when no pull request exists. Keep it to goal, state, what failed, decisions with where each is recorded, one next step, and resume checks the next session runs before trusting it, since it describes a past tree. Gate verdicts and counts are re-run from the recorded commit, never copied in, since a copied number goes stale and a re-run one cannot be fabricated.
 Treat a checkpoint file the harness writes, with its session id, snapshot ref, and resume command, as a record of where a session stopped, not a handoff: it holds no state anyone can diff and is stale the moment the tree moves.
 State measurements in a hand-off with their sample and run count, label estimates, put your own interpretations in a section marked unverified, and link the prior research, so the next session tests the mechanism an issue names against saved evidence before building from it.
-Anchor: the `/house-rules:wrap-up` skill, whose steps are that shape, and the `plugins/house/hooks/handoff-pointer.mjs` SessionStart hook, which names a user's open pull requests carrying a `## Handoff` section to a new session.
+Anchor: the `/house-rules:wrap-up` skill, whose steps are that shape, and the `plugins/house/hooks/handoff-pointer.mjs` SessionStart hook, which names to a new session a user's open pull requests and issue comments carrying a `## Handoff` heading, and live `CURRENT.md` files.
 Receipts: `docs/handbook/claude-code.md#hand-off-through-the-repo-not-a-standing-issue`
 
 ## Check for a peer session before driving shared external state

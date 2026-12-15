@@ -75,3 +75,13 @@ test('the handbook documents both settings and the extension file', () => {
   assert.match(HANDBOOK, /`Merge: explicit`/);
   assert.match(HANDBOOK, /`\.claude\/wrap-up\.md`/);
 });
+
+test('the full path ends by naming the session: a /rename command, printed and copied, as the last action', () => {
+  assert.match(SKILL, /## 10\. Verify, report, and name the session/);
+  assert.match(SKILL, /`\/rename <name>`/, 'the command is the built-in rename');
+  assert.match(SKILL, /alone in its own fenced code block/, 'the command is printed in a fenced block');
+  assert.match(SKILL, /`pbcopy`.*`wl-copy`.*`xclip -selection clipboard`.*`clip\.exe`/, 'the clipboard tools per platform are named');
+  assert.match(SKILL, /Claude cannot run the command itself/);
+  assert.match(SKILL, /last action of the wrap-up/, 'the clipboard write is last, since it replaces what was copied');
+  assert.match(SKILL, /the read-only one-line stop skips it/, 'the read-only stop does not name the session');
+});

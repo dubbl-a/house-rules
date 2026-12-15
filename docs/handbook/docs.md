@@ -321,6 +321,54 @@ about 29,000 characters on 2026-10-24, inside it. A line ceiling does not bound 
 a rule line can run long, so the lengths family warns on a path-scoped rule or nested CLAUDE.md
 past 40,000 characters (`ON_DEMAND_INSTRUCTION_MAX_CHARS`), the smallest value the page lists.
 
+What a split must keep is a separate question from what it narrows, and it has an answer (#772).
+On 2026-12-14 seven adopter rule splits (torrance-watch#882 clusters 1 to 5, sb-takeover#307,
+aaron-gtm#613) each went to a refuter, and every one came back REWORK at least once. The must-fixes
+fell into four repeating kinds. A directive that reached a file through a directory glob stopped
+loading on a file whose code applies it once the directive moved to a rule on named files: the
+rules that stop a bad email send no longer loaded on the client that can restart a campaign, and
+two components lost the page-design rule. A new file in the directory loaded only the short core,
+and the core pointed at siblings without stating the invariant. A core line stated of every file
+what the old rule said of two named scripts, and was false for the rest. And a rule newly loaded on
+a file turned out to be false there, because nobody had read it against that file. Five habits
+answer them:
+
+- Keep the directory globs on the core, and state inline each invariant any new file there must
+  hold, so a file added tomorrow is covered without anyone reading the siblings.
+- Before scoping a directive to named files, grep its identifiers across every file the old globs
+  matched, since a file that applies the directive without being named is the one that loses it.
+- Never widen a claim made of named scripts when moving it to a core; a claim about two scripts
+  stays about those two.
+- Read a rule against each file it newly loads on, because a rule can be false on a file it was
+  never written for.
+- Have the reviewer run its own sweep over the old globs rather than check the builder's list,
+  since the builder's list is the set that already missed the file.
+
+The checker cannot enforce any of these, because it cannot see a rule that stopped loading where
+it guides; the refuter is the control, and this section is the brief it works from.
+
+Where the files of a split live, and what they are called, was decided on 2026-12-14 (#776), since
+no primary source covers it. Claude Code's memory page says rule files "are discovered recursively,
+so you can organize rules into subdirectories", and that `paths` is the only field it reads, so a
+name or a folder never changes what loads. A session on Claude Code 2.1.347 saw each loaded rule
+arrive under one header line carrying the rule file's full path, so the folder and the file name
+are both something Claude reads (`research/rule-organization/2026-12-14.md`, Part 3). The layout:
+
+- A family, meaning a core and its siblings, lives in a folder named for its domain:
+  `.claude/rules/database/roles.md`. A domain with one rule file stays flat.
+- The core is named for its domain with a `-core` suffix, `.claude/rules/database/database-core.md`,
+  so a grep, an editor tab, or a citation that drops the folder still says which core it is.
+- The root file's rules table gives a family one row, naming the folder and what it covers. The
+  core and the folder lead to the siblings, and the table stops growing with every split.
+- Give the folders a length limit when moving: a `lengthLimits` key of `.claude/rules/*.md` does
+  not reach a subfolder, so use a recursive key or one per folder.
+- Re-key any per-file `ratchet` entry in the same change. A file that sat above its limit under a
+  raise fails at its new path until the entry follows it; nothing reports the key left behind.
+
+Moving a family is a docs change with a known cost: every pointer to an old path goes stale, and
+`npm run check:docs` reports each one. A scratch move of one adopter's 17 database rules produced
+18 such findings in 12 files and no change to co-load or to rendered files.
+
 ### Narrowing passed the checker and still dropped rules from files they guide
 
 On 2026-12-10 two adopter pull requests rescoped rule files by section (torrance-watch#884,

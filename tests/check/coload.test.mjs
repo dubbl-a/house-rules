@@ -351,3 +351,41 @@ test('coload #729: the same rules do not count on a file the braces do not match
   const { code, out } = run(sandbox(braceRules({ 'src/a/b.css': 'a {}\n' })), ['--only=coload']);
   assert.equal(code, 0, out);
 });
+
+// #773: --coload-for=<path> prints the rules that load on one path and their sum.
+test('coload #773: --coload-for names the rules matching a path and sums their lines', () => {
+  const dir = twoSets();
+  const text = run(dir, ['--coload-for=src/a.ts']);
+  assert.equal(text.code, 0, text.out);
+  assert.match(text.out, /\.claude\/rules\/house\/one\.md \(150\)/);
+  assert.match(text.out, /\.claude\/rules\/house\/two\.md \(150\)/);
+  assert.doesNotMatch(text.out, /three\.md|four\.md/);
+  assert.match(text.out, /300 lines \(ceiling 400\)/);
+  const { json } = run(dir, ['--coload-for=src/a.ts', '--json']);
+  assert.equal(json.coloadFor.sum, 300);
+  assert.equal(json.coloadFor.ceiling, 400);
+  assert.deepEqual(json.coloadFor.rules.map((r) => r.file).sort(), ['.claude/rules/house/one.md', '.claude/rules/house/two.md']);
+  // the same total the family computes for the set holding that path
+  assert.equal(run(dir, ['--only=coload', '--json', '--coload-floor=1']).json.coloadSets.find((s) => s.path === 'src/a.ts').sum, json.coloadFor.sum);
+});
+
+test('coload #773: --coload-for on a path no rule matches prints zero lines and exits 0', () => {
+  const { code, out, json } = run(twoSets(), ['--coload-for=README.md']);
+  assert.equal(code, 0, out);
+  assert.match(out, /no rule loads on README\.md/);
+  assert.equal(run(twoSets(), ['--coload-for=README.md', '--json']).json.coloadFor.sum, 0);
+  assert.equal(json, null);
+});
+
+test('coload #773: --coload-for refuses a missing argument and a path outside the repo', () => {
+  const dir = twoSets();
+  const none = run(dir, ['--coload-for']);
+  assert.equal(none.code, 2, none.out);
+  assert.match(none.out, /--coload-for needs a path/);
+  const outside = run(dir, ['--coload-for=../elsewhere/x.ts']);
+  assert.equal(outside.code, 2, outside.out);
+  assert.match(outside.out, /outside the repo/);
+  const abs = run(dir, ['--coload-for', join(dir, 'src/a.ts')]);
+  assert.equal(abs.code, 0, abs.out);
+  assert.match(abs.out, /300 lines/);
+});
