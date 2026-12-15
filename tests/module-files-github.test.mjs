@@ -1147,23 +1147,89 @@ test('cleanup-worktree.sh: an untracked node_modules alone does not block remova
   assert.ok(!existsSync(res.wt));
 });
 
-test('cleanup-worktree.sh: ignored files other than node_modules are listed as a warning and do not block', () => {
+// #789: an ignored entry is safe to delete only when it is rebuildable output
+// (by its last path segment) or a regular file the main checkout holds
+// byte-identical at the same path. Anything else exists nowhere else: refused
+// with exit 3 unless --delete-ignored.
+const IGNORE_RULES = '*.log\n*.env\nnode_modules/\ndist/\ndrafts/\n';
+const commitIgnore = (wt) => {
+  writeFileSync(join(wt, '.gitignore'), IGNORE_RULES);
+  execFileSync('git', ['-C', wt, 'add', '.gitignore']);
+  execFileSync('git', ['-C', wt, 'commit', '-q', '-m', 'ignore']);
+};
+const unsafeLog = (wt) => writeFileSync(join(wt, 'keep-me.log'), 'precious\n');
+
+test('cleanup-worktree.sh: an ignored file that exists nowhere else is refused and kept', () => {
+  const res = runCleanupWithFakeGh({ commit: commitIgnore, dirty: unsafeLog });
+  assertKept(res, /ignored files that exist nowhere else/);
+  assert.match(res.stderr, /^ {2}keep-me\.log$/m);
+  assert.match(res.stderr, /--delete-ignored/);
+  assert.ok(existsSync(join(res.wt, 'keep-me.log')), 'the ignored file must still exist');
+});
+
+test('cleanup-worktree.sh: --dry-run reports the same ignored-file refusal', () => {
+  const res = runCleanupWithFakeGh({ commit: commitIgnore, dirty: unsafeLog, args: ['--dry-run'] });
+  assertKept(res, /ignored files that exist nowhere else/);
+});
+
+test('cleanup-worktree.sh: --delete-ignored removes the worktree and lists what it deletes', () => {
+  const res = runCleanupWithFakeGh({ commit: commitIgnore, dirty: unsafeLog, args: ['--delete-ignored'] });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /these ignored files will be deleted[^]*keep-me\.log/);
+  assert.ok(!existsSync(res.wt));
+  assert.ok(!res.branchPresent);
+});
+
+test('cleanup-worktree.sh: node_modules and other rebuildable names alone do not refuse', () => {
   const res = runCleanupWithFakeGh({
-    commit: (wt) => {
-      writeFileSync(join(wt, '.gitignore'), '*.log\nnode_modules/\n');
-      execFileSync('git', ['-C', wt, 'add', '.gitignore']);
-      execFileSync('git', ['-C', wt, 'commit', '-q', '-m', 'ignore']);
-    },
+    commit: commitIgnore,
     dirty: (wt) => {
-      writeFileSync(join(wt, 'keep-me.log'), 'precious\n');
       mkdirSync(join(wt, 'node_modules'));
       writeFileSync(join(wt, 'node_modules', 'x.js'), '1\n');
+      mkdirSync(join(wt, 'dist'));
+      writeFileSync(join(wt, 'dist', 'b.js'), '2\n');
+      mkdirSync(join(wt, 'packages', 'a', 'node_modules'), { recursive: true });
+      writeFileSync(join(wt, 'packages', 'a', 'node_modules', 'y.js'), '3\n');
     },
   });
   assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stdout, /keep-me\.log/);
-  assert.doesNotMatch(res.stdout, /x\.js|node_modules\/$/m);
+  assert.match(res.stdout, /dist\//);
+  assert.doesNotMatch(res.stdout, /x\.js/);
   assert.ok(!existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: an ignored file byte-identical to the main checkout copy does not refuse', () => {
+  const res = runCleanupWithFakeGh({
+    commit: commitIgnore,
+    beforeWorktree: ({ work }) => writeFileSync(join(work, 'keep-me.log'), 'precious\n'),
+    dirty: unsafeLog,
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: an ignored file whose main checkout copy differs is refused', () => {
+  const res = runCleanupWithFakeGh({
+    commit: commitIgnore,
+    beforeWorktree: ({ work }) => writeFileSync(join(work, 'keep-me.log'), 'other\n'),
+    dirty: unsafeLog,
+  });
+  assertKept(res, /ignored files that exist nowhere else/);
+  assert.match(res.stderr, /keep-me\.log/);
+});
+
+test('cleanup-worktree.sh: an unknown ignored directory is refused, and a path with a space is listed whole', () => {
+  const res = runCleanupWithFakeGh({
+    commit: commitIgnore,
+    dirty: (wt) => {
+      mkdirSync(join(wt, 'drafts'));
+      writeFileSync(join(wt, 'drafts', 'a.md'), 'draft\n');
+      writeFileSync(join(wt, 'my notes.log'), 'n\n');
+    },
+  });
+  assertKept(res, /ignored files that exist nowhere else/);
+  assert.match(res.stderr, /^ {2}drafts\/$/m);
+  assert.match(res.stderr, /^ {2}my notes\.log$/m);
 });
 
 test('cleanup-worktree.sh: --dry-run on a passing case exits 0 and changes nothing', () => {
