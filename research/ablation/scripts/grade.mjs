@@ -3,17 +3,18 @@
 // place from plugins/house/evals/<case>/graders/. Writes <out>/grades.jsonl (one row
 // per run per grader) and <out>/summary.json (per case and arm, then pooled per arm).
 // regex and tool_used cost nothing; llm graders call `claude -p` as a judge that sees
-// the rubric and the material, never the arm, with rule-file and index reads redacted
-// from the trace. A run that errored, a missing verdict, an unparseable judge reply or
+// the rubric and the material, never the arm, with rule-file and index reads dropped
+// from the trace (no marker left). summary.json carries, per case and arm, how many
+// runs and tool lines reached outside their own directory. A run that errored, a missing verdict, an unparseable judge reply or
 // a judge call past the spend cap is NOT EVALUATED, never a pass or a fail. Rerunning
 // grades only what has no verdict yet; --regrade starts over. Judge spend counts toward
 // the same --max-total-usd as the runs.
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import {
-  CLAUDE_ENV, EVALS_DIR, MCP_OFF_ARGS, NOT_EVALUATED, appendJsonl, assertSafeOut, buildJudgePrompt, claudeBin, exposure,
-  gradeRegex, gradeToolUsed, initEvent, loadGraders, parseCli, parseJudgeReply, parseStream, readJsonl, renderTrace,
-  resolveTarget, resultEvent, runProcess, toolUses, totalSpend, weightedScore,
+  EVALS_DIR, MCP_OFF_ARGS, NOT_EVALUATED, appendJsonl, assertSafeOut, buildJudgePrompt, exposure,
+  gradeRegex, gradeToolUsed, initEvent, launchClaude, loadGraders, parseCli, parseJudgeReply, parseStream, permissionWarning, prepareSession,
+  readJsonl, renderTrace, resolveTarget, resultEvent, toolUses, totalSpend, weightedScore,
 } from './lib.mjs';
 
 const USAGE = `usage: grade.mjs --out <dir> [--max-total-usd 120] [--judge-model opus] [--concurrency 2]
@@ -41,25 +42,33 @@ const judgeModel = opts['judge-model'] ?? 'opus';
 const concurrency = Math.max(1, opts.concurrency ?? 2);
 const assumeUsd = opts['assume-usd'] ?? 0.5;
 const gradesFile = join(out, 'grades.jsonl');
-const judgeCwd = join(out, 'judge-cwd');
-mkdirSync(judgeCwd, { recursive: true });
+// The judge has no tools, but it goes through the same confined spawn as a run: an empty
+// parent of its own (fixture/ and bin/), the settings file beside it, the allowlisted environment.
+const judgeParent = join(out, 'judge');
+const judgeSettings = join(out, 'judge-settings.json');
+// Written once, before the judge pool starts: concurrent calls only read them.
+prepareSession({ out, parent: judgeParent, settingsFile: judgeSettings });
 
 /** One judge call; spend is recorded even when the reply is unusable. */
 async function judge(prompt) {
   const args = ['-p', '--model', judgeModel, '--output-format', 'json', '--setting-sources', 'project', '--tools', '', ...MCP_OFF_ARGS];
-  const res = await runProcess(claudeBin(), args, { cwd: judgeCwd, input: prompt, env: CLAUDE_ENV, timeoutMs: 300_000 });
+  const res = await launchClaude({ out, parent: judgeParent, settingsFile: judgeSettings, args, input: prompt, timeoutMs: 300_000, prepare: false });
   let reply = null;
+  let init = null;
   try {
     const j = JSON.parse(res.stdout);
     reply = Array.isArray(j) ? [...j].reverse().find((e) => e.type === 'result') : j;
+    init = Array.isArray(j) ? initEvent(j) : null;
   } catch {
     /* unparseable */
   }
+  // json output may carry no init event; then the mode is unknown and nothing is claimed.
+  const warning = init ? permissionWarning(init) : null;
   const cost = typeof reply?.total_cost_usd === 'number' ? reply.total_cost_usd : null;
   const spend = cost ?? (res.spawnError ? 0 : assumeUsd);
-  if (!reply || reply.is_error) return { error: res.spawnError ?? (res.timedOut ? 'judge timed out' : 'judge call failed'), spend };
+  if (!reply || reply.is_error) return { error: res.spawnError ?? (res.timedOut ? 'judge timed out' : 'judge call failed'), spend, warning };
   const verdict = parseJudgeReply(reply.result);
-  return verdict ? { ...verdict, spend } : { error: 'unparseable judge reply', spend };
+  return verdict ? { ...verdict, spend, warning } : { error: 'unparseable judge reply', spend, warning };
 }
 
 function readInside(root, rel) {
@@ -78,8 +87,8 @@ async function gradeOne(g, ctx) {
     const text = focus.missing ? `(the file ${focus.missing} does not exist)` : focus.text;
     const prompt = buildJudgePrompt({ rubric: g.body, focusLabel: focus.label, focusText: text });
     const r = await judge(prompt);
-    if (r.error) return { verdict: NOT_EVALUATED, note: r.error, spendUsd: r.spend };
-    return { verdict: r.score === 'HIGH' ? 'pass' : 'fail', note: `judge ${r.score}`, why: r.why, spendUsd: r.spend };
+    if (r.error) return { verdict: NOT_EVALUATED, note: r.error, spendUsd: r.spend, warning: r.warning };
+    return { verdict: r.score === 'HIGH' ? 'pass' : 'fail', note: `judge ${r.score}`, why: r.why, spendUsd: r.spend, warning: r.warning };
   }
   return { verdict: NOT_EVALUATED, note: `unsupported grader type ${g.type}` };
 }
@@ -107,7 +116,7 @@ async function gradeRun(run) {
     appendJsonl(gradesFile, {
       runId: run.runId, case: run.case, arm: run.arm, grader: g.name, type: g.type, weight: g.weight,
       verdict: r.verdict, pass: r.verdict === 'pass' ? true : r.verdict === 'fail' ? false : null,
-      note: r.note, why: r.why ?? null, reason: r.reason ?? null, spendUsd: r.spendUsd ?? 0,
+      note: r.note, why: r.why ?? null, reason: r.reason ?? null, warning: r.warning ?? null, spendUsd: r.spendUsd ?? 0,
     });
   }
 }
@@ -115,7 +124,7 @@ async function gradeRun(run) {
 function loadContext(run) {
   const raw = readFileSync(join(out, 'runs', run.runId, 'trace.jsonl'), 'utf8');
   const events = parseStream(raw);
-  const workdir = join(out, 'work', run.runId);
+  const workdir = join(out, 'work', run.runId, 'fixture');
   const trace = renderTrace(events);
   return {
     trace, traceJson: trace.jsonl, calls: toolUses(events),
@@ -136,7 +145,7 @@ await Promise.all(
 remember();
 const cell = () => ({
   runs: 0, evaluated: 0, notEvaluated: 0, passAll: 0, meanScore: null, scoreSum: 0,
-  ruleFileRead: 0, indexRead: 0, ruleTextSeen: 0, graders: {},
+  ruleFileRead: 0, indexRead: 0, ruleTextSeen: 0, outsideReachRuns: 0, outsideReachLines: 0, permissionWarningRuns: 0, graders: {},
 });
 const byCase = {};
 const pooled = {};
@@ -151,7 +160,12 @@ for (const run of runs) {
   const raw = existsSync(join(out, 'runs', run.runId, 'trace.jsonl')) ? readFileSync(join(out, 'runs', run.runId, 'trace.jsonl'), 'utf8') : '';
   const exp = exposure(events, raw);
   const passAll = score !== null && rows.every((r) => r.pass === true);
-  perRun.push({ runId: run.runId, case: run.case, arm: run.arm, state: run.state, evaluated: score !== null, passAll, score, model: initEvent(events)?.model ?? run.model, ...exp });
+  const reach = run.outsideReach?.length ?? 0;
+  const permWarning = permissionWarning(initEvent(events));
+  perRun.push({
+    runId: run.runId, case: run.case, arm: run.arm, variant: run.variant ?? 'default', state: run.state, evaluated: score !== null, passAll, score,
+    model: initEvent(events)?.model ?? run.model, outsideReach: reach, permissionMode: initEvent(events)?.permissionMode ?? null, warnings: [permWarning].filter(Boolean), ...exp,
+  });
   for (const c of [(byCase[run.case] ??= {})[run.arm] ??= cell(), (pooled[run.arm] ??= cell())]) {
     c.runs++;
     if (score === null) c.notEvaluated++;
@@ -161,6 +175,9 @@ for (const run of runs) {
       if (passAll) c.passAll++;
     }
     for (const k of ['ruleFileRead', 'indexRead', 'ruleTextSeen']) if (exp[k]) c[k]++;
+    if (reach) c.outsideReachRuns++;
+    if (permWarning) c.permissionWarningRuns++;
+    c.outsideReachLines += reach;
     for (const r of rows) {
       const gs = (c.graders[r.grader] ??= { evaluated: 0, passed: 0 });
       if (r.pass !== null) gs.evaluated++;
@@ -182,13 +199,13 @@ const summary = { generatedAt: new Date().toISOString(), maxTotalUsd: maxTotal, 
 writeFileSync(join(out, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
 
 const f = (n) => (n === null ? '  n/a' : n.toFixed(2));
-console.log('case / arm: runs evaluated passAll meanScore ruleFileRead indexRead');
+console.log('case / arm: runs evaluated passAll meanScore ruleFileRead indexRead outsideReachRuns');
 for (const [name, arms] of Object.entries(byCase)) {
   for (const [arm, c] of Object.entries(arms)) {
-    console.log(`${name} ${arm}: ${c.runs} ${c.evaluated} ${c.passAll} ${f(c.meanScore)} ${c.ruleFileRead} ${c.indexRead}`);
+    console.log(`${name} ${arm}: ${c.runs} ${c.evaluated} ${c.passAll} ${f(c.meanScore)} ${c.ruleFileRead} ${c.indexRead} ${c.outsideReachRuns}`);
   }
 }
 for (const [arm, c] of Object.entries(pooled)) {
-  console.log(`POOLED ${arm}: runs ${c.runs} evaluated ${c.evaluated} passAll ${c.passAll} meanScore ${f(c.meanScore)} meanCaseScore ${f(c.meanCaseScore)}`);
+  console.log(`POOLED ${arm}: runs ${c.runs} evaluated ${c.evaluated} passAll ${c.passAll} meanScore ${f(c.meanScore)} meanCaseScore ${f(c.meanCaseScore)} outsideReachRuns ${c.outsideReachRuns} outsideReachLines ${c.outsideReachLines} permissionWarningRuns ${c.permissionWarningRuns}`);
 }
 console.log(`spend $${summary.spendUsd.toFixed(2)} of $${maxTotal}`);

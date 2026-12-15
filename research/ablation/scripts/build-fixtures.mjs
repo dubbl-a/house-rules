@@ -16,7 +16,7 @@ import { pathToFileURL } from 'node:url';
 import { ARMS, CASES_DIR, EVALS_DIR, REPO_ROOT, assertSafeOut, globToRegex, listCases, loadGraders, mapPath, parseCli } from './lib.mjs';
 
 const USAGE = `usage: build-fixtures.mjs --out <dir> [--cases a,b] [--cases-dir <dir>] [--evals-dir <dir>]
-Builds <out>/templates/<case>/<absent|index|full>. <out> must be outside any git repo and ~/code.`;
+Builds <out>/templates/<case>/<absent|index|full>. <out> must be outside any git repo and your home directory.`;
 
 const HOUSE_CLI = join(REPO_ROOT, 'plugins', 'house', 'scripts', 'house');
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };

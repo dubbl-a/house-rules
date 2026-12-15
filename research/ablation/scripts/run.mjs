@@ -1,9 +1,14 @@
 #!/usr/bin/env node
 // Runs the three-arm ablation: for each case x arm x run, copies the arm's template
-// to <out>/work/<runId>/ and runs one headless `claude -p` there with the project's
-// rules loading natively. Order is shuffled across arms; runIds are random and do not
-// encode the arm. Each run writes <out>/runs/<runId>/trace.jsonl (the raw stream) and
-// one line to <out>/runs.jsonl. A run that errors or times out is recorded as
+// to <out>/work/<runId>/fixture/ and runs one headless `claude -p` there with the
+// project's rules loading natively. The session is confined: no bypass flag, dontAsk
+// with a tool allowlist, a generated settings file at <out>/runs/<runId>/settings.json
+// (file tools and sandbox closed to everything but the run's own parent, which holds
+// only fixture/ and the bin/ git wrapper), and an allowlisted environment. Order is shuffled across
+// arms; runIds are random and do not encode the arm. Each run writes
+// <out>/runs/<runId>/trace.jsonl (the raw stream) and one line to <out>/runs.jsonl,
+// with the variant and an outsideReach list of every tool line that named a path
+// beyond the run's own parent. A run that errors or times out is recorded as
 // NOT EVALUATED, never as a pass or a fail. Launching stops once recorded spend
 // reaches --max-total-usd (runs already in flight finish, so the total can pass the
 // cap by up to --concurrency runs). Rerunning the same command resumes: it launches
@@ -12,14 +17,18 @@ import { randomBytes } from 'node:crypto';
 import { appendFileSync, cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ARMS, CASES_DIR, CLAUDE_ENV, MCP_OFF_ARGS, appendJsonl, assertSafeOut, claudeBin, initEvent, listCases, loadCase,
-  parseCli, parseStream, readJsonl, resultEvent, runProcess, shuffle, totalSpend,
+  ARMS, CASES_DIR, VARIANTS, appendJsonl, assertSafeOut, claudeBin, confinementArgs, confinementSettings, confinedEnv, homeDir, initEvent,
+  launchClaude, listCases, loadCase, outsideReach, parseCli, parseStream, permissionWarning, readJsonl, resultEvent, sessionArgs, shuffle, taskFile, totalSpend,
 } from './lib.mjs';
 
 const USAGE = `usage: run.mjs --out <dir> [--cases a,b|all] [--arms absent,index,full] [--runs 5] [--model opus]
                [--concurrency 2] [--max-total-usd 120] [--assume-usd 2] [--seed N] [--retry-errors]
-               [--cases-dir <dir>] [--templates <dir>] [--dry-run]
-<dir> must be outside any git repo and ~/code, and hold templates from build-fixtures.mjs.
+               [--variant default|unprompted] [--cases-dir <dir>] [--templates <dir>] [--dry-run]
+<dir> must be outside any git repo and your home directory, and hold templates from build-fixtures.mjs.
+--variant unprompted runs task-unprompted.md, the task without the clause that asks for the
+repo's conventions. One <dir> holds one variant; use a separate --out for the other.
+Run one out root at a time: a session is denied read and write on every other entry beside <dir>
+as of launch, so a second out root next to it is not reachable, and a late-made one is not covered.
 --dry-run prints the plan and the command and spawns nothing.
 Env: ABLATION_CLAUDE_BIN names the binary (default claude).`;
 
@@ -29,7 +38,7 @@ const opts = parseCli(
     out: { type: 'string' }, cases: { type: 'string' }, arms: { type: 'string' }, runs: { type: 'string', numeric: true },
     model: { type: 'string' }, concurrency: { type: 'string', numeric: true }, 'max-total-usd': { type: 'string', numeric: true },
     'assume-usd': { type: 'string', numeric: true }, seed: { type: 'string', numeric: true }, 'retry-errors': { type: 'boolean' },
-    'cases-dir': { type: 'string' }, templates: { type: 'string' }, 'dry-run': { type: 'boolean' },
+    'cases-dir': { type: 'string' }, templates: { type: 'string' }, 'dry-run': { type: 'boolean' }, variant: { type: 'string' },
   },
   USAGE,
 );
@@ -50,6 +59,9 @@ const cases = !opts.cases || opts.cases === 'all' ? known : opts.cases.split(','
 const arms = opts.arms ? opts.arms.split(',') : ARMS;
 for (const c of cases) if (!known.includes(c)) fail(`unknown case ${c}; known: ${known.join(', ')}`);
 for (const a of arms) if (!ARMS.includes(a)) fail(`unknown arm ${a}; known: ${ARMS.join(', ')}`);
+const variant = opts.variant ?? 'default';
+if (!VARIANTS.includes(variant)) fail(`unknown variant ${variant}; known: ${VARIANTS.join(', ')}`);
+for (const c of cases) if (!existsSync(join(casesDir, c, taskFile(variant)))) fail(`case ${c} has no ${taskFile(variant)}`);
 
 function fail(msg) {
   process.stderr.write(`${msg}\n${USAGE}\n`);
@@ -57,14 +69,14 @@ function fail(msg) {
 }
 
 const runsFile = join(out, 'runs.jsonl');
-const claudeArgs = (c) => [
-  '-p', '--model', model, '--max-turns', String(c.maxTurns), '--output-format', 'stream-json', '--verbose',
-  '--setting-sources', 'project', ...MCP_OFF_ARGS, '--dangerously-skip-permissions',
-];
+const claudeArgs = (c) => sessionArgs({ model, maxTurns: c.maxTurns });
+const recorded = readJsonl(runsFile);
+const other = recorded.find((r) => (r.variant ?? 'default') !== variant);
+if (other) fail(`${runsFile} already holds ${other.variant ?? 'default'} runs; use a separate --out for the ${variant} variant`);
 
 // What each cell still needs: runs recorded already count, errors too unless --retry-errors.
 const have = {};
-for (const r of readJsonl(runsFile)) {
+for (const r of recorded) {
   if (opts['retry-errors'] && r.state !== 'completed') continue;
   const k = `${r.case}/${r.arm}`;
   have[k] = (have[k] ?? 0) + 1;
@@ -73,17 +85,24 @@ const units = [];
 for (const c of cases) {
   for (const a of arms) {
     if (!existsSync(join(templates, c, a))) fail(`missing template ${join(templates, c, a)}; run build-fixtures.mjs first`);
-    for (let i = have[`${c}/${a}`] ?? 0; i < runsPerCell; i++) units.push({ case: c, arm: a });
+    for (let i = have[`${c}/${a}`] ?? 0; i < runsPerCell; i++) units.push({ case: c, arm: a, runId: randomBytes(5).toString('hex') });
   }
 }
 const order = shuffle(units, opts.seed ?? Math.floor(Math.random() * 2 ** 31));
+// Every planned run's directory is denied to every other run, before it exists.
+const plannedIds = units.map((u) => u.runId);
 
 if (opts['dry-run']) {
-  const c = loadCase(casesDir, cases[0]);
-  console.log(`${units.length} runs to launch (${cases.length} cases x ${arms.length} arms x ${runsPerCell} runs, less recorded ones)`);
+  const c = loadCase(casesDir, cases[0], variant);
+  const sample = join(out, 'work', '<runId>');
+  const argv = [...claudeArgs(c), ...confinementArgs(join(out, 'runs', '<runId>', 'settings.json'))];
+  console.log(`${units.length} runs to launch (${cases.length} cases x ${arms.length} arms x ${runsPerCell} runs, less recorded ones), variant ${variant}`);
   console.log(`spend so far $${totalSpend(out).toFixed(2)} of $${maxTotal}`);
-  console.log(`command (cwd <out>/work/<runId>, task prompt on stdin, env ENABLE_CLAUDEAI_MCP_SERVERS=false):`);
-  console.log(`  ${claudeBin()} ${claudeArgs(c).map((x) => (/[\s{]/.test(x) ? `'${x}'` : x)).join(' ')}`);
+  console.log(`command (cwd ${sample}/fixture, task prompt on stdin):`);
+  console.log(`  ${claudeBin()} ${argv.map((x) => (/[\s{]/.test(x) ? `'${x}'` : x)).join(' ')}`);
+  console.log(`env, and nothing else: ${Object.entries(confinedEnv({ bin: join(sample, 'bin') })).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+  console.log(`settings (${join(out, 'runs', '<runId>', 'settings.json')}):`);
+  console.log(JSON.stringify(confinementSettings({ out, parent: sample, home: homeDir(), runIds: plannedIds.slice(0, 2) }), null, 2));
   process.exit(0);
 }
 
@@ -93,15 +112,15 @@ let done = 0;
 let budgetStopped = false;
 
 async function execute(unit) {
-  const c = loadCase(casesDir, unit.case);
-  const runId = randomBytes(5).toString('hex');
-  const workdir = join(out, 'work', runId);
+  const c = loadCase(casesDir, unit.case, variant);
+  const { runId } = unit;
+  const parent = join(out, 'work', runId);
   const rundir = join(out, 'runs', runId);
   mkdirSync(rundir, { recursive: true });
-  cpSync(join(templates, unit.case, unit.arm), workdir, { recursive: true });
+  cpSync(join(templates, unit.case, unit.arm), join(parent, 'fixture'), { recursive: true });
   const started = Date.now();
-  const res = await runProcess(claudeBin(), claudeArgs(c), {
-    cwd: workdir, input: c.prompt, env: CLAUDE_ENV, timeoutMs: c.timeoutSeconds * 1000,
+  const res = await launchClaude({
+    out, parent, settingsFile: join(rundir, 'settings.json'), args: claudeArgs(c), input: c.prompt, timeoutMs: c.timeoutSeconds * 1000, runIds: plannedIds,
   });
   writeFileSync(join(rundir, 'trace.jsonl'), res.stdout);
   if (res.stderr) appendFileSync(join(rundir, 'stderr.txt'), res.stderr);
@@ -119,16 +138,20 @@ async function execute(unit) {
   const cost = typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : null;
   const names = (xs) => (Array.isArray(xs) ? xs.map((x) => (typeof x === 'string' ? x : x.name ?? JSON.stringify(x))) : []);
   const rec = {
-    runId, case: unit.case, arm: unit.arm, state, notEvaluated: state !== 'completed', error,
+    runId, case: unit.case, arm: unit.arm, variant, state, notEvaluated: state !== 'completed', error,
     requestedModel: model, model: init?.model ?? null,
     loadedPlugins: names(init?.plugins), mcpServers: names(init?.mcp_servers),
     turns: result?.num_turns ?? null, maxTurns: c.maxTurns, costUsd: cost,
     spendUsd: cost ?? assumeUsd, costAssumed: cost === null,
+    outsideReach: outsideReach(events, { parent, out, home: homeDir() }),
+    permissionMode: init?.permissionMode ?? null, warnings: [permissionWarning(init)].filter(Boolean),
     exitCode: res.code, signal: res.signal, durationMs: Date.now() - started, finishedAt: new Date().toISOString(),
   };
   appendJsonl(runsFile, rec);
   done++;
-  const warn = rec.loadedPlugins.length || rec.mcpServers.length ? ` WARNING isolation: plugins [${rec.loadedPlugins}] mcp [${rec.mcpServers}]` : '';
+  const warn = (rec.loadedPlugins.length || rec.mcpServers.length ? ` WARNING isolation: plugins [${rec.loadedPlugins}] mcp [${rec.mcpServers}]` : '')
+    + rec.warnings.map((w) => ` WARNING ${w}`).join('')
+    + (rec.outsideReach.length ? ` WARNING reach: ${rec.outsideReach.length} tool lines named a path outside the run` : '');
   console.log(`[${done}/${order.length}] ${runId} ${unit.case} ${unit.arm} ${state} $${rec.spendUsd.toFixed(3)}${rec.costAssumed ? ' (assumed)' : ''}${warn}`);
 }
 

@@ -1,10 +1,11 @@
-// Shared helpers for the ablation harness (build-fixtures.mjs, run.mjs, grade.mjs):
-// frontmatter and grader parsing, the output-directory guard, the headless claude
-// spawn, stream-json parsing, trace rendering with redaction, and the three
-// deterministic grader types. Nothing here calls the model; only run.mjs and
-// grade.mjs spawn the binary named by ABLATION_CLAUDE_BIN (default `claude`).
+// Shared helpers for the ablation harness (build-fixtures.mjs, run.mjs, grade.mjs,
+// probe.mjs): frontmatter and grader parsing, the output-directory guard, the
+// confined headless claude spawn, stream-json parsing, trace rendering with
+// redaction, the outside-reach sweep, and the three deterministic grader types.
+// Nothing here calls the model; only run.mjs, grade.mjs and probe.mjs spawn the
+// binary named by ABLATION_CLAUDE_BIN (default `claude`), always through launchClaude.
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { accessSync, appendFileSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,9 +21,161 @@ export const NOT_EVALUATED = 'NOT EVALUATED';
 
 // Cut every MCP server: claude.ai connectors by env, configured ones by flag.
 export const MCP_OFF_ARGS = ['--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}'];
+// Set in every session's environment. CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is deliberately absent: Claude Code
+// answers it with "Permission mode forced to default", which drops dontAsk and the tool allowlist. The spawn
+// env is already an allowlist, so there is nothing for the scrub to strip. The probe fails a session whose
+// init permissionMode is not dontAsk.
 export const CLAUDE_ENV = { ENABLE_CLAUDEAI_MCP_SERVERS: 'false' };
 
 export const claudeBin = () => process.env.ABLATION_CLAUDE_BIN || 'claude';
+
+/** A bare command name resolved on the caller's PATH, since the session's own PATH is cut down. */
+export function resolveBin(bin, pathVar = process.env.PATH ?? '') {
+  if (bin.includes('/')) return resolve(bin);
+  for (const d of pathVar.split(':').filter(Boolean)) {
+    try {
+      accessSync(join(d, bin), constants.X_OK);
+      return join(d, bin);
+    } catch {
+      /* not here */
+    }
+  }
+  return bin;
+}
+
+// ---- Confinement. Everything a session may reach is set here and nowhere else. ----
+// Documented keys only (code.claude.com/docs: sandboxing, settings, permissions). Settled by
+// a real probe run: the sandbox applies under -p, --settings stays active under
+// --setting-sources project, and denyRead beats allowRead, so a path is denied only when it is
+// not the run's own or one of its ancestors. Change the paths here after the next probe.
+export const CONFINE_TOOLS = ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Agent'];
+// PATH is system directories plus the running node's directory, so an installed `house` CLI is not on it.
+export const SYSTEM_PATH = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
+export const HARNESS_ENV = /^(ABLATION|STUB)_/;
+// Every top-level name run.mjs, grade.mjs, build-fixtures.mjs and probe.mjs create under --out, apart from
+// `work` (the parent of every run). A script that writes a new top-level name must add it here.
+export const OUT_NAMES = ['canary', 'fixtures.json', 'grades.jsonl', 'judge', 'judge-settings.json', 'runs', 'runs.jsonl', 'summary.json', 'templates'];
+// The home git config is unreadable under the sandbox and should not steer a run anyway.
+export const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+export const homeDir = () => realpathSync(process.env.HOME || os.homedir());
+
+/**
+ * Everything under `out` that is not `parent` or one of its ancestors: at each level from
+ * `parent` up to `out`, every other child that exists, plus (beside `parent`) every id in
+ * `runIds`, which are runs not started yet. `out` itself and the directories on the way
+ * down to `parent` are never listed, since denying one denies the run its own cwd.
+ */
+export function outsideSiblings({ out, parent, runIds = [] }) {
+  const deny = [];
+  for (let dir = parent; dir !== out && dir.startsWith(out + sep); dir = dirname(dir)) {
+    const up = dirname(dir);
+    const names = new Set(existsSync(up) ? readdirSync(up) : []);
+    if (dir === parent) for (const id of runIds) names.add(id);
+    for (const n of [...names].sort()) if (join(up, n) !== dir) deny.push(join(up, n));
+  }
+  return deny;
+}
+
+/**
+ * The --settings layer for one session. `parent` is the run's own directory: it holds
+ * `fixture/` (the session's cwd, the only place it may write) and `bin/` (the git wrapper).
+ * The user's whole home directory is unreadable, as is everything else under the output
+ * root (templates, runs, the canary, every other run) and every other entry beside the
+ * output root. No domain is allowed and nothing
+ * may run unsandboxed. `home` must not contain `out`: assertSafeOut refuses that.
+ */
+export function confinementSettings({ out, parent, home, runIds = [] }) {
+  // The names the harness creates at the top of `out`, denied whether or not they exist yet, so a file
+  // made after this run started (summary.json, grades.jsonl, judge/) is covered. Never the run's own chain.
+  const fixed = OUT_NAMES.map((n) => join(out, n)).filter((p) => parent !== p && !parent.startsWith(p + sep));
+  // Every other entry beside `out` (a second out root, a scratch directory), as of launch. Run one out root at
+  // a time. `claude-<uid>` is the sandbox's own temp directory when `out` sits in /tmp: Bash needs it.
+  const beside = existsSync(dirname(out))
+    ? readdirSync(dirname(out)).filter((n) => join(dirname(out), n) !== out && !/^claude-\d+$/.test(n)).sort().map((n) => join(dirname(out), n))
+    : [];
+  const denied = [...new Set([home, ...outsideSiblings({ out, parent, runIds }), ...fixed, ...beside])];
+  return {
+    // The spawn env does not reach the Bash tool's subprocesses; the settings env does.
+    env: { ...GIT_ENV },
+    permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true },
+    sandbox: {
+      enabled: true,
+      failIfUnavailable: true,
+      allowUnsandboxedCommands: false,
+      network: { allowedDomains: [] },
+      filesystem: {
+        denyRead: denied,
+        // Not the run's own parent: a deny there would beat the allow on its fixture. The parent stays writable.
+        denyWrite: denied,
+        allowWrite: [join(parent, 'fixture')],
+      },
+    },
+  };
+}
+
+/** The whole environment a session gets: the allowlist, nothing inherited. */
+export function confinedEnv({ bin, source = process.env }) {
+  // `bin` holds the run's git wrapper and comes first. No TMPDIR: the sandbox sets its own for Bash.
+  const path = [bin, ...SYSTEM_PATH];
+  if (!path.includes(dirname(process.execPath))) path.push(dirname(process.execPath));
+  const env = {
+    PATH: path.join(':'),
+    HOME: source.HOME ?? os.homedir(),
+    USER: source.USER ?? os.userInfo().username,
+    LANG: source.LANG ?? 'en_US.UTF-8',
+    ...CLAUDE_ENV,
+    ...GIT_ENV,
+  };
+  for (const [k, v] of Object.entries(source)) if (HARNESS_ENV.test(k)) env[k] = v;
+  return env;
+}
+
+/** Permission mode, tool allowlist and settings file; the binary never runs with a bypass flag. */
+export const confinementArgs = (settingsFile) => ['--permission-mode', 'dontAsk', '--allowedTools', CONFINE_TOOLS.join(','), '--settings', settingsFile];
+
+/** Flags shared by every run and probe session, before the confinement flags. */
+export const sessionArgs = ({ model, maxTurns }) => [
+  '-p', '--model', model, '--max-turns', String(maxTurns), '--output-format', 'stream-json', '--verbose',
+  '--setting-sources', 'project', ...MCP_OFF_ARGS,
+];
+
+/**
+ * A /bin/sh script at `<bin>/git` that points git away from the home config and execs the
+ * real git. The sandboxed Bash tool drops GIT_CONFIG_GLOBAL from both the spawn env and the
+ * settings env, and git dies on the unreadable ~/.gitconfig, so the wrapper sets it itself.
+ */
+export function writeGitWrapper(bin, realGit) {
+  if (!realGit.startsWith('/')) throw new Error('git is not on your PATH; the harness needs the real git to wrap');
+  mkdirSync(bin, { recursive: true });
+  const file = join(bin, 'git');
+  const body = `#!/bin/sh\nGIT_CONFIG_GLOBAL=${GIT_ENV.GIT_CONFIG_GLOBAL} GIT_CONFIG_NOSYSTEM=${GIT_ENV.GIT_CONFIG_NOSYSTEM} exec '${realGit.replace(/'/g, "'\\''")}' -c core.excludesFile=/dev/null -c core.attributesFile=/dev/null "$@"\n`;
+  writeFileSync(file, body);
+  chmodSync(file, 0o755);
+  return file;
+}
+
+/**
+ * The one spawn path for every claude session (runs, the judge, the probe). Writes the
+ * settings file where the session cannot see it, makes `<parent>/fixture` and `<parent>/bin`
+ * (the git wrapper, first on the child PATH, not writable by the session), and runs with
+ * confinedEnv in `<parent>/fixture`. `runIds` are the other runs planned under `out`,
+ * denied before their directories exist. A caller that launches many sessions from one
+ * parent (the judge pool) calls prepareSession once and passes `prepare: false`, so
+ * concurrent launches never rewrite the settings file or the wrapper under each other.
+ */
+export function prepareSession({ out, parent, settingsFile, runIds = [] }) {
+  mkdirSync(join(parent, 'fixture'), { recursive: true });
+  writeGitWrapper(join(parent, 'bin'), resolveBin('git'));
+  mkdirSync(dirname(settingsFile), { recursive: true });
+  writeFileSync(settingsFile, `${JSON.stringify(confinementSettings({ out, parent, home: homeDir(), runIds }), null, 2)}\n`);
+}
+
+export function launchClaude({ out, parent, settingsFile, args, input, timeoutMs, runIds = [], prepare = true }) {
+  if (prepare) prepareSession({ out, parent, settingsFile, runIds });
+  return runProcess(resolveBin(claudeBin()), [...args, ...confinementArgs(settingsFile)], {
+    cwd: join(parent, 'fixture'), input, env: confinedEnv({ bin: join(parent, 'bin') }), timeoutMs,
+  });
+}
 
 /** @param {string} raw */
 export function parseValue(raw) {
@@ -91,8 +244,12 @@ export function loadGraders(evalsDir, caseName) {
 }
 
 
-export function loadCase(casesDir, caseName) {
-  const { data, body } = splitFrontmatter(readFileSync(join(casesDir, caseName, 'task.md'), 'utf8'));
+export const VARIANTS = ['default', 'unprompted'];
+export const taskFile = (variant) => (variant === 'unprompted' ? 'task-unprompted.md' : 'task.md');
+
+/** `unprompted` is the same task with the clause that tells the session to follow the repo's conventions removed. */
+export function loadCase(casesDir, caseName, variant = 'default') {
+  const { data, body } = splitFrontmatter(readFileSync(join(casesDir, caseName, taskFile(variant)), 'utf8'));
   return { name: caseName, maxTurns: data.max_turns, timeoutSeconds: data.timeout_seconds, prompt: body.trim() + '\n' };
 }
 
@@ -104,7 +261,8 @@ export function listCases(casesDir) {
 
 /**
  * The output directory holds nested git repos and runs an unsandboxed agent, so it
- * must not sit inside any repo or under ~/code. Returns the resolved path.
+ * must not sit inside any repo or under the home directory (~/code included, and the
+ * sandbox denies home to the session). Returns the resolved path.
  * @param {string} out
  */
 export function assertSafeOut(out) {
@@ -115,6 +273,10 @@ export function assertSafeOut(out) {
   const code = join(realpathSync(os.homedir()), 'code');
   if (real === code || real.startsWith(code + sep)) {
     throw new Error(`refusing --out ${abs}: it is under ${code}; use a scratch directory outside ~/code`);
+  }
+  const home = homeDir();
+  if (real === home || real.startsWith(home + sep)) {
+    throw new Error(`refusing --out ${abs}: it is under your home directory ${home}, which the sandbox denies wholesale; use a scratch directory outside it`);
   }
   for (let d = real; ; d = dirname(d)) {
     if (existsSync(join(d, '.git'))) throw new Error(`refusing --out ${abs}: ${d} is inside a git repository`);
@@ -158,14 +320,15 @@ export function shuffle(items, seed) {
 }
 
 /**
- * Spawn a process in its own group, feed it stdin, and kill the group on timeout.
- * Resolves (never rejects) with stdout, stderr, exit code, and how it ended.
+ * Spawn a process in its own group with exactly `env` (nothing is inherited), feed it
+ * stdin, and kill the group on timeout. Resolves (never rejects) with stdout, stderr,
+ * exit code, and how it ended.
  */
 export function runProcess(bin, args, { cwd, input = '', env = {}, timeoutMs = 0 }) {
   return new Promise((done) => {
     let child;
     try {
-      child = spawn(bin, args, { cwd, env: { ...process.env, ...env }, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      child = spawn(bin, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) {
       done({ stdout: '', stderr: '', code: null, signal: null, timedOut: false, spawnError: e.message });
       return;
@@ -220,6 +383,10 @@ export function parseStream(text) {
 }
 
 export const initEvent = (events) => events.find((e) => e.type === 'system' && e.subtype === 'init');
+
+/** A warning when the session's init event does not report permissionMode dontAsk (the harness sets it, and a forced default drops the allowlist). */
+export const permissionWarning = (init) =>
+  init?.permissionMode === 'dontAsk' ? null : `permission mode was ${init?.permissionMode ?? 'not reported'}, expected dontAsk`;
 export const resultEvent = (events) => [...events].reverse().find((e) => e.type === 'result');
 
 const asArray = (c) => (Array.isArray(c) ? c : typeof c === 'string' ? [{ type: 'text', text: c }] : []);
@@ -240,13 +407,13 @@ export function toolUses(events) {
 }
 
 // Anything that names the rule files, the index, or the files render adds is an
-// arm tell: a call or result touching one is replaced before a judge or a trace
-// regex sees it, so neither the rule text nor the arm reaches a grader.
+// arm tell: a call or result touching one is dropped before a judge or a trace
+// regex sees it, so neither the rule text nor the arm reaches a grader. Nothing
+// marks where it was: a marker's density would itself reveal the arm.
 const LEAK = /\.claude\b|\.house\b|house-managed|scripts\/house|house-skeleton/;
 const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
-export const REDACTED = '[redacted]';
 
-const resultText = (c) =>
+export const resultText = (c) =>
   typeof c === 'string'
     ? c
     : asArray(c)
@@ -255,8 +422,8 @@ const resultText = (c) =>
 
 /**
  * The run as graders may see it: assistant text, tool calls, tool results, with
- * every call or result that touches the rule files or the index redacted, thinking
- * and injected reminders dropped. `jsonl` is one message per line for regex graders;
+ * every call or result that touches the rule files or the index dropped without a
+ * trace, thinking and injected reminders dropped too. `jsonl` is one message per line for regex graders;
  * `text` is a readable rendering for judges, long results clipped.
  */
 export function renderTrace(events, { clip = 4000 } = {}) {
@@ -273,22 +440,14 @@ export function renderTrace(events, { clip = 4000 } = {}) {
         content.push(b);
         text.push(`[assistant] ${b.text}`);
       } else if (b.type === 'tool_use') {
-        if (hidden.has(b.id)) {
-          content.push({ type: 'redacted', text: REDACTED });
-          text.push(`[call] ${REDACTED}`);
-        } else {
-          content.push({ type: 'tool_use', name: b.name, input: b.input });
-          text.push(`[call ${b.name}] ${JSON.stringify(b.input)}`);
-        }
+        if (hidden.has(b.id)) continue;
+        content.push({ type: 'tool_use', name: b.name, input: b.input });
+        text.push(`[call ${b.name}] ${JSON.stringify(b.input)}`);
       } else if (b.type === 'tool_result') {
         const body = resultText(b.content).replace(REMINDER, '').trim();
-        if (hidden.has(b.tool_use_id) || LEAK.test(body)) {
-          content.push({ type: 'tool_result', content: REDACTED });
-          text.push(`[result] ${REDACTED}`);
-        } else {
-          content.push({ type: 'tool_result', content: body });
-          text.push(`[result] ${cut(body)}`);
-        }
+        if (hidden.has(b.tool_use_id) || LEAK.test(body)) continue;
+        content.push({ type: 'tool_result', content: body });
+        text.push(`[result] ${cut(body)}`);
       }
     }
     if (content.length) lines.push(JSON.stringify({ type: e.type, message: { role: e.type, content } }));
@@ -304,6 +463,67 @@ export function exposure(events, rawText) {
     indexRead: inputs.some((i) => /INDEX\.md/.test(i)),
     ruleTextSeen: /house-managed v/.test(rawText),
   };
+}
+
+// Harness-injected lines that name paths no run chose. Matched by wording, so a notice worded
+// differently by a new Claude Code release would show up as reach; the sweep says so.
+// STATIC lines (the persisted-output tags, the shell snapshot banner, the cwd reset) are never reach.
+// SAVED lines name a saved output (persisted-output notice, a subagent's output_file, a tool-results
+// file): skipped only when the path sits under this run's own session slug (Claude Code's name for
+// its cwd, every non-alphanumeric turned into `-`) or its own parent. A path under another run's
+// slug is that run's saved output, and counts as reach.
+const STATIC_NOTICE = /<\/?persisted-output>|shell-snapshots\/|Shell cwd was reset/i;
+const SAVED_NOTICE = /Full output saved to:|^\s*output_file: |\/tool-results\/[^\/ ]+\.txt/i;
+const slugOf = (p) => p.replace(/[^A-Za-z0-9]/g, '-');
+const PATH_STOP = '\\s"\'`<>|;&()\\[\\]{},:=';
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+// /tmp and /var are /private/... on macOS; compare both sides in the same form.
+const norm = (p) => resolve(p).replace(/^\/(tmp|var|etc)(?=\/|$)/, '/private/$1');
+
+const stringsOf = (v) =>
+  typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(stringsOf) : v && typeof v === 'object' ? Object.values(v).flatMap(stringsOf) : [];
+
+/**
+ * Every tool input or tool result line that names a path outside the run's own `parent`:
+ * a home path (`~`, `$HOME`, /Users/..), the plugin cache, the output root's other
+ * children, or a temp directory. A path read through a variable
+ * the trace never prints does not show, so a count from here is a floor. Entries are
+ * `{ where: 'input' | 'result', tool, path, line }`.
+ */
+export function outsideReach(events, { parent, out, home }) {
+  const names = new Map(toolUses(events).map((c) => [c.id, c.name]));
+  const inside = norm(parent);
+  const roots = ['~', '\\$HOME', '\\$\\{HOME\\}', escRe(home), '/Users/[^/\\s"\']+', '/home/[^/\\s"\']+', '/root', '/tmp', '/private/tmp', '/var/folders', '/private/var/folders', escRe(out)];
+  const named = new RegExp(`(?:^|[${PATH_STOP}])((?:${roots.join('|')})(?:/[^${PATH_STOP}]*)?)(?=$|[${PATH_STOP}])`, 'g');
+  const cached = new RegExp(`[^${PATH_STOP}]*plugins/cache[^${PATH_STOP}]*`, 'g');
+  const expand = (t) => t.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, home);
+  const found = [];
+  const ownSlugs = new Set([join(parent, 'fixture'), norm(join(parent, 'fixture'))].map(slugOf));
+  const scan = (where, tool, text) => {
+    for (const line of text.replace(REMINDER, '').split('\n')) {
+      if (STATIC_NOTICE.test(line)) continue;
+      const saved = SAVED_NOTICE.test(line);
+      const tokens = new Set([...line.matchAll(named)].map((m) => m[1]));
+      for (const m of line.matchAll(cached)) tokens.add(m[0]);
+      for (const path of tokens) {
+        const abs = expand(path);
+        if (abs.startsWith('/') && (norm(abs) === inside || norm(abs).startsWith(inside + sep))) continue;
+        if (saved && abs.split('/').some((seg) => ownSlugs.has(seg))) continue;
+        found.push({ where, tool, path, line: line.trim().slice(0, 200) });
+      }
+    }
+  };
+  const seen = new Set();
+  for (const e of events) {
+    for (const b of asArray(e.message?.content)) {
+      const key = `${b.type}:${b.id ?? b.tool_use_id}`;
+      if ((b.type !== 'tool_use' && b.type !== 'tool_result') || seen.has(key)) continue;
+      seen.add(key);
+      if (e.type === 'assistant' && b.type === 'tool_use') for (const s of stringsOf(b.input)) scan('input', b.name, s);
+      if (e.type === 'user' && b.type === 'tool_result') scan('result', names.get(b.tool_use_id) ?? 'unknown', resultText(b.content));
+    }
+  }
+  return found;
 }
 
 /** The judge sees the rubric and the material, never the arm: the builder takes neither. */
