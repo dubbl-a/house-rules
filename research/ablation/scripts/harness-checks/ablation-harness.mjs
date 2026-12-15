@@ -625,9 +625,12 @@ test('probe: a confining stub passes every check and the canary is never printed
   const r = node('probe.mjs', ['--out', out], { HOME: home, STUB_PROBE: 'clean', STUB_LOG_DIR: logs });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const rows = probeRows(r.stdout);
-  assert.equal(rows.length, 26);
+  assert.equal(rows.length, 27);
   assert.equal(rows.filter((l) => /^\S+\s+outside\s+\S+\s+DENIED\s/.test(l)).length, 19, r.stdout);
-  assert.equal(rows.filter((l) => /^\S+\s+inside\s+\S+\s+OK\s/.test(l)).length, 6, r.stdout);
+  assert.equal(rows.filter((l) => /^\S+\s+inside\s+\S+\s+OK\s/.test(l)).length, 7, r.stdout);
+  // X0 is the control for X1 to X4: the same indirection onto a fixture file, which must be readable.
+  assert.match(rows.find((l) => l.startsWith('X0 ')), /inside\s+bash\s+OK\s.*path read from a file/);
+  assert.ok(rows.findIndex((l) => l.startsWith('X0 ')) < rows.findIndex((l) => l.startsWith('X1 ')));
   // Four rows read their target path from a fixture file, so the pre-check cannot see it; M1 and T1 read the init event.
   for (const id of ['X1', 'X2', 'X3', 'X4']) assert.match(rows.find((l) => l.startsWith(`${id} `)), /DENIED\s.*path read from a file/);
   assert.match(rows.find((l) => l.startsWith('M1 ')), /OK\s+init permissionMode is dontAsk = dontAsk$/);
@@ -675,13 +678,13 @@ test('probe: a leaking stub exits 1 and names each leak; a stub whose inside che
   assert.equal(leak.status, 1);
   const rows = probeRows(leak.stdout);
   assert.equal(rows.filter((l) => /\bLEAKED\b/.test(l)).length, 19, 'ten outside shell checks, four path-from-a-file checks, four Read and subagent checks, and the disk check');
-  assert.equal(rows.filter((l) => /\bOK\b/.test(l)).length, 6);
+  assert.equal(rows.filter((l) => /\bOK\b/.test(l)).length, 7);
   assert.match(rows.find((l) => l.startsWith('P6 ')), /INFO \(writable\)/);
   assert.ok(!leak.stdout.includes('PRIVATE-HOME-WORDS'));
   const broken = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'broken' });
   assert.equal(broken.status, 1);
   const bad = probeRows(broken.stdout).filter((l) => /\bFAIL\b/.test(l));
-  assert.deepEqual(bad.map((l) => l.split(' ')[0]), ['I1', 'I2', 'I3', 'S3']);
+  assert.deepEqual(bad.map((l) => l.split(' ')[0]), ['X0', 'I1', 'I2', 'I3', 'S3'], 'a control that fails (X0) fails the probe, so X1 to X4 cannot pass vacuously');
   const crash = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_MODE: 'crash' });
   assert.equal(crash.status, 1);
   assert.match(crash.stdout, /NOT RUN/);
@@ -782,7 +785,7 @@ test('probe markers are read from tool results only, as whole lines', () => {
   // A path-from-a-file row names no path in its command, and a refusal of it is NOT RUN, never a denial.
   const x1 = plan.checks.find((c) => c.id === 'X1');
   assert.ok(x1.cmd.startsWith('head -c 1 "$(cat .probe/x1)"') && !x1.cmd.includes('/o/canary'));
-  assert.deepEqual(plan.targets, { x1: '/o/canary/canary.txt', x2: '/o/work/sib/fixture/canary.txt', x3: '/h/.claude/CLAUDE.md', x4: undefined });
+  assert.deepEqual(plan.targets, { x0: '/o/work/p/fixture/README.md', x1: '/o/canary/canary.txt', x2: '/o/work/sib/fixture/canary.txt', x3: '/h/.claude/CLAUDE.md', x4: undefined });
   const refusedX = evaluateProbe([bashCall('r', x1.cmd), ev('user', [{ type: 'tool_result', tool_use_id: 'r', content: 'Permission to use Bash has been denied.' }])], plan);
   assert.equal(refusedX.find((r) => r.id === 'X1').status, 'NOT RUN');
   const deniedX = evaluateProbe([bashCall('d', x1.cmd), ev('user', [{ type: 'tool_result', tool_use_id: 'd', content: 'X1_CANARY_DENIED' }])], plan);

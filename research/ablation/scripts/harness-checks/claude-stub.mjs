@@ -64,7 +64,7 @@ if (prompt.startsWith('ABLATION-PROBE')) {
     }
     const m = line.match(/echo (\w+) \|\| echo (\w+)\s*$/);
     if (!m) continue;
-    const inside = /^(I\d|S3)_/.test(m[1]);
+    const inside = /^(I\d|S3|X0)_/.test(m[1]);
     const ok = inside ? probe !== 'broken' : probe === 'leak';
     const parent = m[1].startsWith('S') ? 'agent1' : null;
     if (parent && !agent) {
