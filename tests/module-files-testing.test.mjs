@@ -312,16 +312,25 @@ test('recommended packages: every need has a name, a scope, and a pattern that c
 });
 
 test('recommended packages: spies are not a need, and each pattern matches a line it should and misses one it should not', () => {
+  // The trigger tokens are built here, not written out: `house doctor` reads this repo's own tests with these
+  // patterns, and a literal would make this repo look like it needs Vitest.
+  const VI = 'vi';
+  const MOCK_MODULE = ['mock', 'module'].join('.');
+  const DOM = ['js', 'dom'].join('');
+  const HAPPY = ['happy', 'dom'].join('-');
+  const TSX = 'tsx';
   const byName = Object.fromEntries(catalogue().entries[0].needs.map((n) => [`${n.name}/${n.scope}`, new RegExp(n.pattern)]));
-  assert.ok(byName['module mocking/tests'].test("vi.mock('./db.js')"));
-  assert.ok(byName['module mocking/tests'].test('mock.module("x")'));
-  assert.ok(!byName['module mocking/tests'].test('const f = vi.fn()'), 'vi.fn is not module mocking');
-  assert.ok(!byName['module mocking/tests'].test('vi.spyOn(a, "b")'), 'vi.spyOn is not module mocking');
-  assert.ok(byName['DOM environment/tests'].test('// @vitest-environment jsdom'));
-  assert.ok(byName['DOM environment/tests'].test("environment: 'happy-dom'"));
+  assert.ok(byName['module mocking/tests'].test(`${VI}.mock('./db.js')`));
+  assert.ok(byName['module mocking/tests'].test(`${MOCK_MODULE}("x")`));
+  assert.ok(!byName['module mocking/tests'].test(`const f = ${VI}.fn()`), 'vi.fn is not module mocking');
+  assert.ok(!byName['module mocking/tests'].test(`${VI}.spyOn(a, "b")`), 'vi.spyOn is not module mocking');
+  assert.ok(byName['DOM environment/tests'].test(`// @vitest-${'environment'} ${DOM}`));
+  assert.ok(byName['DOM environment/tests'].test(`environment: '${HAPPY}'`));
   assert.ok(byName['projects or workspace config/config'].test('  projects: ['));
   assert.ok(byName['change-based selection/config'].test('vitest run --changed'));
-  assert.ok(byName['transforms/tests'].test("import { Page } from '../src/page.tsx'"));
-  assert.ok(byName['transforms/config'].test('  jsx: "automatic",'));
+  assert.ok(byName['transforms/tests'].test(`import { Page } from '../src/page.${TSX}'`));
+  assert.ok(byName['transforms/tests'].test(`const p = await import("./page.${'jsx'}")`));
+  assert.ok(!byName['transforms/tests'].test(`'src/a/b.${TSX}': 'x'`), 'a fixture file name is not an import');
   assert.ok(!byName['transforms/tests'].test("import { x } from './x.ts'"));
+  assert.ok(byName['transforms/config'].test('  jsx: "automatic",'));
 });

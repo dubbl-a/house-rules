@@ -81,7 +81,9 @@ const HEAD_DELETION = 'head-branch deletion';
 const RULE_LOAD = 'rule-load positive control';
 const ADOPT = 'at-adoption steps';
 const ADOPT_DOC = 'at-adoption steps not confirmed | declined | deferred for <module>: ...';
-const TARGET_LINE = /^target (claude-code|codex|gemini): (verified: InstructionsLoaded log shows a load at \S+ \(see|unverified here: no InstructionsLoaded load logged for this checkout yet \(see|unverified: (Codex|Gemini CLI) fires no instructions-loaded event; git floor (unknown|not applicable|not rendered|armed|NOT armed)$)/;
+const RECOMMENDED = 'recommended packages, test runner';
+const RP_LINE = (tail) => new RegExp(`^recommended packages, test runner \\(\\S+\\): ${tail}`);
+const TARGET_LINE =/^target (claude-code|codex|gemini): (verified: InstructionsLoaded log shows a load at \S+ \(see|unverified here: no InstructionsLoaded load logged for this checkout yet \(see|unverified: (Codex|Gemini CLI) fires no instructions-loaded event; git floor (unknown|not applicable|not rendered|armed|NOT armed)$)/;
 
 const CATALOGUE = [
   { re: /^effective branch guard: repo$/, under: 'effective branch guard', doc: GUARD },
@@ -142,6 +144,17 @@ const CATALOGUE = [
   { re: /^head-branch deletion: on( \(\S+\))?; the at-adoption step head-branch-deletion counts as met by this setting \(record it with `house confirm github head-branch-deletion`\)$/, under: HEAD_DELETION, doc: 'counts as met by this setting' },
   { re: /^head-branch deletion: OFF( for \S+)?, so every merged PR leaves a remote branch behind; the owner can turn it on with: gh repo edit \S+ --delete-branch-on-merge$/, under: HEAD_DELETION, doc: 'head-branch deletion: OFF' },
   { re: /^head-branch deletion: unknown \(/, under: HEAD_DELETION, doc: 'head-branch deletion: unknown' },
+  { re: RP_LINE('match: (vitest|node --test), (.+ found|no vitest need found)$'), under: RECOMMENDED, doc: 'match: <runner>, ...' },
+  { re: RP_LINE('mismatch: runs vitest, but no need for it was found; consider node --test \\(a text search matches only the vi\\. spelling\\)'), under: RECOMMENDED, doc: 'mismatch: runs vitest, but no need for it was found' },
+  { re: RP_LINE('mismatch: runs vitest, but no need for it was found \\(spies, vi\\.fn and vi\\.spyOn, are not a need'), under: RECOMMENDED, doc: 'spies, vi.fn and vi.spyOn, are not a need' },
+  { re: RP_LINE('mismatch: runs node --test, but .+ found; consider vitest \\^5\\.1; '), under: RECOMMENDED, doc: 'mismatch: runs node --test, but <needs> found' },
+  { re: RP_LINE('mismatch: .*; to record a reason, add to house\\.json deviations: \\{"kind":"recommended-package","entry":"test-runner","root":"\\S+",'), under: RECOMMENDED, doc: 'to record a reason, add to house.json deviations: <json>' },
+  { re: RP_LINE('mismatch: .*; sync first \\(/house-rules:sync\\), since .*; then to record a reason, add to house\\.json deviations: \\{'), under: RECOMMENDED, doc: 'sync first' },
+  { re: RP_LINE('differs by record: runs (vitest|node --test) against the recommendation, recorded \\d{4}-\\d\\d-\\d\\d: .+'), under: RECOMMENDED, doc: 'differs by record: runs <runner> against the recommendation, recorded <date>: <why>' },
+  { re: RP_LINE('.*; version advice: vitest (resolves|declares) \\S+( and declares \\S+)?, below 5\\.1\\.0; raise the range to \\^5\\.1 '), under: RECOMMENDED, doc: '; version advice: <package> resolves <v>, below <min>' },
+  { re: RP_LINE('.*; version: cannot tell \\(.+\\), so whether vitest resolves 5\\.1\\.0 or later is not checked'), under: RECOMMENDED, doc: '; version: cannot tell (<cause>)' },
+  { re: RP_LINE('cannot tell: \\S*package\\.json is unreadable$'), under: RECOMMENDED, doc: 'cannot tell: <path> is unreadable' },
+  { re: /^recommended packages: cannot tell \(.+\)$/, under: RECOMMENDED, doc: 'recommended packages: cannot tell (<cause>)' },
   { re: /^npm wiring \(\.house\/check\.mjs referenced by\): (none found|\S.*)$/, under: 'npm wiring', doc: 'npm wiring (.house/check.mjs referenced by): <scripts> | none found' },
   { re: /^\.claude\/settings\.local\.json: (present|absent)$/, under: '.claude/settings.local.json', doc: '.claude/settings.local.json: present | absent' },
   { re: /^rule-load positive control: repo \(\.claude\/settings\.json\)$/, under: RULE_LOAD, doc: 'repo (.claude/settings.json)' },
@@ -164,7 +177,7 @@ const CATALOGUE = [
 
 // Lines in cmdDoctor that are written from a variable, whose text is built
 // elsewhere. The fixtures reach what each one holds.
-const PRODUCERS = new Set(['pinStatus', 'latestRelease.line', 'claudeFloor.line', 'autoCompact.line', 'deepResearchFork.line', 'headBranchDeletion.line', 'line']);
+const PRODUCERS = new Set(['pinStatus', 'latestRelease.line', 'claudeFloor.line', 'autoCompact.line', 'deepResearchFork.line', 'headBranchDeletion.line', 'rp.line', 'line']);
 
 // ── fixtures: the real CLI over throwaway repos ──────────────────────────
 
@@ -471,7 +484,123 @@ function driveDoctor() {
   doctor('at-adoption decided', adopt);
   rmSync(join(adopt, '.house/check.mjs'));
   doctor('at-adoption, checker not vendored', adopt);
+
+  driveRecommendedPackages();
 }
+
+// ── recommended packages (#711) ──────────────────────────────────────────
+// Each fixture is a throwaway repo with the vendored catalogue and the files its
+// state needs. Trigger tokens are built here, not written out, so this file
+// does not read as module mocking, a DOM or a transform when doctor runs over
+// this repo's own tests.
+
+const CATALOGUE_TEXT = readFileSync(join(PLUGIN, 'modules/testing/files/recommended-packages.json'), 'utf8');
+const PAYLOAD_TEXT = readFileSync(join(PLUGIN, 'payload/check.mjs'), 'utf8');
+const VI = 'vi';
+const JS_DOM = ['js', 'dom'].join('');
+const lock = (version) => JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/vitest': { version } } });
+const mockTest = `import { test } from 'vitest';\n${VI}.mock('./db.js');\ntest('a', () => {});\n`;
+const plainVitestTest = "import { test } from 'vitest';\ntest('a', () => {});\n";
+const nodeTestFile = "import { test } from 'node:test';\ntest('a', () => {});\n";
+const pkgWith = (extra = {}) => JSON.stringify({ name: 'x', devDependencies: { vitest: '^5.1.0' }, ...extra });
+
+/** A repo with the catalogue; `synced` also vendors the checker, which reads the new deviation kind. */
+function rpRepo({ files, house = {}, catalogue = CATALOGUE_TEXT, synced = true }) {
+  const dir = repo({
+    'README.md': '# hi\n',
+    ...(catalogue === null ? {} : { '.house/recommended-packages.json': catalogue }),
+    ...(synced ? { '.house/check.mjs': PAYLOAD_TEXT } : {}),
+    ...files,
+  });
+  writeHouse(dir, houseJson(house));
+  return dir;
+}
+const record = (over = {}) => ({ kind: 'recommended-package', entry: 'test-runner', root: '.', what: 'w', why: 'small suite, no dependencies', decided: '2026-12-14', ...over });
+
+function driveRecommendedPackages() {
+  // match: Vitest with a module mock, Vitest by a transform, node --test with nothing.
+  doctor('rp match, module mock', rpRepo({ files: { 'package.json': pkgWith(), 'package-lock.json': lock('5.1.2'), 'tests/a.test.mjs': mockTest } }));
+  doctor('rp match, transform', rpRepo({ files: { 'package.json': pkgWith(), 'package-lock.json': lock('5.1.2'), 'tests/page.test.ts': `import { P } from './page.${'tsx'}';\n` } }));
+  doctor('rp match, node --test', rpRepo({ files: { 'package.json': JSON.stringify({ scripts: { test: 'node --test' } }), 'tests/a.test.mjs': nodeTestFile } }));
+
+  // mismatch: Vitest with no need, Vitest with only spies, node --test with a need, and the sync-first form.
+  const noNeed = { 'package.json': pkgWith(), 'package-lock.json': lock('5.1.2'), 'tests/a.test.mjs': plainVitestTest };
+  doctor('rp mismatch, vitest, no need', rpRepo({ files: noNeed }));
+  doctor('rp mismatch, spies only', rpRepo({ files: { ...noNeed, 'tests/a.test.mjs': `${plainVitestTest}const f = ${VI}.fn();\n${VI}.spyOn(f, 'x');\n` } }));
+  doctor('rp mismatch, node --test with a DOM need', rpRepo({ files: { 'package.json': JSON.stringify({ scripts: { test: 'node --test' } }), 'tests/a.test.mjs': `${nodeTestFile}// @vitest-${'environment'} ${JS_DOM}\n` } }));
+  doctor('rp mismatch, checker not synced', rpRepo({ files: noNeed, synced: false }));
+
+  // A recorded reason silences the runner advice and nothing else.
+  doctor('rp differs by record', rpRepo({ files: noNeed, house: { deviations: [record()] } }));
+  doctor('rp differs by record, version advice still printed', rpRepo({ files: { ...noNeed, 'package-lock.json': lock('5.0.5') }, house: { deviations: [record()] } }));
+
+  // Version advice: resolved below the line, and a declared floor below it.
+  doctor('rp version below the line', rpRepo({ files: { 'package.json': pkgWith({ devDependencies: { vitest: '^5.0.3' } }), 'package-lock.json': lock('5.0.5'), 'tests/a.test.mjs': mockTest } }));
+  doctor('rp declared floor below the line', rpRepo({ files: { 'package.json': pkgWith({ devDependencies: { vitest: '^5.0.3' } }), 'package-lock.json': lock('5.1.2'), 'tests/a.test.mjs': mockTest } }));
+
+  // Cannot tell: a lockfile doctor does not read, no lockfile, an unreadable package.json, a bad catalogue.
+  doctor('rp cannot tell, pnpm lockfile', rpRepo({ files: { 'package.json': pkgWith(), 'pnpm-lock.yaml': 'lockfileVersion: 9\n', 'tests/a.test.mjs': mockTest } }));
+  doctor('rp cannot tell, no lockfile', rpRepo({ files: { 'package.json': pkgWith(), 'tests/a.test.mjs': mockTest } }));
+  doctor('rp cannot tell, unreadable package.json', rpRepo({ files: { 'package.json': '{ not json' } }));
+  doctor('rp cannot tell, bad catalogue', rpRepo({ files: noNeed, catalogue: '{ not json' }));
+
+  // More than one root: packageRoots add a line each, and a root with no runner gets none.
+  const roots = rpRepo({
+    files: { 'package.json': JSON.stringify({ name: 'root' }), 'a/package.json': pkgWith(), 'a/package-lock.json': lock('5.1.2'), 'a/tests/a.test.mjs': mockTest, 'b/package.json': JSON.stringify({ scripts: { test: 'node --test' } }), 'b/tests/b.test.mjs': nodeTestFile },
+    house: { modules: { docs: { enabled: true, config: { packageRoots: ['a', 'b'] } } } },
+  });
+  doctor('rp two package roots', roots);
+}
+
+function rpLines(dir, env) {
+  return doctor('rp probe', dir, env ? { env } : {}).filter((l) => l.startsWith('recommended packages'));
+}
+
+test('#711: a repo without the vendored catalogue gets no recommended-packages line', () => {
+  const dir = rpRepo({ files: { 'package.json': pkgWith(), 'tests/a.test.mjs': plainVitestTest }, catalogue: null });
+  assert.deepEqual(rpLines(dir), []);
+});
+
+test('#711: a repo with neither runner gets no line, and a root with a runner gets exactly one', () => {
+  assert.deepEqual(rpLines(rpRepo({ files: { 'package.json': JSON.stringify({ name: 'x' }) } })), []);
+  assert.equal(rpLines(rpRepo({ files: { 'package.json': pkgWith(), 'package-lock.json': lock('5.1.2'), 'tests/a.test.mjs': mockTest } })).length, 1);
+});
+
+test('#711: each state reads as the owner decided', () => {
+  const only = (files, house) => rpLines(rpRepo({ files, house }));
+  const noNeed = { 'package.json': pkgWith(), 'package-lock.json': lock('5.1.2'), 'tests/a.test.mjs': plainVitestTest };
+  const [mock] = only({ 'package.json': pkgWith(), 'package-lock.json': lock('5.1.2'), 'tests/a.test.mjs': mockTest });
+  assert.match(mock, /\(\.\): match: vitest, module mocking found$/);
+  const [spies] = only({ ...noNeed, 'tests/a.test.mjs': `${plainVitestTest}${VI}.fn();\n` });
+  assert.match(spies, /: mismatch: runs vitest, but no need for it was found \(spies, vi\.fn and vi\.spyOn, are not a need/);
+  const [plain] = only(noNeed);
+  assert.doesNotMatch(plain, /spies/);
+  const [recorded] = only({ ...noNeed, 'package-lock.json': lock('5.0.5') }, { deviations: [record()] });
+  assert.match(recorded, /: differs by record: runs vitest against the recommendation, recorded 2026-12-14: small suite, no dependencies; version advice: vitest resolves 5\.0\.5, below 5\.1\.0; raise the range to \^5\.1/);
+  const [otherRoot] = only(noNeed, { deviations: [record({ root: 'elsewhere' })] });
+  assert.match(otherRoot, /: mismatch: /, 'a record for another root does not silence this one');
+  const [pnpm] = only({ 'package.json': pkgWith(), 'pnpm-lock.yaml': '', 'tests/a.test.mjs': mockTest });
+  assert.match(pnpm, /; version: cannot tell \(pnpm-lock\.yaml is not read, only package-lock\.json\)/);
+});
+
+test('#711: the mismatch line carries JSON that is a valid recommended-package deviation', () => {
+  const [line] = rpLines(rpRepo({ files: { 'package.json': pkgWith(), 'package-lock.json': lock('5.1.2'), 'tests/a.test.mjs': plainVitestTest } }));
+  const json = JSON.parse(line.slice(line.indexOf('{"kind"')));
+  assert.deepEqual({ ...json, what: 'w', why: 'w' }, { kind: 'recommended-package', entry: 'test-runner', root: '.', what: 'w', why: 'w', decided: json.decided });
+  assert.match(json.decided, /^\d{4}-\d\d-\d\d$/);
+  const dir = rpRepo({ files: { 'package.json': pkgWith(), 'package-lock.json': lock('5.1.2'), 'tests/a.test.mjs': plainVitestTest }, house: { modules: {}, deviations: [{ ...json, why: 'small suite, no dependencies' }] } });
+  const out = spawnSync(process.execPath, [join(dir, '.house/check.mjs'), '--only=manifest'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(out.status, 0, out.stdout + out.stderr);
+});
+
+test('#711: doctor reads the repo and writes nothing in it', () => {
+  const dir = rpRepo({ files: { 'package.json': pkgWith(), 'package-lock.json': lock('5.1.2'), 'tests/a.test.mjs': plainVitestTest } });
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'house.json');
+  const before = git(dir, 'status', '--short');
+  rpLines(dir);
+  assert.equal(git(dir, 'status', '--short'), before);
+});
 
 // ── the label reader: a static read of the output sites ──────────────────
 

@@ -138,3 +138,20 @@ jobs:
             fi
             exit 1
           fi
+      # Informational only (#711): doctor's recommended-packages lines, to read beside
+      # the hand trial's table. Doctor always exits 0 and these lines are advice, so a
+      # failed or empty run adds a note to the summary and never fails the job.
+      - name: Recommended packages advice
+        continue-on-error: true
+        working-directory: adopter
+        env:
+          HOUSE_RELEASES_URL: http://127.0.0.1:1/
+        run: |
+          ADVICE=$(node ../house-rules/plugins/house/scripts/house doctor --repo . 2>/dev/null | grep '^recommended packages') || ADVICE=""
+          {
+            echo "### ${REPO}: recommended packages"
+            echo
+            echo '```'
+            echo "${ADVICE:-no recommended-packages line}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

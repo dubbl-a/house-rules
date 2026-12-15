@@ -576,6 +576,55 @@ test('#305 doctor: prints how many releases the installed plugin is behind', () 
   assert.equal(j.latestRelease.behind, 1);
 });
 
+// #711: the recommended-packages advice. A small catalogue of the vendored shape; the real one is
+// pinned in tests/module-files-testing.test.mjs and driven line by line in tests/doctor-skill.test.mjs.
+const RP_CATALOGUE = JSON.stringify({
+  asOf: '2026-12-14',
+  entries: [{
+    id: 'test-runner',
+    recommend: { default: 'node --test', when: { package: 'vitest', range: '^5.1', resolvedMin: '5.1.0' } },
+    needs: [{ name: 'module mocking', pattern: 'vi\\.mock\\(', scope: 'tests' }],
+    acceptedReasons: ['small suite, no dependencies'],
+    limits: ['A text search matches only the vi. spelling.'],
+  }],
+});
+const rpTarget = (files) => buildTargetRepo({
+  'README.md': '# hi\n',
+  'package.json': JSON.stringify({ devDependencies: { vitest: '^5.1.0' } }),
+  'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/vitest': { version: '5.1.2' } } }),
+  'tests/a.test.mjs': "import { test } from 'vitest';\ntest('a', () => {});\n",
+  ...files,
+});
+
+test('#711 doctor --json: recommendedPackages is one row per package root, and a mismatch leaves the exit code 0', () => {
+  const { cliPath } = buildFixturePlugin();
+  const repo = rpTarget({ '.house/recommended-packages.json': RP_CATALOGUE });
+  const r = runCli(cliPath, ['doctor', '--repo', repo, '--json']);
+  assert.equal(r.code, 0);
+  const rows = JSON.parse(r.out).recommendedPackages;
+  assert.equal(rows.length, 1);
+  assert.deepEqual({ ...rows[0], line: undefined }, { root: '.', entry: 'test-runner', state: 'mismatch', runner: 'vitest', declared: '^5.1.0', resolved: '5.1.2', needs: [], recorded: false, line: undefined });
+  assert.match(rows[0].line, /^recommended packages, test runner \(\.\): mismatch: runs vitest, but no need for it was found; consider node --test/);
+  const text = runCli(cliPath, ['doctor', '--repo', repo]);
+  assert.equal(text.code, 0);
+  assert.ok(text.out.split('\n').includes(rows[0].line), 'the printed line is the one in --json');
+});
+
+test('#711 doctor: a repo without the vendored catalogue prints no recommended-packages line and --json says null; the env seam points at another catalogue', () => {
+  const { cliPath } = buildFixturePlugin();
+  const repo = rpTarget({});
+  const bare = runCli(cliPath, ['doctor', '--repo', repo]);
+  assert.equal(bare.code, 0);
+  assert.doesNotMatch(bare.out, /recommended packages/);
+  assert.equal(JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out).recommendedPackages, null);
+  const seam = join(mkdtempSync(join(tmpdir(), 'house-rp-')), 'catalogue.json');
+  CLEANUP_DIRS.push(dirname(seam));
+  writeFileSync(seam, RP_CATALOGUE);
+  const rows = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json'], { HOUSE_RECOMMENDED_PACKAGES_FILE: seam }).out).recommendedPackages;
+  assert.equal(rows[0].state, 'mismatch');
+  assert.deepEqual(execFileSync('git', ['status', '--short'], { cwd: repo, encoding: 'utf8' }), '', 'doctor wrote nothing in the repo');
+});
+
 function fakeClaudeOnPath(out) {
   const bin = mkdtempSync(join(tmpdir(), 'house-claudebin-'));
   CLEANUP_DIRS.push(bin);
