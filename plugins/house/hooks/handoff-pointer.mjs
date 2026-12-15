@@ -12,7 +12,8 @@
 // pull request, so wrap-up writes the handoff as a comment on the tracker issue
 // that opens with the same heading; one GraphQL call reads the last three
 // comments of the twenty most recently updated open issues of this repo and
-// keeps the issues where a comment by the user carries it. The hook also lists
+// keeps the issues where the user's newest comment of those carries it, so a
+// later comment of theirs on the issue retires the handoff. The hook also lists
 // the live CURRENT.md files a repo with `Handoff: CURRENT.md` keeps (found by
 // handoff-files.mjs with one local git call, no network, inside what is left of
 // a 4.5 s budget after gh), and ends with a line the user can give a fresh
@@ -94,8 +95,13 @@ try {
         const me = data?.viewer?.login;
         const nodes = data?.repository?.issues?.nodes;
         if (typeof me === 'string' && Array.isArray(nodes)) {
-          issues = nodes.filter((issue) => issue && Number.isInteger(issue.number) && Array.isArray(issue.comments?.nodes) &&
-            issue.comments.nodes.some((c) => c && c.author?.login === me && typeof c.body === 'string' && HANDOFF_HEADING.test(c.body)));
+          // Comments arrive oldest to newest: a handoff is live only while it is the viewer's newest comment.
+          issues = nodes.filter((issue) => {
+            if (!issue || !Number.isInteger(issue.number) || !Array.isArray(issue.comments?.nodes)) return false;
+            const mine = issue.comments.nodes.filter((c) => c && c.author?.login === me);
+            const newest = mine.at(-1);
+            return typeof newest?.body === 'string' && HANDOFF_HEADING.test(newest.body);
+          });
         }
       } catch { /* no issue lookup: pull requests and CURRENT.md are still named */ }
     }

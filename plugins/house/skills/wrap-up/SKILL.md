@@ -260,7 +260,8 @@ take. A merged and finished pull request needs none; say so in the report.
 - No pull request (a research-only session): a comment on the tracker issue, whose first line is
   `## Handoff`. The SessionStart pointer finds a GitHub issue comment of yours by that heading, in
   the last three comments of the twenty most recently updated open issues, so post it on the issue
-  and keep it among the newest.
+  and keep it among the newest. A later comment of yours on that issue retires it, so a session
+  that picks the work up comments as it goes and clears the pointer.
 
 **Fields**, about one screen, pointers and not copies:
 

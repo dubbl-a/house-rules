@@ -215,6 +215,20 @@ test('stays silent when no comment of the user carries the heading', () => {
   assert.equal(r.stdout, '');
 });
 
+// Comments arrive oldest to newest (comments(last: 3)), so a handoff is live only while it is the
+// viewer's newest comment on the issue; a later comment of the viewer's retires it.
+test('a later comment of the user without the heading retires the handoff, one by someone else does not', () => {
+  const nodes = [
+    issue(31, 'Newest is the handoff', comment('aaron', 'working on it'), comment('aaron', '## Handoff\nGoal: ship it\n')),
+    issue(32, 'Picked up since', comment('aaron', '## Handoff\nGoal: ship it\n'), comment('aaron', 'picked this up, tests pass')),
+    issue(33, 'Others commented since', comment('aaron', '## Handoff\nGoal: ship it\n'), comment('mallory', 'thanks, will look')),
+  ];
+  const ctx = ctxOf(run(graphqlBin('issue-retired', json(graphql(nodes)))));
+  assert.match(ctx, /Issue #31 /);
+  assert.doesNotMatch(ctx, /#32/);
+  assert.match(ctx, /Issue #33 /);
+});
+
 test('a failing, junk or slow issue lookup leaves the pull request lines and the exit code as they were', () => {
   for (const [name, answer] of [['fail', 'exit 1'], ['junk', 'echo "not json"'], ['shape', json({ data: null })]]) {
     const ctx = ctxOf(run(graphqlBin(`issue-${name}`, answer, PRS)));
