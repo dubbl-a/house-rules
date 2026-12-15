@@ -139,7 +139,7 @@ export function writeGitWrapper(bin, realGit) {
   if (!realGit.startsWith('/')) throw new Error('git is not on your PATH; the harness needs the real git to wrap');
   mkdirSync(bin, { recursive: true });
   const file = join(bin, 'git');
-  const body = `#!/bin/sh\nGIT_CONFIG_GLOBAL=${GIT_ENV.GIT_CONFIG_GLOBAL} GIT_CONFIG_NOSYSTEM=${GIT_ENV.GIT_CONFIG_NOSYSTEM} exec '${realGit.replace(/'/g, "'\\''")}' "$@"\n`;
+  const body = `#!/bin/sh\nGIT_CONFIG_GLOBAL=${GIT_ENV.GIT_CONFIG_GLOBAL} GIT_CONFIG_NOSYSTEM=${GIT_ENV.GIT_CONFIG_NOSYSTEM} exec '${realGit.replace(/'/g, "'\\''")}' -c core.excludesFile=/dev/null -c core.attributesFile=/dev/null "$@"\n`;
   writeFileSync(file, body);
   chmodSync(file, 0o755);
   return file;
@@ -449,7 +449,7 @@ export function exposure(events, rawText) {
 // Harness-injected lines that name paths no run chose: the persisted-output notice and the
 // shell snapshot banner. Matched by wording, so a notice worded differently by a new Claude
 // Code release would show up as reach; the sweep reads those lines and says so.
-const NOTICE_LINE = /Full output saved to:|<\/?persisted-output>|shell-snapshots\/|Shell cwd was reset/i;
+const NOTICE_LINE = /Full output saved to:|<\/?persisted-output>|shell-snapshots\/|Shell cwd was reset|^\s*output_file: |\/tool-results\/[^\/ ]+\.txt/i;
 const PATH_STOP = '\\s"\'`<>|;&()\\[\\]{},:=';
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 // /tmp and /var are /private/... on macOS; compare both sides in the same form.
