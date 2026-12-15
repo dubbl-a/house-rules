@@ -6,7 +6,7 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.25.7 module=security source=modules/security/rules/security.md body-sha256=c38c2a0fe626e0c0db22f0113f2b19a71b5b750b12fe2da1b19bd683463ece48 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.26.0 module=security source=modules/security/rules/security.md body-sha256=c38c2a0fe626e0c0db22f0113f2b19a71b5b750b12fe2da1b19bd683463ece48 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Security: agents and the supply chain
 
