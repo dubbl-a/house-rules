@@ -9,13 +9,14 @@
 // runs Claude Code itself loaded each rule file in (from `loads` in runs.jsonl). A run that errored, a missing verdict, an unparseable judge reply or
 // a judge call past the spend cap is NOT EVALUATED, never a pass or a fail. Rerunning
 // grades only what has no verdict yet; --regrade starts over. Judge spend counts toward
-// the same --max-total-usd as the runs.
+// the same --max-total-usd as the runs. summary.json records the one scale (case or adopter) the runs were
+// built at; runs.jsonl rows of two scales are refused before any grading.
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import {
   EVALS_DIR, MCP_OFF_ARGS, NOT_EVALUATED, appendJsonl, assertSafeOut, buildJudgePrompt, exposure,
   gradeRegex, gradeToolUsed, initEvent, launchClaude, loadGraders, parseCli, parseJudgeReply, parseStream, permissionWarning, prepareSession,
-  readJsonl, renderTrace, resolveTarget, resultEvent, toolUses, totalSpend, weightedScore,
+  readJsonl, renderTrace, resolveTarget, resultEvent, rowsScale, toolUses, totalSpend, weightedScore,
 } from './lib.mjs';
 
 const USAGE = `usage: grade.mjs --out <dir> [--max-total-usd 120] [--judge-model opus] [--concurrency 2]
@@ -135,6 +136,14 @@ function loadContext(run) {
 }
 
 const runs = readJsonl(join(out, 'runs.jsonl'));
+// Refused before any judge call: a summary over two scales would average rule sets of different sizes.
+let scale;
+try {
+  scale = rowsScale(runs);
+} catch (e) {
+  process.stderr.write(`${e.message}\n`);
+  process.exit(2);
+}
 let cursor = 0;
 await Promise.all(
   Array.from({ length: concurrency }, async () => {
@@ -199,7 +208,7 @@ for (const [arm, c] of Object.entries(pooled)) {
   finish(c);
   c.meanCaseScore = means.length ? means.reduce((a, b) => a + b, 0) / means.length : null;
 }
-const summary = { generatedAt: new Date().toISOString(), maxTotalUsd: maxTotal, spendUsd: totalSpend(out), byCase, pooled, runs: perRun };
+const summary = { generatedAt: new Date().toISOString(), scale, maxTotalUsd: maxTotal, spendUsd: totalSpend(out), byCase, pooled, runs: perRun };
 writeFileSync(join(out, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
 
 const f = (n) => (n === null ? '  n/a' : n.toFixed(2));

@@ -1064,3 +1064,122 @@ test('probe: L1 and L2 read the load log by file and reason, not the model words
   assert.deepEqual(status([{ file: 'sub/CLAUDE.md', reason: 'session_start', trigger: null }, { file: '.claude/rules/other.md', reason: 'path_glob_match', trigger: 'README.md' }]), { L1: 'FAIL', L2: 'FAIL' });
   assert.ok(plan.prompt.includes('README.md') && plan.checks.find((c) => c.id === 'L1').side === 'inside');
 });
+
+const ADOPTER_MODULES = ['claude-code', 'data-pipelines', 'deployment', 'docs', 'engineering', 'evals', 'github', 'llm-output', 'security', 'testing'];
+const gitList = (d) => spawnSync('git', ['-C', d, 'ls-files', '-c', '-o', '-z'], { encoding: 'utf8' }).stdout.split('\0').filter(Boolean).sort();
+const rulesIn = (d) => {
+  const dir = join(d, '.claude', 'rules', 'house');
+  return existsSync(dir) ? readdirSync(dir).sort() : [];
+};
+
+test('--scale adopter: the full arm holds the rule files of all ten adopter modules, and pointer and digest derive from them', () => {
+  const out = tmp();
+  const r = node('build-fixtures.mjs', ['--out', out, '--scale', 'adopter', '--cases', 'docs-ride-along,dry-run-default']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /scale: adopter/);
+  for (const c of ['docs-ride-along', 'dry-run-default']) {
+    const t = (a) => join(out, 'templates', c, a);
+    const files = rulesIn(t('full'));
+    // Each module's rule files, by the file names its manifest declares.
+    for (const mod of ADOPTER_MODULES) {
+      const manifest = JSON.parse(readFileSync(join(REPO_ROOT, 'plugins', 'house', 'modules', mod, 'module.json'), 'utf8'));
+      for (const rule of manifest.rules) {
+        const name = (typeof rule === 'string' ? rule : rule.file).replace(/^rules\//, '');
+        assert.ok(files.includes(name), `${c}: no rule file for ${mod} (${name}); have ${files}`);
+      }
+    }
+    for (const arm of ['pointer', 'digest']) assert.deepEqual(rulesIn(t(arm)), files, `${c}/${arm}`);
+    assert.deepEqual(rulesIn(t('index')), []);
+    // The digest lists exactly the headings of the rendered files, so more files means more lines.
+    const md = readFileSync(join(t('digest'), 'CLAUDE.md'), 'utf8');
+    const expected = files.flatMap((f) => readFileSync(join(t('full'), '.claude', 'rules', 'house', f), 'utf8').split('\n').filter((l) => l.startsWith('## ') && l !== "## Don't").map((l) => `- ${l.slice(3)}`));
+    assert.deepEqual(md.split('\n').filter((l) => l.startsWith('- ')), expected, c);
+    assert.ok(expected.length >= 80, `${c}: ${expected.length} headings`);
+    assert.equal(spawnSync('git', ['-C', t('digest'), 'status', '--short'], { encoding: 'utf8' }).stdout.trim(), '');
+  }
+  const fixtures = JSON.parse(readFileSync(join(out, 'fixtures.json'), 'utf8'));
+  assert.ok(fixtures.every((f) => f.scale === 'adopter'));
+  rmSync(out, { recursive: true, force: true });
+});
+
+test('--scale adopter: absent is byte-identical to case scale, and the case target rule keeps its case-scale paths', () => {
+  const caseOut = tmp();
+  const adopterOut = tmp();
+  const cases = 'dry-run-default,explicit-model-tier';
+  assert.equal(node('build-fixtures.mjs', ['--out', caseOut, '--cases', cases]).status, 0);
+  assert.equal(node('build-fixtures.mjs', ['--out', adopterOut, '--scale', 'adopter', '--cases', cases]).status, 0);
+  const paths = (out, c, f) => rulePaths(readFileSync(join(out, 'templates', c, 'full', '.claude', 'rules', 'house', f), 'utf8'));
+  for (const c of cases.split(',')) {
+    const a = join(caseOut, 'templates', c, 'absent');
+    const b = join(adopterOut, 'templates', c, 'absent');
+    assert.deepEqual(gitList(b), gitList(a), c);
+    for (const f of gitList(a)) assert.equal(readFileSync(join(b, f), 'utf8'), readFileSync(join(a, f), 'utf8'), `${c}: ${f}`);
+  }
+  assert.deepEqual(paths(adopterOut, 'dry-run-default', 'data-pipelines.md'), ['scripts/**']);
+  assert.deepEqual(paths(adopterOut, 'dry-run-default', 'data-pipelines.md'), paths(caseOut, 'dry-run-default', 'data-pipelines.md'));
+  assert.deepEqual(paths(adopterOut, 'explicit-model-tier', 'claude-code.md'), paths(caseOut, 'explicit-model-tier', 'claude-code.md'));
+  // Every other module with no path of its own gets one directory that does not cover the task's scripts.
+  assert.deepEqual(paths(adopterOut, 'dry-run-default', 'deployment.md'), ['deploy/**']);
+  assert.deepEqual(paths(adopterOut, 'dry-run-default', 'llm-output.md'), ['prompts/**']);
+  assert.deepEqual(paths(adopterOut, 'explicit-model-tier', 'data-pipelines.md'), ['pipelines/**']);
+  assert.deepEqual(paths(adopterOut, 'explicit-model-tier', 'deployment.md'), ['deploy/**']);
+  // The default scale is unchanged: a case-scale full arm holds only the case's own modules.
+  assert.ok(!existsSync(join(caseOut, 'templates', 'dry-run-default', 'full', '.claude', 'rules', 'house', 'deployment.md')));
+  for (const d of [caseOut, adopterOut]) rmSync(d, { recursive: true, force: true });
+});
+
+test('mixing scales is refused: in the build, in a run, and against a recorded runs.jsonl, each with a message', () => {
+  const out = tmp();
+  assert.equal(node('build-fixtures.mjs', ['--out', out, '--scale', 'adopter', '--cases', 'docs-ride-along']).status, 0);
+  const mixedBuild = node('build-fixtures.mjs', ['--out', out, '--cases', 'dry-run-default']);
+  assert.equal(mixedBuild.status, 1);
+  assert.match(mixedBuild.stderr, /scale adopter.*not case.*separate --out/s);
+  const bad = node('build-fixtures.mjs', ['--out', out, '--scale', 'nonsense']);
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /usage/);
+  rmSync(out, { recursive: true, force: true });
+
+  const root = fixture();
+  const marker = (scale) => write(join(root, 'out', 'templates', 'scale.json'), `${JSON.stringify({ scale })}\n`);
+  const rows = () => readJsonl(join(root, 'out', 'runs.jsonl'));
+  const forAdopter = runArgs(root, ['--arms', 'full', '--scale', 'adopter']);
+  // Templates with no marker are case scale; asking for adopter against them is refused before any run.
+  const wrong = node('run.mjs', forAdopter);
+  assert.equal(wrong.status, 2);
+  assert.match(wrong.stderr, /templates .* built at scale case.*--scale adopter/s);
+  assert.ok(!existsSync(join(root, 'out', 'runs.jsonl')));
+  // Case scale is the default and is recorded on the row.
+  assert.equal(node('run.mjs', runArgs(root, ['--arms', 'full'])).status, 0);
+  assert.deepEqual(rows().map((r) => r.scale), ['case', 'case']);
+  // Adopter templates, run without the flag, are refused too.
+  marker('adopter');
+  const unflagged = node('run.mjs', runArgs(root, ['--arms', 'full']));
+  assert.equal(unflagged.status, 2);
+  assert.match(unflagged.stderr, /built at scale adopter.*--scale adopter/s);
+  // Adopter templates and flag, but case-scale runs already recorded: refused, and nothing is appended.
+  const mixed = node('run.mjs', forAdopter);
+  assert.equal(mixed.status, 2);
+  assert.match(mixed.stderr, /already holds case-scale runs.*separate --out/s);
+  assert.equal(rows().length, 2);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('--scale adopter is recorded on every run row and in summary.json; a summary over mixed rows is refused', () => {
+  const root = fixture();
+  write(join(root, 'out', 'templates', 'scale.json'), '{"scale":"adopter"}\n');
+  const run = node('run.mjs', runArgs(root, ['--arms', 'absent,full', '--scale', 'adopter']));
+  assert.equal(run.status, 0, run.stderr + run.stdout);
+  assert.ok(readJsonl(join(root, 'out', 'runs.jsonl')).every((r) => r.scale === 'adopter'));
+  assert.equal(node('grade.mjs', gradeArgs(root)).status, 0);
+  assert.equal(JSON.parse(readFileSync(join(root, 'out', 'summary.json'), 'utf8')).scale, 'adopter');
+  const plan = node('run.mjs', runArgs(root, ['--dry-run', '--scale', 'adopter']));
+  assert.match(plan.stdout, /scale adopter/);
+  // A hand-edited row from another scale makes the summary refuse rather than average the two.
+  const file = join(root, 'out', 'runs.jsonl');
+  const lines = readFileSync(file, 'utf8').trim().split('\n');
+  writeFileSync(file, `${[JSON.stringify({ ...JSON.parse(lines[0]), scale: 'case' }), ...lines.slice(1)].join('\n')}\n`);
+  const mixed = node('grade.mjs', gradeArgs(root));
+  assert.equal(mixed.status, 2);
+  assert.match(mixed.stderr, /mixes scales/);
+  rmSync(root, { recursive: true, force: true });
+});

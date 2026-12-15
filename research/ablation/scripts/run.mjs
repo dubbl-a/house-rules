@@ -18,17 +18,20 @@ import { randomBytes } from 'node:crypto';
 import { appendFileSync, cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ARMS, BUILT_ARMS, CASES_DIR, VARIANTS, appendJsonl, assertNativeLoadOut, claudeBin, confinementArgs, confinementSettings, confinedEnv, homeDir, initEvent,
-  launchClaude, listCases, loadCase, outsideReach, parseCli, parseStream, permissionWarning, readJsonl, readLoads, resultEvent, sessionArgs, shuffle, taskFile, totalSpend,
+  ARMS, BUILT_ARMS, CASES_DIR, DEFAULT_SCALE, SCALES, VARIANTS, appendJsonl, assertNativeLoadOut, claudeBin, confinementArgs, confinementSettings, confinedEnv, homeDir, initEvent,
+  launchClaude, listCases, loadCase, outsideReach, parseCli, parseStream, permissionWarning, readJsonl, readLoads, resultEvent, sessionArgs, shuffle, taskFile, templatesScale, totalSpend,
 } from './lib.mjs';
 
 const USAGE = `usage: run.mjs --out <dir> [--cases a,b|all] [--arms absent,index,full[,pointer][,digest]] [--runs 5] [--model opus]
                [--concurrency 2] [--max-total-usd 120] [--assume-usd 2] [--seed N] [--retry-errors]
-               [--variant default|unprompted] [--cases-dir <dir>] [--templates <dir>] [--dry-run]
+               [--variant default|unprompted] [--scale case|adopter] [--cases-dir <dir>] [--templates <dir>] [--dry-run]
 <dir> must be outside any git repo and your home directory, and hold templates from build-fixtures.mjs. It must also be
 outside Claude Code's temp root (/tmp/claude-<uid>), where no CLAUDE.md or rule file loads natively.
 --variant unprompted runs task-unprompted.md, the task without the clause that asks for the
 repo's conventions. One <dir> holds one variant; use a separate --out for the other.
+--scale names the scale build-fixtures.mjs built the templates at (default case: only the case's own modules; adopter: the
+ten modules a typical adopter enables). It is refused if the templates were built at the other scale. It is recorded on
+every run row, and one <dir> holds one scale.
 Run one out root at a time: a session is denied read and write on every other entry beside <dir>
 as of launch, so a second out root next to it is not reachable, and a late-made one is not covered.
 --arms defaults to absent,index,full. pointer is full plus a CLAUDE.md pointing at the rules, digest is full plus a
@@ -43,7 +46,7 @@ const opts = parseCli(
     out: { type: 'string' }, cases: { type: 'string' }, arms: { type: 'string' }, runs: { type: 'string', numeric: true },
     model: { type: 'string' }, concurrency: { type: 'string', numeric: true }, 'max-total-usd': { type: 'string', numeric: true },
     'assume-usd': { type: 'string', numeric: true }, seed: { type: 'string', numeric: true }, 'retry-errors': { type: 'boolean' },
-    'cases-dir': { type: 'string' }, templates: { type: 'string' }, 'dry-run': { type: 'boolean' }, variant: { type: 'string' },
+    'cases-dir': { type: 'string' }, templates: { type: 'string' }, 'dry-run': { type: 'boolean' }, variant: { type: 'string' }, scale: { type: 'string' },
   },
   USAGE,
 );
@@ -67,6 +70,12 @@ for (const a of arms) if (!BUILT_ARMS.includes(a)) fail(`unknown arm ${a}; known
 const variant = opts.variant ?? 'default';
 if (!VARIANTS.includes(variant)) fail(`unknown variant ${variant}; known: ${VARIANTS.join(', ')}`);
 for (const c of cases) if (!existsSync(join(casesDir, c, taskFile(variant)))) fail(`case ${c} has no ${taskFile(variant)}`);
+const scale = opts.scale ?? DEFAULT_SCALE;
+if (!SCALES.includes(scale)) fail(`unknown scale ${scale}; known: ${SCALES.join(', ')}`);
+const built = templatesScale(templates);
+if (built !== scale) {
+  fail(`templates ${templates} were built at scale ${built}, not ${scale}; ${built === DEFAULT_SCALE ? 'rebuild them with build-fixtures.mjs --scale ' + scale : `pass --scale ${built}`} (or use a separate --out)`);
+}
 
 function fail(msg) {
   process.stderr.write(`${msg}\n${USAGE}\n`);
@@ -78,6 +87,8 @@ const claudeArgs = (c) => sessionArgs({ model, maxTurns: c.maxTurns });
 const recorded = readJsonl(runsFile);
 const other = recorded.find((r) => (r.variant ?? 'default') !== variant);
 if (other) fail(`${runsFile} already holds ${other.variant ?? 'default'} runs; use a separate --out for the ${variant} variant`);
+const otherScale = recorded.find((r) => (r.scale ?? DEFAULT_SCALE) !== scale);
+if (otherScale) fail(`${runsFile} already holds ${otherScale.scale ?? DEFAULT_SCALE}-scale runs; use a separate --out for the ${scale} scale`);
 
 // What each cell still needs: runs recorded already count, errors too unless --retry-errors.
 const have = {};
@@ -101,7 +112,7 @@ if (opts['dry-run']) {
   const c = loadCase(casesDir, cases[0], variant);
   const sample = join(out, 'work', '<runId>');
   const argv = [...claudeArgs(c), ...confinementArgs(join(out, 'runs', '<runId>', 'settings.json'))];
-  console.log(`${units.length} runs to launch (${cases.length} cases x ${arms.length} arms x ${runsPerCell} runs, less recorded ones), variant ${variant}`);
+  console.log(`${units.length} runs to launch (${cases.length} cases x ${arms.length} arms x ${runsPerCell} runs, less recorded ones), variant ${variant}, scale ${scale}`);
   console.log(`spend so far $${totalSpend(out).toFixed(2)} of $${maxTotal}`);
   console.log(`command (cwd ${sample}/fixture, task prompt on stdin):`);
   console.log(`  ${claudeBin()} ${argv.map((x) => (/[\s{]/.test(x) ? `'${x}'` : x)).join(' ')}`);
@@ -144,7 +155,7 @@ async function execute(unit) {
   const cost = typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : null;
   const names = (xs) => (Array.isArray(xs) ? xs.map((x) => (typeof x === 'string' ? x : x.name ?? JSON.stringify(x))) : []);
   const rec = {
-    runId, case: unit.case, arm: unit.arm, variant, state, notEvaluated: state !== 'completed', error,
+    runId, case: unit.case, arm: unit.arm, variant, scale, state, notEvaluated: state !== 'completed', error,
     requestedModel: model, model: init?.model ?? null,
     loadedPlugins: names(init?.plugins), mcpServers: names(init?.mcp_servers),
     loads: readLoads(join(rundir, 'loads.jsonl'), { fixture: join(parent, 'fixture'), home: homeDir() }),

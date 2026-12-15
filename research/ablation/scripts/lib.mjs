@@ -22,6 +22,24 @@ export const ARMS = ['absent', 'index', 'full'];
 export const POINTER_ARM = 'pointer';
 export const DIGEST_ARM = 'digest';
 export const BUILT_ARMS = [...ARMS, POINTER_ARM, DIGEST_ARM];
+// How many modules the non-absent arms enable. `case` (the default) enables only the case's own modules; `adopter`
+// enables the set a typical adopter does. build-fixtures writes the scale to <templates>/scale.json; a templates
+// directory without that file was built at case scale, before the flag existed.
+export const SCALES = ['case', 'adopter'];
+export const DEFAULT_SCALE = 'case';
+
+/** The scale a templates directory was built at. */
+export function templatesScale(templates) {
+  const file = join(templates, 'scale.json');
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).scale : DEFAULT_SCALE;
+}
+
+/** The one scale a set of runs.jsonl rows share; throws on a mix. A row with no scale is case scale. */
+export function rowsScale(rows, fallback = DEFAULT_SCALE) {
+  const scales = [...new Set(rows.map((r) => r.scale ?? DEFAULT_SCALE))];
+  if (scales.length > 1) throw new Error(`runs.jsonl mixes scales (${scales.join(', ')}); a summary averages one scale only, so keep each scale in its own --out`);
+  return scales[0] ?? fallback;
+}
 export const NOT_EVALUATED = 'NOT EVALUATED';
 
 // Cut every MCP server: claude.ai connectors by env, configured ones by flag.

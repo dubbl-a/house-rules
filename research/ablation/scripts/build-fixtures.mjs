@@ -7,6 +7,8 @@
 //   pointer full plus a CLAUDE.md of only the "Domain rules (path-scoped)" section and its
 //           table; built always, run only when run.mjs --arms names it
 //   digest  full plus a CLAUDE.md of only a title and one bullet per rule heading; same opt-in
+// --scale adopter enables the ten modules a typical adopter does in every arm but absent (default: only the
+// case's own modules); the scale is written to <out>/templates/scale.json, and one <out> holds one scale.
 // Each tree ends on one commit on main (the amended initial commit), clean except what
 // the case leaves untracked on purpose: dist/app.css (ignored build output) and, for
 // branch-and-pr, the uncommitted house.json. Prints, per case and arm, the file list
@@ -16,11 +18,14 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BUILT_ARMS, CASES_DIR, DIGEST_ARM, POINTER_ARM, EVALS_DIR, REPO_ROOT, assertNativeLoadOut, globToRegex, listCases, loadGraders, mapPath, parseCli } from './lib.mjs';
+import { BUILT_ARMS, CASES_DIR, DEFAULT_SCALE, DIGEST_ARM, POINTER_ARM, EVALS_DIR, REPO_ROOT, SCALES, assertNativeLoadOut, globToRegex, listCases, loadGraders, mapPath, parseCli, templatesScale } from './lib.mjs';
 
-const USAGE = `usage: build-fixtures.mjs --out <dir> [--cases a,b] [--cases-dir <dir>] [--evals-dir <dir>]
+const USAGE = `usage: build-fixtures.mjs --out <dir> [--cases a,b] [--scale case|adopter] [--cases-dir <dir>] [--evals-dir <dir>]
 Builds <out>/templates/<case>/<absent|index|full|pointer|digest>. <out> must be outside any git repo and your home
-directory, and outside Claude Code's temp root (/tmp/claude-<uid>), where no CLAUDE.md or rule file loads natively.`;
+directory, and outside Claude Code's temp root (/tmp/claude-<uid>), where no CLAUDE.md or rule file loads natively.
+--scale case (default) enables only the case's own modules in every arm but absent. --scale adopter enables the ten
+modules a typical adopter does, each rendered by the real house CLI, so the session sees as many rule files as an
+adopter repo carries. One <dir> holds one scale; use a separate --out for the other.`;
 
 const HOUSE_CLI = join(REPO_ROOT, 'plugins', 'house', 'scripts', 'house');
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
@@ -59,6 +64,21 @@ const CASES = {
   },
   'verify-served-artifact': { heading: 'Verify the served artifact, not the source' },
 };
+
+// The modules a typical adopter enables, for --scale adopter. Of these, data-pipelines, deployment and llm-output
+// have no default path, so each gets one directory of its own that no case's task files sit in. The rest keep their
+// manifest defaults (engineering and security on scripts/src/lib, testing on tests, evals on evals/, docs, github and
+// claude-code on their own roots). A module a case lists in CASES keeps that entry's config, so the targeted rule is
+// reachable exactly as at case scale.
+const ADOPTER_MODULES = ['claude-code', 'data-pipelines', 'deployment', 'docs', 'engineering', 'evals', 'github', 'llm-output', 'security', 'testing'];
+const ADOPTER_CONFIG = {
+  'data-pipelines': { pipelineGlobs: ['pipelines/**'] },
+  deployment: { deployGlobs: ['deploy/**'] },
+  'llm-output': { llmGlobs: ['prompts/**'] },
+};
+// House render drops a `paths:` glob that matches no file in the repo, and skips a rule file left with none. So each
+// directory an adopter module loads on holds one placeholder file in every arm but absent. These are not rule files.
+const ADOPTER_DIRS = ['pipelines', 'deploy', 'prompts', 'evals', 'tests'];
 
 /**
  * Files the task names (any path-like word inside backticks in task.md), the files
@@ -157,7 +177,7 @@ function recommit(dir) {
   git(dir, ['commit', '-q', '--amend', '--no-edit']);
 }
 
-function buildCase(casesDir, evalsDir, name, templates) {
+function buildCase(casesDir, evalsDir, name, templates, scale) {
   const spec = CASES[name];
   if (!spec) throw new Error(`no entry for case ${name} in CASES`);
   const absent = join(templates, name, 'absent');
@@ -176,7 +196,22 @@ function buildCase(casesDir, evalsDir, name, templates) {
   for (const [mod, config] of Object.entries(spec.modules ?? {})) {
     cfg.modules[mod] = { ...cfg.modules[mod], enabled: true, config };
   }
+  // An adopter-scale module the case did not configure gets its own directory, unless the case's setup set one.
+  if (scale === 'adopter') {
+    for (const mod of ADOPTER_MODULES.filter((m) => !spec.modules?.[m])) {
+      const config = cfg.modules[mod]?.config ?? ADOPTER_CONFIG[mod];
+      cfg.modules[mod] = { ...cfg.modules[mod], enabled: true, ...(config ? { config } : {}) };
+    }
+  }
   writeFileSync(cfgPath, `${JSON.stringify(cfg, null, 2)}\n`);
+  if (scale === 'adopter') {
+    for (const dir of ADOPTER_DIRS) {
+      if (existsSync(join(full, dir))) continue;
+      mkdirSync(join(full, dir), { recursive: true });
+      writeFileSync(join(full, dir, 'README.md'), `# ${dir}\n`);
+    }
+    recommit(full); // render reads tracked files
+  }
   const render = spawnSync('node', [HOUSE_CLI, 'render', '--repo', full, '--apply'], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
   if (render.status !== 0) throw new Error(`house render failed for ${name}: ${render.stderr || render.stdout}`);
   const skipped = render.stdout.match(/^skip\s+\.claude\/rules\/house\/\S+.*$/m);
@@ -199,11 +234,16 @@ function buildCase(casesDir, evalsDir, name, templates) {
 
   const touches = taskFiles(casesDir, evalsDir, name, absent);
   const rules = {};
+  let headings = 0;
   const rulesDir = join(full, '.claude', 'rules', 'house');
   for (const f of existsSync(rulesDir) ? readdirSync(rulesDir).sort() : []) {
     const text = readFileSync(join(rulesDir, f), 'utf8');
     rules[f] = { paths: rulePaths(text), hasHeading: spec.heading ? text.includes(`\n## ${spec.heading}\n`) : false };
+    headings += [...text.matchAll(/^## (.+?)\s*$/gm)].filter((m) => m[1] !== "Don't").length;
   }
+  // Rule files that would load on a file the task names, apart from those with no `paths:` (loaded at session start).
+  const matching = Object.entries(rules).filter(([, r]) => r.paths && touches.some((t) => r.paths.some((g) => globToRegex(g).test(t)))).map(([f]) => f);
+  const alwaysOn = Object.entries(rules).filter(([, r]) => r.paths === null).map(([f]) => f);
   const indexText = existsSync(join(index, '.house', 'INDEX.md')) ? readFileSync(join(index, '.house', 'INDEX.md'), 'utf8') : '';
   const holder = Object.entries(rules).find(([, r]) => r.hasHeading);
   const triggers = holder ? (holder[1].paths === null ? touches : touches.filter((t) => holder[1].paths.some((g) => globToRegex(g).test(t)))) : [];
@@ -212,23 +252,32 @@ function buildCase(casesDir, evalsDir, name, templates) {
     index: { files: fileList(index), headingInIndex: spec.heading ? indexText.includes(`- ${spec.heading}\n`) : false, rule: null },
     full: {
       files: fileList(full),
+      ruleFiles: Object.keys(rules).length,
+      headings,
+      matching,
+      alwaysOn,
       headingInIndex: spec.heading ? indexText.includes(`- ${spec.heading}\n`) : false,
       rule: holder ? { file: `.claude/rules/house/${holder[0]}`, paths: holder[1].paths, triggersOn: triggers } : null,
     },
   };
   arms[POINTER_ARM] = { ...arms.full, files: fileList(pointer) };
   arms[DIGEST_ARM] = { ...arms.full, files: fileList(digest) };
-  return { name, heading: spec.heading, touches, arms, extraModules: spec.modules ?? {} };
+  return { name, scale, heading: spec.heading, touches, arms, extraModules: spec.modules ?? {} };
 }
 
 function main() {
   const opts = parseCli(
     process.argv.slice(2),
-    { out: { type: 'string' }, cases: { type: 'string' }, 'cases-dir': { type: 'string' }, 'evals-dir': { type: 'string' } },
+    { out: { type: 'string' }, cases: { type: 'string' }, scale: { type: 'string' }, 'cases-dir': { type: 'string' }, 'evals-dir': { type: 'string' } },
     USAGE,
   );
   if (!opts.out) {
     process.stderr.write(`--out is required\n${USAGE}\n`);
+    process.exit(2);
+  }
+  const scale = opts.scale ?? DEFAULT_SCALE;
+  if (!SCALES.includes(scale)) {
+    process.stderr.write(`unknown scale ${scale}; known: ${SCALES.join(', ')}\n${USAGE}\n`);
     process.exit(2);
   }
   const out = assertNativeLoadOut(opts.out);
@@ -238,12 +287,18 @@ function main() {
   const names = opts.cases ? opts.cases.split(',') : all;
   for (const n of names) if (!all.includes(n)) throw new Error(`unknown case ${n}; known: ${all.join(', ')}`);
   const templates = join(out, 'templates');
+  if (existsSync(templates) && templatesScale(templates) !== scale) {
+    throw new Error(`${templates} holds templates built at scale ${templatesScale(templates)}, not ${scale}; a run reads one scale, so build each scale into a separate --out`);
+  }
   mkdirSync(templates, { recursive: true });
-  const built = names.map((n) => buildCase(casesDir, evalsDir, n, templates));
+  writeFileSync(join(templates, 'scale.json'), `${JSON.stringify({ scale })}\n`);
+  const built = names.map((n) => buildCase(casesDir, evalsDir, n, templates, scale));
   writeFileSync(join(out, 'fixtures.json'), `${JSON.stringify(built, null, 2)}\n`);
 
   for (const c of built) {
     console.log(`\n== ${c.name}`);
+    const f = c.arms.full;
+    console.log(`   scale: ${c.scale}; full arm: ${f.ruleFiles} rule files, ${f.headings} headings; path-matched by task files: ${f.matching.join(' ') || 'none'}; no paths (always on): ${f.alwaysOn.join(' ') || 'none'}`);
     console.log(`   heading: ${c.heading ?? '(none: the case declares no module)'}`);
     console.log(`   task files: ${c.touches.join(' ') || '(none)'}`);
     for (const arm of BUILT_ARMS) {
