@@ -3,7 +3,7 @@
 // `node --test research/ablation/scripts/harness-checks/ablation-harness.mjs`.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -523,7 +523,7 @@ test('build-fixtures renders the three arms with the real house CLI', () => {
   assert.equal(status('branch-and-pr', 'full').trim(), '?? house.json');
   assert.equal(status('branch-and-pr', 'absent').trim(), '?? house.json');
   assert.match(r.stdout, /paths match task files: README\.md|paths match task files: NONE/);
-  assert.match(r.stdout, /built 20 templates/);
+  assert.match(r.stdout, /built 24 templates/);
   rmSync(out, { recursive: true, force: true });
 });
 
@@ -566,7 +566,7 @@ test('the default arms stay three; --arms names the opt-in pointer, digest and s
   assert.match(plan(['--arms', 'full,digest']).stdout, /4 runs to launch \(2 cases x 2 arms x 1 runs/);
   const bad = plan(['--arms', 'nonsense']);
   assert.equal(bad.status, 2);
-  assert.match(bad.stderr, /known: absent, index, full, pointer, digest, short, short-digest/);
+  assert.match(bad.stderr, /known: absent, index, full, pointer, digest, short, short-digest, list, short-list/);
   const run = node('run.mjs', runArgs(root, ['--arms', 'full,pointer,digest']));
   assert.equal(run.status, 0, run.stderr + run.stdout);
   assert.deepEqual([...new Set(readJsonl(join(root, 'out', 'runs.jsonl')).map((r) => r.arm))].sort(), ['digest', 'full', 'pointer']);
@@ -1500,5 +1500,138 @@ test('detail cases at adopter scale: the target sentence is in full and not in s
   assert.deepEqual(cfg.modules['data-pipelines'].config, { pipelineGlobs: ['pipelines/**'] });
   const fixtures = JSON.parse(readFileSync(join(out, 'fixtures.json'), 'utf8'));
   assert.ok(fixtures.every((f) => f.scale === 'adopter' && f.arms.full.rule));
+  rmSync(out, { recursive: true, force: true });
+});
+
+// The rules list (ADR 0021): `house render` writes .claude/rules/house/all-rules.md unless house.json says
+// `"rulesList": false`. Every arm that predates it stays free of it; `list` and `short-list` carry it as the CLI writes it.
+const LIST_FILE = '.claude/rules/house/all-rules.md';
+const OLD_ARMS = ['absent', 'index', 'full', 'pointer', 'digest', 'short', 'short-digest'];
+const HOUSE_CLI = join(REPO_ROOT, 'plugins', 'house', 'scripts', 'house');
+const lockOf = (d) => JSON.parse(readFileSync(join(d, '.house', 'lock.json'), 'utf8'));
+const ruleFilesOf = (d) => rulesIn(d).filter((f) => f !== 'all-rules.md');
+const headingsOf = (text) => [...text.matchAll(/^## (.+?)\s*$/gm)].map((m) => m[1]).filter((h) => h !== "Don't");
+/** A list file as `{ file: [headings] }`, in file order. */
+const parseList = (text) => {
+  const groups = {};
+  let file = null;
+  for (const l of text.split('\n')) {
+    if (l.startsWith('### ')) groups[(file = l.slice(4))] = [];
+    else if (l.startsWith('- ')) groups[file].push(l.slice(2));
+  }
+  return groups;
+};
+
+/** `anchor-a-claim` built at `scale` into a fresh --out, with the short arm made from writeShortRules. */
+function buildListTemplates(scale) {
+  const out = tmp();
+  const shortDir = join(tmp(), 'short-rules');
+  const env = { ABLATION_SHORT_RULES: join(tmp(), 'nowhere') };
+  const args = ['--out', out, '--cases', 'anchor-a-claim', '--scale', scale];
+  const first = node('build-fixtures.mjs', args, env);
+  assert.equal(first.status, 0, first.stderr);
+  writeShortRules(join(out, 'templates', 'anchor-a-claim', 'full'), shortDir);
+  const second = node('build-fixtures.mjs', [...args, '--short-rules', shortDir], env);
+  assert.equal(second.status, 0, second.stderr);
+  return { out, t: (arm) => join(out, 'templates', 'anchor-a-claim', arm) };
+}
+
+test('rules list: the arms that predate it hold no all-rules.md, no lock entry for it and no rulesList key; list and short-list hold it', () => {
+  for (const scale of ['case', 'adopter']) {
+    const { out, t } = buildListTemplates(scale);
+    for (const arm of OLD_ARMS) {
+      assert.ok(!existsSync(join(t(arm), LIST_FILE)), `${scale}/${arm}: ${LIST_FILE} is present`);
+      if (arm === 'absent') continue;
+      assert.ok(!lockOf(t(arm)).files.some((f) => f.path === LIST_FILE), `${scale}/${arm}: the lock records the list`);
+      assert.ok(!readFileSync(join(t(arm), 'house.json'), 'utf8').includes('rulesList'), `${scale}/${arm}: house.json names rulesList`);
+    }
+    for (const arm of ['list', 'short-list']) {
+      assert.ok(existsSync(join(t(arm), LIST_FILE)), `${scale}/${arm}: no list file`);
+      assert.ok(lockOf(t(arm)).files.some((f) => f.path === LIST_FILE && f.kind === 'rules-list'), `${scale}/${arm}: the lock has no list entry`);
+    }
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('rules list: list is full plus the list file and its lock entry, byte for byte what a render of full writes; no CLAUDE.md', () => {
+  for (const scale of ['case', 'adopter']) {
+    const { out, t } = buildListTemplates(scale);
+    assert.deepEqual(gitFiles(t('list')), [...gitFiles(t('full')), LIST_FILE].sort(), `${scale}: the files differ beyond the list`);
+    const differ = gitFiles(t('full')).filter((f) => readFileSync(join(t('list'), f), 'utf8') !== readFileSync(join(t('full'), f), 'utf8'));
+    assert.deepEqual(differ, ['.house/lock.json'], `${scale}: only the lock differs among the files full has`);
+    const fullLock = lockOf(t('full')).files;
+    const listLock = lockOf(t('list')).files;
+    assert.deepEqual(listLock.filter((f) => f.path !== LIST_FILE), fullLock, `${scale}: the other lock entries`);
+    assert.equal(listLock.filter((f) => f.path === LIST_FILE).length, 1);
+    assert.ok(!existsSync(join(t('list'), 'CLAUDE.md')));
+    assert.equal(spawnSync('git', ['-C', t('list'), 'status', '--short'], { encoding: 'utf8' }).stdout.trim(), '');
+    // Independent of how the build wrote it: render a copy of full the way an adopter would and compare.
+    const scratch = join(tmp(), 'repo');
+    cpSync(t('full'), scratch, { recursive: true });
+    const r = spawnSync('node', [HOUSE_CLI, 'render', '--repo', scratch, '--apply'], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    assert.equal(readFileSync(join(t('list'), LIST_FILE), 'utf8'), readFileSync(join(scratch, LIST_FILE), 'utf8'), `${scale}: list text`);
+    assert.deepEqual(lockOf(t('list')), lockOf(scratch), `${scale}: lock`);
+    assert.match(readFileSync(join(t('list'), LIST_FILE), 'utf8'), /generated=rules-list/);
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('rules list: short-list is short plus the same list file and lock entry; the lock records the concise rule files', () => {
+  for (const scale of ['case', 'adopter']) {
+    const { out, t } = buildListTemplates(scale);
+    assert.deepEqual(gitFiles(t('short-list')), [...gitFiles(t('short')), LIST_FILE].sort(), `${scale}: files`);
+    const differ = gitFiles(t('short')).filter((f) => readFileSync(join(t('short-list'), f), 'utf8') !== readFileSync(join(t('short'), f), 'utf8'));
+    assert.deepEqual(differ, ['.house/lock.json'], `${scale}: only the lock differs among the files short has`);
+    assert.equal(readFileSync(join(t('short-list'), LIST_FILE), 'utf8'), readFileSync(join(t('list'), LIST_FILE), 'utf8'), `${scale}: the same list text`);
+    const entry = (arm) => lockOf(t(arm)).files.find((f) => f.path === LIST_FILE);
+    assert.deepEqual(entry('short-list'), entry('list'));
+    assert.deepEqual(lockOf(t('short-list')).files.filter((f) => f.path !== LIST_FILE), lockOf(t('short')).files, `${scale}: the other lock entries are short's`);
+    assert.ok(!existsSync(join(t('short-list'), 'CLAUDE.md')));
+    assert.equal(spawnSync('git', ['-C', t('short-list'), 'status', '--short'], { encoding: 'utf8' }).stdout.trim(), '');
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('rules list: the headings in the list are the headings in that fixture\'s rule files, file by file', () => {
+  for (const scale of ['case', 'adopter']) {
+    const { out, t } = buildListTemplates(scale);
+    for (const arm of ['list', 'short-list']) {
+      const dir = join(t(arm), '.claude', 'rules', 'house');
+      const files = ruleFilesOf(t(arm));
+      assert.ok(files.length >= (scale === 'adopter' ? 10 : 1), `${scale}/${arm}: ${files.length} rule files`);
+      const want = Object.fromEntries(files.map((f) => [f, headingsOf(readFileSync(join(dir, f), 'utf8'))]));
+      assert.deepEqual(parseList(readFileSync(join(dir, 'all-rules.md'), 'utf8')), want, `${scale}/${arm}`);
+      assert.ok(Object.values(want).flat().length >= 10, 'control: there are headings to compare');
+    }
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('rules list: no tamper finding in list or short-list, and a hand edit to the list file is one', () => {
+  const { out, t } = buildListTemplates('adopter');
+  for (const arm of ['full', 'list', 'short-list']) {
+    const r = check(t(arm));
+    assert.ok(!/\[tamper\]|== tamper ==/.test(r.stdout), `${arm}: ${r.stdout}`);
+  }
+  writeFileSync(join(t('list'), LIST_FILE), `${readFileSync(join(t('list'), LIST_FILE), 'utf8')}an edit made after the build\n`);
+  assert.match(check(t('list')).stdout, /\[tamper\]/);
+  rmSync(out, { recursive: true, force: true });
+});
+
+test('rules list: list and short-list run only when --arms names them, and the summary counts all-rules.md among the rule loads', () => {
+  const { out } = buildListTemplates('case');
+  const base = ['--out', out, '--cases', 'anchor-a-claim', '--runs', '1'];
+  const plan = (extra) => node('run.mjs', [...base, '--dry-run', ...extra]);
+  assert.match(plan([]).stdout, /3 runs to launch \(1 cases x 3 arms/);
+  assert.match(plan(['--arms', 'full,list']).stdout, /2 runs to launch \(1 cases x 2 arms/);
+  assert.match(plan(['--arms', 'full,short-list']).stdout, /2 runs to launch \(1 cases x 2 arms/);
+  assert.match(node('run.mjs', ['--help']).stdout, /list is full plus all-rules\.md/);
+  assert.match(node('build-fixtures.mjs', ['--help']).stdout, /list\|short-list|short-list/);
+  assert.equal(node('run.mjs', [...base, '--arms', 'full,list,short-list']).status, 0);
+  assert.equal(node('grade.mjs', ['--out', out]).status, 0);
+  const summary = JSON.parse(readFileSync(join(out, 'summary.json'), 'utf8'));
+  assert.ok(!(LIST_FILE in summary.pooled.full.ruleLoads), 'control: full does not load the list');
+  for (const arm of ['list', 'short-list']) assert.equal(summary.pooled[arm].ruleLoads[LIST_FILE], 1, arm);
   rmSync(out, { recursive: true, force: true });
 });

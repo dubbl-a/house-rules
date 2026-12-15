@@ -26,7 +26,12 @@ export const DIGEST_ARM = 'digest';
 export const SHORT_ARM = 'short';
 // `short-digest` is `short` plus the CLAUDE.md `digest` gets, byte for byte; built and refused under the same conditions as `short`.
 export const SHORT_DIGEST_ARM = 'short-digest';
-export const BUILT_ARMS = [...ARMS, POINTER_ARM, DIGEST_ARM, SHORT_ARM, SHORT_DIGEST_ARM];
+// `list` is full plus .claude/rules/house/all-rules.md, the always-loaded list of rule headings `house render` writes by
+// default (ADR 0021), exactly as the CLI writes it. Every other arm is rendered with `"rulesList": false`, so none holds it.
+// `short-list` is short plus that same file. Built always (short-list under short's conditions), run only when --arms names them.
+export const LIST_ARM = 'list';
+export const SHORT_LIST_ARM = 'short-list';
+export const BUILT_ARMS = [...ARMS, POINTER_ARM, DIGEST_ARM, SHORT_ARM, SHORT_DIGEST_ARM, LIST_ARM, SHORT_LIST_ARM];
 export const DEFAULT_SHORT_RULES = process.env.ABLATION_SHORT_RULES ?? join(ABLATION_DIR, 'short-rules');
 // How many modules the non-absent arms enable. `case` (the default) enables only the case's own modules; `adopter`
 // enables the set a typical adopter does. build-fixtures writes the scale to <templates>/scale.json; a templates

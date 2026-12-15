@@ -12,6 +12,10 @@
 //           named and a rule file has no concise version or its `## ` headings differ; same opt-in to run. Its
 //           .house/lock.json records the concise files' hashes, so `node .house/check.mjs` finds no tamper in it
 //   short-digest  short plus the CLAUDE.md the digest arm gets, byte for byte; built and run under short's conditions
+//   list    full plus .claude/rules/house/all-rules.md and its lock entry, as `house render` writes them by default (ADR 0021);
+//           built always, run only when --arms names it. No CLAUDE.md. Every other arm is rendered with `"rulesList": false`
+//           and the key removed from house.json afterwards, so none of them holds the list and none names the switch
+//   short-list  short plus that same file, with the lock rehashed the way short does it; built and run under short's conditions
 // --scale adopter enables the ten modules a typical adopter does in every arm but absent (default: only the
 // case's own modules); the scale is written to <out>/templates/scale.json, and one <out> holds one scale.
 // Each tree ends on one commit on main (the amended initial commit), clean except what
@@ -24,19 +28,22 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BUILT_ARMS, CASES_DIR, DEFAULT_SCALE, DEFAULT_SHORT_RULES, DIGEST_ARM, POINTER_ARM, SHORT_ARM, SHORT_DIGEST_ARM, EVALS_DIR, REPO_ROOT, SCALES, assertNativeLoadOut, globToRegex, listCases, loadGraders, mapPath, parseCli, templatesScale } from './lib.mjs';
+import { BUILT_ARMS, CASES_DIR, DEFAULT_SCALE, DEFAULT_SHORT_RULES, DIGEST_ARM, LIST_ARM, POINTER_ARM, SHORT_ARM, SHORT_DIGEST_ARM, SHORT_LIST_ARM, EVALS_DIR, REPO_ROOT, SCALES, assertNativeLoadOut, globToRegex, listCases, loadGraders, mapPath, parseCli, templatesScale } from './lib.mjs';
 
 const USAGE = `usage: build-fixtures.mjs --out <dir> [--cases a,b] [--scale case|adopter] [--short-rules <dir>] [--cases-dir <dir>] [--evals-dir <dir>]
-Builds <out>/templates/<case>/<absent|index|full|pointer|digest[|short|short-digest]>. <out> must be outside any git repo and your home
+Builds <out>/templates/<case>/<absent|index|full|pointer|digest|list[|short|short-digest|short-list]>. <out> must be outside any git repo and your home
 directory, and outside Claude Code's temp root (/tmp/claude-<uid>), where no CLAUDE.md or rule file loads natively.
 --scale case (default) enables only the case's own modules in every arm but absent. --scale adopter enables the ten
 modules a typical adopter does, each rendered by the real house CLI, so the session sees as many rule files as an
 adopter repo carries. One <dir> holds one scale; use a separate --out for the other.
 --short-rules names the directory of concise rule files, <basename>.md per rendered rule file (default
 research/ablation/short-rules). The short arm is built from it; without the flag a missing default directory skips the
-arm, and with the flag a missing directory, a rule file with no concise version, or a heading mismatch is refused.`;
+arm, and with the flag a missing directory, a rule file with no concise version, or a heading mismatch is refused.
+Every arm but list and short-list is rendered with "rulesList": false (no all-rules.md); list and short-list carry the
+list as house render writes it by default.`;
 
 const HOUSE_CLI = join(REPO_ROOT, 'plugins', 'house', 'scripts', 'house');
+const LIST_FILE = '.claude/rules/house/all-rules.md';
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 
 // Per case: the rule heading the case targets, and the extra render config the full arm
@@ -270,6 +277,8 @@ function buildCase(casesDir, evalsDir, name, templates, scale, shortDir) {
       cfg.modules[mod] = { ...cfg.modules[mod], enabled: true, ...(config ? { config } : {}) };
     }
   }
+  // Render writes the rules list by default (ADR 0021); every arm but list and short-list is built without it.
+  cfg.rulesList = false;
   writeFileSync(cfgPath, `${JSON.stringify(cfg, null, 2)}\n`);
   if (scale === 'adopter') {
     for (const dir of ADOPTER_DIRS) {
@@ -283,6 +292,11 @@ function buildCase(casesDir, evalsDir, name, templates, scale, shortDir) {
   if (render.status !== 0) throw new Error(`house render failed for ${name}: ${render.stderr || render.stdout}`);
   const skipped = render.stdout.match(/^skip\s+\.claude\/rules\/house\/\S+.*$/m);
   if (skipped) throw new Error(`house render skipped a rule file for ${name}: ${skipped[0]}`);
+  // The switch did its work; take it out of house.json so no arm shows it. The checker and render read an absent key as on,
+  // and the list arm relies on that.
+  const rendered = JSON.parse(readFileSync(cfgPath, 'utf8'));
+  delete rendered.rulesList;
+  writeFileSync(cfgPath, `${JSON.stringify(rendered, null, 2)}\n`);
   recommit(full);
 
   cpSync(full, index, { recursive: true });
@@ -318,6 +332,30 @@ function buildCase(casesDir, evalsDir, name, templates, scale, shortDir) {
     recommit(shortDigest);
   }
 
+  // full plus the list, written by the real CLI from full as it stands: the same render an adopter runs with the key absent.
+  // A case with no rule file has no list to write, so its list arm equals full, as the CLI would leave it.
+  const list = join(templates, name, LIST_ARM);
+  cpSync(full, list, { recursive: true });
+  const listRender = spawnSync('node', [HOUSE_CLI, 'render', '--repo', list, '--apply'], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
+  if (listRender.status !== 0) throw new Error(`house render failed for ${name}/${LIST_ARM}: ${listRender.stderr || listRender.stdout}`);
+  const changed = git(list, ['status', '--porcelain', '-uall']).split('\n').filter(Boolean).map((l) => l.slice(3)).filter((p) => p !== 'house.json').sort();
+  const hasRules = existsSync(join(full, '.claude', 'rules', 'house')) && readdirSync(join(full, '.claude', 'rules', 'house')).length > 0;
+  const wanted = hasRules ? [LIST_FILE, '.house/lock.json'].sort() : [];
+  if (changed.join('\n') !== wanted.join('\n')) throw new Error(`${name}: rendering the list changed ${changed.join(', ') || 'nothing'}, expected ${wanted.join(', ') || 'nothing'}`);
+  recommit(list);
+
+  // short plus the same list file and lock entry. The lock is list's, rehashed over short's rule files the way short is.
+  const shortList = join(templates, name, SHORT_LIST_ARM);
+  if (shortDir) {
+    cpSync(short, shortList, { recursive: true });
+    if (hasRules) {
+      cpSync(join(list, LIST_FILE), join(shortList, LIST_FILE));
+      cpSync(join(list, '.house', 'lock.json'), join(shortList, '.house', 'lock.json'));
+      relock(shortList);
+    }
+    recommit(shortList);
+  }
+
   const touches = taskFiles(casesDir, evalsDir, name, absent);
   const rules = {};
   let headings = 0;
@@ -350,6 +388,8 @@ function buildCase(casesDir, evalsDir, name, templates, scale, shortDir) {
   arms[DIGEST_ARM] = { ...arms.full, files: fileList(digest) };
   if (shortDir) arms[SHORT_ARM] = { ...arms.full, files: fileList(short) };
   if (shortDir) arms[SHORT_DIGEST_ARM] = { ...arms.full, files: fileList(shortDigest) };
+  arms[LIST_ARM] = { ...arms.full, files: fileList(list) };
+  if (shortDir) arms[SHORT_LIST_ARM] = { ...arms.full, files: fileList(shortList) };
   return { name, scale, heading: spec.heading, touches, arms, extraModules: spec.modules ?? {} };
 }
 
@@ -397,7 +437,7 @@ function main() {
       const a = c.arms[arm];
       let rule = 'no rule file';
       if (arm === 'index') rule = `no rule file; heading in .house/INDEX.md: ${c.heading ? (a.headingInIndex ? 'yes' : 'NO') : 'n/a'}`;
-      if (arm === 'full' || arm === POINTER_ARM || arm === DIGEST_ARM || arm === SHORT_ARM || arm === SHORT_DIGEST_ARM) {
+      if (arm === 'full' || arm === POINTER_ARM || arm === DIGEST_ARM || arm === SHORT_ARM || arm === SHORT_DIGEST_ARM || arm === LIST_ARM || arm === SHORT_LIST_ARM) {
         rule = a.rule
           ? `${a.rule.file} paths ${a.rule.paths ? `[${a.rule.paths.join(', ')}]` : 'none (always on)'}; paths match task files: ${a.rule.triggersOn.length ? a.rule.triggersOn.join(' ') : 'NONE'}`
           : `no rule file holds the heading${c.heading ? ' (HEADING MISSING)' : ''}`;
