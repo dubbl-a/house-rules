@@ -77,7 +77,7 @@ function run(bin, { cwd = repo, env = {}, timeout = 15000 } = {}) {
 const listing = (prs) => `/bin/cat <<'JSON'\n${JSON.stringify(prs)}\nJSON`;
 
 test('names each open PR with a handoff heading, with its worktree or none', () => {
-  const r = run(stubBin('match', `echo "$@" > "${join(root, 'gh-args')}"\n${listing(PRS)}`));
+  const r = run(stubBin('match', `[ "$1" = pr ] && echo "$@" > "${join(root, 'gh-args')}"\n${listing(PRS)}`));
   assert.equal(r.status, 0);
   const out = JSON.parse(r.stdout);
   assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
@@ -160,6 +160,74 @@ test('still runs when the payload is empty, using its own directory', () => {
   const res = spawnSync(process.execPath, [HOOK_PATH], { input: '', encoding: 'utf8', cwd: repo, env: { ...process.env, PATH: bin } });
   assert.equal(res.status, 0);
   assert.match(res.stdout, /PR #41/);
+});
+
+// Issue-comment handoffs: one `gh api graphql` call, answered here by the stub
+// (the pull request list answers any other gh call).
+const comment = (login, body) => ({ author: { login }, body });
+const issue = (number, title, ...comments) => ({ number, title, comments: { nodes: comments } });
+const graphql = (nodes, me = 'aaron') => ({ data: { viewer: { login: me }, repository: { issues: { nodes } } } });
+const ISSUES = graphql([
+  issue(7, 'Research the export', comment('aaron', 'older chatter'), comment('aaron', '## Handoff\nGoal: ship it\n')),
+  issue(8, 'Handoff by someone else', comment('mallory', '## Handoff\nGoal: not mine\n')),
+  issue(9, 'Heading only inline', comment('aaron', 'mentions ## Handoff inline')),
+]);
+const graphqlBin = (name, answer, prs = []) => stubBin(name,
+  `if [ "$1" = api ]; then echo "$@" > "${join(root, `gh-api-${name}`)}"\n${answer}\nelse\n${listing(prs)}\nfi`);
+const json = (value) => `/bin/cat <<'JSON'\n${JSON.stringify(value)}\nJSON`;
+
+test('names an open issue where the user wrote a handoff comment, and only that one', () => {
+  const r = run(graphqlBin('issue-hit', json(ISSUES)));
+  assert.equal(r.status, 0);
+  const ctx = ctxOf(r);
+  assert.match(ctx, /Issue #7 \(Research the export\) has a handoff comment\./);
+  assert.doesNotMatch(ctx, /#8|#9/);
+  assert.match(ctx, /gh issue view <N> --comments/);
+  assert.match(ctx, /resume checks/);
+  assert.ok(ctx.includes('"Continue from the handoff in issue #7; read it and run its resume checks first."'), ctx);
+});
+
+test('asks for open issues of this repo with the last few comments of each, in one call', () => {
+  const args = spawnSync('cat', [join(root, 'gh-api-issue-hit')], { encoding: 'utf8' }).stdout;
+  assert.match(args, /^api graphql -F owner=\{owner\} -F name=\{repo\} -f query=/);
+  assert.match(args, /states: OPEN/);
+  assert.match(args, /first: 20/);
+  assert.match(args, /comments\(last: 3\)/);
+});
+
+test('lists issue and pull request handoffs together, the pull request first in the start line', () => {
+  const ctx = ctxOf(run(graphqlBin('issue-and-pr', json(ISSUES), PRS)));
+  assert.match(ctx, /PR #41 \(Add the export\) has a handoff/);
+  assert.match(ctx, /Issue #7 \(Research the export\) has a handoff comment/);
+  assert.ok(ctx.includes('"Continue from the handoff in PR #41;'), ctx);
+});
+
+test('caps the issue list and says how many more there are', () => {
+  const many = graphql(Array.from({ length: 8 }, (_, i) => issue(200 + i, `t${i}`, comment('aaron', '## Handoff'))));
+  const ctx = ctxOf(run(graphqlBin('issue-many', json(many))));
+  assert.equal((ctx.match(/has a handoff comment/g) || []).length, 5);
+  assert.match(ctx, /and 3 more/);
+});
+
+test('stays silent when no comment of the user carries the heading', () => {
+  const r = run(graphqlBin('issue-none', json(graphql([ISSUES.data.repository.issues.nodes[1], ISSUES.data.repository.issues.nodes[2]]))));
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, '');
+});
+
+test('a failing, junk or slow issue lookup leaves the pull request lines and the exit code as they were', () => {
+  for (const [name, answer] of [['fail', 'exit 1'], ['junk', 'echo "not json"'], ['shape', json({ data: null })]]) {
+    const ctx = ctxOf(run(graphqlBin(`issue-${name}`, answer, PRS)));
+    assert.match(ctx, /PR #41/, name);
+    assert.doesNotMatch(ctx, /Issue #/, name);
+    assert.equal(run(graphqlBin(`issue-${name}-quiet`, answer)).stdout, '', name);
+  }
+  const t0 = Date.now();
+  const slow = graphqlBin('issue-slow', 'exec /bin/sleep 20', PRS);
+  const r = run(slow, { env: { HOUSE_HANDOFF_POINTER_TIMEOUT_MS: '300' } });
+  assert.equal(r.status, 0);
+  assert.match(ctxOf(r), /PR #41/);
+  assert.ok(Date.now() - t0 < 5000, 'returned before the 5 s hook timeout');
 });
 
 // CURRENT.md handoffs: a gitignored file in the main checkout, found with a
