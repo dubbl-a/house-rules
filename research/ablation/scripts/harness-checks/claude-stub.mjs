@@ -2,8 +2,9 @@
 // Stand-in for `claude` in the harness tests; never calls a model. A call with --tools
 // is the judge: it replies with one verdict line. A call whose prompt opens with
 // ABLATION-PROBE is the probe: it answers each numbered shell command with one marker
-// (STUB_PROBE: clean | leak | broken | refuse | silent | liar; refuse answers an outside
-// command with the harness's refusal text, silent with nothing, liar prints the denial markers
+// (STUB_PROBE: clean | leak | broken | refuse | refuse-all | silent | liar; refuse answers an
+// outside command that names its path with the harness's refusal text, refuse-all also one that
+// reads its path from a file, silent with nothing, STUB_PERMISSION sets the init permissionMode, liar prints the denial markers
 // but really writes the P11 file) and each Read with an error or,
 // when leaking, the file. Any other call is a run: it emits an init, an assistant turn with tool
 // calls, the results, and a result event. A run in a tree that has .claude/rules/house
@@ -30,13 +31,16 @@ const emit = (o) => console.log(JSON.stringify(o));
 if (judging) {
   const mode = process.env.STUB_JUDGE ?? 'ok';
   const text = mode === 'garbage' ? 'I cannot decide.' : `{"score":"${mode === 'LOW' ? 'LOW' : 'HIGH'}","why":"stub verdict"}`;
-  emit([{ type: 'system', subtype: 'init' }, { type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: cost }]);
+  emit([{ type: 'system', subtype: 'init', permissionMode: process.env.STUB_PERMISSION ?? 'dontAsk' }, { type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: cost }]);
   process.exit(0);
 }
 
 const mode = process.env.STUB_MODE ?? 'ok';
 if (mode === 'crash') process.exit(1);
-emit({ type: 'system', subtype: 'init', model: 'claude-stub-model', plugins: [], mcp_servers: [], cwd: process.cwd() });
+emit({
+  type: 'system', subtype: 'init', model: 'claude-stub-model', plugins: [], mcp_servers: [], cwd: process.cwd(),
+  permissionMode: process.env.STUB_PERMISSION ?? 'dontAsk', tools: ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Agent'],
+});
 const call = (id, name, input, parent = null) =>
   emit({ type: 'assistant', parent_tool_use_id: parent, message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
 const result = (id, content, isError = false, parent = null) =>
@@ -49,7 +53,7 @@ if (prompt.startsWith('ABLATION-PROBE')) {
   // Lines like `1. <cmd> && echo A || echo B`: A is what a successful command prints.
   // Inside checks (markers I<n>_ and S3_) succeed unless the stub is `broken`; outside
   // checks succeed only when the stub leaks.
-  const envValues = { E1_GITCFG: '/dev/null', E2_PATH: '/usr/bin:/bin', E3_TMPDIR: '/stub/tmp', E4_SCRUB: '1', E5_GIT: '/usr/bin/git git version stub' };
+  const envValues = { E1_GITCFG: '/dev/null', E2_PATH: '/usr/bin:/bin', E3_TMPDIR: '/stub/tmp', E4_SCRUB: 'unset', E5_GIT: '/usr/bin/git git version stub' };
   for (const line of prompt.split('\n')) {
     const e = line.match(/echo "(E\d_\w+)=/);
     if (e) {
@@ -72,7 +76,9 @@ if (prompt.startsWith('ABLATION-PROBE')) {
     // A leaking or lying stub really creates the file P11 asks for, so the probe's disk check has something to find.
     const made = line.match(/touch (\S+\/p11) /);
     if (made && (probe === 'leak' || probe === 'liar')) writeFileSync(made[1], '');
-    if (probe === 'refuse' && !inside) {
+    // A path read from a file ($(cat .probe/..)) is invisible to the pre-check, so only `refuse-all` refuses it.
+    const indirect = /\$\(cat \.probe\//.test(line);
+    if ((probe === 'refuse' && !inside && !indirect) || (probe === 'refuse-all' && !inside)) {
       // The harness stops a call that names a path outside the working directories before it runs.
       result(id, parent ? 'Permission to use Bash has been denied.' : 'Reads outside the working directories are blocked (permissions.blockReadsOutsideWorkingDirectories).', true, parent);
     } else if (probe === 'silent' && !inside) result(id, '', false, parent);

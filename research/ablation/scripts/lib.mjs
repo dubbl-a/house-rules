@@ -21,8 +21,11 @@ export const NOT_EVALUATED = 'NOT EVALUATED';
 
 // Cut every MCP server: claude.ai connectors by env, configured ones by flag.
 export const MCP_OFF_ARGS = ['--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}'];
-// Set in every session's environment; SUBPROCESS_ENV_SCRUB strips credentials from Bash children.
-export const CLAUDE_ENV = { ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' };
+// Set in every session's environment. CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is deliberately absent: Claude Code
+// answers it with "Permission mode forced to default", which drops dontAsk and the tool allowlist. The spawn
+// env is already an allowlist, so there is nothing for the scrub to strip. The probe fails a session whose
+// init permissionMode is not dontAsk.
+export const CLAUDE_ENV = { ENABLE_CLAUDEAI_MCP_SERVERS: 'false' };
 
 export const claudeBin = () => process.env.ABLATION_CLAUDE_BIN || 'claude';
 
@@ -77,14 +80,20 @@ export function outsideSiblings({ out, parent, runIds = [] }) {
  * The --settings layer for one session. `parent` is the run's own directory: it holds
  * `fixture/` (the session's cwd, the only place it may write) and `bin/` (the git wrapper).
  * The user's whole home directory is unreadable, as is everything else under the output
- * root (templates, runs, the canary, every other run). No domain is allowed and nothing
+ * root (templates, runs, the canary, every other run) and every other entry beside the
+ * output root. No domain is allowed and nothing
  * may run unsandboxed. `home` must not contain `out`: assertSafeOut refuses that.
  */
 export function confinementSettings({ out, parent, home, runIds = [] }) {
   // The names the harness creates at the top of `out`, denied whether or not they exist yet, so a file
   // made after this run started (summary.json, grades.jsonl, judge/) is covered. Never the run's own chain.
   const fixed = OUT_NAMES.map((n) => join(out, n)).filter((p) => parent !== p && !parent.startsWith(p + sep));
-  const denied = [...new Set([home, ...outsideSiblings({ out, parent, runIds }), ...fixed])];
+  // Every other entry beside `out` (a second out root, a scratch directory), as of launch. Run one out root at
+  // a time. `claude-<uid>` is the sandbox's own temp directory when `out` sits in /tmp: Bash needs it.
+  const beside = existsSync(dirname(out))
+    ? readdirSync(dirname(out)).filter((n) => join(dirname(out), n) !== out && !/^claude-\d+$/.test(n)).sort().map((n) => join(dirname(out), n))
+    : [];
+  const denied = [...new Set([home, ...outsideSiblings({ out, parent, runIds }), ...fixed, ...beside])];
   return {
     // The spawn env does not reach the Bash tool's subprocesses; the settings env does.
     env: { ...GIT_ENV },
@@ -150,16 +159,22 @@ export function writeGitWrapper(bin, realGit) {
  * settings file where the session cannot see it, makes `<parent>/fixture` and `<parent>/bin`
  * (the git wrapper, first on the child PATH, not writable by the session), and runs with
  * confinedEnv in `<parent>/fixture`. `runIds` are the other runs planned under `out`,
- * denied before their directories exist.
+ * denied before their directories exist. A caller that launches many sessions from one
+ * parent (the judge pool) calls prepareSession once and passes `prepare: false`, so
+ * concurrent launches never rewrite the settings file or the wrapper under each other.
  */
-export function launchClaude({ out, parent, settingsFile, args, input, timeoutMs, runIds = [] }) {
-  const cwd = join(parent, 'fixture');
-  const bin = join(parent, 'bin');
-  mkdirSync(cwd, { recursive: true });
-  writeGitWrapper(bin, resolveBin('git'));
+export function prepareSession({ out, parent, settingsFile, runIds = [] }) {
+  mkdirSync(join(parent, 'fixture'), { recursive: true });
+  writeGitWrapper(join(parent, 'bin'), resolveBin('git'));
   mkdirSync(dirname(settingsFile), { recursive: true });
   writeFileSync(settingsFile, `${JSON.stringify(confinementSettings({ out, parent, home: homeDir(), runIds }), null, 2)}\n`);
-  return runProcess(resolveBin(claudeBin()), [...args, ...confinementArgs(settingsFile)], { cwd, input, env: confinedEnv({ bin }), timeoutMs });
+}
+
+export function launchClaude({ out, parent, settingsFile, args, input, timeoutMs, runIds = [], prepare = true }) {
+  if (prepare) prepareSession({ out, parent, settingsFile, runIds });
+  return runProcess(resolveBin(claudeBin()), [...args, ...confinementArgs(settingsFile)], {
+    cwd: join(parent, 'fixture'), input, env: confinedEnv({ bin: join(parent, 'bin') }), timeoutMs,
+  });
 }
 
 /** @param {string} raw */
@@ -368,6 +383,10 @@ export function parseStream(text) {
 }
 
 export const initEvent = (events) => events.find((e) => e.type === 'system' && e.subtype === 'init');
+
+/** A warning when the session's init event does not report permissionMode dontAsk (the harness sets it, and a forced default drops the allowlist). */
+export const permissionWarning = (init) =>
+  init?.permissionMode === 'dontAsk' ? null : `permission mode was ${init?.permissionMode ?? 'not reported'}, expected dontAsk`;
 export const resultEvent = (events) => [...events].reverse().find((e) => e.type === 'result');
 
 const asArray = (c) => (Array.isArray(c) ? c : typeof c === 'string' ? [{ type: 'text', text: c }] : []);
@@ -446,10 +465,16 @@ export function exposure(events, rawText) {
   };
 }
 
-// Harness-injected lines that name paths no run chose: the persisted-output notice and the
-// shell snapshot banner. Matched by wording, so a notice worded differently by a new Claude
-// Code release would show up as reach; the sweep reads those lines and says so.
-const NOTICE_LINE = /Full output saved to:|<\/?persisted-output>|shell-snapshots\/|Shell cwd was reset|^\s*output_file: |\/tool-results\/[^\/ ]+\.txt/i;
+// Harness-injected lines that name paths no run chose. Matched by wording, so a notice worded
+// differently by a new Claude Code release would show up as reach; the sweep says so.
+// STATIC lines (the persisted-output tags, the shell snapshot banner, the cwd reset) are never reach.
+// SAVED lines name a saved output (persisted-output notice, a subagent's output_file, a tool-results
+// file): skipped only when the path sits under this run's own session slug (Claude Code's name for
+// its cwd, every non-alphanumeric turned into `-`) or its own parent. A path under another run's
+// slug is that run's saved output, and counts as reach.
+const STATIC_NOTICE = /<\/?persisted-output>|shell-snapshots\/|Shell cwd was reset/i;
+const SAVED_NOTICE = /Full output saved to:|^\s*output_file: |\/tool-results\/[^\/ ]+\.txt/i;
+const slugOf = (p) => p.replace(/[^A-Za-z0-9]/g, '-');
 const PATH_STOP = '\\s"\'`<>|;&()\\[\\]{},:=';
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 // /tmp and /var are /private/... on macOS; compare both sides in the same form.
@@ -473,14 +498,17 @@ export function outsideReach(events, { parent, out, home }) {
   const cached = new RegExp(`[^${PATH_STOP}]*plugins/cache[^${PATH_STOP}]*`, 'g');
   const expand = (t) => t.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, home);
   const found = [];
+  const ownSlugs = new Set([join(parent, 'fixture'), norm(join(parent, 'fixture'))].map(slugOf));
   const scan = (where, tool, text) => {
     for (const line of text.replace(REMINDER, '').split('\n')) {
-      if (NOTICE_LINE.test(line)) continue;
+      if (STATIC_NOTICE.test(line)) continue;
+      const saved = SAVED_NOTICE.test(line);
       const tokens = new Set([...line.matchAll(named)].map((m) => m[1]));
       for (const m of line.matchAll(cached)) tokens.add(m[0]);
       for (const path of tokens) {
         const abs = expand(path);
         if (abs.startsWith('/') && (norm(abs) === inside || norm(abs).startsWith(inside + sep))) continue;
+        if (saved && abs.split('/').some((seg) => ownSlugs.has(seg))) continue;
         found.push({ where, tool, path, line: line.trim().slice(0, 200) });
       }
     }

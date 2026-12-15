@@ -18,7 +18,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, writeFileSync } from 'no
 import { join } from 'node:path';
 import {
   ARMS, CASES_DIR, VARIANTS, appendJsonl, assertSafeOut, claudeBin, confinementArgs, confinementSettings, confinedEnv, homeDir, initEvent,
-  launchClaude, listCases, loadCase, outsideReach, parseCli, parseStream, readJsonl, resultEvent, sessionArgs, shuffle, taskFile, totalSpend,
+  launchClaude, listCases, loadCase, outsideReach, parseCli, parseStream, permissionWarning, readJsonl, resultEvent, sessionArgs, shuffle, taskFile, totalSpend,
 } from './lib.mjs';
 
 const USAGE = `usage: run.mjs --out <dir> [--cases a,b|all] [--arms absent,index,full] [--runs 5] [--model opus]
@@ -27,6 +27,8 @@ const USAGE = `usage: run.mjs --out <dir> [--cases a,b|all] [--arms absent,index
 <dir> must be outside any git repo and your home directory, and hold templates from build-fixtures.mjs.
 --variant unprompted runs task-unprompted.md, the task without the clause that asks for the
 repo's conventions. One <dir> holds one variant; use a separate --out for the other.
+Run one out root at a time: a session is denied read and write on every other entry beside <dir>
+as of launch, so a second out root next to it is not reachable, and a late-made one is not covered.
 --dry-run prints the plan and the command and spawns nothing.
 Env: ABLATION_CLAUDE_BIN names the binary (default claude).`;
 
@@ -142,11 +144,13 @@ async function execute(unit) {
     turns: result?.num_turns ?? null, maxTurns: c.maxTurns, costUsd: cost,
     spendUsd: cost ?? assumeUsd, costAssumed: cost === null,
     outsideReach: outsideReach(events, { parent, out, home: homeDir() }),
+    permissionMode: init?.permissionMode ?? null, warnings: [permissionWarning(init)].filter(Boolean),
     exitCode: res.code, signal: res.signal, durationMs: Date.now() - started, finishedAt: new Date().toISOString(),
   };
   appendJsonl(runsFile, rec);
   done++;
   const warn = (rec.loadedPlugins.length || rec.mcpServers.length ? ` WARNING isolation: plugins [${rec.loadedPlugins}] mcp [${rec.mcpServers}]` : '')
+    + rec.warnings.map((w) => ` WARNING ${w}`).join('')
     + (rec.outsideReach.length ? ` WARNING reach: ${rec.outsideReach.length} tool lines named a path outside the run` : '');
   console.log(`[${done}/${order.length}] ${runId} ${unit.case} ${unit.arm} ${state} $${rec.spendUsd.toFixed(3)}${rec.costAssumed ? ' (assumed)' : ''}${warn}`);
 }

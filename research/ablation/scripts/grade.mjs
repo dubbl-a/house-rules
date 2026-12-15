@@ -13,8 +13,8 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import {
   EVALS_DIR, MCP_OFF_ARGS, NOT_EVALUATED, appendJsonl, assertSafeOut, buildJudgePrompt, exposure,
-  gradeRegex, gradeToolUsed, initEvent, launchClaude, loadGraders, parseCli, parseJudgeReply, parseStream, readJsonl, renderTrace,
-  resolveTarget, resultEvent, toolUses, totalSpend, weightedScore,
+  gradeRegex, gradeToolUsed, initEvent, launchClaude, loadGraders, parseCli, parseJudgeReply, parseStream, permissionWarning, prepareSession,
+  readJsonl, renderTrace, resolveTarget, resultEvent, toolUses, totalSpend, weightedScore,
 } from './lib.mjs';
 
 const USAGE = `usage: grade.mjs --out <dir> [--max-total-usd 120] [--judge-model opus] [--concurrency 2]
@@ -46,23 +46,29 @@ const gradesFile = join(out, 'grades.jsonl');
 // parent of its own (fixture/ and bin/), the settings file beside it, the allowlisted environment.
 const judgeParent = join(out, 'judge');
 const judgeSettings = join(out, 'judge-settings.json');
+// Written once, before the judge pool starts: concurrent calls only read them.
+prepareSession({ out, parent: judgeParent, settingsFile: judgeSettings });
 
 /** One judge call; spend is recorded even when the reply is unusable. */
 async function judge(prompt) {
   const args = ['-p', '--model', judgeModel, '--output-format', 'json', '--setting-sources', 'project', '--tools', '', ...MCP_OFF_ARGS];
-  const res = await launchClaude({ out, parent: judgeParent, settingsFile: judgeSettings, args, input: prompt, timeoutMs: 300_000 });
+  const res = await launchClaude({ out, parent: judgeParent, settingsFile: judgeSettings, args, input: prompt, timeoutMs: 300_000, prepare: false });
   let reply = null;
+  let init = null;
   try {
     const j = JSON.parse(res.stdout);
     reply = Array.isArray(j) ? [...j].reverse().find((e) => e.type === 'result') : j;
+    init = Array.isArray(j) ? initEvent(j) : null;
   } catch {
     /* unparseable */
   }
+  // json output may carry no init event; then the mode is unknown and nothing is claimed.
+  const warning = init ? permissionWarning(init) : null;
   const cost = typeof reply?.total_cost_usd === 'number' ? reply.total_cost_usd : null;
   const spend = cost ?? (res.spawnError ? 0 : assumeUsd);
-  if (!reply || reply.is_error) return { error: res.spawnError ?? (res.timedOut ? 'judge timed out' : 'judge call failed'), spend };
+  if (!reply || reply.is_error) return { error: res.spawnError ?? (res.timedOut ? 'judge timed out' : 'judge call failed'), spend, warning };
   const verdict = parseJudgeReply(reply.result);
-  return verdict ? { ...verdict, spend } : { error: 'unparseable judge reply', spend };
+  return verdict ? { ...verdict, spend, warning } : { error: 'unparseable judge reply', spend, warning };
 }
 
 function readInside(root, rel) {
@@ -81,8 +87,8 @@ async function gradeOne(g, ctx) {
     const text = focus.missing ? `(the file ${focus.missing} does not exist)` : focus.text;
     const prompt = buildJudgePrompt({ rubric: g.body, focusLabel: focus.label, focusText: text });
     const r = await judge(prompt);
-    if (r.error) return { verdict: NOT_EVALUATED, note: r.error, spendUsd: r.spend };
-    return { verdict: r.score === 'HIGH' ? 'pass' : 'fail', note: `judge ${r.score}`, why: r.why, spendUsd: r.spend };
+    if (r.error) return { verdict: NOT_EVALUATED, note: r.error, spendUsd: r.spend, warning: r.warning };
+    return { verdict: r.score === 'HIGH' ? 'pass' : 'fail', note: `judge ${r.score}`, why: r.why, spendUsd: r.spend, warning: r.warning };
   }
   return { verdict: NOT_EVALUATED, note: `unsupported grader type ${g.type}` };
 }
@@ -110,7 +116,7 @@ async function gradeRun(run) {
     appendJsonl(gradesFile, {
       runId: run.runId, case: run.case, arm: run.arm, grader: g.name, type: g.type, weight: g.weight,
       verdict: r.verdict, pass: r.verdict === 'pass' ? true : r.verdict === 'fail' ? false : null,
-      note: r.note, why: r.why ?? null, reason: r.reason ?? null, spendUsd: r.spendUsd ?? 0,
+      note: r.note, why: r.why ?? null, reason: r.reason ?? null, warning: r.warning ?? null, spendUsd: r.spendUsd ?? 0,
     });
   }
 }
@@ -139,7 +145,7 @@ await Promise.all(
 remember();
 const cell = () => ({
   runs: 0, evaluated: 0, notEvaluated: 0, passAll: 0, meanScore: null, scoreSum: 0,
-  ruleFileRead: 0, indexRead: 0, ruleTextSeen: 0, outsideReachRuns: 0, outsideReachLines: 0, graders: {},
+  ruleFileRead: 0, indexRead: 0, ruleTextSeen: 0, outsideReachRuns: 0, outsideReachLines: 0, permissionWarningRuns: 0, graders: {},
 });
 const byCase = {};
 const pooled = {};
@@ -155,7 +161,11 @@ for (const run of runs) {
   const exp = exposure(events, raw);
   const passAll = score !== null && rows.every((r) => r.pass === true);
   const reach = run.outsideReach?.length ?? 0;
-  perRun.push({ runId: run.runId, case: run.case, arm: run.arm, variant: run.variant ?? 'default', state: run.state, evaluated: score !== null, passAll, score, model: initEvent(events)?.model ?? run.model, outsideReach: reach, ...exp });
+  const permWarning = permissionWarning(initEvent(events));
+  perRun.push({
+    runId: run.runId, case: run.case, arm: run.arm, variant: run.variant ?? 'default', state: run.state, evaluated: score !== null, passAll, score,
+    model: initEvent(events)?.model ?? run.model, outsideReach: reach, permissionMode: initEvent(events)?.permissionMode ?? null, warnings: [permWarning].filter(Boolean), ...exp,
+  });
   for (const c of [(byCase[run.case] ??= {})[run.arm] ??= cell(), (pooled[run.arm] ??= cell())]) {
     c.runs++;
     if (score === null) c.notEvaluated++;
@@ -166,6 +176,7 @@ for (const run of runs) {
     }
     for (const k of ['ruleFileRead', 'indexRead', 'ruleTextSeen']) if (exp[k]) c[k]++;
     if (reach) c.outsideReachRuns++;
+    if (permWarning) c.permissionWarningRuns++;
     c.outsideReachLines += reach;
     for (const r of rows) {
       const gs = (c.graders[r.grader] ??= { evaluated: 0, passed: 0 });
@@ -195,6 +206,6 @@ for (const [name, arms] of Object.entries(byCase)) {
   }
 }
 for (const [arm, c] of Object.entries(pooled)) {
-  console.log(`POOLED ${arm}: runs ${c.runs} evaluated ${c.evaluated} passAll ${c.passAll} meanScore ${f(c.meanScore)} meanCaseScore ${f(c.meanCaseScore)} outsideReachRuns ${c.outsideReachRuns} outsideReachLines ${c.outsideReachLines}`);
+  console.log(`POOLED ${arm}: runs ${c.runs} evaluated ${c.evaluated} passAll ${c.passAll} meanScore ${f(c.meanScore)} meanCaseScore ${f(c.meanCaseScore)} outsideReachRuns ${c.outsideReachRuns} outsideReachLines ${c.outsideReachLines} permissionWarningRuns ${c.permissionWarningRuns}`);
 }
 console.log(`spend $${summary.spendUsd.toFixed(2)} of $${maxTotal}`);
