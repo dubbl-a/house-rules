@@ -87,6 +87,15 @@ Native floor, as of 2026-09-02: the MEMORY.md index and its documented load limi
 harness asks Claude to shorten after a write and errors on once the index sits over the ceiling
 (https://code.claude.com/docs/en/memory).
 
+What the index can hold changed in Claude Code 2.1.348. Its changelog says: "Changed auto memory so
+that `MEMORY.md` is no longer presented to Claude as instructions it must follow exactly; put strict
+rules in `CLAUDE.md`" (https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md,
+fetched 2026-12-15). So a strict rule that lives only in memory goes in the repo's `CLAUDE.md` or a
+rule file, or in `~/.claude/CLAUDE.md` when it is one person's rule for every project. The memory
+page, fetched the same day, says Claude treats both stores "as context" and neither is enforced, so
+a rule that must always hold still needs a hook. Nothing here measured how much the change lowers
+compliance with a memory.
+
 ## Give a domain rule a paths list, and never leave a rule file unscoped
 
 Decision record: [ADR 0007](../decisions/0007-path-scoped-rules-load-on-read.md).
