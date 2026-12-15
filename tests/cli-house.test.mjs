@@ -6596,3 +6596,18 @@ test('#479 uninstall --apply: house\'s command is removed from a matcher-scoped 
   assert.equal(r.code, 0, r.out + r.err);
   assert.deepEqual(JSON.parse(readFileSync(settingsPath(repo), 'utf8')), { hooks: { SessionStart: [{ matcher: 'resume', hooks: [mine] }] } });
 });
+
+test('#729 render keeps a brace glob that matches a tracked file and drops one that matches nothing', () => {
+  const fx = buildFixturePlugin();
+  writeTree(fx.dir, {
+    'modules/dbx/module.json': `${JSON.stringify({ name: 'dbx', default: 'off', rules: ['rules/dbx.md'], files: [], configSlots: ['dbGlobs'], defaultPaths: ['$dbGlobs'] }, null, 2)}\n`,
+    'modules/dbx/rules/dbx.md': BETA_BODY,
+  });
+  const repo = buildTargetRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', 'app/db/x.sql': 'select 1;\n', 'app/db/y.css': 'a {}\n' });
+  writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} }, dbx: { enabled: true, config: { dbGlobs: ['app/**/*.{sql,prisma}', 'app/**/*.{ts,tsx}', 'app/db/[x-z].css'] } } } });
+  const r = runCli(fx.cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(r.code, 0, r.out + r.err);
+  const paths = readFileSync(join(repo, '.claude/rules/house/dbx.md'), 'utf8').split('---')[1].trim().split('\n').slice(1).map((l) => JSON.parse(l.slice(4)));
+  assert.deepEqual(paths, ['app/**/*.{sql,prisma}', 'app/db/[x-z].css'], 'the sql brace glob and the bracket class match tracked files; the ts/tsx brace glob matches none');
+  assert.match(r.out + r.err, /dropped 1 paths: glob\(s\) matching nothing here \(app\/\*\*\/\*\.\{ts,tsx\}\)/);
+});

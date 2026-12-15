@@ -262,40 +262,126 @@ function gitIgnoredMap(repoRoot, paths) {
   return out;
 }
 
+// One pass over a glob: its regular expression source, how many alternatives
+// its braces expand to, and whether it holds brace alternation or a bracket
+// class at all. `{a,b}` is alternation (it nests, takes an empty alternative,
+// and may hold `*` and `/`) and compiles to one non-capturing group; `[abc]`,
+// `[a-z]`, `[!a]` and `[^a]` match one non-slash character. A `{...}` with no
+// top-level comma, an unbalanced brace, an unclosed or uncompilable `[`, and a
+// backslash-escaped `{` or `[` stay literal (#729).
+// plugins/house/scripts/house keeps a copy of this; change both together.
+function globSyntax(pat) {
+  const groups = new Map(); // index of a `{` -> its group, or null when it is literal
+  let special = false;
+  const classAt = (i) => {
+    let j = i + 1;
+    const neg = pat[j] === '!' || pat[j] === '^';
+    if (neg) j += 1;
+    const first = j;
+    let body = '';
+    while (j < pat.length && (pat[j] !== ']' || j === first)) {
+      const ch = pat[j];
+      if (ch === '\\' && j + 1 < pat.length) {
+        body += /[A-Za-z0-9]/.test(pat[j + 1]) ? pat[j + 1] : `\\${pat[j + 1]}`;
+        j += 2; continue;
+      }
+      body += /[\][^]/.test(ch) ? `\\${ch}` : ch;
+      j += 1;
+    }
+    if (j >= pat.length || body === '') return null;
+    const src = `(?!/)[${neg ? '^' : ''}${body}]`;
+    try { new RegExp(src); } catch { return null; }
+    return { src, end: j + 1 };
+  };
+  const seq = (start, inBrace) => {
+    let i = start;
+    let src = '';
+    let count = 1;
+    let open = 0; // literal `{` seen in this alternative, whose `}` is literal too
+    while (i < pat.length) {
+      const c = pat[i];
+      if (inBrace && open === 0 && (c === ',' || c === '}')) break;
+      if (c === '*') {
+        if (pat[i + 1] === '*') {
+          const j = i + 2;
+          if (pat[j] === '/') { src += '(?:.*/)?'; i = j + 1; continue; }
+          src += '.*'; i = j; continue;
+        }
+        src += '[^/]*'; i += 1; continue;
+      }
+      if (c === '?') { src += '[^/]'; i += 1; continue; }
+      // `\x` is a literal x, as in Claude Code's `paths:` globs (`\[` for a literal bracket).
+      if (c === '\\' && i + 1 < pat.length) { src += escapeRegExp(pat[i + 1]); i += 2; continue; }
+      if (c === '[') {
+        const k = classAt(i);
+        if (k) { src += k.src; special = true; i = k.end; continue; }
+      }
+      if (c === '{') {
+        const g = group(i);
+        if (g) { src += g.src; count *= g.count; special = true; i = g.end; continue; }
+        if (inBrace) open += 1;
+      }
+      if (c === '}' && open > 0) open -= 1;
+      src += escapeRegExp(c); i += 1;
+    }
+    return { src, count, i };
+  };
+  const group = (at) => {
+    if (groups.has(at)) return groups.get(at);
+    const alts = [];
+    let res = null;
+    let j = at + 1;
+    for (;;) {
+      const a = seq(j, true);
+      alts.push(a);
+      j = a.i;
+      if (pat[j] === ',') { j += 1; continue; }
+      if (pat[j] === '}' && alts.length > 1) {
+        res = { src: `(?:${alts.map((x) => x.src).join('|')})`, count: alts.reduce((s, x) => s + x.count, 0), end: j + 1 };
+      }
+      break;
+    }
+    groups.set(at, res);
+    return res;
+  };
+  const top = seq(0, false);
+  return { src: top.src, count: top.count, special };
+}
+
+// Claude Code expands braces up to 1,000 patterns per rule (as reported in
+// #693); past that this throws, loudly, rather than match on a pattern the
+// harness would not load.
+const GLOB_MAX_ALTERNATIVES = 1000;
+
+// Is `pattern` a glob rather than a literal path: a wildcard, brace
+// alternation, or a closed bracket class.
+function isGlobPattern(pattern) {
+  return /[*?]/.test(pattern) || globSyntax(pattern).special;
+}
+
 // `**` crosses `/`, `*` does not, `?` matches one non-slash char, and a bare
 // pattern with no `/` at all matches its basename at any depth (mirrors how
 // Claude Code matches a bare filename glob in `paths:` frontmatter -- see
 // docs/decisions/0007-path-scoped-rules-load-on-read.md in the house repo).
+// The bare test reads the pattern as written, so `{a/b,c}` (a `/` inside the
+// braces) is anchored, not given the `**/` prefix.
 function globToRegExp(glob) {
-  let pat = glob;
-  if (!pat.includes('/')) pat = `**/${pat}`;
-  let re = '';
-  let i = 0;
-  while (i < pat.length) {
-    const c = pat[i];
-    if (c === '*') {
-      if (pat[i + 1] === '*') {
-        const j = i + 2;
-        if (pat[j] === '/') { re += '(?:.*/)?'; i = j + 1; continue; }
-        re += '.*'; i = j; continue;
-      }
-      re += '[^/]*'; i += 1; continue;
-    }
-    if (c === '?') { re += '[^/]'; i += 1; continue; }
-    // `\x` is a literal x, as in Claude Code's `paths:` globs (`\[` for a literal bracket).
-    if (c === '\\' && i + 1 < pat.length) { re += escapeRegExp(pat[i + 1]); i += 2; continue; }
-    re += escapeRegExp(c); i += 1;
+  const pat = glob.includes('/') ? glob : `**/${glob}`;
+  const { src, count } = globSyntax(pat);
+  if (count > GLOB_MAX_ALTERNATIVES) {
+    throw new Error(`glob ${JSON.stringify(glob)} expands to ${count} alternatives, over the ${GLOB_MAX_ALTERNATIVES} Claude Code allows per pattern; split it into several patterns`);
   }
-  return new RegExp(`^${re}$`);
+  return new RegExp(`^${src}$`);
 }
 
 // Looser matcher used for the convenience config lists (excludeFiles,
 // archiveDirs, roots, haystackDirs, lengthLimits keys): a literal path with
 // no wildcard char is treated as "this file, or this directory and
 // everything under it" (matching repo-b's EXCLUDES prefix convention);
-// anything with `*` or `?` goes through the real glob engine above.
+// anything with `*`, `?`, brace alternation or a bracket class goes through
+// the real glob engine above.
 function matchesConfigPath(file, pattern) {
-  if (/[*?]/.test(pattern)) return globToRegExp(pattern).test(file);
+  if (isGlobPattern(pattern)) return globToRegExp(pattern).test(file);
   const trimmed = pattern.replace(/\/+$/, '');
   return file === trimmed || file.startsWith(`${trimmed}/`);
 }
@@ -2064,7 +2150,7 @@ function checkLengths(ctx) {
   // P7: README.md and the vendored house rule files are also load-bearing, and
   // like CLAUDE.md their length budget must not be silently omitted. If the
   // repo has such a file but no limit configured for it, warn (do not skip).
-  const hasLimitFor = (f) => Object.keys(limits).some((pat) => (/[*?]/.test(pat) ? globToRegExp(pat).test(f) : pat === f));
+  const hasLimitFor = (f) => Object.keys(limits).some((pat) => (isGlobPattern(pat) ? globToRegExp(pat).test(f) : pat === f));
   if (existsSync(join(ctx.repoRoot, 'README.md')) && !hasLimitFor('README.md')) {
     // 110 is a house choice; origin in docs/handbook/docs.md.
     warnings.push(mk('lengths', 'README.md', null, 'length', 'no README.md limit set in house.json (house target 110). Set modules.docs.config.lengthLimits["README.md"] so the budget is measured.'));
@@ -2093,7 +2179,7 @@ function checkLengths(ctx) {
     // P5: a bytes-only limit (`{bytes: N}`, no lines) must still be enforced.
     // Only skip when BOTH are absent.
     if (limitLines === null && limitBytes === null) continue;
-    const matches = /[*?]/.test(pattern)
+    const matches = isGlobPattern(pattern)
       ? ctx.allTracked.filter((f) => globToRegExp(pattern).test(f))
       : (ctx.allTracked.includes(pattern) ? [pattern] : []);
     for (const f of matches) perFile.set(f, { limitLines, limitBytes });

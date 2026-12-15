@@ -88,3 +88,63 @@ test('an unterminated double quote is a finding', () => {
   assert.equal(code, 1, out);
   assert.match(out, /unterminated double quote/);
 });
+
+// #729: Claude Code reads `{a,b}` in `paths:` as alternation and `[abc]` as a
+// one-character class; the checker's glob engine used to pass both through as
+// literal text, so a rule scoped `src/**/*.{ts,tsx}` looked like it matched
+// nothing. The drift family's zero-match finding is the probe: a glob that
+// matches no tracked file is reported by name, one that matches is silent.
+const quoted = (items) => rule(items.map((i) => JSON.stringify(i)));
+const unmatched = (out) => [...out.matchAll(/\[paths glob\] (.*)$/gm)].map((m) => m[1].trim());
+const braceTree = {
+  'src/a/b.tsx': 'x\n', 'src/a/b.css': 'x\n', 'src/c.ts': 'x\n', 'src/{a}.ts': 'x\n', 'src/{b,c}.ts': 'x\n',
+  'src/{a,b.ts': 'x\n', 'src/[x.ts': 'x\n', 'src/[1].ts': 'x\n', 'lib/y.js': 'x\n', 'docs/m.md': 'x\n',
+};
+
+test('#729 brace alternation and bracket classes match as Claude Code reads them (positive)', () => {
+  const { code, out } = driftOut({
+    ...braceTree,
+    '.claude/rules/x.md': quoted([
+      'src/**/*.{ts,tsx}', // the documented example, matches src/a/b.tsx
+      '{src,lib}/**/*.{js,{ts,tsx}}', // nested, and a brace first
+      'docs/m{,d}.md', // an empty alternative
+      '{docs/m.md,nowhere/else}', // `/` inside the braces
+      'docs/[a-z].md', 'docs/[!a-l].md', 'docs/[^a-l].md', // bracket classes
+      'src/{a}.ts', // no top-level comma: literal braces
+      'src/\\{b,c\\}.ts', // escaped braces: literal
+      'src/{a,b.ts', // unbalanced: literal
+      'src/[x.ts', // unclosed bracket: literal
+      'src/\\[1\\].ts', // escaped bracket: literal
+    ]),
+  });
+  assert.equal(code, 0, out);
+  assert.deepEqual(unmatched(out), []);
+});
+
+test('#729 brace alternation and bracket classes do not over-match (negative)', () => {
+  const globs = [
+    'src/**/*.{js,jsx}', 'docs/[a-l].md', 'docs/[!m].md', 'docs/[^m].md',
+    'docs[/]m.md', // a class never matches a slash
+    'src/{c}.ts', // literal braces: no file is named that
+    'src/\\{a,c\\}.ts', // escaped braces: literal text, not a or c
+    '{lib,docs}/{a,b}.js', // every alternative must be reachable, not any one
+  ];
+  const { code, out } = driftOut({ ...braceTree, '.claude/rules/x.md': quoted(globs) });
+  assert.equal(code, 1, out);
+  assert.deepEqual(unmatched(out).sort(), [...globs].sort());
+});
+
+test('#729 a css file alone is not matched by a ts/tsx brace pattern', () => {
+  const { code, out } = driftOut({ 'src/a/b.css': 'x\n', '.claude/rules/x.md': quoted(['src/**/*.{ts,tsx}']) });
+  assert.equal(code, 1, out);
+  assert.deepEqual(unmatched(out), ['src/**/*.{ts,tsx}']);
+});
+
+test('#729 a pattern expanding past 1,000 alternatives stops the check with a message, never a silent non-match', () => {
+  const big = (n) => `src/${'{a,b}'.repeat(n)}.ts`;
+  const files = { 'src/a.ts': 'x\n' };
+  assert.equal(driftOut({ ...files, '.claude/rules/x.md': quoted([big(9)]) }).code, 1, '512 alternatives are within the bound and just match nothing');
+  const { code, out } = driftOut({ ...files, '.claude/rules/x.md': quoted([big(10)]) });
+  assert.notEqual(code, 0, out);
+  assert.match(out, /expands to 1024 alternatives, over the 1000 Claude Code allows per pattern; split it/);
+});

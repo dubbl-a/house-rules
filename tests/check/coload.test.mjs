@@ -328,3 +328,25 @@ test('coload #664: --json carries the worst byte set as coloadBytes', () => {
   assert.equal(json.coloadBytes.paths, 1);
   assert.deepEqual(json.coloadBytes.rules.map((r) => [r.file, r.bytes]), [['.claude/rules/house/one.md', 1011], ['.claude/rules/house/two.md', 1011]]);
 });
+
+// #729: a rule scoped with brace alternation loads on the files the braces
+// name, as Claude Code reads it, so the co-load family counts it there.
+const braceRules = (extra) => ({
+  '.claude/rules/house/one.md': rule(['src/**/*.{ts,tsx}'], 200),
+  '.claude/rules/house/two.md': rule(['src/**/*.{ts,tsx}'], 200),
+  '.claude/rules/house/three.md': rule(['{src,lib}/**/*.{ts,tsx}'], 200),
+  'house.json': houseJson(),
+  ...extra,
+});
+
+test('coload #729: rules scoped with brace patterns count on a file the braces match (positive)', () => {
+  const { code, out } = run(sandbox(braceRules({ 'src/a/b.tsx': 'export const x = 1;\n' })), ['--only=coload']);
+  assert.equal(code, 1, out); // 600 > default 400
+  assert.match(out, /\[coload\]/);
+  assert.match(out, /src\/a\/b\.tsx/);
+});
+
+test('coload #729: the same rules do not count on a file the braces do not match (negative)', () => {
+  const { code, out } = run(sandbox(braceRules({ 'src/a/b.css': 'a {}\n' })), ['--only=coload']);
+  assert.equal(code, 0, out);
+});
