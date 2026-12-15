@@ -10,6 +10,7 @@
 // Usage:
 //   node check.mjs [--only=fam,fam,...] [--json] [--repo <path>]
 //   node check.mjs --coload-floor=<n> [--only=coload] [--json]   (also list every co-load set of n lines or more; --json adds coloadSets)
+//   node check.mjs --coload-for=<path> [--json]   (the rules that load on one repo-relative path, each with its lines, and their sum against the ceiling; runs no family)
 //   node check.mjs --floor-status [--json] [--repo <path>]   (is this machine's git-hook floor armed; always exits 0)
 //   (--accept-lengths is still accepted and does nothing; see ratchetRaises)
 //   (--json always carries coloadBytes, the worst co-load set by rule bytes, or null when no rule loads)
@@ -2285,11 +2286,9 @@ const DEFAULT_MAX_COLOAD_LINES = 400;
 // keeps it from colliding with a file path the lengths ratchet keys on.
 const COLOAD_BYTES_KEY = 'coload:bytes';
 
-function checkCoload(ctx) {
-  const findings = [];
-  const cfg = moduleConfig(ctx.house, 'docs');
-  const maxLines = Number.isFinite(cfg.maxCoLoadLines) ? cfg.maxCoLoadLines : DEFAULT_MAX_COLOAD_LINES;
-
+// The rules of one repo with the globs and sizes the sums are built from, and
+// the rules that load on one path; the family and --coload-for share both.
+function coloadRules(ctx) {
   // P12: the co-load budget is "how many lines of rule prose load when a file
   // is opened". That is BOTH the vendored house rules (.claude/rules/house/**)
   // AND the repo's own authored rules (.claude/rules/*.md and any nested
@@ -2307,12 +2306,24 @@ function checkCoload(ctx) {
     const { globs } = parseRuleFrontmatterPaths(raw);
     return { file: f, globs, lines: countLinesExcludingFrontmatter(raw), bytes: Buffer.byteLength(stripFrontmatter(raw)), alwaysOn: globs.length === 0 };
   });
+  return { loadPaths, rules };
+}
+
+function rulesLoadingOn(rules, path) {
+  return rules.filter((r) => r.alwaysOn || r.globs.some((g) => globToRegExp(g).test(path)));
+}
+
+function checkCoload(ctx) {
+  const findings = [];
+  const cfg = moduleConfig(ctx.house, 'docs');
+  const maxLines = Number.isFinite(cfg.maxCoLoadLines) ? cfg.maxCoLoadLines : DEFAULT_MAX_COLOAD_LINES;
+  const { loadPaths, rules } = coloadRules(ctx);
 
   // Every tracked path grouped by the exact set of rules that load on it; the
   // sum and the rule list are a function of that set, so they are stored once.
   const groups = new Map(); // rule-set key -> { sum, rules, paths }
   for (const path of loadPaths) {
-    const matched = rules.filter((r) => r.alwaysOn || r.globs.some((g) => globToRegExp(g).test(path)));
+    const matched = rulesLoadingOn(rules, path);
     if (matched.length === 0) continue;
     const key = matched.map((r) => r.file).sort().join('\n');
     let g = groups.get(key);
@@ -2368,6 +2379,18 @@ function checkCoload(ctx) {
     .sort((a, b) => b.sum - a.sum || (a.paths[0] < b.paths[0] ? -1 : 1))
     .map((g) => ({ sum: g.sum, paths: g.paths.length, path: g.paths[0], rules: g.rules }));
   return { findings, warnings: [], worst, sets, floor, bytesSet };
+}
+
+// #773: the rules that load on one repo-relative path, and their summed lines.
+// A path outside the repo has no rules to name, so it is an error, not zero.
+function coloadFor(ctx, arg) {
+  const rel = isAbsolute(arg) ? relative(ctx.repoRoot, arg) : normalize(arg);
+  const path = rel.split(sep).join('/');
+  if (path === '..' || path.startsWith('../') || isAbsolute(rel)) return { error: `${arg} is outside the repo ${ctx.repoRoot}` };
+  const cfg = moduleConfig(ctx.house, 'docs');
+  const ceiling = Number.isFinite(cfg.maxCoLoadLines) ? cfg.maxCoLoadLines : DEFAULT_MAX_COLOAD_LINES;
+  const matched = rulesLoadingOn(coloadRules(ctx).rules, path);
+  return { path, ceiling, sum: matched.reduce((s, r) => s + r.lines, 0), rules: matched.map((r) => ({ file: r.file, lines: r.lines, bytes: r.bytes })) };
 }
 
 // ── manifest ─────────────────────────────────────────────────────────────
@@ -4411,7 +4434,7 @@ function parseColoadFloor(v) {
 }
 
 function parseArgs(argv) {
-  const out = { only: null, json: false, acceptLengths: false, repo: null, floorStatus: false, coloadFloor: null };
+  const out = { only: null, json: false, acceptLengths: false, repo: null, floorStatus: false, coloadFloor: null, coloadFor: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--json') out.json = true;
@@ -4421,6 +4444,8 @@ function parseArgs(argv) {
     else if (a.startsWith('--repo=')) out.repo = a.slice('--repo='.length);
     else if (a.startsWith('--coload-floor=')) out.coloadFloor = parseColoadFloor(a.slice('--coload-floor='.length));
     else if (a === '--coload-floor') out.coloadFloor = parseColoadFloor(argv[++i]);
+    else if (a.startsWith('--coload-for=')) out.coloadFor = a.slice('--coload-for='.length);
+    else if (a === '--coload-for') out.coloadFor = argv[i + 1] === undefined || argv[i + 1].startsWith('--') ? '' : argv[++i];
     else if (a === '--only') out.only = (argv[++i] || '').split(',').map((s) => s.trim()).filter(Boolean);
     else if (a.startsWith('--only=')) out.only = a.slice('--only='.length).split(',').map((s) => s.trim()).filter(Boolean);
   }
@@ -4530,6 +4555,22 @@ function main() {
     acceptLengths: args.acceptLengths, familiesRun: new Set(families),
     pendingRatchetTighten: [], coloadFloor: args.coloadFloor,
   };
+
+  if (args.coloadFor !== null) {
+    const fail = (msg) => { process.stderr.write(`house check: ${msg}\n`); process.exitCode = 2; };
+    if (args.coloadFor === '') return fail('--coload-for needs a path (repo-relative, or absolute inside the repo)');
+    if (houseUnusable) return fail('--coload-for needs a usable house.json; none was found');
+    const r = coloadFor(ctx, args.coloadFor);
+    if (r.error) return fail(`--coload-for: ${r.error}`);
+    if (args.json) console.log(JSON.stringify({ coloadFor: r }, null, 2));
+    else {
+      console.log(`== co-load for ${r.path} ==`);
+      if (r.rules.length === 0) console.log(`no rule loads on ${r.path}`);
+      for (const x of r.rules) console.log(`${x.file} (${x.lines})`);
+      console.log(`total: ${r.sum} lines (ceiling ${r.ceiling})`);
+    }
+    return;
+  }
 
   if (args.acceptLengths && !args.json) console.log('note: --accept-lengths is no longer needed; a ratchetRaises entry applies on its own. The flag is accepted and does nothing.');
 
