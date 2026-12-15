@@ -449,9 +449,14 @@ function pluginDeclaresInstructionsLoaded() {
 // and the line that prints an unseen rule's basename, so the two cannot
 // disagree about what prefix to strip.
 const VENDORED_RULE_PREFIX = '.claude/rules/house/';
+// ADR 0021: the list of rule headings render writes beside the rules. It has no
+// `paths:`, so it loads in every session; it is not a rule, and no rule count
+// includes it. The lock marks it `kind: "rules-list"`, which is what the
+// checker exempts, never the name alone.
+const RULES_LIST = `${VENDORED_RULE_PREFIX}all-rules.md`;
 
 function vendoredRuleDests(repoRoot) {
-  return [...loadPriorLock(repoRoot).keys()].filter((p) => p.startsWith(VENDORED_RULE_PREFIX) && p.endsWith('.md'));
+  return [...loadPriorLock(repoRoot)].filter(([p, e]) => p.startsWith(VENDORED_RULE_PREFIX) && p.endsWith('.md') && !(p === RULES_LIST && e.kind === 'rules-list')).map(([p]) => p);
 }
 
 // Evidence comes from the log itself: the max timestamp seen, and how many
@@ -943,7 +948,7 @@ function classify(repoRoot, target, priorLock, forceManagedPath, treatAsAbsent =
   const compareHash = priorEntry ? priorEntry.bodySha256 : target.lockHash;
   if (onDiskHash === compareHash) return { status: 'clean', target };
   if (forceManagedPath && forceManagedPath.has(target.path)) return { status: 'clean-forced', target };
-  return { status: 'refuse', target, onDiskHash, expectedHash: compareHash };
+  return { status: 'refuse', target, onDiskHash, expectedHash: compareHash, unrecorded: !priorEntry };
 }
 
 function writeIfChanged(absPath, content) {
@@ -1052,6 +1057,34 @@ function buildIndex(plan) {
   return `${lines.join('\n').replace(/\n+$/, '')}\n`;
 }
 
+// A rule file's headings as a list names them. A bare "Don't" heading only
+// introduces a list, so as a bullet it says nothing.
+function ruleHeadings(content) {
+  return extractH2WithFirstLine(content).map((h) => h.text).filter((t) => t !== "Don't");
+}
+
+// ── the always-loaded rule list (ADR 0021) ───────────────────────────────
+//
+// A path-scoped rule loads when a matching file is read or written, which for
+// a new file is after the decision and for an action with no file is never.
+// The list has no `paths:`, so Claude Code loads it at launch, and names each
+// rule by its heading, grouped by the file that holds the full text. Built
+// from the rule entries of the plan, so it lists exactly the rules this render
+// writes; with none there is no list. `"rulesList": false` turns it off.
+function wantsRulesList(houseData) { return !(isPlainObject(houseData) && houseData.rulesList === false); }
+
+function buildRulesList(plan, pluginVersion) {
+  const groups = [];
+  for (const p of plan) {
+    if (p.target.kind !== 'rule') continue;
+    const headings = ruleHeadings(p.target.content);
+    if (headings.length) groups.push('', `### ${path.posix.basename(p.target.path)}`, ...headings.map((h) => `- ${h}`));
+  }
+  if (!groups.length) return null;
+  const header = `<!-- house-managed v${pluginVersion} generated=rules-list DO NOT EDIT: house render writes this list from the rule files beside it; "rulesList": false in house.json turns it off -->`;
+  return [header, `Each line is a rule this repo follows. The full text is in \`${VENDORED_RULE_PREFIX}\`.`, ...groups, ''].join('\n');
+}
+
 // ── targets: the AGENTS.md block (ADR 0015) ──────────────────────────────
 //
 // Claude Code loads the vendored rules by path; Codex and Gemini CLI read a
@@ -1137,8 +1170,7 @@ function buildAgentsBlock(plan, pluginVersion) {
     const globs = [...new Set(rules.flatMap((r) => r.globs))];
     body.push('', `### ${mod}`, `Applies to: ${globs.map((g) => `\`${g}\``).join(', ')}`);
     body.push(`Full text: ${rules.map((r) => `\`${r.path}\``).join(', ')}`);
-    // A bare "Don't" heading only introduces a list, so as a bullet it says nothing.
-    for (const r of rules) for (const h of extractH2WithFirstLine(r.content)) if (h.text !== "Don't") body.push(`- ${h.text}`);
+    for (const r of rules) for (const h of ruleHeadings(r.content)) body.push(`- ${h}`);
   }
   const header = `<!-- house-managed:begin v${pluginVersion} DO NOT EDIT between these markers: house render rewrites it; text outside them is yours. Propose upstream, or house render --force-managed ${AGENTS_MD} -->`;
   return { lines: [header, ...body, BLOCK_END], body: body.join('\n') };
@@ -1535,6 +1567,8 @@ function computeRatchetUpdates(repoRoot, houseData) {
       ? tracked.filter((f) => globToRegExp(pattern).test(f))
       : (tracked.includes(pattern) ? [pattern] : []);
     for (const f of matches) {
+      // ADR 0021: no limit holds the generated rule list, so it gets no ceiling.
+      if (f === RULES_LIST) continue;
       const abs = path.join(repoRoot, f);
       if (!existsSync(abs)) continue;
       const raw = readFileSync(abs, 'utf8');
@@ -1883,6 +1917,12 @@ function buildRenderPlan(repoRoot, houseData, modules, pluginVersion, forceManag
     plan.push(classify(repoRoot, { path: '.house/check.mjs', module: '_payload', source: 'payload/check.mjs', content, lockHash, kind: 'payload' }, priorLock, forceManagedPath));
   }
 
+  // ADR 0021: after the rules, since the list is built from them.
+  const rulesList = wantsRulesList(houseData) ? buildRulesList(plan, pluginVersion) : null;
+  if (rulesList) {
+    plan.push(classify(repoRoot, { path: RULES_LIST, module: '_render', source: 'rules-list', content: rulesList, lockHash: sha256Hex(managedBody(rulesList)), kind: 'rules-list' }, priorLock, forceManagedPath, treatAsAbsent));
+  }
+
   // ADR 0015: last, because the block is built from the rule entries above.
   const targets = houseTargets(houseData);
   let blockRemoval = null;
@@ -1941,8 +1981,8 @@ function orphanedManagedPaths(repoRoot, planDests, modules, houseData, alsoExpec
 
 // The destinations THIS repo's adoption writes, with the modules that write
 // them, for house.json as it stands before the command's own change: every
-// enabled module's files[] dests, and the checker, which null owns since every
-// render writes it. A files[] dest of a module that is off here (the floor
+// enabled module's files[] dests, and the checker and the rule list, which
+// null owns since render writes them for no one module. A files[] dest of a module that is off here (the floor
 // under .githooks/, a script under scripts/house/) sits in a directory the
 // repo shares with house, so a file there is the repo's own and is never
 // judged. Rule dests are the exception, for every module on or off:
@@ -1952,7 +1992,7 @@ function orphanedManagedPaths(repoRoot, planDests, modules, houseData, alsoExpec
 // house.json no longer says so: the render a disable runs to apply its plan
 // reads house.json after the change, and must judge what the plan judged.
 function managedDestOwners(modules, houseData, alsoExpected = []) {
-  const owners = new Map([['.house/check.mjs', [null]]]);
+  const owners = new Map([['.house/check.mjs', [null]], [RULES_LIST, [null]]]);
   const add = (dest, name) => owners.set(dest, [...(owners.get(dest) || []), name]);
   for (const m of modules.filter((x) => !x.error)) {
     for (const r of arr(m.json.rules).map(ruleEntryFile).filter(Boolean)) add(posixJoin(VENDORED_RULE_PREFIX, path.basename(r)), moduleName(m));
@@ -2270,6 +2310,10 @@ function printRenderPlan({ repoRoot, plan, skips, moduleWarnings, available, dro
       console.log(`  ${AGENTS_MD}'s house-managed markers are broken, and ${markerProblemLines(p.problems)} do not match the block the lock recorded, so they cannot be told apart from your own text. Delete the stale block lines there by hand (keep anything of yours), then \`house render --apply\`.`);
     } else if (p.status === 'refuse' && p.target.kind === 'block') {
       console.log(`  the house-managed block in ${AGENTS_MD} was edited by hand since the last render (text outside the markers is never read). Exits: move your edit outside the markers and \`house render --force-managed ${AGENTS_MD}\`, or propose the change upstream in house.`);
+    } else if (p.status === 'refuse' && p.target.kind === 'rules-list' && p.unrecorded) {
+      console.log(`  this repo already has its own file at ${RULES_LIST}, which render did not write and will not overwrite. Exits: rename your file, or set "rulesList": false in house.json so render writes no list there (ADR 0021).`);
+    } else if (p.status === 'refuse' && p.target.kind === 'rules-list') {
+      console.log(`  ${RULES_LIST} was edited by hand since the last render; it is generated from the rule files, so an edit there has no upstream. Exits: \`house render --force-managed ${RULES_LIST}\` to rewrite it, or set "rulesList": false in house.json and keep your text under another name.`);
     } else if (p.status === 'refuse') {
       console.log(`  on-disk body no longer matches its managed source. Exits: propose the change upstream in house, record a deviation and unmanage this file, or \`house render --force-managed ${p.target.path}\`.`);
     }
@@ -2361,7 +2405,8 @@ function narrowedRules(repoRoot, plan, removals) {
   };
   const created = plan.filter((p) => p.target.kind === 'rule' && before(p.target.path) === null).map((p) => loadsOn(p.target.globs));
   for (const p of plan) if (p.target.kind === 'rule') consider(p.target.path, loadsOn(p.target.globs), false);
-  for (const rel of removals) if (/^\.claude\/rules\/house\/[^/]+\.md$/.test(rel)) consider(rel, (f) => created.some((loads) => loads(f)), true);
+  // The rule list (ADR 0021) is not a rule: removing it narrows no rule.
+  for (const rel of removals) if (/^\.claude\/rules\/house\/[^/]+\.md$/.test(rel) && rel !== RULES_LIST) consider(rel, (f) => created.some((loads) => loads(f)), true);
   return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
@@ -2658,7 +2703,8 @@ function cmdRender(args) {
       path: p.target.path, module: p.target.module, source: p.target.source,
       // A block entry also records the separator render put before it, so
       // removal strips exactly those bytes (ADR 0015).
-      ...(p.target.kind === 'block' ? { kind: 'block', sep: p.target.sep } : {}), bodySha256: p.target.lockHash,
+      // A rules-list entry records its kind, the identity the checker exempts (ADR 0021).
+      ...(p.target.kind === 'block' ? { kind: 'block', sep: p.target.sep } : p.target.kind === 'rules-list' ? { kind: 'rules-list' } : {}), bodySha256: p.target.lockHash,
     })),
     // #23: not hash-checked and never refused, unlike files[]. This is a record
     // of what was offered once, so the tamper family ignores it by construction
@@ -3805,7 +3851,7 @@ function uninstallGuardLines(repoRoot, removingConfig) {
 }
 
 // The render-owned paths uninstall can recognise without a lock: the checker,
-// the index, every module's files[] dest (the floor and scripts/house/
+// the index, the rule list, every module's files[] dest (the floor and scripts/house/
 // included), every rule dest, and anything else under scripts/house/. Without
 // a readable lock these are listed, never deleted, since nothing proves which
 // of them render wrote. With a usable house.json, only what this adoption
@@ -3818,7 +3864,7 @@ function unrecordedManagedPaths(repoRoot, modules, houseData) {
   const ruleDests = modules.filter((m) => !m.error).flatMap((m) => arr(m.json.rules).map(ruleEntryFile).filter(Boolean).map((r) => posixJoin('.claude/rules/house', path.basename(r))));
   let scriptsHouse = [];
   try { scriptsHouse = readdirSync(path.join(repoRoot, 'scripts', 'house'), { withFileTypes: true }).filter((e) => e.isFile()).map((e) => `scripts/house/${e.name}`); } catch { /* none */ }
-  return [...new Set(['.house/check.mjs', '.house/INDEX.md', ...moduleFileDests(modules).map(normalizeRepoPath), ...ruleDests, ...scriptsHouse])]
+  return [...new Set(['.house/check.mjs', '.house/INDEX.md', RULES_LIST, ...moduleFileDests(modules).map(normalizeRepoPath), ...ruleDests, ...scriptsHouse])]
     .filter((rel) => existsSync(path.join(repoRoot, rel))).sort();
 }
 
@@ -4087,7 +4133,7 @@ function cmdUninstall(args) {
     console.log('  still calling the checker: none found in package.json or a tracked workflow');
   }
 
-  const ruleCount = removals.filter((r) => r.path.startsWith(VENDORED_RULE_PREFIX)).length;
+  const ruleCount = removals.filter((r) => r.path.startsWith(VENDORED_RULE_PREFIX) && r.path !== RULES_LIST).length;
   const workflowCallers = callers.filter((c) => c.startsWith('.github/'));
   const configLeft = houseExists && !removeConfig;
   const policy = isPlainObject(houseData) && typeof houseData.branchPolicy === 'string' ? houseData.branchPolicy : 'pr';

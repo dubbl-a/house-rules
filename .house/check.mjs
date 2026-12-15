@@ -123,8 +123,8 @@
 //                                              (check "agent-settings"), same shape and rules
 //
 // Plus the schema's own top-level keys as already defined: version,
-// defaultBranch, branchPolicy, protectedBranches, carveOuts, guard, modules,
-// deviations, ratchet, ratchetRaises. `manifest` hand-validates house.json
+// defaultBranch, branchPolicy, protectedBranches, carveOuts, guard, targets,
+// rulesList, modules, deviations, ratchet, ratchetRaises. `manifest` hand-validates house.json
 // against those; every config key above lives inside a module's `config`
 // object, which the schema already leaves open (`{"type":"object"}`, no
 // additionalProperties restriction), so none of this needs a schema change
@@ -706,6 +706,18 @@ function loadLockManagedHashes(repoRoot) {
   }
   return map;
 }
+
+// ADR 0021: render writes a list of the rule headings beside the vendored
+// rules, with no `paths:` so it loads in every session. It is not a rule, so
+// drift (paths: and anchors), shape and coload leave it out, but only where the
+// lock records an entry of kind "rules-list" at this path: the name alone
+// exempts nothing, so a hand-written file there is a rule like any other, and
+// tamper holds the recorded file to its hash.
+const RULES_LIST = '.claude/rules/house/all-rules.md';
+function lockRecordsRulesList(repoRoot) {
+  return (readLockEntries(repoRoot) || []).some((e) => isPlainObject(e) && e.path === RULES_LIST && e.kind === 'rules-list');
+}
+function isRulesList(ctx, f) { return ctx.rulesListLocked && f === RULES_LIST; }
 
 // P1 helper: signs that a render has run and integrity checking should be on.
 // A repo with vendored house rules or a file-vendoring module enabled but NO
@@ -1351,6 +1363,9 @@ function checkDrift(ctx) {
   for (const docPath of scanned) {
     const abs = join(ctx.repoRoot, docPath);
     if (!existsSync(abs) || specialFileKind(abs)) continue;
+    // ADR 0021: a list of headings, generated and tamper-checked, names no
+    // anchor and has no `paths:` by design.
+    if (isRulesList(ctx, docPath)) continue;
     const raw = readFileSync(abs, 'utf8');
     const lines = raw.split('\n');
 
@@ -1922,7 +1937,7 @@ function detectSiteRoots(ctx) {
 function checkShape(ctx) {
   const findings = [];
   const ruleFiles = ctx.allTracked.filter((f) =>
-    (matchesConfigPath(f, '.claude/rules/house') && f.endsWith('.md')) ||
+    (matchesConfigPath(f, '.claude/rules/house') && f.endsWith('.md') && !isRulesList(ctx, f)) ||
     globToRegExp('plugins/house/modules/**/rules/*.md').test(f));
   for (const file of ruleFiles) {
     checkShapeFile(file, safeRead(join(ctx.repoRoot, file)), findings);
@@ -2162,7 +2177,7 @@ function checkLengths(ctx) {
     // 110 is a house choice; origin in docs/handbook/docs.md.
     warnings.push(mk('lengths', 'README.md', null, 'length', 'no README.md limit set in house.json (house target 110). Set modules.docs.config.lengthLimits["README.md"] so the budget is measured.'));
   }
-  const vendoredRules = ctx.allTracked.filter((f) => /^\.claude\/rules\/house\/.*\.md$/.test(f));
+  const vendoredRules = ctx.allTracked.filter((f) => /^\.claude\/rules\/house\/.*\.md$/.test(f) && !isRulesList(ctx, f));
   if (vendoredRules.length && !vendoredRules.every((f) => hasLimitFor(f))) {
     warnings.push(mk('lengths', 'house.json', null, 'length', 'no length limit covers .claude/rules/house/*.md (house target 200). Set modules.docs.config.lengthLimits[".claude/rules/house/*.md"] so vendored-rule budgets are measured.'));
   }
@@ -2189,7 +2204,9 @@ function checkLengths(ctx) {
     const matches = isGlobPattern(pattern)
       ? ctx.allTracked.filter((f) => globToRegExp(pattern).test(f))
       : (ctx.allTracked.includes(pattern) ? [pattern] : []);
-    for (const f of matches) perFile.set(f, { limitLines, limitBytes });
+    // ADR 0021: the generated rule list cannot be trimmed by the adopter, so
+    // no limit holds it; its size is the coload family's info line.
+    for (const f of matches) if (!isRulesList(ctx, f)) perFile.set(f, { limitLines, limitBytes });
   }
 
   // Claude Code documents 500 lines as the ceiling for a SKILL.md body, and
@@ -2299,8 +2316,11 @@ function coloadRules(ctx) {
   // tracked path's total, not zero (globs=[] used to match nothing).
   // #664: tracked plus untracked non-ignored, what the next `add -A` stages,
   // so a run before and after staging a freshly vendored rule agree.
+  // ADR 0021: the generated rule list loads in every session too, but it is a
+  // fixed list of headings, not a rule, and is reported beside the sums
+  // instead of in them, so it never pushes a set over the ceiling alone.
   const loadPaths = [...new Set([...ctx.allTracked, ...ctx.untracked])];
-  const ruleFiles = loadPaths.filter((f) => /^\.claude\/rules\/.*\.md$/.test(f));
+  const ruleFiles = loadPaths.filter((f) => /^\.claude\/rules\/.*\.md$/.test(f) && !isRulesList(ctx, f));
   const rules = ruleFiles.map((f) => {
     const raw = safeRead(join(ctx.repoRoot, f));
     const { globs } = parseRuleFrontmatterPaths(raw);
@@ -2378,7 +2398,12 @@ function checkCoload(ctx) {
     .filter((g) => (floor === null ? g.sum > maxLines : g.sum >= floor))
     .sort((a, b) => b.sum - a.sum || (a.paths[0] < b.paths[0] ? -1 : 1))
     .map((g) => ({ sum: g.sum, paths: g.paths.length, path: g.paths[0], rules: g.rules }));
-  return { findings, warnings: [], worst, sets, floor, bytesSet };
+  const info = [];
+  if (ctx.rulesListLocked && loadPaths.includes(RULES_LIST)) {
+    const raw = safeRead(join(ctx.repoRoot, RULES_LIST));
+    info.push(mk('coload', RULES_LIST, null, 'rules-list', `${countLinesExcludingFrontmatter(raw)} lines, ${Buffer.byteLength(raw)} bytes, loads in every session beside each set; a generated list of rule headings, so it is not counted against maxCoLoadLines or ratchet \`${COLOAD_BYTES_KEY}\` ("rulesList": false in house.json turns it off)`));
+  }
+  return { findings, warnings: [], info, worst, sets, floor, bytesSet };
 }
 
 // #773: the rules that load on one repo-relative path, and their summed lines.
@@ -2402,7 +2427,7 @@ function coloadFor(ctx, arg) {
 
 // ── manifest ─────────────────────────────────────────────────────────────
 
-const MANIFEST_TOP_KEYS = new Set(['version', 'defaultBranch', 'branchPolicy', 'protectedBranches', 'carveOuts', 'guard', 'targets', 'modules', 'deviations', 'ratchet', 'ratchetRaises']);
+const MANIFEST_TOP_KEYS = new Set(['version', 'defaultBranch', 'branchPolicy', 'protectedBranches', 'carveOuts', 'guard', 'targets', 'rulesList', 'modules', 'deviations', 'ratchet', 'ratchetRaises']);
 // ADR 0015. Absent means ["claude-code"]; the package ships as a Claude Code
 // plugin, so claude-code is required whenever the key is present.
 const TARGETS = ['claude-code', 'codex', 'gemini'];
@@ -2645,6 +2670,8 @@ function checkManifest(ctx) {
   if ('branchPolicy' in d && !['pr', 'direct'].includes(d.branchPolicy)) findings.push(mk('manifest', 'house.json', null, 'manifest', '`branchPolicy` must be "pr" or "direct"'));
   if ('protectedBranches' in d && !isArrayOfNonEmptyStrings(d.protectedBranches)) findings.push(mk('manifest', 'house.json', null, 'manifest', '`protectedBranches` must be an array of non-empty strings'));
   if ('carveOuts' in d && !isArrayOfNonEmptyStrings(d.carveOuts)) findings.push(mk('manifest', 'house.json', null, 'manifest', '`carveOuts` must be an array of non-empty strings'));
+  // ADR 0021: render reads anything but false as on, so a typo would leave the list on unnoticed.
+  if ('rulesList' in d && typeof d.rulesList !== 'boolean') findings.push(mk('manifest', 'house.json', null, 'manifest', `\`rulesList\` must be true or false (got ${JSON.stringify(d.rulesList)}); render writes ${RULES_LIST} unless it is false`));
 
   if ('modules' in d) {
     if (!isPlainObject(d.modules)) {
@@ -4561,6 +4588,7 @@ function main() {
     repoRoot, house, houseUnusable, allTracked, untracked, json: args.json,
     acceptLengths: args.acceptLengths, familiesRun: new Set(families),
     pendingRatchetTighten: [], coloadFloor: args.coloadFloor,
+    rulesListLocked: lockRecordsRulesList(repoRoot),
   };
 
   if (args.coloadFor !== null) {

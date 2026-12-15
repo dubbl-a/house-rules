@@ -469,6 +469,7 @@ test('render --apply is idempotent: a second run changes no file content or mtim
 
   const files = [
     join(repo, '.claude', 'rules', 'house', 'alpha.md'),
+    join(repo, '.claude', 'rules', 'house', 'all-rules.md'),
     join(repo, '.house', 'lock.json'),
     join(repo, '.house', 'INDEX.md'),
     join(repo, '.house', 'check.mjs'),
@@ -1127,7 +1128,7 @@ test('doctor: plugin hook with a log reports the last load and how many vendored
   assert.equal(rendered.code, 0, rendered.out + rendered.err);
   // alpha is the only rendered rule here; beta stays disabled (detect, unmatched).
   const lock = JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8'));
-  assert.equal(lock.files.filter((e) => e.path.startsWith('.claude/rules/house/')).length, 1);
+  assert.equal(lock.files.filter((e) => e.path.startsWith('.claude/rules/house/') && e.kind !== 'rules-list').length, 1);
 
   const configDir = mkdtempSync(join(tmpdir(), 'house-config-'));
   CLEANUP_DIRS.push(configDir);
@@ -1176,7 +1177,7 @@ test('doctor: the rule-load line names the vendored rules the log has not seen',
   const rendered = runCli(cliPath, ['render', '--repo', repo, '--apply']);
   assert.equal(rendered.code, 0, rendered.out + rendered.err);
   const lock = JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8'));
-  const dests = lock.files.filter((e) => e.path.startsWith('.claude/rules/house/')).map((e) => e.path);
+  const dests = lock.files.filter((e) => e.path.startsWith('.claude/rules/house/') && e.kind !== 'rules-list').map((e) => e.path);
   assert.equal(dests.length, 2, `expected two vendored rules, got ${JSON.stringify(dests)}`);
 
   const configDir = mkdtempSync(join(tmpdir(), 'house-config-'));
@@ -2208,7 +2209,7 @@ test('#18 doctor: one ignore rule is reported once, not once per vendored file, 
   const rendered = runCli(cliPath, ['render', '--repo', repo, '--apply']);
   assert.equal(rendered.code, 0, rendered.out + rendered.err);
   const lock = JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8'));
-  assert.equal(lock.files.filter((e) => e.path.startsWith('.claude/rules/house/')).length, 2, 'two vendored rules under the ignored dir');
+  assert.equal(lock.files.filter((e) => e.path.startsWith('.claude/rules/house/') && e.kind !== 'rules-list').length, 2, 'two vendored rules under the ignored dir');
   const d = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out);
   const rules = d.ignoredDests.filter((e) => e.path.startsWith('.claude/rules/house'));
   assert.equal(rules.length, 1, `one entry for the rules dir, got ${JSON.stringify(rules)}`);
@@ -3838,7 +3839,7 @@ function uninstallRepo(cliPath, env, extra = {}) {
   return repo;
 }
 
-const MANAGED = ['.claude/rules/house/alpha.md', '.house/check.mjs', '.house/lock.json', '.house/INDEX.md', ...FLOOR_FILES.map((f) => `.githooks/${f}`)];
+const MANAGED = ['.claude/rules/house/alpha.md', '.claude/rules/house/all-rules.md', '.house/check.mjs', '.house/lock.json', '.house/INDEX.md', ...FLOOR_FILES.map((f) => `.githooks/${f}`)];
 const SECRETS_SCAFFOLD = '.githooks/pre-commit.d/20-secrets';
 
 test('#152 uninstall: refuses a repo with no house.json, naming it, and writes nothing', () => {
@@ -6707,4 +6708,107 @@ test('#729 render keeps a brace glob that matches a tracked file and drops one t
   const paths = readFileSync(join(repo, '.claude/rules/house/dbx.md'), 'utf8').split('---')[1].trim().split('\n').slice(1).map((l) => JSON.parse(l.slice(4)));
   assert.deepEqual(paths, ['app/**/*.{sql,prisma}', 'app/db/[x-z].css'], 'the sql brace glob and the bracket class match tracked files; the ts/tsx brace glob matches none');
   assert.match(r.out + r.err, /dropped 1 paths: glob\(s\) matching nothing here \(app\/\*\*\/\*\.\{ts,tsx\}\)/);
+});
+
+// ── the always-loaded rule list (ADR 0021) ──────────────────────────────
+//
+// A path-scoped rule loads only once a matching file is read, so render also
+// writes one file with no `paths:` that names every rendered rule by heading.
+
+const RULES_LIST = '.claude/rules/house/all-rules.md';
+const RULES_LIST_ALPHA_BETA = [
+  '<!-- house-managed v9.9.9 generated=rules-list DO NOT EDIT: house render writes this list from the rule files beside it; "rulesList": false in house.json turns it off -->',
+  'Each line is a rule this repo follows. The full text is in `.claude/rules/house/`.',
+  '',
+  '### alpha.md',
+  '- Do the thing',
+  '',
+  '### beta.md',
+  '- Detect the thing',
+  '',
+].join('\n');
+
+test('ADR 0021 render: all-rules.md lists the headings of exactly the rules rendered, by file, and stays out of the index and the AGENTS.md block', () => {
+  const { cliPath } = buildFixturePlugin();
+  const repo = buildTargetRepo();
+  writeHouseJson(repo, { ...BASE_HOUSE_JSON, targets: ['claude-code', 'codex'], modules: { alpha: { enabled: true, config: {} }, beta: { enabled: true, config: { slot: ['src/**'] } } } });
+  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /create\s+\.claude\/rules\/house\/all-rules\.md/);
+  assert.equal(readFileSync(join(repo, RULES_LIST), 'utf8'), RULES_LIST_ALPHA_BETA, 'no frontmatter, one group per rule file, "Don\'t" left out');
+  const entry = JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8')).files.find((e) => e.path === RULES_LIST);
+  assert.equal(entry && entry.kind, 'rules-list', 'the lock records what the file is, which is what the checker exempts');
+  assert.doesNotMatch(readFileSync(join(repo, '.house', 'INDEX.md'), 'utf8'), /all-rules/);
+  assert.doesNotMatch(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), /all-rules/);
+
+  // A module turned off leaves the list with it.
+  writeHouseJson(repo, { ...BASE_HOUSE_JSON, targets: ['claude-code', 'codex'], modules: { alpha: { enabled: true, config: {} }, beta: { enabled: false, config: {} } } });
+  assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
+  assert.doesNotMatch(readFileSync(join(repo, RULES_LIST), 'utf8'), /beta|Detect the thing/);
+});
+
+test('ADR 0021 render: "rulesList": false writes no list, and turning it off removes the one rendered', () => {
+  const { cliPath } = buildFixturePlugin();
+  const repo = buildTargetRepo();
+  const on = { ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} } } };
+  writeHouseJson(repo, { ...on, rulesList: false });
+  assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
+  assert.ok(!existsSync(join(repo, RULES_LIST)), 'off: not written');
+  assert.ok(!JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8')).files.some((e) => e.path === RULES_LIST), 'off: not in the lock');
+
+  writeHouseJson(repo, on);
+  assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
+  assert.ok(existsSync(join(repo, RULES_LIST)), 'absent key: on');
+  commitAll(repo, 'list on');
+
+  writeHouseJson(repo, { ...on, rulesList: false });
+  const off = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(off.code, 0, off.out + off.err);
+  assert.ok(!existsSync(join(repo, RULES_LIST)), 'off again: swept');
+  assert.match(off.out, /Removed[^\n]*\n(?: {2}\S+\n)* {2}\.claude\/rules\/house\/all-rules\.md/);
+});
+
+test('ADR 0021 disable: turning off the last rule-bearing module removes the list with the rules', () => {
+  const { cliPath } = buildFixturePlugin();
+  const repo = buildTargetRepo();
+  writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} }, beta: { enabled: false, config: {} } } });
+  assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
+  commitAll(repo, 'adopt');
+  assert.ok(existsSync(join(repo, RULES_LIST)));
+  const r = runCli(cliPath, ['disable', 'alpha', '--repo', repo, '--apply', '--why', 'fixture']);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.ok(!existsSync(join(repo, RULES_LIST)), 'no rule left to list, so no list');
+  assert.ok(!JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8')).files.some((e) => e.path === RULES_LIST));
+});
+
+test('ADR 0021 render: a repo file of its own at the list path is refused as the repo\'s, with "rulesList": false as a way out', () => {
+  const { cliPath } = buildFixturePlugin();
+  const repo = buildTargetRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', [RULES_LIST]: '# Our own list\n' });
+  const on = { ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} } } };
+  writeHouseJson(repo, on);
+  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(r.code, 1, r.out + r.err);
+  assert.match(r.out, /REFUSE\s+\.claude\/rules\/house\/all-rules\.md/);
+  assert.match(r.out, /this repo already has its own file at \.claude\/rules\/house\/all-rules\.md/);
+  assert.match(r.out, /"rulesList": false/);
+  assert.doesNotMatch(r.out, /no longer matches its managed source/, 'the file was never managed');
+  assert.equal(readFileSync(join(repo, RULES_LIST), 'utf8'), '# Our own list\n');
+
+  writeHouseJson(repo, { ...on, rulesList: false });
+  const off = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(off.code, 0, off.out + off.err);
+  assert.equal(readFileSync(join(repo, RULES_LIST), 'utf8'), '# Our own list\n', 'the repo\'s file is left alone');
+});
+
+test('ADR 0021 doctor: a lock entry whose kind was edited to "rules-list" still counts as a vendored rule', () => {
+  const { cliPath } = buildFixturePlugin();
+  const repo = buildTargetRepo();
+  writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} } } });
+  assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
+  const lockPath = join(repo, '.house', 'lock.json');
+  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+  for (const e of lock.files) if (e.path === '.claude/rules/house/alpha.md') e.kind = 'rules-list';
+  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+  const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out);
+  assert.equal(j.ruleLoadProbe.vendoredTotal, 1, 'alpha.md stays counted; only the list path is the list');
 });
