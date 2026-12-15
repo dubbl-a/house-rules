@@ -447,6 +447,13 @@ session checks that `unverified` is empty and `stats.claimsExtracted` equals
 `resumeFromRunId` extension stay as the fallback for a run that still dropped claims; the presets
 and the verify cap are unchanged.
 
+A broad question spreads a fixed verify cap thin, 2026-12-14 (#741). Two `standard` runs at the
+default cap read 19 sources and extracted 73 claims, and 20 sources and 87 claims, and each
+verified 15. Fifteen claims over every sub-topic leaves each two or three and some none, so one
+topic per run concentrates the cap. The fork's `whenToUse` tells the session to propose that split
+before launch, with no number or threshold, as a judgment about the question. The advice lives
+there and here, not in the injected orchestration defaults.
+
 The scope agent ran the searches itself, 2026-10-07 (#230): a `standard` run sat in Scope for 20
 minutes and was stopped by hand (run `wf_7669cf26-64a`). The scope agent, on Opus and inheriting
 the session's `max` effort, loaded WebSearch through ToolSearch and ran 15 searches in three
