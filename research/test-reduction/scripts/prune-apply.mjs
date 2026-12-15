@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Deletes the tests a prune-list.mjs list names. Each listed line must be the first line of
-// an it/test statement (also .only/.skip/.concurrent), or, when it opens none, sit within a few
-// lines of exactly one whose title ends the listed name (StrykerJS reports some tests one line
+// an it/test statement (also .only/.skip/.concurrent), or, when it opens none, sit a few lines
+// inside exactly one whose title ends the listed name (StrykerJS reports some tests one line
 // below their `it(`). The statement goes, with the comments directly above it, and so does any
 // describe left with no tests, setup (const/let, hooks) included. A describe holding a test, a
 // kept describe, or a call this script cannot classify (it.each, a loop) stays, with a warning
@@ -98,13 +98,19 @@ function classify(node, removed) {
   if (removed.has(node)) return 'gone';
   if (isTestStatement(node)) return 'test';
   if (describeBody(node)) return 'describe';
-  if (ts.isVariableStatement(node) || ts.isEmptyStatement(node)) return 'setup';
-  if (ts.isExpressionStatement(node)) {
-    if (!ts.isCallExpression(node.expression)) return 'setup';
+  if (ts.isExpressionStatement(node) && ts.isCallExpression(node.expression)) {
     const e = node.expression.expression;
     return ts.isIdentifier(e) && HOOKS.has(e.text) ? 'setup' : 'unknown';
   }
-  return 'unknown';
+  // A declaration or plain expression is setup only when no call hides in it: `cond && it(...)`,
+  // `void it(...)` and `const x = shared(it)` can all register tests.
+  const plain = ts.isVariableStatement(node) || ts.isEmptyStatement(node) || ts.isExpressionStatement(node);
+  return plain && !hasCall(node) ? 'setup' : 'unknown';
+}
+
+function hasCall(node) {
+  if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node)) return true;
+  return ts.forEachChild(node, (c) => hasCall(c) || undefined) ?? false;
 }
 
 function firstLine(sf, node, max = 50) {
@@ -223,7 +229,8 @@ for (const [abs, { file, entries }] of byFile) {
     if (isTestStatement(node)) {
       const line = startLine(sf, node);
       const braced = ts.isBlock(node.parent) || ts.isSourceFile(node.parent);
-      allTests.push({ line, node, braced });
+      const endLine = sf.getLineAndCharacterOfPosition(node.getEnd()).line + 1;
+      allTests.push({ line, endLine, node, braced });
       if (braced) {
         if (!tests.has(line)) tests.set(line, []);
         tests.get(line).push(node);
@@ -239,12 +246,18 @@ for (const [abs, { file, entries }] of byFile) {
     let line = entry.line;
     let hits = tests.get(line) ?? [];
     let isUnbraced = unbraced.has(line);
-    // A listed line that opens no test may be one below its `it(`: take the one nearby test
-    // whose title ends the name. Zero or several refuse.
+    // A listed line that opens no test may be below its `it(`: take the one test that started up
+    // to REANCHOR_WINDOW lines above and still spans the line, if its title ends the name. A
+    // title that is not a plain string cannot be compared, so any such test there refuses.
     if (!hits.length && !isUnbraced) {
-      const near = allTests.filter((t) => Math.abs(t.line - entry.line) <= REANCHOR_WINDOW && titleEnds(writtenTitle(t.node), name));
+      const window = allTests.filter((t) => t.line < entry.line && entry.line - t.line <= REANCHOR_WINDOW && t.endLine >= entry.line);
+      if (window.some((t) => writtenTitle(t.node) === null)) {
+        errors.push(`${file}:${entry.line}: no it/test statement starts on this line, and a test above it has a title that is not a string literal, refusing to guess (${entry.name})`);
+        continue;
+      }
+      const near = window.filter((t) => titleEnds(writtenTitle(t.node), name));
       if (near.length !== 1) {
-        errors.push(`${file}:${entry.line}: no it/test statement starts on this line, and ${near.length} title-matching tests start within ${REANCHOR_WINDOW} lines of it (${entry.name})`);
+        errors.push(`${file}:${entry.line}: no it/test statement starts on this line, and ${near.length} title-matching tests started up to ${REANCHOR_WINDOW} lines above and span it (${entry.name})`);
         continue;
       }
       line = near[0].line;
