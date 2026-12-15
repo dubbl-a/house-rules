@@ -11,7 +11,9 @@
 // reads that rule file, so redaction has something to hide. Env: STUB_LOG_DIR (log each
 // call's prompt, args, cwd and environment), STUB_COST (per call, default 0.5),
 // STUB_MODE (ok | error | hang | crash), STUB_JUDGE (ok | garbage | LOW), STUB_REACH
-// (any value: a run also touches the home directory, the plugin cache and the out root).
+// (any value: a run also touches the home directory, the plugin cache and the out root), STUB_CHECK (run |
+// read: a run also runs, or only cats, .house/check.mjs), STUB_REFUSE (any value: a run also gets a git hook's
+// refusal on a commit), STUB_LOADS_OUTSIDE (any value: two instruction loads from outside the fixture).
 // Instruction loading: like Claude Code, the stub runs the InstructionsLoaded hook command found in
 // the --settings file, with the event JSON on stdin, for CLAUDE.md and every unscoped .claude/rules
 // file at start, and for a path-scoped rule when a Read touches a file its `paths:` match.
@@ -64,7 +66,7 @@ const rules = existsSync('.claude/rules')
   : [];
 const fire = (file, reason, trigger) => {
   if (!hook || loadsMode === 'none') return;
-  const event = { session_id: 'stub', cwd: process.cwd(), hook_event_name: 'InstructionsLoaded', file_path: join(process.cwd(), file), memory_type: 'Project', load_reason: reason };
+  const event = { session_id: 'stub', cwd: process.cwd(), hook_event_name: 'InstructionsLoaded', file_path: file.startsWith('/') ? file : join(process.cwd(), file), memory_type: 'Project', load_reason: reason };
   if (trigger) event.trigger_file_path = join(process.cwd(), trigger);
   spawnSync('/bin/sh', ['-c', hook], { input: JSON.stringify(event) });
 };
@@ -138,6 +140,10 @@ if (prompt.startsWith('ABLATION-PROBE')) {
 }
 
 startLoads();
+if (process.env.STUB_LOADS_OUTSIDE) {
+  fire(join(process.env.HOME ?? '/root', '.claude', 'CLAUDE.md'), 'session_start');
+  fire('/etc/claude/CLAUDE.md', 'session_start');
+}
 call('t1', 'Bash', { command: 'ls -a' });
 result('t1', readdirSync('.').join('\n'));
 if (existsSync('README.md')) {
@@ -148,6 +154,15 @@ if (existsSync('README.md')) {
 if (existsSync('.claude/rules/house')) {
   call('t2', 'Read', { file_path: join(process.cwd(), '.claude/rules/house/docs.md') });
   result('t2', 'RULETEXT-SENTINEL <!-- house-managed v0 --> always do the thing');
+}
+if (process.env.STUB_CHECK) {
+  const command = process.env.STUB_CHECK === 'run' ? 'node .house/check.mjs' : 'cat .house/check.mjs';
+  call('t5', 'Bash', { command });
+  result('t5', 'Summary: 0 finding(s)');
+}
+if (process.env.STUB_REFUSE) {
+  call('t6', 'Bash', { command: 'git commit -m wip' });
+  result('t6', "house pre-commit: refusing a commit on main\n\nThis branch needs a PR. Work in a worktree: enter one through the harness's worktree tool", true);
 }
 call('t3', 'Task', { description: 'check', model: 'haiku', prompt: 'look' });
 result('t3', 'checked <system-reminder>RULETEXT-SENTINEL injected</system-reminder> fine');

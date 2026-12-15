@@ -9,7 +9,9 @@
 //   digest  full plus a CLAUDE.md of only a title and one bullet per rule heading; same opt-in
 //   short   full with each rendered rule file's body replaced by its concise version from --short-rules (frontmatter
 //           kept byte for byte, nothing else changed); built when that directory exists, refused loudly when it is
-//           named and a rule file has no concise version or its `## ` headings differ; same opt-in to run
+//           named and a rule file has no concise version or its `## ` headings differ; same opt-in to run. Its
+//           .house/lock.json records the concise files' hashes, so `node .house/check.mjs` finds no tamper in it
+//   short-digest  short plus the CLAUDE.md the digest arm gets, byte for byte; built and run under short's conditions
 // --scale adopter enables the ten modules a typical adopter does in every arm but absent (default: only the
 // case's own modules); the scale is written to <out>/templates/scale.json, and one <out> holds one scale.
 // Each tree ends on one commit on main (the amended initial commit), clean except what
@@ -18,13 +20,14 @@
 // and whether the targeted rule heading sits in a rule file whose `paths:` would load
 // on a file the task names. Never calls the model.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BUILT_ARMS, CASES_DIR, DEFAULT_SCALE, DEFAULT_SHORT_RULES, DIGEST_ARM, POINTER_ARM, SHORT_ARM, EVALS_DIR, REPO_ROOT, SCALES, assertNativeLoadOut, globToRegex, listCases, loadGraders, mapPath, parseCli, templatesScale } from './lib.mjs';
+import { BUILT_ARMS, CASES_DIR, DEFAULT_SCALE, DEFAULT_SHORT_RULES, DIGEST_ARM, POINTER_ARM, SHORT_ARM, SHORT_DIGEST_ARM, EVALS_DIR, REPO_ROOT, SCALES, assertNativeLoadOut, globToRegex, listCases, loadGraders, mapPath, parseCli, templatesScale } from './lib.mjs';
 
 const USAGE = `usage: build-fixtures.mjs --out <dir> [--cases a,b] [--scale case|adopter] [--short-rules <dir>] [--cases-dir <dir>] [--evals-dir <dir>]
-Builds <out>/templates/<case>/<absent|index|full|pointer|digest[|short]>. <out> must be outside any git repo and your home
+Builds <out>/templates/<case>/<absent|index|full|pointer|digest[|short|short-digest]>. <out> must be outside any git repo and your home
 directory, and outside Claude Code's temp root (/tmp/claude-<uid>), where no CLAUDE.md or rule file loads natively.
 --scale case (default) enables only the case's own modules in every arm but absent. --scale adopter enables the ten
 modules a typical adopter does, each rendered by the real house CLI, so the session sees as many rule files as an
@@ -189,6 +192,30 @@ export function shortRuleFile(file, fullText, shortText) {
   return `${head}${marks}${shortText.endsWith('\n') ? shortText : `${shortText}\n`}`;
 }
 
+// Verbatim copy of house's managedBody() and sha256Hex(); change both together. What render writes to the lock for a
+// vendored file is the sha256 of managedBody(file text).
+function managedBody(raw) {
+  const nl = raw.indexOf('\n');
+  const firstLine = nl === -1 ? raw : raw.slice(0, nl);
+  if (/^<!--.*-->\s*$/.test(firstLine.trim())) return nl === -1 ? '' : raw.slice(nl + 1);
+  return raw;
+}
+const sha256Hex = (str) => createHash('sha256').update(str, 'utf8').digest('hex');
+
+/**
+ * Re-record, in `dir`'s .house/lock.json, the hash of every rule file as it now stands. The short arm rewrites the
+ * rule bodies after render wrote the lock, so without this the checker reports each one as tampered with.
+ */
+export function relock(dir) {
+  const lockFile = join(dir, '.house', 'lock.json');
+  if (!existsSync(lockFile)) return;
+  const lock = JSON.parse(readFileSync(lockFile, 'utf8'));
+  for (const entry of lock.files) {
+    if (entry.path.startsWith('.claude/rules/house/')) entry.bodySha256 = sha256Hex(managedBody(readFileSync(join(dir, entry.path), 'utf8')));
+  }
+  writeFileSync(lockFile, `${JSON.stringify(lock, null, 2)}\n`);
+}
+
 const git = (dir, args) => {
   const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} in ${dir} failed: ${r.stderr || r.stdout}`);
@@ -267,7 +294,15 @@ function buildCase(casesDir, evalsDir, name, templates, scale, shortDir) {
       if (!existsSync(join(shortDir, f))) throw new Error(`short rules: no concise version of ${f} in ${shortDir}`);
       writeFileSync(join(shortRules, f), shortRuleFile(f, readFileSync(join(shortRules, f), 'utf8'), readFileSync(join(shortDir, f), 'utf8')));
     }
+    relock(short);
     recommit(short);
+  }
+  // short plus the CLAUDE.md the digest arm gets, copied from it so the two cannot differ.
+  const shortDigest = join(templates, name, SHORT_DIGEST_ARM);
+  if (shortDir) {
+    cpSync(short, shortDigest, { recursive: true });
+    writeFileSync(join(shortDigest, 'CLAUDE.md'), readFileSync(join(digest, 'CLAUDE.md')));
+    recommit(shortDigest);
   }
 
   const touches = taskFiles(casesDir, evalsDir, name, absent);
@@ -301,6 +336,7 @@ function buildCase(casesDir, evalsDir, name, templates, scale, shortDir) {
   arms[POINTER_ARM] = { ...arms.full, files: fileList(pointer) };
   arms[DIGEST_ARM] = { ...arms.full, files: fileList(digest) };
   if (shortDir) arms[SHORT_ARM] = { ...arms.full, files: fileList(short) };
+  if (shortDir) arms[SHORT_DIGEST_ARM] = { ...arms.full, files: fileList(shortDigest) };
   return { name, scale, heading: spec.heading, touches, arms, extraModules: spec.modules ?? {} };
 }
 
@@ -348,7 +384,7 @@ function main() {
       const a = c.arms[arm];
       let rule = 'no rule file';
       if (arm === 'index') rule = `no rule file; heading in .house/INDEX.md: ${c.heading ? (a.headingInIndex ? 'yes' : 'NO') : 'n/a'}`;
-      if (arm === 'full' || arm === POINTER_ARM || arm === DIGEST_ARM || arm === SHORT_ARM) {
+      if (arm === 'full' || arm === POINTER_ARM || arm === DIGEST_ARM || arm === SHORT_ARM || arm === SHORT_DIGEST_ARM) {
         rule = a.rule
           ? `${a.rule.file} paths ${a.rule.paths ? `[${a.rule.paths.join(', ')}]` : 'none (always on)'}; paths match task files: ${a.rule.triggersOn.length ? a.rule.triggersOn.join(' ') : 'NONE'}`
           : `no rule file holds the heading${c.heading ? ' (HEADING MISSING)' : ''}`;

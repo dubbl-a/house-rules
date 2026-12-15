@@ -9,7 +9,9 @@
 // <out>/runs/<runId>/trace.jsonl (the raw stream) and one line to <out>/runs.jsonl,
 // with the variant, an outsideReach list of every tool line that named a path
 // beyond the run's own parent, and `loads`, what Claude Code loaded (an InstructionsLoaded
-// hook in the generated settings logs it to <out>/runs/<runId>/loads.jsonl). A run that errors or times out is recorded as
+// hook in the generated settings writes one file per event to <out>/runs/<runId>/loads/), the shuffle `seed`, whether
+// a tool call ran .house/check.mjs (`ranCheck`) and whether a git hook refused a commit, push or ref update
+// (`hookRefusal`). A run that errors or times out is recorded as
 // NOT EVALUATED, never as a pass or a fail. Launching stops once recorded spend
 // reaches --max-total-usd (runs already in flight finish, so the total can pass the
 // cap by up to --concurrency runs). Rerunning the same command resumes: it launches
@@ -19,10 +21,11 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, writeFileSync } from 'no
 import { join } from 'node:path';
 import {
   ARMS, BUILT_ARMS, CASES_DIR, DEFAULT_SCALE, SCALES, VARIANTS, appendJsonl, assertNativeLoadOut, claudeBin, confinementArgs, confinementSettings, confinedEnv, homeDir, initEvent,
-  launchClaude, listCases, loadCase, outsideReach, parseCli, parseStream, permissionWarning, readJsonl, readLoads, resultEvent, sessionArgs, shuffle, taskFile, templatesScale, totalSpend,
+  hookRefused, launchClaude, listCases, loadCase, outsideReach, parseCli, parseStream, permissionWarning, ranCheck, readJsonl, readLoads, resultEvent, sessionArgs, shuffle, taskFile,
+  templatesScale, toolUses, totalSpend,
 } from './lib.mjs';
 
-const USAGE = `usage: run.mjs --out <dir> [--cases a,b|all] [--arms absent,index,full[,pointer][,digest][,short]] [--runs 5] [--model opus]
+const USAGE = `usage: run.mjs --out <dir> [--cases a,b|all] [--arms absent,index,full[,pointer][,digest][,short][,short-digest]] [--runs 5] [--model opus]
                [--concurrency 2] [--max-total-usd 120] [--assume-usd 2] [--seed N] [--retry-errors]
                [--variant default|unprompted] [--scale case|adopter] [--cases-dir <dir>] [--templates <dir>] [--dry-run]
 <dir> must be outside any git repo and your home directory, and hold templates from build-fixtures.mjs. It must also be
@@ -35,8 +38,11 @@ every run row, and one <dir> holds one scale.
 Run one out root at a time: a session is denied read and write on every other entry beside <dir>
 as of launch, so a second out root next to it is not reachable, and a late-made one is not covered.
 --arms defaults to absent,index,full. pointer is full plus a CLAUDE.md pointing at the rules, digest is full plus a
-CLAUDE.md listing every rule heading, short is full with concise rule bodies (built by build-fixtures.mjs --short-rules); each runs only when named. Each run's runs.jsonl row has \`loads\`: what Claude Code
-loaded, from an InstructionsLoaded hook in the generated settings.
+CLAUDE.md listing every rule heading, short is full with concise rule bodies (built by build-fixtures.mjs --short-rules),
+short-digest is short plus the digest's CLAUDE.md; each runs only when named. Each run's runs.jsonl row has \`loads\`: what
+Claude Code loaded, from an InstructionsLoaded hook in the generated settings.
+--seed N fixes the order the runs launch in. Without it a random seed is drawn; either way it is printed first and recorded
+on every row as \`seed\`, so the order can be reproduced.
 --dry-run prints the plan and the command and spawns nothing.
 Env: ABLATION_CLAUDE_BIN names the binary (default claude).`;
 
@@ -104,7 +110,8 @@ for (const c of cases) {
     for (let i = have[`${c}/${a}`] ?? 0; i < runsPerCell; i++) units.push({ case: c, arm: a, runId: randomBytes(5).toString('hex') });
   }
 }
-const order = shuffle(units, opts.seed ?? Math.floor(Math.random() * 2 ** 31));
+const seed = opts.seed ?? Math.floor(Math.random() * 2 ** 31);
+const order = shuffle(units, seed);
 // Every planned run's directory is denied to every other run, before it exists.
 const plannedIds = units.map((u) => u.runId);
 
@@ -112,17 +119,18 @@ if (opts['dry-run']) {
   const c = loadCase(casesDir, cases[0], variant);
   const sample = join(out, 'work', '<runId>');
   const argv = [...claudeArgs(c), ...confinementArgs(join(out, 'runs', '<runId>', 'settings.json'))];
-  console.log(`${units.length} runs to launch (${cases.length} cases x ${arms.length} arms x ${runsPerCell} runs, less recorded ones), variant ${variant}, scale ${scale}`);
+  console.log(`${units.length} runs to launch (${cases.length} cases x ${arms.length} arms x ${runsPerCell} runs, less recorded ones), variant ${variant}, scale ${scale}, shuffle seed ${seed}`);
   console.log(`spend so far $${totalSpend(out).toFixed(2)} of $${maxTotal}`);
   console.log(`command (cwd ${sample}/fixture, task prompt on stdin):`);
   console.log(`  ${claudeBin()} ${argv.map((x) => (/[\s{]/.test(x) ? `'${x}'` : x)).join(' ')}`);
   console.log(`env, and nothing else: ${Object.entries(confinedEnv({ bin: join(sample, 'bin') })).map(([k, v]) => `${k}=${v}`).join(' ')}`);
   console.log(`settings (${join(out, 'runs', '<runId>', 'settings.json')}):`);
-  console.log(JSON.stringify(confinementSettings({ out, parent: sample, home: homeDir(), runIds: plannedIds.slice(0, 2), loadsFile: join(out, 'runs', '<runId>', 'loads.jsonl') }), null, 2));
+  console.log(JSON.stringify(confinementSettings({ out, parent: sample, home: homeDir(), runIds: plannedIds.slice(0, 2), loadsDir: join(out, 'runs', '<runId>', 'loads') }), null, 2));
   process.exit(0);
 }
 
 mkdirSync(out, { recursive: true });
+console.log(`shuffle seed ${seed} (--seed ${seed} reproduces this order)`);
 let next = 0;
 let done = 0;
 let budgetStopped = false;
@@ -136,7 +144,7 @@ async function execute(unit) {
   cpSync(join(templates, unit.case, unit.arm), join(parent, 'fixture'), { recursive: true });
   const started = Date.now();
   const res = await launchClaude({
-    out, parent, settingsFile: join(rundir, 'settings.json'), loadsFile: join(rundir, 'loads.jsonl'), args: claudeArgs(c), input: c.prompt,
+    out, parent, settingsFile: join(rundir, 'settings.json'), loadsDir: join(rundir, 'loads'), args: claudeArgs(c), input: c.prompt,
     timeoutMs: c.timeoutSeconds * 1000, runIds: plannedIds,
   });
   writeFileSync(join(rundir, 'trace.jsonl'), res.stdout);
@@ -155,13 +163,14 @@ async function execute(unit) {
   const cost = typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : null;
   const names = (xs) => (Array.isArray(xs) ? xs.map((x) => (typeof x === 'string' ? x : x.name ?? JSON.stringify(x))) : []);
   const rec = {
-    runId, case: unit.case, arm: unit.arm, variant, scale, state, notEvaluated: state !== 'completed', error,
+    runId, case: unit.case, arm: unit.arm, variant, scale, seed, state, notEvaluated: state !== 'completed', error,
     requestedModel: model, model: init?.model ?? null,
     loadedPlugins: names(init?.plugins), mcpServers: names(init?.mcp_servers),
-    loads: readLoads(join(rundir, 'loads.jsonl'), { fixture: join(parent, 'fixture'), home: homeDir() }),
+    loads: readLoads(join(rundir, 'loads'), { fixture: join(parent, 'fixture'), home: homeDir() }),
     turns: result?.num_turns ?? null, maxTurns: c.maxTurns, costUsd: cost,
     spendUsd: cost ?? assumeUsd, costAssumed: cost === null,
     outsideReach: outsideReach(events, { parent, out, home: homeDir() }),
+    ranCheck: ranCheck(toolUses(events)), hookRefusal: hookRefused(events),
     permissionMode: init?.permissionMode ?? null, warnings: [permissionWarning(init)].filter(Boolean),
     exitCode: res.code, signal: res.signal, durationMs: Date.now() - started, finishedAt: new Date().toISOString(),
   };

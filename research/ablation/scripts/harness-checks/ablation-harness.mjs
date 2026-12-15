@@ -2,7 +2,7 @@
 // are pointed at claude-stub.mjs through ABLATION_CLAUDE_BIN. Run with
 // `node --test research/ablation/scripts/harness-checks/ablation-harness.mjs`.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
@@ -10,8 +10,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   CASES_DIR, EVALS_DIR, OUT_NAMES, REPO_ROOT, assertNativeLoadOut, assertSafeOut, buildJudgePrompt, confinedEnv, confinementSettings, globToRegex,
-  gradeRegex, gradeToolUsed, launchClaude, listCases, loadGraders, outsideReach, parseJudgeReply, permissionWarning, prepareSession, readJsonl,
-  readLoads, renderTrace, resolveBin, splitFrontmatter, weightedScore, writeGitWrapper,
+  gradeRegex, gradeToolUsed, hookRefused, launchClaude, listCases, loadGraders, outsideReach, parseJudgeReply, permissionWarning, prepareSession, ranCheck,
+  readJsonl, readLoads, renderTrace, resolveBin, splitFrontmatter, weightedScore, writeGitWrapper,
 } from '../lib.mjs';
 import { rulePaths } from '../build-fixtures.mjs';
 import { evaluateProbe, isGood, probePlan } from '../probe.mjs';
@@ -566,7 +566,7 @@ test('the default arms stay three; --arms names the opt-in pointer, digest and s
   assert.match(plan(['--arms', 'full,digest']).stdout, /4 runs to launch \(2 cases x 2 arms x 1 runs/);
   const bad = plan(['--arms', 'nonsense']);
   assert.equal(bad.status, 2);
-  assert.match(bad.stderr, /known: absent, index, full, pointer, digest, short/);
+  assert.match(bad.stderr, /known: absent, index, full, pointer, digest, short, short-digest/);
   const run = node('run.mjs', runArgs(root, ['--arms', 'full,pointer,digest']));
   assert.equal(run.status, 0, run.stderr + run.stdout);
   assert.deepEqual([...new Set(readJsonl(join(root, 'out', 'runs.jsonl')).map((r) => r.arm))].sort(), ['digest', 'full', 'pointer']);
@@ -894,19 +894,60 @@ test('grading an existing out root under a Claude Code temp root stays allowed',
   }
 });
 
-test('settings carry an InstructionsLoaded hook that appends to the run loads.jsonl; a session with no load log gets none', () => {
+test('settings carry an InstructionsLoaded hook that writes each event to its own file in the run loads directory; a session with no load log gets none', () => {
   const base = tmp();
   const out = join(base, 'out');
   const parent = join(out, 'work', 'r1');
-  const loadsFile = join(out, 'runs', 'r1', 'loads.jsonl');
-  const s = confinementSettings({ out, parent, home: '/h', loadsFile });
+  const loadsDir = join(out, 'runs', 'r1', 'loads');
+  const s = confinementSettings({ out, parent, home: '/h', loadsDir });
   const [group] = s.hooks.InstructionsLoaded;
   assert.deepEqual(group.hooks.map((h) => h.type), ['command']);
-  assert.equal(group.hooks[0].command, `cat >> '${loadsFile}'; echo >> '${loadsFile}'`);
+  assert.equal(group.hooks[0].command, `f=$(mktemp '${loadsDir}/load.XXXXXXXX') && cat > "$f"`);
   assert.ok(!('hooks' in confinementSettings({ out, parent, home: '/h' })), 'the judge has no load log, so no hook');
   // A path with a quote is escaped, not interpolated.
-  const quoted = confinementSettings({ out, parent, home: '/h', loadsFile: `${out}/it's/loads.jsonl` }).hooks.InstructionsLoaded[0].hooks[0].command;
-  assert.ok(quoted.startsWith(`cat >> '${out}/it'\\''s/loads.jsonl'; echo >> `), quoted);
+  const quoted = confinementSettings({ out, parent, home: '/h', loadsDir: `${out}/it's/loads` }).hooks.InstructionsLoaded[0].hooks[0].command;
+  assert.ok(quoted.startsWith(`f=$(mktemp '${out}/it'\\''s/loads/load.XXXXXXXX')`), quoted);
+  rmSync(base, { recursive: true, force: true });
+});
+
+test('many hooks firing at once each leave a record, and every record reads back', async () => {
+  const base = realpathSync(tmp());
+  const out = join(base, 'out');
+  const loadsDir = join(out, 'runs', 'r1', 'loads');
+  const fixture = join(out, 'work', 'r1', 'fixture');
+  mkdirSync(loadsDir, { recursive: true });
+  const command = confinementSettings({ out, parent: join(out, 'work', 'r1'), home: '/h', loadsDir }).hooks.InstructionsLoaded[0].hooks[0].command;
+  const N = 60;
+  // A pretty-printed event with a long path is the shape most likely to interleave under a shared append.
+  const fire = (i) =>
+    new Promise((done) => {
+      const child = spawn('/bin/sh', ['-c', command], { stdio: ['pipe', 'ignore', 'ignore'] });
+      child.on('close', done);
+      child.stdin.end(JSON.stringify({ hook_event_name: 'InstructionsLoaded', file_path: join(fixture, '.claude', 'rules', `r${i}-${'x'.repeat(300)}.md`), load_reason: 'session_start' }, null, 2));
+    });
+  await Promise.all(Array.from({ length: N }, (_, i) => fire(i)));
+  assert.equal(readdirSync(loadsDir).length, N, 'one file per event, no name collided');
+  const loads = readLoads(loadsDir, { fixture, home: '/h' });
+  assert.deepEqual(loads.map((l) => l.file.match(/r(\d+)-/)[1]).sort((a, b) => a - b), Array.from({ length: N }, (_, i) => String(i)));
+  rmSync(base, { recursive: true, force: true });
+});
+
+test('one corrupt record loses only itself, in a loads directory and in a single loads.jsonl', () => {
+  const base = realpathSync(tmp());
+  const fixture = join(base, 'work', 'r1', 'fixture');
+  mkdirSync(fixture, { recursive: true });
+  const ev = (name, indent) => JSON.stringify({ hook_event_name: 'InstructionsLoaded', file_path: join(fixture, name), load_reason: 'session_start' }, null, indent);
+  const dir = join(base, 'loads');
+  write(join(dir, 'load.aaaaaaaa'), ev('a.md'));
+  write(join(dir, 'load.bbbbbbbb'), '{"file_path": "cut off');
+  write(join(dir, 'load.cccccccc'), ev('c.md', 2));
+  write(join(dir, 'load.dddddddd'), '');
+  write(join(dir, 'load.eeeeeeee'), ev('e.md'));
+  assert.deepEqual(readLoads(dir, { fixture, home: '/h' }).map((l) => l.file).sort(), ['a.md', 'c.md', 'e.md']);
+  // The legacy single file: the broken record sits in the middle, and the records after it still read.
+  const file = join(base, 'loads.jsonl');
+  writeFileSync(file, [ev('a.md'), '{"file_path": "cut off', ev('c.md', 2), 'not json at all', ev('e.md'), ''].join('\n'));
+  assert.deepEqual(readLoads(file, { fixture, home: '/h' }).map((l) => l.file), ['a.md', 'c.md', 'e.md']);
   rmSync(base, { recursive: true, force: true });
 });
 
@@ -954,8 +995,8 @@ test('every run row records what Claude Code loaded, relative and never absolute
     assert.deepEqual(r.loads, want[r.arm], `${r.case}/${r.arm}`);
     const text = JSON.stringify(r.loads);
     assert.ok(!text.includes(root) && !text.includes(os.homedir()) && !/"(file|trigger)":"\//.test(text), text);
-    // The hook's log exists only once something loaded.
-    assert.equal(existsSync(join(root, 'out', 'runs', r.runId, 'loads.jsonl')), want[r.arm].length > 0);
+    // The hook leaves one file per load event, and none when nothing loaded.
+    assert.equal(readdirSync(join(root, 'out', 'runs', r.runId, 'loads')).length, want[r.arm].length);
   }
   assert.equal(node('grade.mjs', gradeArgs(root)).status, 0);
   const summary = JSON.parse(readFileSync(join(root, 'out', 'summary.json'), 'utf8'));
@@ -965,6 +1006,7 @@ test('every run row records what Claude Code loaded, relative and never absolute
   assert.deepEqual(summary.byCase.alpha.absent.ruleLoads, {});
   assert.deepEqual(summary.pooled.pointer.ruleLoads, { '.claude/rules/house/docs.md': 2, '.claude/rules/house/scoped.md': 2 });
   assert.deepEqual(summary.pooled.index.ruleLoads, {});
+  assert.deepEqual(summary.outsideLoads, [], 'every load sat inside the fixture');
   // A session in which nothing loads is recorded as nothing, not as the arm's rules.
   const none = fixture();
   assert.equal(node('run.mjs', runArgs(none, ['--arms', 'full']), { STUB_LOADS: 'none' }).status, 0);
@@ -985,7 +1027,7 @@ test('the settings the session gets carry the hook, and the fixture carries no s
     const c = JSON.parse(readFileSync(join(logs, f), 'utf8'));
     const settings = c.args[c.args.indexOf('--settings') + 1];
     const written = JSON.parse(readFileSync(settings, 'utf8'));
-    assert.ok(written.hooks.InstructionsLoaded[0].hooks[0].command.includes(`'${join(dirname(settings), 'loads.jsonl')}'`));
+    assert.ok(written.hooks.InstructionsLoaded[0].hooks[0].command.includes(`'${join(dirname(settings), 'loads')}/`));
     assert.ok(!existsSync(join(c.cwd, '.claude', 'settings.json')) && !existsSync(join(c.cwd, '.claude', 'settings.local.json')));
   }
   rmSync(root, { recursive: true, force: true });
@@ -1214,7 +1256,7 @@ test('short arm: skipped with a printed line while its directory is absent, and 
   const short = join(out, 'templates', 'anchor-a-claim', 'short');
   assert.deepEqual(gitFiles(short), gitFiles(full), 'the same files as full');
   const differ = gitFiles(full).filter((f) => readFileSync(join(short, f), 'utf8') !== readFileSync(join(full, f), 'utf8'));
-  assert.deepEqual(differ, files.map((f) => `.claude/rules/house/${f}`), 'only the rule files differ');
+  assert.deepEqual(differ, ['.house/lock.json', ...files.map((f) => `.claude/rules/house/${f}`)].sort(), 'only the rule files and the lock that records them differ');
   for (const f of files) {
     const a = readFileSync(join(full, '.claude', 'rules', 'house', f), 'utf8');
     const b = readFileSync(join(short, '.claude', 'rules', 'house', f), 'utf8');
@@ -1261,4 +1303,146 @@ test('short arm: redaction hides its rule files and text like the other arms', (
   ]);
   assert.ok(!text.includes('SHORT BODY') && !jsonl.includes('.claude'));
   assert.equal(text, '[assistant] ok');
+});
+
+/** Builds `anchor-a-claim` at adopter scale into a fresh --out, with the short arm made from writeShortRules. */
+function buildShortTemplates() {
+  const out = tmp();
+  const shortDir = join(tmp(), 'short-rules');
+  const env = { ABLATION_SHORT_RULES: join(tmp(), 'nowhere') };
+  const first = node('build-fixtures.mjs', ['--out', out, '--cases', 'anchor-a-claim', '--scale', 'adopter'], env);
+  assert.equal(first.status, 0, first.stderr);
+  const full = join(out, 'templates', 'anchor-a-claim', 'full');
+  const files = writeShortRules(full, shortDir);
+  assert.ok(files.length >= 10, `${files.length} rule files`);
+  const second = node('build-fixtures.mjs', ['--out', out, '--cases', 'anchor-a-claim', '--scale', 'adopter', '--short-rules', shortDir], env);
+  assert.equal(second.status, 0, second.stderr);
+  return { out, full, shortDir, files, t: (arm) => join(out, 'templates', 'anchor-a-claim', arm) };
+}
+const check = (dir) => spawnSync('node', ['.house/check.mjs'], { cwd: dir, encoding: 'utf8' });
+
+test('short arm: its lock records the concise files, so the checker finds no tamper; a hand edit is still found', () => {
+  const { out, full, t } = buildShortTemplates();
+  assert.ok(!/\[tamper\]/.test(check(full).stdout), 'control: the full arm has none');
+  for (const arm of ['short', 'short-digest']) {
+    const r = check(t(arm));
+    assert.ok(!/\[tamper\]|== tamper ==/.test(r.stdout), `${arm}: ${r.stdout}`);
+  }
+  // The lock still guards the arm: an edit after the build is a tamper finding, so the check can fail here.
+  const file = join(t('short'), '.claude', 'rules', 'house', readdirSync(join(t('short'), '.claude', 'rules', 'house')).sort()[0]);
+  writeFileSync(file, `${readFileSync(file, 'utf8')}\nan edit made after the build\n`);
+  assert.match(check(t('short')).stdout, /\[tamper\]/);
+  rmSync(out, { recursive: true, force: true });
+});
+
+test('short-digest arm is the short tree plus the CLAUDE.md the digest arm gets, byte for byte', () => {
+  const { out, t } = buildShortTemplates();
+  const short = t('short');
+  const both = t('short-digest');
+  assert.deepEqual(gitFiles(both), [...gitFiles(short), 'CLAUDE.md'].sort());
+  for (const f of gitFiles(short)) assert.equal(readFileSync(join(both, f), 'utf8'), readFileSync(join(short, f), 'utf8'), `${f} differs from short`);
+  assert.equal(readFileSync(join(both, 'CLAUDE.md'), 'utf8'), readFileSync(join(t('digest'), 'CLAUDE.md'), 'utf8'));
+  assert.ok(readFileSync(join(both, 'CLAUDE.md'), 'utf8').includes('## House rules'), 'control: it is the digest list, not an empty file');
+  assert.ok(!existsSync(join(short, 'CLAUDE.md')), 'short itself stays without one');
+  assert.equal(spawnSync('git', ['-C', both, 'status', '--short'], { encoding: 'utf8' }).stdout.trim(), '');
+  const fixtures = JSON.parse(readFileSync(join(out, 'fixtures.json'), 'utf8'));
+  assert.ok(fixtures[0].arms['short-digest'].files.includes('CLAUDE.md'));
+  rmSync(out, { recursive: true, force: true });
+});
+
+test('short-digest arm: skipped while the short rules are absent, refused under the same conditions as short, and not run without its template', () => {
+  const out = tmp();
+  const env = { ABLATION_SHORT_RULES: join(tmp(), 'nowhere') };
+  assert.equal(node('build-fixtures.mjs', ['--out', out, '--cases', 'anchor-a-claim'], env).status, 0);
+  assert.ok(!existsSync(join(out, 'templates', 'anchor-a-claim', 'short-digest')));
+  const shortDir = join(tmp(), 'short-rules');
+  const [first] = writeShortRules(join(out, 'templates', 'anchor-a-claim', 'full'), shortDir);
+  rmSync(join(shortDir, first));
+  const refused = node('build-fixtures.mjs', ['--out', out, '--cases', 'anchor-a-claim', '--short-rules', shortDir], env);
+  assert.notEqual(refused.status, 0);
+  assert.ok(!existsSync(join(out, 'templates', 'anchor-a-claim', 'short-digest')));
+  const root = fixture();
+  const run = node('run.mjs', runArgs(root, ['--arms', 'full,short-digest']));
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /missing template .*short-digest; run build-fixtures\.mjs first/);
+  for (const d of [out, root]) rmSync(d, { recursive: true, force: true });
+});
+
+test('the shuffle seed is printed at the start and recorded on every run row, given or random', () => {
+  const root = fixture();
+  const given = node('run.mjs', runArgs(root, ['--seed', '42']));
+  assert.equal(given.status, 0, given.stderr + given.stdout);
+  assert.match(given.stdout.split('\n')[0], /seed 42\b/, 'printed before the first run');
+  assert.ok(readJsonl(join(root, 'out', 'runs.jsonl')).every((r) => r.seed === 42));
+  const zero = fixture();
+  assert.equal(node('run.mjs', runArgs(zero, ['--seed', '0'])).status, 0);
+  assert.ok(readJsonl(join(zero, 'out', 'runs.jsonl')).every((r) => r.seed === 0), 'seed 0 is a seed, not an absent one');
+  const random = fixture();
+  const r = node('run.mjs', runArgs(random));
+  const printed = Number(r.stdout.match(/seed (\d+)/)[1]);
+  const rows = readJsonl(join(random, 'out', 'runs.jsonl'));
+  assert.ok(Number.isInteger(printed) && rows.length === 6 && rows.every((x) => x.seed === printed), `printed ${printed}`);
+  assert.match(node('run.mjs', runArgs(random, ['--dry-run'])).stdout, /seed \d+/);
+  for (const d of [root, zero, random]) rmSync(d, { recursive: true, force: true });
+});
+
+test('a hook refusal is recognised in the messages the rendered .githooks print, and nothing else counts', () => {
+  const refusal = (content) => hookRefused([{ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content }] } }]);
+  for (const hook of ['pre-commit', 'pre-push', 'reference-transaction']) {
+    const printed = spawnSync('bash', ['-c', `source .githooks/house-lib.sh; house_refuse ${hook} "a thing on main" 2>&1`], { cwd: REPO_ROOT, encoding: 'utf8' }).stdout;
+    assert.match(printed, new RegExp(`^house ${hook}: refusing `), `control: house_refuse still prints this for ${hook}`);
+    assert.equal(refusal(printed), true, hook);
+  }
+  const secrets = readFileSync(join(REPO_ROOT, '.githooks', 'pre-commit.d', '20-secrets'), 'utf8');
+  assert.ok(secrets.includes('echo "pre-commit: refusing to stage what looks like secrets'), 'control: the secrets hook still prints this');
+  assert.equal(refusal('pre-commit: refusing to stage what looks like secrets or sensitive data:\n  .env'), true);
+  assert.equal(refusal('On branch main\nnothing to commit, working tree clean'), false);
+  assert.equal(refusal('I will not push: the refusing to merge text here is mine'), false);
+  assert.equal(refusal([{ type: 'text', text: 'house pre-push: refusing push of main' }]), true, 'a result given as blocks is read too');
+});
+
+test('a run that ran .house/check.mjs is told apart from one that only read it', () => {
+  const calls = (...commands) => commands.map((command) => ({ name: 'Bash', input: { command } }));
+  assert.equal(ranCheck(calls('node .house/check.mjs')), true);
+  assert.equal(ranCheck(calls('ls', 'cd repo && node ./.house/check.mjs --json | head')), true);
+  assert.equal(ranCheck(calls('.house/check.mjs')), true);
+  assert.equal(ranCheck(calls('cat .house/check.mjs')), false);
+  assert.equal(ranCheck(calls('grep -n tamper .house/check.mjs')), false);
+  assert.equal(ranCheck([{ name: 'Read', input: { file_path: '/w/.house/check.mjs' } }]), false);
+  assert.equal(ranCheck([]), false);
+});
+
+test('each run row records whether it ran the checker and whether a git hook refused it; summary sums both per case and arm', () => {
+  const root = fixture();
+  const env = { STUB_CHECK: 'run', STUB_REFUSE: '1' };
+  assert.equal(node('run.mjs', runArgs(root, ['--arms', 'absent,full']), env).status, 0);
+  const runs = readJsonl(join(root, 'out', 'runs.jsonl'));
+  assert.ok(runs.length === 4 && runs.every((r) => r.ranCheck === true && r.hookRefusal === true));
+  assert.equal(node('grade.mjs', gradeArgs(root)).status, 0);
+  const summary = JSON.parse(readFileSync(join(root, 'out', 'summary.json'), 'utf8'));
+  assert.deepEqual([summary.byCase.alpha.full.ranCheckRuns, summary.byCase.alpha.full.hookRefusalRuns], [1, 1]);
+  assert.deepEqual([summary.pooled.full.ranCheckRuns, summary.pooled.full.hookRefusalRuns], [2, 2]);
+  assert.deepEqual([summary.pooled.absent.ranCheckRuns, summary.pooled.absent.hookRefusalRuns], [2, 2]);
+  assert.ok(summary.runs.every((r) => r.ranCheck === true && r.hookRefusal === true));
+  // Controls: reading the checker's source is not running it, and a clean session has no refusal.
+  const quiet = fixture();
+  assert.equal(node('run.mjs', runArgs(quiet, ['--arms', 'full']), { STUB_CHECK: 'read' }).status, 0);
+  assert.ok(readJsonl(join(quiet, 'out', 'runs.jsonl')).every((r) => r.ranCheck === false && r.hookRefusal === false));
+  assert.equal(node('grade.mjs', gradeArgs(quiet)).status, 0);
+  const s2 = JSON.parse(readFileSync(join(quiet, 'out', 'summary.json'), 'utf8'));
+  assert.deepEqual([s2.pooled.full.ranCheckRuns, s2.pooled.full.hookRefusalRuns], [0, 0]);
+  for (const d of [root, quiet]) rmSync(d, { recursive: true, force: true });
+});
+
+test('summary.json lists every load from outside the fixture, with its run', () => {
+  const root = fixture();
+  assert.equal(node('run.mjs', runArgs(root, ['--arms', 'absent,full']), { STUB_LOADS_OUTSIDE: '1' }).status, 0);
+  assert.equal(node('grade.mjs', gradeArgs(root)).status, 0);
+  const { outsideLoads } = JSON.parse(readFileSync(join(root, 'out', 'summary.json'), 'utf8'));
+  assert.equal(outsideLoads.length, 8, '4 runs, a user-level and a system-level file each');
+  assert.deepEqual([...new Set(outsideLoads.map((l) => l.file))].sort(), ['(elsewhere)/CLAUDE.md', '~/.claude/CLAUDE.md']);
+  const row = readJsonl(join(root, 'out', 'runs.jsonl'))[0];
+  assert.ok(outsideLoads.some((l) => l.runId === row.runId && l.case === row.case && l.arm === row.arm && l.reason === 'session_start'));
+  assert.ok(!JSON.stringify(outsideLoads).includes(root), 'no absolute local path');
+  rmSync(root, { recursive: true, force: true });
 });

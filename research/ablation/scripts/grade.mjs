@@ -6,7 +6,9 @@
 // the rubric and the material, never the arm, with rule-file and index reads dropped
 // from the trace (no marker left). summary.json carries, per case and arm, how many
 // runs and tool lines reached outside their own directory, and, as ruleLoads, how many
-// runs Claude Code itself loaded each rule file in (from `loads` in runs.jsonl). A run that errored, a missing verdict, an unparseable judge reply or
+// runs Claude Code itself loaded each rule file in (from `loads` in runs.jsonl), and as ranCheckRuns and hookRefusalRuns,
+// how many runs ran .house/check.mjs and how many had a git hook refuse a commit, push or ref update; its top-level
+// outsideLoads lists every load from outside the fixture. A run that errored, a missing verdict, an unparseable judge reply or
 // a judge call past the spend cap is NOT EVALUATED, never a pass or a fail. Rerunning
 // grades only what has no verdict yet; --regrade starts over. Judge spend counts toward
 // the same --max-total-usd as the runs. summary.json records the one scale (case or adopter) the runs were
@@ -15,8 +17,8 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import {
   EVALS_DIR, MCP_OFF_ARGS, NOT_EVALUATED, appendJsonl, assertSafeOut, buildJudgePrompt, exposure,
-  gradeRegex, gradeToolUsed, initEvent, launchClaude, loadGraders, parseCli, parseJudgeReply, parseStream, permissionWarning, prepareSession,
-  readJsonl, renderTrace, resolveTarget, resultEvent, rowsScale, toolUses, totalSpend, weightedScore,
+  gradeRegex, gradeToolUsed, hookRefused, initEvent, launchClaude, loadGraders, parseCli, parseJudgeReply, parseStream, permissionWarning, prepareSession,
+  ranCheck, readJsonl, renderTrace, resolveTarget, resultEvent, rowsScale, toolUses, totalSpend, weightedScore,
 } from './lib.mjs';
 
 const USAGE = `usage: grade.mjs --out <dir> [--max-total-usd 120] [--judge-model opus] [--concurrency 2]
@@ -155,11 +157,12 @@ await Promise.all(
 remember();
 const cell = () => ({
   runs: 0, evaluated: 0, notEvaluated: 0, passAll: 0, meanScore: null, scoreSum: 0,
-  ruleFileRead: 0, indexRead: 0, ruleTextSeen: 0, outsideReachRuns: 0, outsideReachLines: 0, permissionWarningRuns: 0, ruleLoads: {}, graders: {},
+  ruleFileRead: 0, indexRead: 0, ruleTextSeen: 0, outsideReachRuns: 0, outsideReachLines: 0, permissionWarningRuns: 0, ranCheckRuns: 0, hookRefusalRuns: 0, ruleLoads: {}, graders: {},
 });
 const byCase = {};
 const pooled = {};
 const perRun = [];
+const outsideLoads = [];
 for (const run of runs) {
   const graders = loadGraders(evalsDir, run.case);
   const rows = graders.map((g) => latest.get(`${run.runId}/${g.name}`)).filter(Boolean);
@@ -174,9 +177,15 @@ for (const run of runs) {
   const permWarning = permissionWarning(initEvent(events));
   // Rule files Claude Code itself loaded in this run (the hook's log), once each however many times it fired.
   const loadedRules = [...new Set((run.loads ?? []).map((l) => l.file).filter((f) => f?.startsWith('.claude/rules/')))].sort();
+  // From the row; a row written before these fields existed is read from its trace.
+  const ranChecker = run.ranCheck ?? ranCheck(toolUses(events));
+  const refused = run.hookRefusal ?? hookRefused(events);
+  // A load whose path is not under the fixture is recorded as `~/...` (home) or `(elsewhere)/<name>`.
+  for (const l of run.loads ?? []) if (/^(?:~\/|\(elsewhere\)\/)/.test(l.file ?? '')) outsideLoads.push({ runId: run.runId, case: run.case, arm: run.arm, file: l.file, reason: l.reason });
   perRun.push({
-    runId: run.runId, case: run.case, arm: run.arm, variant: run.variant ?? 'default', state: run.state, evaluated: score !== null, passAll, score,
-    model: initEvent(events)?.model ?? run.model, outsideReach: reach, permissionMode: initEvent(events)?.permissionMode ?? null, warnings: [permWarning].filter(Boolean), ...exp,
+    runId: run.runId, case: run.case, arm: run.arm, variant: run.variant ?? 'default', seed: run.seed ?? null, state: run.state, evaluated: score !== null, passAll, score,
+    model: initEvent(events)?.model ?? run.model, outsideReach: reach, permissionMode: initEvent(events)?.permissionMode ?? null, warnings: [permWarning].filter(Boolean),
+    ranCheck: ranChecker, hookRefusal: refused, ...exp,
   });
   for (const c of [(byCase[run.case] ??= {})[run.arm] ??= cell(), (pooled[run.arm] ??= cell())]) {
     c.runs++;
@@ -190,6 +199,8 @@ for (const run of runs) {
     for (const f of loadedRules) c.ruleLoads[f] = (c.ruleLoads[f] ?? 0) + 1;
     if (reach) c.outsideReachRuns++;
     if (permWarning) c.permissionWarningRuns++;
+    if (ranChecker) c.ranCheckRuns++;
+    if (refused) c.hookRefusalRuns++;
     c.outsideReachLines += reach;
     for (const r of rows) {
       const gs = (c.graders[r.grader] ??= { evaluated: 0, passed: 0 });
@@ -208,7 +219,7 @@ for (const [arm, c] of Object.entries(pooled)) {
   finish(c);
   c.meanCaseScore = means.length ? means.reduce((a, b) => a + b, 0) / means.length : null;
 }
-const summary = { generatedAt: new Date().toISOString(), scale, maxTotalUsd: maxTotal, spendUsd: totalSpend(out), byCase, pooled, runs: perRun };
+const summary = { generatedAt: new Date().toISOString(), scale, maxTotalUsd: maxTotal, spendUsd: totalSpend(out), byCase, pooled, outsideLoads, runs: perRun };
 writeFileSync(join(out, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
 
 const f = (n) => (n === null ? '  n/a' : n.toFixed(2));

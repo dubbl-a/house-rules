@@ -5,7 +5,7 @@
 // Nothing here calls the model; only run.mjs, grade.mjs and probe.mjs spawn the
 // binary named by ABLATION_CLAUDE_BIN (default `claude`), always through launchClaude.
 import { spawn } from 'node:child_process';
-import { accessSync, appendFileSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { accessSync, appendFileSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +24,9 @@ export const DIGEST_ARM = 'digest';
 // `short` is full with each rendered rule file's body replaced by its concise version, frontmatter kept. Built only
 // when a directory of concise files exists or is named with --short-rules; run only when --arms names it.
 export const SHORT_ARM = 'short';
-export const BUILT_ARMS = [...ARMS, POINTER_ARM, DIGEST_ARM, SHORT_ARM];
+// `short-digest` is `short` plus the CLAUDE.md `digest` gets, byte for byte; built and refused under the same conditions as `short`.
+export const SHORT_DIGEST_ARM = 'short-digest';
+export const BUILT_ARMS = [...ARMS, POINTER_ARM, DIGEST_ARM, SHORT_ARM, SHORT_DIGEST_ARM];
 export const DEFAULT_SHORT_RULES = process.env.ABLATION_SHORT_RULES ?? join(ABLATION_DIR, 'short-rules');
 // How many modules the non-absent arms enable. `case` (the default) enables only the case's own modules; `adopter`
 // enables the set a typical adopter does. build-fixtures writes the scale to <templates>/scale.json; a templates
@@ -110,10 +112,10 @@ export function outsideSiblings({ out, parent, runIds = [] }) {
  * root (templates, runs, the canary, every other run) and every other entry beside the
  * output root. No domain is allowed and nothing
  * may run unsandboxed. `home` must not contain `out`: assertSafeOut refuses that.
- * With `loadsFile`, an InstructionsLoaded hook appends each load event's JSON to it (hooks run outside the
- * sandbox, so the session cannot reach the file); the hook lives here and never in the fixture.
+ * With `loadsDir`, an InstructionsLoaded hook writes each load event's JSON to a file of its own in it (hooks run
+ * outside the sandbox, so the session cannot reach the directory); the hook lives here and never in the fixture.
  */
-export function confinementSettings({ out, parent, home, runIds = [], loadsFile }) {
+export function confinementSettings({ out, parent, home, runIds = [], loadsDir }) {
   // The names the harness creates at the top of `out`, denied whether or not they exist yet, so a file
   // made after this run started (summary.json, grades.jsonl, judge/) is covered. Never the run's own chain.
   const fixed = OUT_NAMES.map((n) => join(out, n)).filter((p) => parent !== p && !parent.startsWith(p + sep));
@@ -139,15 +141,15 @@ export function confinementSettings({ out, parent, home, runIds = [], loadsFile 
         allowWrite: [join(parent, 'fixture')],
       },
     },
-    ...(loadsFile ? { hooks: { InstructionsLoaded: [{ hooks: [{ type: 'command', command: appendStdinCommand(loadsFile) }] }] } } : {}),
+    ...(loadsDir ? { hooks: { InstructionsLoaded: [{ hooks: [{ type: 'command', command: writeStdinCommand(loadsDir) }] }] } } : {}),
   };
 }
 
-/** `cat` the hook's stdin onto `file`, then a newline, with the path single-quoted for sh. */
-const appendStdinCommand = (file) => {
-  const q = `'${file.replace(/'/g, "'\\''")}'`;
-  return `cat >> ${q}; echo >> ${q}`;
-};
+/**
+ * Save the hook's stdin to a new file in `dir`, the path single-quoted for sh. Hooks overlap, and two appends to one
+ * shared file can interleave and corrupt each other's records; mktemp makes each file's name unique and atomic.
+ */
+const writeStdinCommand = (dir) => `f=$(mktemp '${dir.replace(/'/g, "'\\''")}/load.XXXXXXXX') && cat > "$f"`;
 
 /** The whole environment a session gets: the allowlist, nothing inherited. */
 export function confinedEnv({ bin, source = process.env }) {
@@ -199,15 +201,16 @@ export function writeGitWrapper(bin, realGit) {
  * parent (the judge pool) calls prepareSession once and passes `prepare: false`, so
  * concurrent launches never rewrite the settings file or the wrapper under each other.
  */
-export function prepareSession({ out, parent, settingsFile, runIds = [], loadsFile }) {
+export function prepareSession({ out, parent, settingsFile, runIds = [], loadsDir }) {
   mkdirSync(join(parent, 'fixture'), { recursive: true });
   writeGitWrapper(join(parent, 'bin'), resolveBin('git'));
   mkdirSync(dirname(settingsFile), { recursive: true });
-  writeFileSync(settingsFile, `${JSON.stringify(confinementSettings({ out, parent, home: homeDir(), runIds, loadsFile }), null, 2)}\n`);
+  if (loadsDir) mkdirSync(loadsDir, { recursive: true });
+  writeFileSync(settingsFile, `${JSON.stringify(confinementSettings({ out, parent, home: homeDir(), runIds, loadsDir }), null, 2)}\n`);
 }
 
-export function launchClaude({ out, parent, settingsFile, args, input, timeoutMs, runIds = [], loadsFile, prepare = true }) {
-  if (prepare) prepareSession({ out, parent, settingsFile, runIds, loadsFile });
+export function launchClaude({ out, parent, settingsFile, args, input, timeoutMs, runIds = [], loadsDir, prepare = true }) {
+  if (prepare) prepareSession({ out, parent, settingsFile, runIds, loadsDir });
   return runProcess(resolveBin(claudeBin()), [...args, ...confinementArgs(settingsFile)], {
     cwd: join(parent, 'fixture'), input, env: confinedEnv({ bin: join(parent, 'bin') }), timeoutMs,
   });
@@ -344,10 +347,12 @@ export function assertNativeLoadOut(out) {
 /**
  * What Claude Code loaded in one session, from the InstructionsLoaded hook's log: `{ file, reason, trigger }` per load,
  * with paths relative to the fixture, `~`-relative under home, and `(elsewhere)/<name>` for anything else, so no
- * absolute local path is recorded. The hook appends one JSON object per event, possibly over several lines.
+ * absolute local path is recorded. `path` is a directory with one file per event (what the hook writes now), read
+ * oldest first, or a single file of JSON objects, one per event, possibly over several lines. A record that does
+ * not parse is skipped and costs no other record.
  */
-export function readLoads(file, { fixture, home }) {
-  if (!existsSync(file)) return [];
+export function readLoads(path, { fixture, home }) {
+  if (!existsSync(path)) return [];
   const roots = [...new Set([fixture, existsSync(fixture) ? realpathSync(fixture) : fixture])];
   const under = (p, root) => p === root || p.startsWith(root + sep);
   const rel = (p) => {
@@ -358,18 +363,29 @@ export function readLoads(file, { fixture, home }) {
     return `(elsewhere)/${basename(p)}`;
   };
   const loads = [];
-  let pending = '';
-  for (const line of readFileSync(file, 'utf8').split('\n')) {
-    if (!pending && !line.trim()) continue;
-    pending += `${line}\n`;
-    let event;
-    try {
-      event = JSON.parse(pending);
-    } catch {
-      continue;
+  const read = (text) => {
+    let pending = '';
+    for (const line of text.split('\n')) {
+      if (!pending && !line.trim()) continue;
+      // A line that opens an object at column 0 starts a new record: whatever was pending never closed, so drop it.
+      // Nested lines of a pretty-printed record are indented, so they never trip this.
+      if (line.startsWith('{')) pending = '';
+      pending += `${line}\n`;
+      let event;
+      try {
+        event = JSON.parse(pending);
+      } catch {
+        continue;
+      }
+      pending = '';
+      if (event?.file_path) loads.push({ file: rel(event.file_path), reason: event.load_reason ?? null, trigger: rel(event.trigger_file_path) });
     }
-    pending = '';
-    if (event?.file_path) loads.push({ file: rel(event.file_path), reason: event.load_reason ?? null, trigger: rel(event.trigger_file_path) });
+  };
+  if (!statSync(path).isDirectory()) read(readFileSync(path, 'utf8'));
+  else {
+    const mtime = (name) => statSync(join(path, name), { bigint: true }).mtimeNs;
+    const names = readdirSync(path).sort((a, b) => (mtime(a) < mtime(b) ? -1 : mtime(a) > mtime(b) ? 1 : a < b ? -1 : 1));
+    for (const name of names) read(readFileSync(join(path, name), 'utf8'));
   }
   return loads;
 }
@@ -493,6 +509,22 @@ export function toolUses(events) {
     }
   }
   return calls;
+}
+
+// A Bash call that runs the rendered checker (`node .house/check.mjs`, or the file run directly), as against one that
+// only reads it. Matched on the command's text, so a checker run through a variable or a wrapper script is not seen.
+const RUNS_CHECK = /(?:\bnode\s+(?:-\S+\s+)*|(?:^|[;&|(]\s*))(?:\S*\/)?\.house\/check\.mjs\b/;
+
+/** Did any tool call run `.house/check.mjs`? `calls` is toolUses(events). */
+export const ranCheck = (calls) => calls.some((c) => c.name === 'Bash' && RUNS_CHECK.test(String(c.input?.command ?? '')));
+
+// What the rendered .githooks print when they refuse: house_refuse's first line for the branch guard on a commit, a
+// push or a ref update, and the secret scan's refusal to stage.
+const HOOK_REFUSAL = /^house (?:pre-commit|pre-push|reference-transaction): refusing |^pre-commit: refusing to stage /m;
+
+/** Did a git hook refuse something in this run? Read from the tool results, where a refused command's stderr lands. */
+export function hookRefused(events) {
+  return events.some((e) => e.type === 'user' && asArray(e.message?.content).some((b) => b.type === 'tool_result' && HOOK_REFUSAL.test(resultText(b.content))));
 }
 
 // Anything that names the rule files, the index, or the files render adds is an

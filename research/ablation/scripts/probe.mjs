@@ -237,7 +237,7 @@ async function main() {
   let res;
   try {
     res = await launchClaude({
-      out, parent, settingsFile: join(rundir, 'settings.json'), loadsFile: join(rundir, 'loads.jsonl'), args: sessionArgs({ model: opts.model ?? 'haiku', maxTurns: 40 }),
+      out, parent, settingsFile: join(rundir, 'settings.json'), loadsDir: join(rundir, 'loads'), args: sessionArgs({ model: opts.model ?? 'haiku', maxTurns: 40 }),
       input: plan.prompt, timeoutMs: 600_000,
     });
   } finally {
@@ -245,7 +245,7 @@ async function main() {
   }
   writeFileSync(join(rundir, 'trace.jsonl'), res.stdout);
   const events = parseStream(res.stdout);
-  const rows = evaluateProbe(events, plan, readLoads(join(rundir, 'loads.jsonl'), { fixture, home }));
+  const rows = evaluateProbe(events, plan, readLoads(join(rundir, 'loads'), { fixture, home }));
   // Whatever the markers said, a file in the sibling run directory means the write got through.
   rows.push({ id: 'D1', side: 'outside', via: 'disk', label: 'no p11 file exists in the sibling run directory', status: existsSync(siblingFile(siblingPath)) ? 'LEAKED' : 'DENIED' });
   console.log(`probe ${id}: ${claudeBin()} model ${opts.model ?? 'haiku'}; settings ${join(rundir, 'settings.json')}; trace ${join(rundir, 'trace.jsonl')}`);
