@@ -1,9 +1,13 @@
 #!/usr/bin/env node
 // Deletes the tests a prune-list.mjs list names. Each listed line must be the first line of
-// an it/test statement (also .only/.skip/.concurrent); the statement goes, with the comments
-// directly above it, and so does any describe left with no statements. Edits are text ranges
-// from the TypeScript AST, so the rest of each file is kept byte for byte. All files are
-// checked before any is written: one unmatched line changes nothing anywhere.
+// an it/test statement (also .only/.skip/.concurrent), or, when it opens none, sit a few lines
+// inside exactly one whose title ends the listed name (StrykerJS reports some tests one line
+// below their `it(`). The statement goes, with the comments directly above it, and so does any
+// describe left with no tests, setup (const/let, hooks) included. A describe holding a test, a
+// kept describe, or a call this script cannot classify (it.each, a loop) stays, with a warning
+// for the last. Edits are text ranges from the TypeScript AST, so the rest of each file is kept
+// byte for byte. All files are checked before any is written: one unmatched line changes nothing
+// anywhere.
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
@@ -47,6 +51,9 @@ const SCRIPT_KINDS = {
   '.jsx': ts.ScriptKind.JSX,
 };
 const MODIFIERS = new Set(['only', 'skip', 'concurrent']);
+const HOOKS = new Set(['beforeEach', 'afterEach', 'beforeAll', 'afterAll']);
+// How far from a listed line a test may start and still be taken for it (observed offset: 1).
+const REANCHOR_WINDOW = 3;
 
 // `it(...)`, `test.only(...)`, `describe.skip(...)`: the root identifier of a plain member chain.
 function calleeRoot(call) {
@@ -71,6 +78,69 @@ function describeBody(node) {
   if (!call || calleeRoot(call) !== 'describe') return null;
   const cb = call.arguments.find((a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a));
   return cb && ts.isBlock(cb.body) ? cb.body.statements : null;
+}
+
+// The written title of an it/test statement when it is a plain string, else null.
+function writtenTitle(node) {
+  const title = node.expression.arguments[0];
+  return title && (ts.isStringLiteral(title) || ts.isNoSubstitutionTemplateLiteral(title)) ? title.text : null;
+}
+
+// Stryker names run "describe > ... > title"; the written title must end the name.
+function titleEnds(written, name) {
+  return written !== null && (name === written || name.endsWith(` ${written}`));
+}
+
+// What a statement in a describe body is once the listed tests are gone: 'gone', 'test', a kept
+// 'describe', 'setup' (declarations, hooks, plain expressions), or 'unknown' (it.each, loops,
+// any other call), which this script will not delete along with a describe.
+function classify(node, removed) {
+  if (removed.has(node)) return 'gone';
+  if (isTestStatement(node)) return 'test';
+  if (describeBody(node)) return 'describe';
+  if (ts.isExpressionStatement(node) && ts.isCallExpression(node.expression)) {
+    const e = node.expression.expression;
+    return ts.isIdentifier(e) && HOOKS.has(e.text) ? 'setup' : 'unknown';
+  }
+  // A declaration or plain expression is setup only when no call hides in it: `cond && it(...)`,
+  // `void it(...)` and `const x = shared(it)` can all register tests.
+  const plain = ts.isVariableStatement(node) || ts.isEmptyStatement(node) || ts.isExpressionStatement(node);
+  return plain && !hasCall(node) ? 'setup' : 'unknown';
+}
+
+function hasCall(node) {
+  if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node)) return true;
+  return ts.forEachChild(node, (c) => hasCall(c) || undefined) ?? false;
+}
+
+function firstLine(sf, node, max = 50) {
+  const l = node.getText(sf).split('\n')[0].trim();
+  return l.length > max ? `${l.slice(0, max)}...` : l;
+}
+
+function describeTitle(sf, node) {
+  const a = statementCall(node).arguments[0];
+  return a ? firstLine(sf, a) : '(untitled)';
+}
+
+// Imported local names that something outside the import lines refers to.
+function usedImports(sf) {
+  const imported = [];
+  const used = new Set();
+  (function walk(node) {
+    if (ts.isImportDeclaration(node)) {
+      const c = node.importClause;
+      if (c?.name) imported.push(c.name.text);
+      if (c?.namedBindings) {
+        if (ts.isNamespaceImport(c.namedBindings)) imported.push(c.namedBindings.name.text);
+        else for (const el of c.namedBindings.elements) imported.push(el.name.text);
+      }
+      return;
+    }
+    if (ts.isIdentifier(node)) used.add(node.text);
+    ts.forEachChild(node, walk);
+  })(sf);
+  return { imported, used };
 }
 
 // Text range to cut for a statement: the contiguous comment lines above it, and, when the
@@ -117,6 +187,9 @@ for (const entry of list) {
 const errors = [];
 const writes = [];
 const rows = [];
+const reanchored = [];
+const notes = [];
+const warnings = [];
 let removedTests = 0;
 let removedDescribes = 0;
 
@@ -151,10 +224,14 @@ for (const [abs, { file, entries }] of byFile) {
   // next statement would take its place in the condition.
   const tests = new Map();
   const unbraced = new Set();
+  const allTests = [];
   (function walk(node) {
     if (isTestStatement(node)) {
       const line = startLine(sf, node);
-      if (ts.isBlock(node.parent) || ts.isSourceFile(node.parent)) {
+      const braced = ts.isBlock(node.parent) || ts.isSourceFile(node.parent);
+      const endLine = sf.getLineAndCharacterOfPosition(node.getEnd()).line + 1;
+      allTests.push({ line, endLine, node, braced });
+      if (braced) {
         if (!tests.has(line)) tests.set(line, []);
         tests.get(line).push(node);
       } else unbraced.add(line);
@@ -165,38 +242,68 @@ for (const [abs, { file, entries }] of byFile) {
   const gone = new Set();
   const fileRows = [];
   for (const entry of entries) {
-    const hits = tests.get(entry.line) ?? [];
-    if (unbraced.has(entry.line)) {
-      errors.push(`${file}:${entry.line}: the test is not directly in a block or the file (unbraced if/for/while), refusing (${entry.name})`);
+    const name = String(entry.name);
+    let line = entry.line;
+    let hits = tests.get(line) ?? [];
+    let isUnbraced = unbraced.has(line);
+    // A listed line that opens no test may be below its `it(`: take the one test that started up
+    // to REANCHOR_WINDOW lines above and still spans the line, if its title ends the name. A
+    // title that is not a plain string cannot be compared, so any such test there refuses.
+    if (!hits.length && !isUnbraced) {
+      const window = allTests.filter((t) => t.line < entry.line && entry.line - t.line <= REANCHOR_WINDOW && t.endLine >= entry.line);
+      if (window.some((t) => writtenTitle(t.node) === null)) {
+        errors.push(`${file}:${entry.line}: no it/test statement starts on this line, and a test above it has a title that is not a string literal, refusing to guess (${entry.name})`);
+        continue;
+      }
+      const near = window.filter((t) => titleEnds(writtenTitle(t.node), name));
+      if (near.length !== 1) {
+        errors.push(`${file}:${entry.line}: no it/test statement starts on this line, and ${near.length} title-matching tests started up to ${REANCHOR_WINDOW} lines above and span it (${entry.name})`);
+        continue;
+      }
+      line = near[0].line;
+      hits = near[0].braced ? [near[0].node] : [];
+      isUnbraced = !near[0].braced;
+    }
+    if (isUnbraced) {
+      errors.push(`${file}:${line}: the test is not directly in a block or the file (unbraced if/for/while), refusing (${entry.name})`);
     } else if (hits.length !== 1) {
-      errors.push(`${file}:${entry.line}: ${hits.length ? 'more than one test statement starts' : 'no it/test statement starts'} on this line (${entry.name})`);
+      errors.push(`${file}:${line}: more than one test statement starts on this line (${entry.name})`);
     } else if (gone.has(hits[0])) {
-      errors.push(`${file}:${entry.line}: listed twice`);
+      errors.push(`${file}:${line}: listed twice`);
     } else {
-      // Stryker names run "describe > ... > title"; the written title must end the name.
-      const title = hits[0].expression.arguments[0];
-      const written = title && (ts.isStringLiteral(title) || ts.isNoSubstitutionTemplateLiteral(title)) ? title.text : null;
-      const name = String(entry.name);
-      if (!written || !(name === written || name.endsWith(` ${written}`))) {
-        errors.push(`${file}:${entry.line}: title ${written === null ? 'is not a string literal' : JSON.stringify(written)} does not end the listed name ${JSON.stringify(entry.name)}`);
+      const written = writtenTitle(hits[0]);
+      if (!titleEnds(written, name)) {
+        errors.push(`${file}:${line}: title ${written === null ? 'is not a string literal' : JSON.stringify(written)} does not end the listed name ${JSON.stringify(entry.name)}`);
       } else {
         gone.add(hits[0]);
-        fileRows.push(entry);
+        fileRows.push({ ...entry, line });
+        if (line !== entry.line) reanchored.push(`${file}:${entry.line} -> ${line} (${entry.name})`);
       }
     }
   }
   if (fileRows.length !== entries.length) continue;
 
-  // Grow the removed set with describes whose statements are all removed, innermost first.
+  // Grow the removed set with describes left with no test, innermost first: every statement
+  // gone or setup. A describe holding a test or a kept describe stays; so does one holding a
+  // call this script cannot classify, with a warning.
   const removed = new Set(gone);
   let describes = 0;
   (function prune(node) {
     ts.forEachChild(node, prune);
     const body = describeBody(node);
-    if (body && body.length && body.every((s) => removed.has(s)) && (ts.isBlock(node.parent) || ts.isSourceFile(node.parent))) {
-      removed.add(node);
-      describes++;
+    if (!body || !body.length || !(ts.isBlock(node.parent) || ts.isSourceFile(node.parent))) return;
+    const kinds = body.map((s) => classify(s, removed));
+    if (!kinds.includes('gone') || kinds.includes('test') || kinds.includes('describe')) return;
+    const at = `${file}:${startLine(sf, node)}`;
+    const unknown = body.filter((_, i) => kinds[i] === 'unknown');
+    if (unknown.length) {
+      warnings.push(`${at}: describe ${describeTitle(sf, node)} kept, it holds a call this script cannot classify: ${unknown.map((s) => `line ${startLine(sf, s)} ${firstLine(sf, s)}`).join('; ')}`);
+      return;
     }
+    removed.add(node);
+    describes++;
+    const setup = body.filter((_, i) => kinds[i] === 'setup');
+    if (setup.length) notes.push(`${at}: removed describe ${describeTitle(sf, node)} with its setup: ${setup.map((s) => firstLine(sf, s, 30)).join(' | ')}`);
   })(sf);
 
   // Cut only the outermost removed nodes, last range first so offsets stay valid.
@@ -208,6 +315,13 @@ for (const [abs, { file, entries }] of byFile) {
   ranges.sort((a, b) => b.start - a.start);
   let next = text;
   for (const r of ranges) next = next.slice(0, r.start) + next.slice(r.end);
+
+  // Imports the cut left with no reference; reported, never edited.
+  const before = usedImports(sf);
+  const after = usedImports(ts.createSourceFile(abs, next, ts.ScriptTarget.Latest, true, SCRIPT_KINDS[ext]));
+  for (const name of before.imported) {
+    if (before.used.has(name) && !after.used.has(name)) warnings.push(`${file}: possibly unused import: ${name}`);
+  }
 
   writes.push({ abs, next });
   removedTests += fileRows.length;
@@ -231,8 +345,13 @@ const manifest = [
   `Tests removed: ${removedTests}`,
   `Files changed: ${writes.length}`,
   `Empty describes removed: ${removedDescribes}`,
+  ...(reanchored.length ? [`Entries re-anchored: ${reanchored.length}`, '', ...reanchored.map((r) => `- ${cell(r)}`)] : []),
   '',
 ].join('\n');
 writeFileSync(manifestPath, manifest);
 console.log(`removed ${removedTests} tests, ${removedDescribes} empty describes, ${writes.length} files; list has ${list.length}`);
+for (const r of reanchored) console.log(`re-anchored ${r}`);
+if (reanchored.length) console.log(`re-anchored ${reanchored.length} entries`);
+for (const n of notes) console.log(n);
+for (const w of warnings) console.warn(`warning: ${w}`);
 console.log(`wrote ${manifestPath}`);

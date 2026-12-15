@@ -1,0 +1,7 @@
+{
+  "list": [
+    { "file": "hidden.ts", "line": 5, "name": "cond listed", "testId": "t1" },
+    { "file": "hidden.ts", "line": 15, "name": "voided listed", "testId": "t2" },
+    { "file": "hidden.ts", "line": 25, "name": "shared listed", "testId": "t3" }
+  ]
+}

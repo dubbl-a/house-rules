@@ -1,0 +1,9 @@
+{
+  "list": [
+    { "file": "setup-suite.ts", "line": 10, "name": "setup only a", "testId": "t1" },
+    { "file": "setup-suite.ts", "line": 14, "name": "setup only b", "testId": "t2" },
+    { "file": "setup-suite.ts", "line": 27, "name": "outer inner only", "testId": "t3" },
+    { "file": "setup-suite.ts", "line": 35, "name": "each kept gone each", "testId": "t4" },
+    { "file": "setup-suite.ts", "line": 47, "name": "nested kept gone nested", "testId": "t5" }
+  ]
+}

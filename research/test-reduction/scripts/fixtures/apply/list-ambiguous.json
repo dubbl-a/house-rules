@@ -1,0 +1,5 @@
+{
+  "list": [
+    { "file": "ambiguous.ts", "line": 6, "name": "dup same", "testId": "t1" }
+  ]
+}
