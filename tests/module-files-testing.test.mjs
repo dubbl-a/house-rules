@@ -311,6 +311,17 @@ test('recommended packages: every need has a name, a scope, and a pattern that c
   }
 });
 
+test('recommended packages: no pattern backtracks badly on a long run of spaces', () => {
+  // A line of the keyword and tens of thousands of spaces, the shape that took the first transforms pattern seconds.
+  const line = `${['im', 'port'].join('')}${' '.repeat(60000)}x`;
+  for (const n of catalogue().entries[0].needs) {
+    const re = new RegExp(n.pattern);
+    const start = performance.now();
+    re.test(line);
+    assert.ok(performance.now() - start < 250, `${n.name}/${n.scope} took ${Math.round(performance.now() - start)} ms`);
+  }
+});
+
 test('recommended packages: spies are not a need, and each pattern matches a line it should and misses one it should not', () => {
   // The trigger tokens are built here, not written out: `house doctor` reads this repo's own tests with these
   // patterns, and a literal would make this repo look like it needs Vitest.

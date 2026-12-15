@@ -22,7 +22,7 @@
         { "name": "DOM environment", "pattern": "jsdom|happy-dom|@vitest-environment|environment: *.(jsdom|happy-dom|edge-runtime)", "scope": "config" },
         { "name": "projects or workspace config", "pattern": "^\\s*(projects|workspace)\\s*:", "scope": "config" },
         { "name": "change-based selection", "pattern": "--changed|vitest related|--since-last-run", "scope": "config" },
-        { "name": "transforms", "pattern": "(from|import|require)\\s*\\(?\\s*['\"][^'\"]*\\.(tsx|jsx)['\"]", "scope": "tests" },
+        { "name": "transforms", "pattern": "(from|import|require)\\s*(?:\\(\\s*)?['\"][^'\"]*\\.(tsx|jsx)['\"]", "scope": "tests" },
         { "name": "transforms", "pattern": "\\bjsx\"?\\s*:", "scope": "config" }
       ],
       "reason": "Nothing in the evidence favours either runner for agent success, run cost or flake rate, so the choice follows feature fit and consistency: Vitest where the tests need module mocking, a DOM environment, projects, change-based selection or a transform, and node --test otherwise, which adds no dependency. Spies (vi.fn, vi.spyOn) are not a need, since node:test has mock.fn and mock.method. A repo that does use Vitest declares ^5.1 and resolves 5.1.0 or later, so adopters do not run different versions.",
@@ -38,6 +38,7 @@
       "limits": [
         "A text search matches only the vi. spelling: a destructured or aliased import of mock, hoisted or the DOM setup is missed.",
         "Scripts under scripts/ are not read, so a change-based run started from a script is missed.",
+        "A file over 2 MiB is read as empty, so a need inside it is missed.",
         "Test helpers outside tests/, test/ and *.test.* or *.spec.* names are not searched.",
         "A Vitest config built at run time, or one that reads its projects from another file, is not read.",
         "Presence of a feature is counted, not how much of it is used: one module mock in one of many files still counts.",

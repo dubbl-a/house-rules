@@ -583,6 +583,27 @@ test('#711: each state reads as the owner decided', () => {
   assert.match(pnpm, /; version: cannot tell \(pnpm-lock\.yaml is not read, only package-lock\.json\)/);
 });
 
+test('#711: a declared range with no patch, and no readable lock, still gets version advice', () => {
+  const [line] = rpLines(rpRepo({ files: { 'package.json': pkgWith({ devDependencies: { vitest: '^4.2' } }), 'pnpm-lock.yaml': '', 'tests/a.test.mjs': mockTest } }));
+  assert.match(line, /: match: vitest, module mocking found; version advice: vitest declares \^4\.2, below 5\.1\.0; raise the range to \^5\.1 /);
+});
+
+test('#711: a recorded root written with a leading ./ or a trailing slash matches the root it names', () => {
+  const files = { 'package.json': pkgWith(), 'package-lock.json': lock('5.1.2'), 'tests/a.test.mjs': plainVitestTest };
+  for (const root of ['./', '.', '././']) {
+    const [line] = rpLines(rpRepo({ files, house: { deviations: [record({ root })] } }));
+    assert.match(line, /\(\.\): differs by record: /, `root ${root}`);
+  }
+  const nested = { 'package.json': JSON.stringify({ name: 'root' }), 'pk/package.json': pkgWith(), 'pk/package-lock.json': lock('5.1.2'), 'pk/tests/a.test.mjs': plainVitestTest };
+  const modules = { docs: { enabled: true, config: { packageRoots: ['pk'] } } };
+  for (const root of ['pk/', './pk', './pk/']) {
+    const [line] = rpLines(rpRepo({ files: nested, house: { modules, deviations: [record({ root })] } }));
+    assert.match(line, /\(pk\): differs by record: /, `root ${root}`);
+  }
+  const [other] = rpLines(rpRepo({ files: nested, house: { modules, deviations: [record({ root: 'pkx/' })] } }));
+  assert.match(other, /\(pk\): mismatch: /, 'a different root is not matched');
+});
+
 test('#711: the mismatch line carries JSON that is a valid recommended-package deviation', () => {
   const [line] = rpLines(rpRepo({ files: { 'package.json': pkgWith(), 'package-lock.json': lock('5.1.2'), 'tests/a.test.mjs': plainVitestTest } }));
   const json = JSON.parse(line.slice(line.indexOf('{"kind"')));

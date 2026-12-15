@@ -4853,8 +4853,8 @@ function rpReadJson(file) {
 
 // The leading x.y.z of a version or a range's first version, or null.
 function rpVersion(s) {
-  const m = typeof s === 'string' ? /(\d+)\.(\d+)\.(\d+)/.exec(s) : null;
-  return m ? m[0] : null;
+  const m = typeof s === 'string' ? /(\d+)\.(\d+)(?:\.(\d+))?/.exec(s) : null;
+  return m ? `${m[1]}.${m[2]}.${m[3] ?? 0}` : null;
 }
 
 function rpRoots(repoRoot, houseData) {
@@ -4963,7 +4963,7 @@ function recommendedPackagesStatus(repoRoot, houseData) {
       say('match', isVitest ? `${runner}, ${hit.join(', ')} found${version}` : `${runner}, no ${when.package} need found${version}`);
       continue;
     }
-    const record = records.find((d) => d.root === root);
+    const record = records.find((d) => typeof d.root === 'string' && (path.posix.normalize(d.root.replace(/\\/g, '/')).replace(/\/+$/, '') || '.') === root);
     if (record) {
       row.recorded = true;
       say('differs-by-record', `runs ${runner} against the recommendation, recorded${isDate(record.decided) ? ` ${record.decided}` : ''}: ${record.why}${version}`);

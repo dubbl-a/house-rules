@@ -142,7 +142,7 @@
       "path": ".house/recommended-packages.json",
       "module": "testing",
       "source": "modules/testing/files/recommended-packages.json",
-      "bodySha256": "f5286708b7f5d85537614e9b3444e7bef257fdd115b450ab86da7b2e5b53fb0d"
+      "bodySha256": "54cac1d3790ad60823a809eb514d94ca33503cb5f68c3ff622faff594dbf8a25"
     },
     {
       "path": ".house/check.mjs",
