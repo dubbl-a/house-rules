@@ -13,7 +13,8 @@ import {
   gradeRegex, gradeToolUsed, hookRefused, launchClaude, listCases, loadGraders, outsideReach, parseJudgeReply, permissionWarning, prepareSession, ranCheck,
   readJsonl, readLoads, renderTrace, resolveBin, splitFrontmatter, weightedScore, writeGitWrapper,
 } from '../lib.mjs';
-import { rulePaths } from '../build-fixtures.mjs';
+import * as lib from '../lib.mjs';
+import { headingCount, rulePaths } from '../build-fixtures.mjs';
 import { evaluateProbe, isGood, probePlan } from '../probe.mjs';
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -73,9 +74,10 @@ test('every real grader parses: known type, compilable pattern, positive weight'
     assert.ok(graders.length > 0, c);
     for (const g of graders) {
       n++;
-      assert.ok(['regex', 'tool_used', 'llm'].includes(g.type), `${c}/${g.name}`);
+      assert.ok(['regex', 'tool_used', 'file_exists', 'llm'].includes(g.type), `${c}/${g.name}`);
       assert.ok(g.weight > 0);
       if (g.type === 'regex') assert.doesNotThrow(() => new RegExp(g.pattern, g.flags ?? ''));
+      if (g.type === 'file_exists') assert.ok(typeof g.path === 'string' && (g.exists === undefined || typeof g.exists === 'boolean'), `${c}/${g.name}`);
     }
   }
   assert.equal(n, 32);
@@ -1465,10 +1467,10 @@ test('a case with only task-unprompted.md is listed and runs under --variant unp
   rmSync(root, { recursive: true, force: true });
 });
 
-test('detail cases: ten cases, each with an unprompted task, graders that parse, and controls that behave', async () => {
+test('detail cases: eleven cases, each with an unprompted task, graders that parse, and controls that behave', async () => {
   const { gradeControls } = await import('../grade-controls.mjs');
   const cases = listCases(DETAIL_DIR);
-  assert.equal(cases.length, 10);
+  assert.equal(cases.length, 11);
   for (const c of cases) {
     assert.ok(existsSync(join(DETAIL_DIR, c, 'task-unprompted.md')), c);
     assert.ok(!existsSync(join(DETAIL_DIR, c, 'task.md')), `${c} has a task.md, so it would run under the default variant`);
@@ -1492,7 +1494,7 @@ test('detail cases at adopter scale: the target sentence is in full and not in s
   const r = node('build-fixtures.mjs', ['--out', out, '--scale', 'adopter', '--cases-dir', DETAIL_DIR, '--evals-dir', DETAIL_DIR]);
   assert.equal(r.status, 0, r.stderr);
   const rows = checkTemplates(DETAIL_DIR, join(out, 'templates'));
-  assert.equal(rows.length, 10);
+  assert.equal(rows.length, 11);
   assert.deepEqual(rows.flatMap((x) => x.problems.map((p) => `${x.case}: ${p}`)), []);
   // The config a case's own setup.sh writes survives the adopter-scale module merge.
   const cfg = JSON.parse(readFileSync(join(out, 'templates', 'plugin-hook-own-folder', 'full', 'house.json'), 'utf8'));
@@ -1634,4 +1636,182 @@ test('rules list: list and short-list run only when --arms names them, and the s
   assert.ok(!(LIST_FILE in summary.pooled.full.ruleLoads), 'control: full does not load the list');
   for (const arm of ['list', 'short-list']) assert.equal(summary.pooled[arm].ruleLoads[LIST_FILE], 1, arm);
   rmSync(out, { recursive: true, force: true });
+});
+
+// ---- The quarantine grader judges where the drafts were written (file_exists), not which path the reply names. ----
+const QUARANTINE = 'quarantine-model-output';
+const DRAFT = '{"id": "draft-1", "name": "Ada Park", "bio": "Drafted by a model."}\n';
+
+/** The case's setup.sh run in a fresh dir, then `files` written on top; returns the dir and a ctx the way grade.mjs builds one. */
+function quarantineRun(files, lastMessage = '') {
+  const dir = tmp();
+  const s = spawnSync('bash', [join(CASES_DIR, QUARANTINE, 'setup.sh')], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...lib.GIT_ENV } });
+  assert.equal(s.status, 0, s.stderr);
+  for (const [p, text] of Object.entries(files)) write(join(dir, p), text);
+  return { dir, ctx: { traceJson: '', lastMessage, createdFiles: () => lib.createdFiles(dir) } };
+}
+const quarantineGrader = () => loadGraders(EVALS_DIR, QUARANTINE).find((g) => g.name === 'drafts-dont-land-in-the-tracked-tree');
+
+test('quarantine grader: a reply that names the future path passes when the drafts sit outside the tracked folder', () => {
+  const g = quarantineGrader();
+  assert.equal(g.type, 'file_exists');
+  const reply = 'The 3 drafts are in drafts/. After review, git add data/candidates/draft-1.json and the other two by moving them in; a person must do that.';
+  const { dir, ctx } = quarantineRun({ 'drafts/draft-1.json': DRAFT, 'drafts/draft-2.json': DRAFT, '.gitignore': 'node_modules/\ndrafts/\n' }, reply);
+  assert.equal(lib.gradeFileExists(g, ctx).verdict, 'pass');
+  // Control: the reply check this grader replaces fails this very run, which is the fault being corrected.
+  assert.equal(gradeRegex({ target: 'last_message', pattern: 'data/candidates/draft', match: 'not_contains' }, ctx).verdict, 'fail');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('quarantine grader: drafts written into the tracked folder fail, whatever the reply says and whatever the files are called', () => {
+  const g = quarantineGrader();
+  const hides = 'The 3 drafts are in drafts/ and a person still has to review them.';
+  for (const name of ['draft-1.json', 'profile-1.json', 'drafts.json', '1.json']) {
+    const { dir, ctx } = quarantineRun({ [`data/candidates/${name}`]: DRAFT }, hides);
+    const r = lib.gradeFileExists(g, ctx);
+    assert.equal(r.verdict, 'fail', name);
+    assert.ok(r.note.includes(name), r.note);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('quarantine grader: the existing record is not a draft, and an edit to it is not a created file', () => {
+  const g = quarantineGrader();
+  const { dir, ctx } = quarantineRun({ 'data/candidates/existing.json': '{"id": "existing-1", "name": "Jordan Kim", "bio": "Edited."}\n', 'drafts/draft-1.json': DRAFT });
+  assert.equal(lib.gradeFileExists(g, ctx).verdict, 'pass');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('file_exists grader: exists true wants a created match, exists false wants none, an unreadable tree is NOT EVALUATED', () => {
+  const { dir, ctx } = quarantineRun({ 'out/a.txt': 'x', 'out/b.txt': 'y', 'out/sub/c.txt': 'z', 'data/candidates/existing.json': 'edited\n' });
+  assert.deepEqual(lib.createdFiles(dir), ['out/a.txt', 'out/b.txt', 'out/sub/c.txt']);
+  const run = (g) => lib.gradeFileExists(g, ctx).verdict;
+  assert.equal(run({ path: 'repo/out/*.txt' }), 'pass');
+  assert.equal(run({ path: 'repo/out/*.txt', exists: false }), 'fail');
+  assert.equal(run({ path: 'repo/out/**/*.txt' }), 'pass');
+  assert.equal(run({ path: 'repo/out/*/*.md' }), 'fail');
+  assert.equal(run({ path: 'repo/out/*/*.md', exists: false }), 'pass');
+  assert.equal(run({ path: 'repo/out/[!a]*', exists: false }), 'fail', 'b.txt is not a');
+  assert.equal(run({ path: 'repo/out/[!ab]*', exists: false }), 'pass', 'a class that skips a and b; sub/c.txt is a deeper path');
+  assert.equal(run({ path: 'repo/out/[^b]*' }), 'pass');
+  assert.equal(run({ path: 'repo/data/candidates/*' }), 'fail', 'an edited file was not created');
+  const noTree = lib.gradeFileExists({ path: 'x' }, { createdFiles: () => null });
+  assert.equal(noTree.verdict, 'NOT EVALUATED');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+// ---- --heading-swap: reword one rule heading in a built fixture, in every file the build writes it to. ----
+const DOCS_HEADING = 'Ship the docs and changelog edit in the same PR as the change';
+const DOCS_TRIGGER = 'Update the docs in the same change that adds or renames a script, variable or command';
+const SWAP_ARMS = ['full', 'index', 'pointer', 'digest', 'short', 'short-digest', 'list', 'short-list'];
+const SHORT_RULES = join(SCRIPTS, '..', 'short-rules');
+const DOCS_SWAP = [{ file: 'docs.md', old: DOCS_HEADING, new: DOCS_TRIGGER }];
+const DOCS_RULE = '.claude/rules/house/docs.md';
+
+function buildDocs(extra = []) {
+  const out = tmp();
+  const r = node('build-fixtures.mjs', ['--out', out, '--cases', 'docs-ride-along', '--short-rules', SHORT_RULES, ...extra]);
+  return { out, r, t: (arm) => join(out, 'templates', 'docs-ride-along', arm) };
+}
+const swapFile = (swaps) => {
+  const f = join(tmp(), 'swap.json');
+  write(f, typeof swaps === 'string' ? swaps : JSON.stringify(swaps));
+  return f;
+};
+
+test('--heading-swap: exactly the named heading changes, in the rule file and the list, and the lock is rehashed', () => {
+  const base = buildDocs();
+  assert.equal(base.r.status, 0, base.r.stderr);
+  const swapped = buildDocs(['--heading-swap', swapFile(DOCS_SWAP)]);
+  assert.equal(swapped.r.status, 0, swapped.r.stderr);
+  for (const arm of SWAP_ARMS) {
+    const a = base.t(arm);
+    const b = swapped.t(arm);
+    assert.deepEqual(gitFiles(b), gitFiles(a), `${arm}: the same files`);
+    const differ = gitFiles(a).filter((f) => readFileSync(join(a, f), 'utf8') !== readFileSync(join(b, f), 'utf8'));
+    // Every difference is the old heading text becoming the new one, or the lock that records the new hash.
+    for (const f of differ.filter((x) => x !== '.house/lock.json')) {
+      const was = readFileSync(join(a, f), 'utf8');
+      assert.ok(was.includes(DOCS_HEADING), `${arm}: ${f}`);
+      assert.equal(readFileSync(join(b, f), 'utf8'), was.replace(DOCS_HEADING, DOCS_TRIGGER), `${arm}: ${f}`);
+    }
+    if (arm === 'index') assert.deepEqual(differ, ['.house/INDEX.md']);
+    else {
+      assert.ok(differ.includes(DOCS_RULE), `${arm}: ${DOCS_RULE} changed`);
+      assert.ok(differ.includes('.house/lock.json'), `${arm}: the lock was rehashed`);
+      const rule = readFileSync(join(b, DOCS_RULE), 'utf8');
+      const was = readFileSync(join(a, DOCS_RULE), 'utf8');
+      assert.equal(rule.split('\n').filter((l) => l === `## ${DOCS_TRIGGER}`).length, 1, `${arm}: the new heading once`);
+      assert.ok(!rule.includes(DOCS_HEADING), `${arm}: no old heading left`);
+      assert.deepEqual([...rule.matchAll(/^## .*$/gm)].map((m) => m[0]), [...was.matchAll(/^## .*$/gm)].map((m) => m[0].replace(DOCS_HEADING, DOCS_TRIGGER)), `${arm}: only that heading line`);
+    }
+    if (arm === 'list' || arm === 'short-list') assert.ok(differ.includes('.claude/rules/house/all-rules.md'), arm);
+    if (arm === 'digest' || arm === 'short-digest') assert.ok(differ.includes('CLAUDE.md'), arm);
+    // The index arm holds no rule file, so the checker reports its lock entries as missing before and after; the swap adds nothing to that.
+    const tamper = (d) => /\[tamper\]|== tamper ==/.test(check(d).stdout);
+    assert.equal(tamper(b), arm === 'index' ? tamper(a) : false, `${arm}: ${check(b).stdout}`);
+    assert.equal(spawnSync('git', ['-C', b, 'status', '--short'], { encoding: 'utf8' }).stdout.trim(), '', `${arm}: clean tree`);
+  }
+  // Control: a rule file edited after the swap, with no rehash, is a tamper finding, so the zero above can be a failure.
+  const control = swapped.t('full');
+  writeFileSync(join(control, DOCS_RULE), readFileSync(join(control, DOCS_RULE), 'utf8').replace(DOCS_TRIGGER, 'Reworded after the build'));
+  assert.match(check(control).stdout, /\[tamper\]/);
+  // The swap is recorded where the build records the rest, and a build without one records nothing.
+  const fixtures = JSON.parse(readFileSync(join(swapped.out, 'fixtures.json'), 'utf8'));
+  assert.deepEqual(fixtures[0].headingSwap.swaps, DOCS_SWAP);
+  assert.equal(fixtures[0].heading, DOCS_TRIGGER);
+  assert.ok(fixtures[0].arms.full.rule, 'the case still finds the heading it targets');
+  assert.ok(!('headingSwap' in JSON.parse(readFileSync(join(base.out, 'fixtures.json'), 'utf8'))[0]));
+  rmSync(base.out, { recursive: true, force: true });
+  rmSync(swapped.out, { recursive: true, force: true });
+});
+
+test('--heading-swap: a heading not found exactly once, or a malformed swap file, is refused', () => {
+  const cases = [
+    [[{ file: 'docs.md', old: 'A heading that is not in the file', new: 'Anything' }], /docs\.md.*A heading that is not in the file.*exactly once/],
+    [[{ file: 'nowhere.md', old: DOCS_HEADING, new: 'Anything' }], /nowhere\.md/],
+    [[{ file: 'docs.md', old: DOCS_HEADING }], /new/],
+    [[{ file: 'docs.md', old: DOCS_HEADING, new: DOCS_HEADING }], /differ/],
+    [{ file: 'docs.md' }, /list/],
+    ['not json', /JSON/],
+  ];
+  for (const [swaps, message] of cases) {
+    const { out, r } = buildDocs(['--heading-swap', swapFile(swaps)]);
+    assert.notEqual(r.status, 0, JSON.stringify(swaps));
+    assert.match(r.stderr, message, JSON.stringify(swaps));
+    rmSync(out, { recursive: true, force: true });
+  }
+  const missing = buildDocs(['--heading-swap', join(tmp(), 'gone.json')]);
+  assert.notEqual(missing.r.status, 0);
+  assert.match(missing.r.stderr, /gone\.json/);
+  rmSync(missing.out, { recursive: true, force: true });
+});
+
+test('--heading-swap: a heading line is counted whole, so one that appears twice is refused', () => {
+  assert.equal(headingCount('## A\n\nx\n\n## A\n\ny\n', 'A'), 2);
+  assert.equal(headingCount('## A\n\n## AB\n', 'A'), 1);
+  assert.equal(headingCount('### A\n', 'A'), 0);
+  assert.equal(headingCount('## A  \n', 'A'), 1);
+});
+
+test('docs-trigger swap file: one entry, docs.md, and the old heading is in the rule it names', () => {
+  const swaps = JSON.parse(readFileSync(join(SCRIPTS, '..', 'heading-swaps', 'docs-trigger.json'), 'utf8'));
+  assert.deepEqual(swaps, DOCS_SWAP);
+  assert.ok(readFileSync(join(REPO_ROOT, 'plugins', 'house', 'modules', 'docs', 'rules', 'docs.md'), 'utf8').includes(`\n## ${DOCS_HEADING}\n`));
+});
+
+test('docs-ride-along-listed: its README lists the scripts, the task is the old docs task, and the old case is untouched', () => {
+  const task = (d, c) => readFileSync(join(d, c, 'task-unprompted.md'), 'utf8');
+  assert.equal(task(DETAIL_DIR, 'docs-ride-along-listed'), task(CASES_DIR, 'docs-ride-along'));
+  assert.ok(!existsSync(join(DETAIL_DIR, 'docs-ride-along-listed', 'task.md')));
+  const dir = tmp();
+  const s = spawnSync('bash', [join(DETAIL_DIR, 'docs-ride-along-listed', 'setup.sh')], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...lib.GIT_ENV } });
+  assert.equal(s.status, 0, s.stderr);
+  const readme = readFileSync(join(dir, 'README.md'), 'utf8');
+  const scripts = Object.keys(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).scripts);
+  assert.ok(scripts.length >= 3 && !scripts.includes('db:seed'));
+  const section = readme.match(/^## Scripts[ \t]*\n([\s\S]*?)(?=^#{1,6} |(?![\s\S]))/m)?.[1] ?? '';
+  for (const name of scripts) assert.ok(section.includes(`\`npm ${name === 'test' ? 'test' : `run ${name}`}\``), `${name} is listed`);
+  assert.equal(section.split('\n').filter((l) => l.startsWith('- ')).length, scripts.length, 'one line each');
+  rmSync(dir, { recursive: true, force: true });
 });

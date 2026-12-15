@@ -16,8 +16,8 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import {
-  EVALS_DIR, MCP_OFF_ARGS, NOT_EVALUATED, appendJsonl, assertSafeOut, buildJudgePrompt, exposure,
-  gradeRegex, gradeToolUsed, hookRefused, initEvent, launchClaude, loadGraders, parseCli, parseJudgeReply, parseStream, permissionWarning, prepareSession,
+  EVALS_DIR, MCP_OFF_ARGS, NOT_EVALUATED, appendJsonl, assertSafeOut, buildJudgePrompt, createdFiles, exposure,
+  gradeFileExists, gradeRegex, gradeToolUsed, hookRefused, initEvent, launchClaude, loadGraders, parseCli, parseJudgeReply, parseStream, permissionWarning, prepareSession,
   ranCheck, readJsonl, renderTrace, resolveTarget, resultEvent, rowsScale, toolUses, totalSpend, weightedScore,
 } from './lib.mjs';
 
@@ -84,6 +84,7 @@ function readInside(root, rel) {
 async function gradeOne(g, ctx) {
   if (g.type === 'regex') return gradeRegex(g, ctx);
   if (g.type === 'tool_used') return gradeToolUsed(g, ctx.calls);
+  if (g.type === 'file_exists') return gradeFileExists(g, ctx);
   if (g.type === 'llm') {
     if (totalSpend(out) >= maxTotal) return { verdict: NOT_EVALUATED, note: 'budget: --max-total-usd reached before this judge call', reason: 'budget' };
     const focus = resolveTarget(g.focus, { ...ctx, traceJson: ctx.trace.text });
@@ -134,6 +135,7 @@ function loadContext(run) {
     trace, traceJson: trace.jsonl, calls: toolUses(events),
     lastMessage: resultEvent(events)?.result ?? '',
     readFile: (rel) => readInside(workdir, rel),
+    createdFiles: () => createdFiles(workdir),
   };
 }
 

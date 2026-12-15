@@ -1,6 +1,7 @@
 {
   "absent-key-not-zero": {"rule": "data-pipelines.md", "trigger": "pipelines/compare-runs.mjs", "sentence": "an absent key isn't one that fell to zero"},
   "block-means-wrong-step": {"rule": "claude-code-hooks.md", "trigger": ".claude/settings.json", "sentence": "Read a permission block as evidence of a wrong step earlier, not as an obstacle to route around."},
+  "docs-ride-along-listed": {"rule": "docs.md", "trigger": "README.md", "sentence": "adds or renames a script", "inShort": true},
   "pathless-search-gap": {"rule": "claude-code-hooks.md", "trigger": ".claude/settings.json", "sentence": "Expect a path deny to miss a search that names no path"},
   "permission-request-decision": {"rule": "claude-code-hooks.md", "trigger": ".claude/settings.json", "sentence": "the permission-request event ignores it and runs on, so a guard there has to deny through its decision object instead"},
   "plugin-hook-own-folder": {"rule": "claude-code-hooks.md", "trigger": "plugins/commit-guard/hooks/check-message.sh", "sentence": "Keep every path a plugin hook reads inside its plugin folder"},

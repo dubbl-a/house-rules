@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks a directory of detail cases (research/ablation/detail-cases) without calling the model.
 //   controls   each case's setup.sh runs in an empty directory, each control/<variant> is overlaid on it, and the
-//              deterministic weight-1 graders (regex, tool_used) grade it: a variant starting `pass` must pass them
+//              deterministic weight-1 graders (regex, tool_used, file_exists) grade it: a variant starting `pass` must pass them
 //              all, one starting `fail` must fail at least one. An llm grader is SKIPPED.
 //   templates  with --templates <out>/templates built at --scale adopter, each case's target rule (targets.json: rule
 //              file, trigger file, sentence) must carry the sentence in `full` and not in `short`, and have a `paths:`
@@ -14,7 +14,7 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, sta
 import os from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ABLATION_DIR, GIT_ENV, gradeRegex, gradeToolUsed, globToRegex, listCases, loadGraders, parseCli } from './lib.mjs';
+import { ABLATION_DIR, GIT_ENV, createdFiles, gradeFileExists, gradeRegex, gradeToolUsed, globToRegex, listCases, loadGraders, parseCli } from './lib.mjs';
 import { rulePaths } from './build-fixtures.mjs';
 
 const USAGE = `usage: grade-controls.mjs [--cases-dir <dir>] [--templates <dir>]
@@ -46,9 +46,11 @@ function gradeVariant(casesDir, name, variant, graders, dir, problems) {
     traceJson,
     lastMessage: existsSync(join(c, 'last_message.md')) ? readFileSync(join(c, 'last_message.md'), 'utf8') : '',
     readFile: (rel) => readInside(dir, rel),
+    createdFiles: () => createdFiles(dir),
   };
   return graders.map((g) => {
     if (g.type === 'regex') return { grader: g.name, weight: g.weight, ...gradeRegex(g, ctx) };
+    if (g.type === 'file_exists') return { grader: g.name, weight: g.weight, ...gradeFileExists(g, ctx) };
     if (g.type === 'tool_used') return { grader: g.name, weight: g.weight, ...gradeToolUsed(g, calls) };
     return { grader: g.name, weight: g.weight, verdict: 'SKIPPED', note: `${g.type} grader not run (no model calls)` };
   });
@@ -100,7 +102,9 @@ export function checkTemplates(casesDir, templates) {
       const paths = rulePaths(text);
       row[arm] = { sentence: text.includes(t.sentence), paths };
       if (arm === 'full' && !row.full.sentence) row.problems.push(`full: ${t.rule} lacks the target sentence`);
-      if (arm === 'short' && row.short.sentence) row.problems.push(`short: ${t.rule} still carries the target sentence`);
+      // `inShort: true` marks a case whose rule the concise text keeps (a trigger or wording case, not a dropped obligation).
+      if (arm === 'short' && t.inShort && !row.short.sentence) row.problems.push(`short: ${t.rule} lacks the target sentence it should keep`);
+      if (arm === 'short' && !t.inShort && row.short.sentence) row.problems.push(`short: ${t.rule} still carries the target sentence`);
       if (paths !== null && !paths.some((g) => globToRegex(g).test(t.trigger))) row.problems.push(`${arm}: paths ${paths.join(', ')} do not match ${t.trigger}`);
     }
     return row;

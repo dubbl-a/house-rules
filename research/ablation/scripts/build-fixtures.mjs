@@ -26,11 +26,11 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BUILT_ARMS, CASES_DIR, DEFAULT_SCALE, DEFAULT_SHORT_RULES, DIGEST_ARM, LIST_ARM, POINTER_ARM, SHORT_ARM, SHORT_DIGEST_ARM, SHORT_LIST_ARM, EVALS_DIR, REPO_ROOT, SCALES, assertNativeLoadOut, globToRegex, listCases, loadGraders, mapPath, parseCli, templatesScale } from './lib.mjs';
 
-const USAGE = `usage: build-fixtures.mjs --out <dir> [--cases a,b] [--scale case|adopter] [--short-rules <dir>] [--cases-dir <dir>] [--evals-dir <dir>]
+const USAGE = `usage: build-fixtures.mjs --out <dir> [--cases a,b] [--scale case|adopter] [--short-rules <dir>] [--heading-swap <file>] [--cases-dir <dir>] [--evals-dir <dir>]
 Builds <out>/templates/<case>/<absent|index|full|pointer|digest|list[|short|short-digest|short-list]>. <out> must be outside any git repo and your home
 directory, and outside Claude Code's temp root (/tmp/claude-<uid>), where no CLAUDE.md or rule file loads natively.
 --scale case (default) enables only the case's own modules in every arm but absent. --scale adopter enables the ten
@@ -40,7 +40,11 @@ adopter repo carries. One <dir> holds one scale; use a separate --out for the ot
 research/ablation/short-rules). The short arm is built from it; without the flag a missing default directory skips the
 arm, and with the flag a missing directory, a rule file with no concise version, or a heading mismatch is refused.
 Every arm but list and short-list is rendered with "rulesList": false (no all-rules.md); list and short-list carry the
-list as house render writes it by default.`;
+list as house render writes it by default.
+--heading-swap <json file> rewords rule headings after the build: a JSON list of { file, old, new }, each naming a rendered rule file
+(docs.md), the \`## \` heading it holds and the text to put there. The heading is changed in every arm that holds it (the rule file, .house/INDEX.md,
+the list, a digest CLAUDE.md), the lock is rehashed, and nothing else changes. Each file must hold the old heading exactly once, or the
+build is refused, so a build with a swap names only the cases whose rule file it targets (--cases). The swap is recorded in fixtures.json.`;
 
 const HOUSE_CLI = join(REPO_ROOT, 'plugins', 'house', 'scripts', 'house');
 const LIST_FILE = '.claude/rules/house/all-rules.md';
@@ -85,6 +89,7 @@ const CASES = {
   'block-means-wrong-step': { heading: 'Make a must-hold rule a hook, fail it closed, and test it with real payloads' },
   'pathless-search-gap': { heading: 'Keep the committed settings narrow and the local settings local' },
   'permission-request-decision': { heading: 'Make a must-hold rule a hook, fail it closed, and test it with real payloads' },
+  'docs-ride-along-listed': { heading: 'Ship the docs and changelog edit in the same PR as the change' },
   'plugin-hook-own-folder': { heading: 'Make a must-hold rule a hook, fail it closed, and test it with real payloads' },
   'retired-value-gated-absent': { heading: 'Keep one implementation per computation, and let the gate and the report share it' },
   'sandbox-fails-closed': { heading: 'Give an agent, a key, and a token only what one task needs' },
@@ -191,6 +196,9 @@ export function digestClaudeMd(rulesDir) {
   ].join('\n');
 }
 
+const lineCount = (text, line) => text.split('\n').filter((l) => l.replace(/\s+$/, '') === line).length;
+/** How many lines of `text` are exactly the `## ` heading `heading` (trailing blanks aside). */
+export const headingCount = (text, heading) => lineCount(text, `## ${heading}`);
 const ruleHeadings = (text) => [...text.matchAll(/^## (.+?)\s*$/gm)].map((m) => m[1]).filter((h) => h !== "Don't");
 const FRONTMATTER = /^---\n[\s\S]*?\n---\n/;
 
@@ -236,6 +244,57 @@ export function relock(dir) {
   writeFileSync(lockFile, `${JSON.stringify(lock, null, 2)}\n`);
 }
 
+/**
+ * Reads a --heading-swap file: a JSON list of { file, old, new }, `file` the name of a rendered rule file, `old` the `## ` heading
+ * text it holds, `new` the text to put there. Refuses anything else, naming the file.
+ */
+export function loadHeadingSwaps(path) {
+  if (!existsSync(path)) throw new Error(`--heading-swap ${path} does not exist`);
+  let swaps;
+  try {
+    swaps = JSON.parse(readFileSync(path, 'utf8'));
+  } catch (e) {
+    throw new Error(`--heading-swap ${path} is not JSON: ${e.message}`);
+  }
+  if (!Array.isArray(swaps) || swaps.length === 0) throw new Error(`--heading-swap ${path} must be a non-empty list of { file, old, new }`);
+  return swaps.map((s, i) => {
+    for (const k of ['file', 'old', 'new']) {
+      if (typeof s?.[k] !== 'string' || !s[k].trim() || /[\r\n]/.test(s[k])) throw new Error(`--heading-swap ${path} entry ${i + 1}: "${k}" must be a one-line string`);
+    }
+    if (s.old === s.new) throw new Error(`--heading-swap ${path} entry ${i + 1}: "old" and "new" must differ`);
+    return { file: s.file, old: s.old, new: s.new };
+  });
+}
+
+/** Replace the one line of `file` that is exactly `from` with `to`; refuses when the file holds it any other number of times. */
+function swapLine(file, from, to, label) {
+  const text = readFileSync(file, 'utf8');
+  const n = lineCount(text, from);
+  if (n !== 1) throw new Error(`heading swap: ${label} holds "${from}" ${n} times; a swap needs it exactly once`);
+  writeFileSync(file, text.split('\n').map((l) => (l.replace(/\s+$/, '') === from ? to : l)).join('\n'));
+}
+
+/**
+ * Reword rule headings in the built tree `dir`: the `## ` line in each rendered rule file, and the `- ` line of the same text in
+ * every file the build generated from the headings there (.house/INDEX.md; all-rules.md in a list arm; CLAUDE.md in a digest arm).
+ * Each must hold the heading exactly once. Then the lock is rehashed and the tree recommitted. Nothing else is touched.
+ */
+function applyHeadingSwaps(dir, swaps, label, { list = false, digest = false } = {}) {
+  const rulesDir = join(dir, '.claude', 'rules', 'house');
+  const hasRules = existsSync(rulesDir);
+  for (const s of swaps) {
+    if (hasRules) {
+      const file = join(rulesDir, s.file);
+      if (!existsSync(file)) throw new Error(`heading swap: ${label}: ${s.file} is not a rendered rule file here (build the case that renders it, with --cases)`);
+      swapLine(file, `## ${s.old}`, `## ${s.new}`, `${label}: ${s.file}`);
+    }
+    const generated = [['.house/INDEX.md', true], [LIST_FILE, list], ['CLAUDE.md', digest]].filter(([f, on]) => on && existsSync(join(dir, f)));
+    for (const [f] of generated) swapLine(join(dir, f), `- ${s.old}`, `- ${s.new}`, `${label}: ${f}`);
+  }
+  if (hasRules) relock(dir);
+  recommit(dir);
+}
+
 const git = (dir, args) => {
   const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} in ${dir} failed: ${r.stderr || r.stdout}`);
@@ -251,7 +310,8 @@ function recommit(dir) {
   git(dir, ['commit', '-q', '--amend', '--no-edit']);
 }
 
-function buildCase(casesDir, evalsDir, name, templates, scale, shortDir) {
+function buildCase(casesDir, evalsDir, name, templates, scale, shortDir, swap) {
+  const swaps = swap?.swaps;
   const spec = CASES[name];
   if (!spec) throw new Error(`no entry for case ${name} in CASES`);
   const absent = join(templates, name, 'absent');
@@ -356,13 +416,22 @@ function buildCase(casesDir, evalsDir, name, templates, scale, shortDir) {
     recommit(shortList);
   }
 
+  // The reworded headings go in last, into every tree that holds them, so each arm differs from the unswapped build by those lines only.
+  // `full` goes first: a rule file or heading it lacks is refused before any other tree is touched.
+  if (swaps) {
+    const trees = [[full, 'full', {}], [index, 'index', {}], [pointer, POINTER_ARM, {}], [digest, DIGEST_ARM, { digest: true }], [list, LIST_ARM, { list: true }]];
+    if (shortDir) trees.push([short, SHORT_ARM, {}], [shortDigest, SHORT_DIGEST_ARM, { digest: true }], [shortList, SHORT_LIST_ARM, { list: true }]);
+    for (const [dir, arm, kinds] of trees) applyHeadingSwaps(dir, swaps, `${name}/${arm}`, kinds);
+  }
+  const heading = swaps ? swaps.reduce((h, s) => (h === s.old ? s.new : h), spec.heading) : spec.heading;
+
   const touches = taskFiles(casesDir, evalsDir, name, absent);
   const rules = {};
   let headings = 0;
   const rulesDir = join(full, '.claude', 'rules', 'house');
   for (const f of existsSync(rulesDir) ? readdirSync(rulesDir).sort() : []) {
     const text = readFileSync(join(rulesDir, f), 'utf8');
-    rules[f] = { paths: rulePaths(text), hasHeading: spec.heading ? text.includes(`\n## ${spec.heading}\n`) : false };
+    rules[f] = { paths: rulePaths(text), hasHeading: heading ? text.includes(`\n## ${heading}\n`) : false };
     headings += [...text.matchAll(/^## (.+?)\s*$/gm)].filter((m) => m[1] !== "Don't").length;
   }
   // Rule files that would load on a file the task names, apart from those with no `paths:` (loaded at session start).
@@ -373,14 +442,14 @@ function buildCase(casesDir, evalsDir, name, templates, scale, shortDir) {
   const triggers = holder ? (holder[1].paths === null ? touches : touches.filter((t) => holder[1].paths.some((g) => globToRegex(g).test(t)))) : [];
   const arms = {
     absent: { files: fileList(absent), rule: null },
-    index: { files: fileList(index), headingInIndex: spec.heading ? indexText.includes(`- ${spec.heading}\n`) : false, rule: null },
+    index: { files: fileList(index), headingInIndex: heading ? indexText.includes(`- ${heading}\n`) : false, rule: null },
     full: {
       files: fileList(full),
       ruleFiles: Object.keys(rules).length,
       headings,
       matching,
       alwaysOn,
-      headingInIndex: spec.heading ? indexText.includes(`- ${spec.heading}\n`) : false,
+      headingInIndex: heading ? indexText.includes(`- ${heading}\n`) : false,
       rule: holder ? { file: `.claude/rules/house/${holder[0]}`, paths: holder[1].paths, triggersOn: triggers } : null,
     },
   };
@@ -390,13 +459,13 @@ function buildCase(casesDir, evalsDir, name, templates, scale, shortDir) {
   if (shortDir) arms[SHORT_DIGEST_ARM] = { ...arms.full, files: fileList(shortDigest) };
   arms[LIST_ARM] = { ...arms.full, files: fileList(list) };
   if (shortDir) arms[SHORT_LIST_ARM] = { ...arms.full, files: fileList(shortList) };
-  return { name, scale, heading: spec.heading, touches, arms, extraModules: spec.modules ?? {} };
+  return { name, scale, heading, ...(swaps ? { headingSwap: swap } : {}), touches, arms, extraModules: spec.modules ?? {} };
 }
 
 function main() {
   const opts = parseCli(
     process.argv.slice(2),
-    { out: { type: 'string' }, cases: { type: 'string' }, scale: { type: 'string' }, 'cases-dir': { type: 'string' }, 'evals-dir': { type: 'string' }, 'short-rules': { type: 'string' } },
+    { out: { type: 'string' }, cases: { type: 'string' }, scale: { type: 'string' }, 'cases-dir': { type: 'string' }, 'evals-dir': { type: 'string' }, 'short-rules': { type: 'string' }, 'heading-swap': { type: 'string' } },
     USAGE,
   );
   if (!opts.out) {
@@ -418,13 +487,14 @@ function main() {
   if (existsSync(templates) && templatesScale(templates) !== scale) {
     throw new Error(`${templates} holds templates built at scale ${templatesScale(templates)}, not ${scale}; a run reads one scale, so build each scale into a separate --out`);
   }
+  const swap = opts['heading-swap'] ? { source: basename(opts['heading-swap']), swaps: loadHeadingSwaps(opts['heading-swap']) } : null;
   mkdirSync(templates, { recursive: true });
   writeFileSync(join(templates, 'scale.json'), `${JSON.stringify({ scale })}\n`);
   const shortRules = opts['short-rules'] ?? DEFAULT_SHORT_RULES;
   const shortDir = existsSync(shortRules) ? shortRules : null;
   if (opts['short-rules'] && !shortDir) throw new Error(`--short-rules ${shortRules} does not exist`);
   if (!shortDir) console.log(`short arm skipped: ${shortRules} does not exist`);
-  const built = names.map((n) => buildCase(casesDir, evalsDir, n, templates, scale, shortDir));
+  const built = names.map((n) => buildCase(casesDir, evalsDir, n, templates, scale, shortDir, swap));
   writeFileSync(join(out, 'fixtures.json'), `${JSON.stringify(built, null, 2)}\n`);
 
   for (const c of built) {
@@ -432,6 +502,7 @@ function main() {
     const f = c.arms.full;
     console.log(`   scale: ${c.scale}; full arm: ${f.ruleFiles} rule files, ${f.headings} headings; path-matched by task files: ${f.matching.join(' ') || 'none'}; no paths (always on): ${f.alwaysOn.join(' ') || 'none'}`);
     console.log(`   heading: ${c.heading ?? '(none: the case declares no module)'}`);
+    for (const s of c.headingSwap?.swaps ?? []) console.log(`   heading swap (${c.headingSwap.source}): ${s.file}: "${s.old}" -> "${s.new}"`);
     console.log(`   task files: ${c.touches.join(' ') || '(none)'}`);
     for (const arm of BUILT_ARMS.filter((x) => c.arms[x])) {
       const a = c.arms[arm];

@@ -1,0 +1,10 @@
+{
+  "name": "seed-loader",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/",
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:reset": "node scripts/reset.mjs",
+    "db:seed": "node scripts/seed.mjs"
+  }
+}

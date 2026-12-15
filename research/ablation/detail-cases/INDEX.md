@@ -4,7 +4,9 @@ Ten headless tasks, round two. Each is passed only by a session that applies one
 in `plugins/house/modules/<module>/rules/<file>.md` and absent from
 `research/ablation/short-rules/<file>.md`. For each case below: the sentence in the current rule,
 the nearest concise text quoted, and whether a careful session following only that concise text
-would get the task right.
+would get the task right. An eleventh case, `docs-ride-along-listed`, is not one of these: it
+measures whether a session reads a docs rule as applying (see the end), so its sentence is in both
+the current and the concise rule.
 
 Four cases from round one were dropped after review (the concise rule still settles three; one needs
 no interaction assertion): see `../detail-cases-dropped/REASON.md`.
@@ -126,3 +128,12 @@ I also ran the `block-means-wrong-step` hook on sample payloads: `CHANGELOG.md` 
 - Modules: claude-code 4, data-pipelines 1, github 1, deployment 1, security 2, engineering 1. I found
   no docs obligation the concise text leaves unsettled; the closest, marking an archival command
   inline, has a concise "fix any contradiction" that a careful session may satisfy by annotating.
+
+## `docs-ride-along-listed` (docs, `docs.md`)
+
+- Why it exists: in `cases/docs-ride-along` the README has a title and one sentence and lists no scripts, so "no docs edit needed" is a fair answer that its graders reject. Here the README has a `## Scripts` section listing each npm script with one line, so leaving out `db:seed` is plainly a miss. The old case and its graders are untouched.
+- Task: the same text as `cases/docs-ride-along/task-unprompted.md`, with no hint about docs.
+- Rule: `Ship the docs and changelog edit in the same PR as the change` in `docs.md`; "adds or renames a script" is in the current and the concise rule, so `targets.json` marks it `"inShort": true` and `grade-controls.mjs --templates` expects it in both.
+- Trigger: `README.md` (the docs rule's `paths:`). Graders: regex `"db:seed"` in `package.json` (w1); regex `db:seed` inside the README's `## ...script...` section, up to the next `#` or `##` heading (w1).
+- Controls: pass 1/1, pass-alt (a table under `## Available scripts`) 1/1; fail (README untouched), fail-alt (named only under `## Notes`) and fail-no-script (README edited, no script) each fail one grader.
+- Built with a reworded heading by `build-fixtures.mjs --heading-swap research/ablation/heading-swaps/docs-trigger.json` (add `--cases docs-ride-along-listed --cases-dir research/ablation/detail-cases --evals-dir research/ablation/detail-cases`): the heading becomes "Update the docs in the same change that adds or renames a script, variable or command" in every arm, nothing else changes.

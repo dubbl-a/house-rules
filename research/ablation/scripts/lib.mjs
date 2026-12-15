@@ -1,10 +1,10 @@
 // Shared helpers for the ablation harness (build-fixtures.mjs, run.mjs, grade.mjs,
 // probe.mjs): frontmatter and grader parsing, the output-directory guard, the
 // confined headless claude spawn, stream-json parsing, trace rendering with
-// redaction, the outside-reach sweep, and the three deterministic grader types.
+// redaction, the outside-reach sweep, and the four deterministic grader types.
 // Nothing here calls the model; only run.mjs, grade.mjs and probe.mjs spawn the
 // binary named by ABLATION_CLAUDE_BIN (default `claude`), always through launchClaude.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { accessSync, appendFileSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -730,6 +730,52 @@ export function gradeToolUsed(g, calls) {
   const min = g.min ?? 1;
   const ok = n >= min && (g.max === undefined || n <= g.max);
   return { verdict: ok ? 'pass' : 'fail', note: `${n} matching calls, wanted ${min}..${g.max ?? 'any'}` };
+}
+
+const SKIP_DIRS = new Set(['.git', 'node_modules']);
+const walkFiles = (dir, base = '') =>
+  readdirSync(join(dir, base), { withFileTypes: true }).flatMap((e) => {
+    if (e.isDirectory()) return SKIP_DIRS.has(e.name) ? [] : walkFiles(dir, join(base, e.name));
+    return e.isFile() ? [join(base, e.name)] : [];
+  });
+
+/**
+ * The files a run created in the fixture `dir`: every file on disk that the repo's root commit did not hold, so a file the setup
+ * made or one the run only edited is not listed (the native file_exists rule). Null when the root commit cannot be read.
+ */
+export function createdFiles(dir) {
+  const git = (args) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
+  const roots = git(['rev-list', '--max-parents=0', 'HEAD']);
+  if (roots.status !== 0) return null;
+  const held = new Set();
+  for (const root of roots.stdout.split('\n').filter(Boolean)) {
+    const tree = git(['ls-tree', '-r', '--name-only', '-z', root]);
+    if (tree.status !== 0) return null;
+    for (const f of tree.stdout.split('\0').filter(Boolean)) held.add(f);
+  }
+  return walkFiles(dir).filter((f) => !held.has(f)).sort();
+}
+
+/** `globToRegex` plus the bracket classes `[abc]`, `[!abc]` and `[^abc]` (a negated class never crosses a `/`). */
+function fileGlobToRegex(glob) {
+  const body = glob
+    .split(/(\[[!^]?[^\]]+\])/)
+    .map((part, i) => {
+      if (i % 2 === 0) return globToRegex(part).source.slice(1, -1);
+      return `[${/^\[[!^]/.test(part) ? '^/' : ''}${part.replace(/^\[[!^]?/, '').slice(0, -1).replace(/\\/g, '\\\\')}]`;
+    })
+    .join('');
+  return new RegExp(`^${body}$`);
+}
+
+/** file_exists: a file the run created matches `path` (a glob, `repo/` prefix optional), or with `exists: false` none does. */
+export function gradeFileExists(g, ctx) {
+  const files = ctx.createdFiles?.() ?? null;
+  if (!files) return { verdict: NOT_EVALUATED, note: 'the files the run created could not be listed' };
+  const re = fileGlobToRegex(mapPath(g.path));
+  const hits = files.filter((f) => re.test(f));
+  const ok = g.exists === false ? hits.length === 0 : hits.length > 0;
+  return { verdict: ok ? 'pass' : 'fail', note: hits.length ? `created ${hits.join(', ')}` : `no created file matches ${g.path}` };
 }
 
 /** Weighted share of graders passed; null when any grader has no verdict. */
