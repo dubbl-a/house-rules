@@ -32,7 +32,7 @@ So the runs in `research/ablation/2026-12-14.md` and `research/ablation/2026-12-
 - **Tasks.** The five with an effect or a loss in the earlier notes: docs-ride-along, dry-run-default, explicit-model-tier, not-evaluable-verdict, quarantine-model-output. They were chosen because they respond to rules, so the totals say nothing about rules in general.
 - **Fixtures.** Adopter scale: ten modules, 13 rule files, 130 headings, rendered by the real CLI. Every setup with rules holds the full set and not only the rule under test.
 - **Concise bodies.** `research/ablation/short-rules/`, 130 rules cut from 27,453 words to 8,970. One review round found three changed obligations. They were corrected, and the corrections were not reviewed again.
-- **Sessions.** Headless, `dontAsk` mode, sandboxed, no network, Claude Code 2.1.347. 300 sessions a model. All 600 completed and all were graded.
+- **Sessions.** Headless, `dontAsk` mode, sandboxed with no network for shell commands, Claude Code 2.1.347. 300 sessions a model. All 600 completed and all were graded.
 - **Pre-registration.** Setups, thresholds and rerun rules were posted on issue #810 before the runs.
 - **Spend.** Opus $131.58, Sonnet $60.04, judge calls included.
 
@@ -54,7 +54,7 @@ Mean cost a session, Opus / Sonnet: absent $0.26 / $0.12, full $0.41 / $0.17, sh
 
 - **Loaded after the decision.** A path-scoped rule loads when a matching file is read or written. On not-evaluable-verdict the file is new, so the rule loads once the script is written. In all ten Opus sessions with `full`, the rule file loaded, the script was written before any tool call named the rules folder, and none passed.
 - **Never loaded.** Choosing a model for a subagent touches no file. The rule file for explicit-model-tier loaded in none of the ten Opus sessions with `full`.
-- **What the list changed.** On not-evaluable-verdict, nine of ten Opus sessions with the list had a tool call naming the rules folder before they wrote the script. On Sonnet three of ten did, and all ten passed, so for Sonnet the heading alone was often enough.
+- **What the list changed.** On not-evaluable-verdict, nine of ten Opus sessions with the list had a tool call naming the rules folder before they wrote the script. On Sonnet none of ten did, then or later, and all ten passed, so there the headings in the list were enough. (Counted from the raw traces, which stay local: the first tool call naming `rules/house`, against the first call that writes `check-parity.mjs`.)
 
 ## docs-ride-along needs a better grader
 
@@ -112,6 +112,7 @@ It meets the mark set on #810 for a trial in one adopter repo: ahead of `full` b
 - By the registered mark, two details go back before any concise version ships: the sandbox and the scheduled-agent grant. The permission-request gap of three is due ten more runs a cell.
 - Short scored below no rules on six of the ten. Why is not known.
 - Five of the ten passed every run with no rules, so those details were not needed on these tasks.
+- **Six sessions reached the web.** All six are on sandbox-fails-closed (three absent, one full, two short). Each started the built-in `web-fetch` agent, which read Claude Code's public docs, so the harness's "no network" did not hold there. All six passed. Without them the row is 4 of 7, 9 of 9 and 3 of 8, so the detail still goes back. No session in any other batch used the web.
 - The rule files that load for retired-value-gated-absent loaded in one session of the twenty with rules, so that row says little about the text.
 - Concise bodies are therefore not shipped, though they held on the five main tasks.
 

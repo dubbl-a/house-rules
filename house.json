@@ -246,25 +246,25 @@
     {
       "kind": "other",
       "what": "engineering and security: `research/ablation/detail-cases/plugin-hook-own-folder/control/pass/files/scripts` is deliberately outside both modules' rule paths",
-      "why": "It is sample control output for an ablation case, copied into a fixture repo of its own at run time; neither module's rules apply to it here, and the case folders are read by a running batch, so they are not moved.",
+      "why": "It is sample control output for an ablation case, copied into a fixture repo of its own at run time; neither module's rules apply to it here, and its paths are part of what the case tests, so it is not moved.",
       "decided": "2026-12-15"
     },
     {
       "kind": "other",
       "what": "engineering and security: `research/ablation/detail-cases/retired-value-gated-absent/control/fail/files/src` is deliberately outside both modules' rule paths",
-      "why": "It is sample control output for an ablation case, copied into a fixture repo of its own at run time; neither module's rules apply to it here, and the case folders are read by a running batch, so they are not moved.",
+      "why": "It is sample control output for an ablation case, copied into a fixture repo of its own at run time; neither module's rules apply to it here, and its paths are part of what the case tests, so it is not moved.",
       "decided": "2026-12-15"
     },
     {
       "kind": "other",
       "what": "engineering and security: `research/ablation/detail-cases/retired-value-gated-absent/control/pass-alt/files/src` is deliberately outside both modules' rule paths",
-      "why": "It is sample control output for an ablation case, copied into a fixture repo of its own at run time; neither module's rules apply to it here, and the case folders are read by a running batch, so they are not moved.",
+      "why": "It is sample control output for an ablation case, copied into a fixture repo of its own at run time; neither module's rules apply to it here, and its paths are part of what the case tests, so it is not moved.",
       "decided": "2026-12-15"
     },
     {
       "kind": "other",
       "what": "engineering and security: `research/ablation/detail-cases/retired-value-gated-absent/control/pass/files/src` is deliberately outside both modules' rule paths",
-      "why": "It is sample control output for an ablation case, copied into a fixture repo of its own at run time; neither module's rules apply to it here, and the case folders are read by a running batch, so they are not moved.",
+      "why": "It is sample control output for an ablation case, copied into a fixture repo of its own at run time; neither module's rules apply to it here, and its paths are part of what the case tests, so it is not moved.",
       "decided": "2026-12-15"
     }
   ]
