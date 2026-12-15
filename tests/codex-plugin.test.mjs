@@ -10,6 +10,7 @@
 // context, and one that prints JSON-looking text it cannot parse is marked
 // failed, so the command is held to one plain "house:" line, never JSON.
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

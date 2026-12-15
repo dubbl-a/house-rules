@@ -1,0 +1,6 @@
+{
+  "list": [
+    { "file": "sample-suite.ts", "line": 6, "name": "calc adds", "testId": "t1" },
+    { "file": "sample-suite.ts", "line": 12, "name": "line inside a test body, no declaration starts here", "testId": "t9" }
+  ]
+}

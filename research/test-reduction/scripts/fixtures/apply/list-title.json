@@ -1,0 +1,5 @@
+{
+  "list": [
+    { "file": "sample-suite.ts", "line": 6, "name": "calc beta", "testId": "t1" }
+  ]
+}

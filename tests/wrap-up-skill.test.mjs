@@ -3,6 +3,7 @@
 // prose, so these tests pin that each decided behavior is stated and that the
 // safety rules the settings must not touch are still there.
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

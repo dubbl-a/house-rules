@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "2",
+  "thresholds": { "high": 80, "low": 60 },
+  "files": {
+    "src/calc.ts": {
+      "language": "typescript",
+      "source": "",
+      "mutants": [
+        { "id": "11", "mutatorName": "ArithmeticOperator", "replacement": "a - b", "location": { "start": { "line": 2, "column": 10 }, "end": { "line": 2, "column": 15 } }, "status": "Survived" },
+        { "id": "12", "mutatorName": "EqualityOperator", "replacement": "a !== b", "location": { "start": { "line": 5, "column": 10 }, "end": { "line": 5, "column": 16 } }, "status": "NoCoverage" },
+        { "id": "13", "mutatorName": "BooleanLiteral", "replacement": "false", "location": { "start": { "line": 8, "column": 10 }, "end": { "line": 8, "column": 14 } }, "status": "Killed", "killedBy": ["t2"] },
+        { "id": "14", "mutatorName": "StringLiteral", "replacement": "\"\"", "location": { "start": { "line": 11, "column": 10 }, "end": { "line": 11, "column": 16 } }, "status": "Killed", "killedBy": ["t2"] },
+        { "id": "15", "mutatorName": "ConditionalExpression", "replacement": "true", "location": { "start": { "line": 14, "column": 10 }, "end": { "line": 14, "column": 20 } }, "status": "Killed", "killedBy": ["t3"] }
+      ]
+    }
+  },
+  "testFiles": {
+    "tests/calc.test.ts": {
+      "tests": [
+        { "id": "t2", "name": "two" },
+        { "id": "t3", "name": "three" }
+      ]
+    }
+  }
+}

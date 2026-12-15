@@ -2,6 +2,7 @@
 // PATH that records its arguments, since the real validator is a prerequisite
 // of the gate and not of this suite.
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

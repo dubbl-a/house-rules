@@ -28,6 +28,7 @@
 // Claude Code native body" (it needs a Claude Code binary to compare against); it
 // shares the STALE entry.
 
+import './tmp-sandbox.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {

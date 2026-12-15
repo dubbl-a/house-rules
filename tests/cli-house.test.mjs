@@ -14,6 +14,7 @@
 // paths, one "detect" with a single "$slot" path) plus a tiny fake
 // payload/check.mjs that just exits 0.
 
+import './tmp-sandbox.mjs';
 import { test as nodeTest, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
