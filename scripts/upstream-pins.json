@@ -16,8 +16,8 @@
       "relationship": "BORROW",
       "remote": "https://github.com/obra/superpowers",
       "ref": { "branch": "main" },
-      "sha": "22f0b463e7a5e579904dd6211a520321035526f7",
-      "consulted": "2026-11-08",
+      "sha": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "consulted": "2026-12-14",
       "paths": ["skills/using-git-worktrees/", "skills/finishing-a-development-branch/", "skills/writing-skills/"],
       "recheck": "re-read the three skills against the worktree and finish-branch guidance"
     },
@@ -75,9 +75,9 @@
       "upstream": "github.com/YawLabs/ctxlint",
       "relationship": "BORROW",
       "remote": "https://github.com/YawLabs/ctxlint",
-      "ref": { "tag": "v0.30.1" },
-      "sha": "48022a4abb7df06d94126a2a32c26e6bda324dde",
-      "consulted": "2026-12-09",
+      "ref": { "tag": "v0.31.0" },
+      "sha": "2431065e3fba944f7a069da996d0be2b9e288bca",
+      "consulted": "2026-12-14",
       "paths": ["README.md", "src/"],
       "recheck": "re-evaluate on a minor release while it is 0.x (a major after 1.0) if it gains docs-drift-ignore support or comment stripping"
     },
