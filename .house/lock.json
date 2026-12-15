@@ -142,7 +142,7 @@
       "path": ".house/check.mjs",
       "module": "_payload",
       "source": "payload/check.mjs",
-      "bodySha256": "f21004410f2b4c1da77548d686ad702c0363176ec38d79cecc74ce9faddbd4b2"
+      "bodySha256": "0e8d786c9751055253bd976dd814f58d3113c5d898d33ccbb0fb3ab9adc1046a"
     },
     {
       "path": "AGENTS.md",
