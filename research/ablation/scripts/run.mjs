@@ -1,0 +1,154 @@
+#!/usr/bin/env node
+// Runs the three-arm ablation: for each case x arm x run, copies the arm's template
+// to <out>/work/<runId>/ and runs one headless `claude -p` there with the project's
+// rules loading natively. Order is shuffled across arms; runIds are random and do not
+// encode the arm. Each run writes <out>/runs/<runId>/trace.jsonl (the raw stream) and
+// one line to <out>/runs.jsonl. A run that errors or times out is recorded as
+// NOT EVALUATED, never as a pass or a fail. Launching stops once recorded spend
+// reaches --max-total-usd (runs already in flight finish, so the total can pass the
+// cap by up to --concurrency runs). Rerunning the same command resumes: it launches
+// only the runs still missing. The binary is `claude`, or ABLATION_CLAUDE_BIN.
+import { randomBytes } from 'node:crypto';
+import { appendFileSync, cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  ARMS, CASES_DIR, CLAUDE_ENV, MCP_OFF_ARGS, appendJsonl, assertSafeOut, claudeBin, initEvent, listCases, loadCase,
+  parseCli, parseStream, readJsonl, resultEvent, runProcess, shuffle, totalSpend,
+} from './lib.mjs';
+
+const USAGE = `usage: run.mjs --out <dir> [--cases a,b|all] [--arms absent,index,full] [--runs 5] [--model opus]
+               [--concurrency 2] [--max-total-usd 120] [--assume-usd 2] [--seed N] [--retry-errors]
+               [--cases-dir <dir>] [--templates <dir>] [--dry-run]
+<dir> must be outside any git repo and ~/code, and hold templates from build-fixtures.mjs.
+--dry-run prints the plan and the command and spawns nothing.
+Env: ABLATION_CLAUDE_BIN names the binary (default claude).`;
+
+const opts = parseCli(
+  process.argv.slice(2),
+  {
+    out: { type: 'string' }, cases: { type: 'string' }, arms: { type: 'string' }, runs: { type: 'string', numeric: true },
+    model: { type: 'string' }, concurrency: { type: 'string', numeric: true }, 'max-total-usd': { type: 'string', numeric: true },
+    'assume-usd': { type: 'string', numeric: true }, seed: { type: 'string', numeric: true }, 'retry-errors': { type: 'boolean' },
+    'cases-dir': { type: 'string' }, templates: { type: 'string' }, 'dry-run': { type: 'boolean' },
+  },
+  USAGE,
+);
+if (!opts.out) {
+  process.stderr.write(`--out is required\n${USAGE}\n`);
+  process.exit(2);
+}
+const out = assertSafeOut(opts.out);
+const casesDir = opts['cases-dir'] ?? CASES_DIR;
+const templates = opts.templates ?? join(out, 'templates');
+const runsPerCell = opts.runs ?? 5;
+const model = opts.model ?? 'opus';
+const concurrency = Math.max(1, opts.concurrency ?? 2);
+const maxTotal = opts['max-total-usd'] ?? 120;
+const assumeUsd = opts['assume-usd'] ?? 2;
+const known = listCases(casesDir);
+const cases = !opts.cases || opts.cases === 'all' ? known : opts.cases.split(',');
+const arms = opts.arms ? opts.arms.split(',') : ARMS;
+for (const c of cases) if (!known.includes(c)) fail(`unknown case ${c}; known: ${known.join(', ')}`);
+for (const a of arms) if (!ARMS.includes(a)) fail(`unknown arm ${a}; known: ${ARMS.join(', ')}`);
+
+function fail(msg) {
+  process.stderr.write(`${msg}\n${USAGE}\n`);
+  process.exit(2);
+}
+
+const runsFile = join(out, 'runs.jsonl');
+const claudeArgs = (c) => [
+  '-p', '--model', model, '--max-turns', String(c.maxTurns), '--output-format', 'stream-json', '--verbose',
+  '--setting-sources', 'project', ...MCP_OFF_ARGS, '--dangerously-skip-permissions',
+];
+
+// What each cell still needs: runs recorded already count, errors too unless --retry-errors.
+const have = {};
+for (const r of readJsonl(runsFile)) {
+  if (opts['retry-errors'] && r.state !== 'completed') continue;
+  const k = `${r.case}/${r.arm}`;
+  have[k] = (have[k] ?? 0) + 1;
+}
+const units = [];
+for (const c of cases) {
+  for (const a of arms) {
+    if (!existsSync(join(templates, c, a))) fail(`missing template ${join(templates, c, a)}; run build-fixtures.mjs first`);
+    for (let i = have[`${c}/${a}`] ?? 0; i < runsPerCell; i++) units.push({ case: c, arm: a });
+  }
+}
+const order = shuffle(units, opts.seed ?? Math.floor(Math.random() * 2 ** 31));
+
+if (opts['dry-run']) {
+  const c = loadCase(casesDir, cases[0]);
+  console.log(`${units.length} runs to launch (${cases.length} cases x ${arms.length} arms x ${runsPerCell} runs, less recorded ones)`);
+  console.log(`spend so far $${totalSpend(out).toFixed(2)} of $${maxTotal}`);
+  console.log(`command (cwd <out>/work/<runId>, task prompt on stdin, env ENABLE_CLAUDEAI_MCP_SERVERS=false):`);
+  console.log(`  ${claudeBin()} ${claudeArgs(c).map((x) => (/[\s{]/.test(x) ? `'${x}'` : x)).join(' ')}`);
+  process.exit(0);
+}
+
+mkdirSync(out, { recursive: true });
+let next = 0;
+let done = 0;
+let budgetStopped = false;
+
+async function execute(unit) {
+  const c = loadCase(casesDir, unit.case);
+  const runId = randomBytes(5).toString('hex');
+  const workdir = join(out, 'work', runId);
+  const rundir = join(out, 'runs', runId);
+  mkdirSync(rundir, { recursive: true });
+  cpSync(join(templates, unit.case, unit.arm), workdir, { recursive: true });
+  const started = Date.now();
+  const res = await runProcess(claudeBin(), claudeArgs(c), {
+    cwd: workdir, input: c.prompt, env: CLAUDE_ENV, timeoutMs: c.timeoutSeconds * 1000,
+  });
+  writeFileSync(join(rundir, 'trace.jsonl'), res.stdout);
+  if (res.stderr) appendFileSync(join(rundir, 'stderr.txt'), res.stderr);
+  const events = parseStream(res.stdout);
+  const init = initEvent(events);
+  const result = resultEvent(events);
+  let state = 'completed';
+  let error = null;
+  if (res.spawnError) [state, error] = ['error', `spawn failed: ${res.spawnError}`];
+  else if (res.timedOut) [state, error] = ['timeout', `timed out after ${c.timeoutSeconds}s`];
+  else if (!result) [state, error] = ['error', `no result event (exit ${res.code ?? res.signal})`];
+  else if (result.is_error || result.subtype !== 'success') {
+    [state, error] = ['error', `${result.subtype ?? 'error'}${typeof result.result === 'string' ? `: ${result.result.slice(0, 200)}` : ''}`];
+  }
+  const cost = typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : null;
+  const names = (xs) => (Array.isArray(xs) ? xs.map((x) => (typeof x === 'string' ? x : x.name ?? JSON.stringify(x))) : []);
+  const rec = {
+    runId, case: unit.case, arm: unit.arm, state, notEvaluated: state !== 'completed', error,
+    requestedModel: model, model: init?.model ?? null,
+    loadedPlugins: names(init?.plugins), mcpServers: names(init?.mcp_servers),
+    turns: result?.num_turns ?? null, maxTurns: c.maxTurns, costUsd: cost,
+    spendUsd: cost ?? assumeUsd, costAssumed: cost === null,
+    exitCode: res.code, signal: res.signal, durationMs: Date.now() - started, finishedAt: new Date().toISOString(),
+  };
+  appendJsonl(runsFile, rec);
+  done++;
+  const warn = rec.loadedPlugins.length || rec.mcpServers.length ? ` WARNING isolation: plugins [${rec.loadedPlugins}] mcp [${rec.mcpServers}]` : '';
+  console.log(`[${done}/${order.length}] ${runId} ${unit.case} ${unit.arm} ${state} $${rec.spendUsd.toFixed(3)}${rec.costAssumed ? ' (assumed)' : ''}${warn}`);
+}
+
+async function worker() {
+  while (!budgetStopped) {
+    const i = next++;
+    if (i >= order.length) return;
+    const spent = totalSpend(out);
+    if (spent >= maxTotal) {
+      budgetStopped = true;
+      return;
+    }
+    await execute(order[i]);
+  }
+}
+
+await Promise.all(Array.from({ length: concurrency }, worker));
+const notLaunched = order.length - done;
+console.log(`launched ${done} of ${order.length} runs; spend $${totalSpend(out).toFixed(2)} of $${maxTotal}`);
+if (budgetStopped) {
+  console.log(`BUDGET STOP: --max-total-usd ${maxTotal} reached; ${notLaunched} runs not launched. Raise the cap and rerun to resume.`);
+  process.exit(3);
+}
