@@ -183,7 +183,10 @@ export function shortRuleFile(file, fullText, shortText) {
       throw new Error(`short rules: ${file} heading ${i + 1} is ${got[i] === undefined ? 'missing' : `"${got[i]}"`}, the rendered file has ${want[i] === undefined ? 'no such heading' : `"${want[i]}"`}`);
     }
   }
-  return `${fullText.match(FRONTMATTER)?.[0] ?? ''}${shortText.endsWith('\n') ? shortText : `${shortText}\n`}`;
+  // The marker comments after the frontmatter stay: exposure() finds rule text in a trace by them.
+  const head = fullText.match(FRONTMATTER)?.[0] ?? '';
+  const marks = fullText.slice(head.length).match(/^(?:\s*<!--[\s\S]*?-->[ \t]*\n)*/)[0];
+  return `${head}${marks}${shortText.endsWith('\n') ? shortText : `${shortText}\n`}`;
 }
 
 const git = (dir, args) => {

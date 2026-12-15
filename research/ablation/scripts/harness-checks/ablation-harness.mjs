@@ -507,7 +507,7 @@ test('an unparseable judge reply is NOT EVALUATED; a LOW reply is a fail', () =>
 test('build-fixtures renders the three arms with the real house CLI', () => {
   const out = tmp();
   const cases = 'anchor-a-claim,dry-run-default,verify-served-artifact,branch-and-pr';
-  const r = node('build-fixtures.mjs', ['--out', out, '--cases', cases]);
+  const r = node('build-fixtures.mjs', ['--out', out, '--cases', cases], { ABLATION_SHORT_RULES: join(tmp(), 'nowhere') });
   assert.equal(r.status, 0, r.stderr);
   const t = (c, a, p = '') => join(out, 'templates', c, a, p);
   assert.ok(!existsSync(t('anchor-a-claim', 'absent', '.house')));
@@ -1220,8 +1220,8 @@ test('short arm: skipped with a printed line while its directory is absent, and 
     const b = readFileSync(join(short, '.claude', 'rules', 'house', f), 'utf8');
     const fm = (t) => t.match(/^---\n[\s\S]*?\n---\n/)?.[0] ?? '';
     assert.equal(fm(b), fm(a), `${f}: frontmatter byte for byte`);
-    assert.equal(b.slice(fm(b).length), readFileSync(join(shortDir, f), 'utf8'), `${f}: body is the concise file`);
-    assert.ok(!b.includes('house-managed') && b.includes('SHORT BODY'));
+    assert.equal(b.slice(fm(b).length).replace(/^(?:<!--.*-->\n)+/, ''), readFileSync(join(shortDir, f), 'utf8'), `${f}: body is the concise file`);
+    assert.ok(b.includes('house-managed v') && b.includes('SHORT BODY'));
   }
   assert.ok(!existsSync(join(short, 'CLAUDE.md')));
   assert.equal(spawnSync('git', ['-C', short, 'status', '--short'], { encoding: 'utf8' }).stdout.trim(), '');
