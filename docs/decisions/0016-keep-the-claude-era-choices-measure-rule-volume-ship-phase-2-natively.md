@@ -131,6 +131,6 @@ is the vendoring decision kept by 2,
 closed.
 
 Update, 2026-12-14: the measurement decision 1 waits on ran under issue #788, not #102, and is
-recorded in `research/ablation/2026-12-14.md`. It covers 11 of 142 rules on one model. The hold
+recorded in `research/ablation/2026-12-14.md`. It covers 11 of 143 rules on one model. The hold
 on trims stays, restated against that note: five rules are named there as trim candidates, each
 pending a 15-run confirmation, and no rule text changed.
