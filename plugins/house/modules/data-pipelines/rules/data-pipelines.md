@@ -104,13 +104,6 @@ Receipts: `docs/handbook/data-pipelines.md#key-a-projection-on-its-sources-whole
 
 ## Don't
 
-Don't assume idempotency: if nothing logs the run, it's not idempotent.
-Don't ship a write path whose default run writes.
-Don't edit a policy value to describe what the code does.
-Don't parse an external table by column position.
-Don't re-fetch from the network when the archive already holds the bytes.
-Don't count a vendor's success response as a count.
-Don't hand-enter a relationship the pipeline should derive.
 Don't loosen a guard to fix a hold.
 Don't quote a delta measured mid-chain.
 
