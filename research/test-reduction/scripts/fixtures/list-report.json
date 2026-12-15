@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "2",
+  "thresholds": { "high": 80, "low": 60 },
+  "files": {
+    "src/calc.ts": {
+      "language": "typescript",
+      "source": "",
+      "mutants": [
+        { "id": "1", "mutatorName": "ArithmeticOperator", "replacement": "a - b", "location": { "start": { "line": 2, "column": 10 }, "end": { "line": 2, "column": 15 } }, "status": "Killed", "killedBy": ["tA"], "coveredBy": ["tA", "tC"] },
+        { "id": "2", "mutatorName": "EqualityOperator", "replacement": "a !== b", "location": { "start": { "line": 5, "column": 10 }, "end": { "line": 5, "column": 16 } }, "status": "Killed", "killedBy": ["tB1", "tB2"], "coveredBy": ["tB1", "tB2"] },
+        { "id": "3", "mutatorName": "BooleanLiteral", "replacement": "false", "location": { "start": { "line": 8, "column": 10 }, "end": { "line": 8, "column": 14 } }, "status": "Killed", "killedBy": ["tB1", "tB2"], "coveredBy": ["tB1", "tB2"] },
+        { "id": "4", "mutatorName": "StringLiteral", "replacement": "\"\"", "location": { "start": { "line": 11, "column": 10 }, "end": { "line": 11, "column": 16 } }, "status": "Killed", "killedBy": ["tM1", "tM2"], "coveredBy": ["tM1", "tM2"] },
+        { "id": "5", "mutatorName": "ConditionalExpression", "replacement": "true", "location": { "start": { "line": 14, "column": 10 }, "end": { "line": 14, "column": 20 } }, "status": "Killed", "killedBy": ["tK", "tB2", "tU"], "coveredBy": ["tK", "tB2", "tU"] },
+        { "id": "6", "mutatorName": "BlockStatement", "replacement": "{}", "location": { "start": { "line": 17, "column": 3 }, "end": { "line": 19, "column": 4 } }, "status": "Survived", "coveredBy": ["tA", "tC"] }
+      ]
+    }
+  },
+  "testFiles": {
+    "tests/calc.test.ts": {
+      "tests": [
+        { "id": "tA", "name": "calc sole killer", "location": { "start": { "line": 3, "column": 3 } } },
+        { "id": "tB1", "name": "calc first shared killer", "location": { "start": { "line": 7, "column": 3 } } },
+        { "id": "tB2", "name": "calc second shared killer", "location": { "start": { "line": 11, "column": 3 } } },
+        { "id": "tC", "name": "calc runs code, kills nothing", "location": { "start": { "line": 15, "column": 3 } } },
+        { "id": "tD", "name": "calc runs no mutated code", "location": { "start": { "line": 19, "column": 3 } } },
+        { "id": "tM1", "name": "calc table case one", "location": { "start": { "line": 23, "column": 3 } } },
+        { "id": "tM2", "name": "calc table case two", "location": { "start": { "line": 23, "column": 3 } } }
+      ]
+    },
+    "tests/keep/legacy.test.ts": {
+      "tests": [
+        { "id": "tK", "name": "legacy shared killer", "location": { "start": { "line": 5, "column": 3 } } }
+      ]
+    },
+    "tests/misc.test.ts": {
+      "tests": [
+        { "id": "tU", "name": "misc test without a location" }
+      ]
+    }
+  }
+}

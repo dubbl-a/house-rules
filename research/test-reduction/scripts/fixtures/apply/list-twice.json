@@ -1,0 +1,6 @@
+{
+  "list": [
+    { "file": "./sub/b-suite.mts", "line": 2, "name": "alpha", "testId": "t1" },
+    { "file": "sub/b-suite.mts", "line": 2, "name": "alpha", "testId": "t1" }
+  ]
+}

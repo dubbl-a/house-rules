@@ -1,0 +1,5 @@
+{
+  "list": [
+    { "file": "unbraced.ts", "line": 2, "name": "a", "testId": "t1" }
+  ]
+}
