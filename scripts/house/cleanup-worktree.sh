@@ -419,7 +419,9 @@ else
     if [[ -L "$ABS_WT/$ignored_path" ]]; then
       continue
     fi
-    if [[ -d "$ABS_WT/$ignored_path" && -z "$(ls -A "$ABS_WT/$ignored_path" 2>/dev/null)" ]]; then
+    # An unreadable directory is not known to be empty, so it falls through to refuse.
+    if [[ -d "$ABS_WT/$ignored_path" && -r "$ABS_WT/$ignored_path" && -x "$ABS_WT/$ignored_path" \
+      && -z "$(ls -A "$ABS_WT/$ignored_path" 2>/dev/null)" ]]; then
       continue
     fi
     if [[ -f "$ABS_WT/$ignored_path" && -f "$MAIN_WT/$ignored_path" ]] \
