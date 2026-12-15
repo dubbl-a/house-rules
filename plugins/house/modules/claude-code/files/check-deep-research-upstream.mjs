@@ -295,6 +295,58 @@ export const FETCH_ORDER_PINS = [
   ],
 ];
 
+// Fetch slots dealt across angles (issue #716). Native, and the order above,
+// fill the slots angle by angle, so at light depth the first one or two angles
+// take every slot and the rest are dropped before fetch, which the synthesis
+// then reports as no claim surviving. The fork keeps each angle's results in
+// relevance order as that angle's queue and deals one result per angle per
+// round, in scope.angles order: a duplicate or a budget drop does not use the
+// angle's turn, so it draws its next result in the same turn. The native
+// per-result test (dedup, slot count, bounded overflow) is kept whole as
+// takeResult and applied in deal order. The fetch calls start in deal order, so
+// a resume with a raised cap keeps every fetch before the first added one. The
+// smaller cap's picks are not a prefix of the larger's when fetchOverflow is
+// above zero: an overflow pick moves back behind the results the larger cap adds.
+export const FETCH_DEAL_PINS = [
+  [
+    'const fetchThunks = searchResult => {\n    const sorted = [...searchResult.results].sort((a, b) => relRank[a.relevance] - relRank[b.relevance])\n    const novel = sorted.filter(r => {\n',
+    '// Per issue #716: slots are dealt round-robin across angles, one result per angle per round.\nconst takeResult = (searchResult, r) => {\n',
+  ],
+  [
+    '      fetchSlots--\n      return true\n    })\n    if (novel.length < searchResult.results.length) {\n      log(searchResult.angle + ": " + novel.length + " novel (" + (searchResult.results.length - novel.length) + " filtered)")\n    }\n    return (\n      novel.map(source => () => {\n',
+    `      fetchSlots--
+      return true
+    }
+const dealFetches = outcomes => {
+  const queues = outcomes.map(o => ({ o, queue: [...o.results].sort((a, b) => relRank[a.relevance] - relRank[b.relevance]), taken: 0 }))
+  const picks = []
+  while (queues.some(q => q.queue.length > 0)) {
+    for (const q of queues) {
+      while (q.queue.length > 0) {
+        const r = q.queue.shift()
+        if (takeResult(q.o, r)) { picks.push({ angle: q.o.angle, novel: [r] }); q.taken++; break }
+      }
+    }
+  }
+  for (const q of queues) {
+    if (q.taken < q.o.results.length) log(q.o.angle + ": " + q.taken + " novel (" + (q.o.results.length - q.taken) + " filtered)")
+    if (q.taken === 0 && q.o.results.length > 0) log(q.o.angle + ": " + q.o.results.length + " results, none fetched for this angle (dropped, or duplicates of another angle's); it is not answered in the negative")
+  }
+  return { picks, fetchedPerAngle: Object.fromEntries(scope.angles.map(a => [a.label, queues.filter(q => q.o.angle === a.label).reduce((n, q) => n + q.taken, 0)])) }
+}
+const { picks: fetchPicks, fetchedPerAngle } = dealFetches(searchOutcomes.filter(Boolean))
+const fetchThunks = searchResult => {
+    return (
+      searchResult.novel.map(source => () => {
+`,
+  ],
+  [
+    'const searchResults = await parallel(searchOutcomes.filter(Boolean).flatMap(fetchThunks))\n',
+    'const searchResults = await parallel(fetchPicks.flatMap(fetchThunks))\n',
+  ],
+  ['    budgetDropped: budgetDropped.length,\n', '    budgetDropped: budgetDropped.length,\n    fetchedPerAngle,\n'],
+];
+
 // Verify votes cast without a lookup (issue #666). Native counts every vote,
 // so a verifier whose web tools were refused (at a usage limit, say) and who
 // voted from memory counts as verification, and the run's completion check
@@ -552,7 +604,7 @@ export function rebuild(body, version) {
   // replacement reads, and both sit above the first use in the native body.
   // The lookup patch reads the note and source-tier patches' output, so it runs last.
   const named = (pins, name) => pins.map(([from, to, times = 1]) => [from, to, times, name]);
-  for (const [from, to, times = 1, name] of /** @type {Array<[string, string, number?, string?]>} */ ([[BUDGET_LINE, BUDGET_REPLACEMENT], [FETCH_BYPASS_LINE, FETCH_BYPASS_REPLACEMENT], ...named(FETCH_ORDER_PINS, 'fetch order (#665)'), [QUESTION_LINE, QUESTION_REPLACEMENT], [SELECTION_LINE, SELECTION_REPLACEMENT], [NOTE_EARLY_LINE, NOTE_EARLY_REPLACEMENT, 2], [NOTE_FINAL_LINE, NOTE_FINAL_REPLACEMENT], ...PROMPT_PINS, ...TIER_PINS, ...named(LOOKUP_PINS, 'verify lookup (#666)')])) {
+  for (const [from, to, times = 1, name] of /** @type {Array<[string, string, number?, string?]>} */ ([[BUDGET_LINE, BUDGET_REPLACEMENT], [FETCH_BYPASS_LINE, FETCH_BYPASS_REPLACEMENT], ...named(FETCH_ORDER_PINS, 'fetch order (#665)'), ...named(FETCH_DEAL_PINS, 'fetch deal (#716)'), [QUESTION_LINE, QUESTION_REPLACEMENT], [SELECTION_LINE, SELECTION_REPLACEMENT], [NOTE_EARLY_LINE, NOTE_EARLY_REPLACEMENT, 2], [NOTE_FINAL_LINE, NOTE_FINAL_REPLACEMENT], ...PROMPT_PINS, ...TIER_PINS, ...named(LOOKUP_PINS, 'verify lookup (#666)')])) {
     if (s.split(from).length !== times + 1) throw new Error(`anchor not found ${times === 1 ? 'exactly once' : `exactly ${times} times`}${name ? ` for the ${name} patch` : ''}: ${from.trim().split('\n')[0]}`);
     s = s.split(from).join(to);
   }
