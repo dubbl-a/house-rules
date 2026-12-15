@@ -220,12 +220,12 @@ export function shortRuleFile(file, fullText, shortText) {
   return `${head}${marks}${shortText.endsWith('\n') ? shortText : `${shortText}\n`}`;
 }
 
-// Verbatim copy of house's managedBody() and sha256Hex(); change both together. What render writes to the lock for a
+// Same result as house's managedBody() and sha256Hex(); change both together. What render writes to the lock for a
 // vendored file is the sha256 of managedBody(file text).
 function managedBody(raw) {
   const nl = raw.indexOf('\n');
-  const firstLine = nl === -1 ? raw : raw.slice(0, nl);
-  if (/^<!--.*-->\s*$/.test(firstLine.trim())) return nl === -1 ? '' : raw.slice(nl + 1);
+  const first = (nl === -1 ? raw : raw.slice(0, nl)).trim();
+  if (first.length >= 7 && first.startsWith('<!--') && first.endsWith('-->')) return nl === -1 ? '' : raw.slice(nl + 1);
   return raw;
 }
 const sha256Hex = (str) => createHash('sha256').update(str, 'utf8').digest('hex');
