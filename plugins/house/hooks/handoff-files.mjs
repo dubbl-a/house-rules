@@ -17,7 +17,8 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 
 const MAX_BYTES = 1 << 20;
-const SKIP_SEGMENTS = new Set(['archive', 'node_modules']);
+// Dependency and build folders are gitignored too, and a CURRENT.md inside one is not a handoff.
+const SKIP_SEGMENTS = new Set(['archive', 'node_modules', '.venv', 'vendor', 'dist', 'build', 'target']);
 
 function run(args, cwd, timeout) {
   const res = spawnSync('git', args, { cwd, encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'ignore'] });

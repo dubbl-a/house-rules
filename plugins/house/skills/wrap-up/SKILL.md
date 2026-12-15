@@ -251,7 +251,7 @@ take. A merged and finished pull request needs none; say so in the report.
 - `Handoff: CURRENT.md` in the repo's CLAUDE.md: the whole handoff, every field below, goes in the
   gitignored live file (see "Keep uncommittable detail in one live file"), with no tracker comment
   and no PR `## Handoff` section. The SessionStart handoff pointer names a non-empty gitignored
-  `CURRENT.md` in the main checkout to a new session, so the file needs no pointer elsewhere.
+  `CURRENT.md` in the main checkout to a new session, the three newest when there are more.
 - GitHub-only repo: a `## Handoff` section in the pull request description, replaced on each
   wrap-up rather than appended, so the description never holds two stale ones.
 - Linear repo: a comment on the Linear issue, and the pull request's `## Handoff` section holds
