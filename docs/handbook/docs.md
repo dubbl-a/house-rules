@@ -287,8 +287,9 @@ per-module glob slots), tighten the repo's own rule `paths:` (a design rule has 
 rule set once with how many paths share it, so lowering a ceiling is one run, not a loop of
 fix-one-discover-the-next, and the manifest family refuses a raised ceiling with no entry.
 Leave headroom when a ceiling is set: one set to today's worst set fails the next release's sync
-as soon as a house rule in it grows a line (#696). torrance-watch's ceiling stood at 864 against
-872 on 2026-12-10, so 8 lines of unreleased house-rule growth were already over it. The co-load
+as soon as a house rule in it grows a line (#696). On 2026-12-10 torrance-watch's worst set was 864
+lines; a ceiling of 864 would have failed the held release's sync, because unreleased house rules in
+that set had grown 8 lines, so the ceiling was set to 872. The co-load
 finding says so, and the adopter-preflight summary shows each adopter's worst set beside its ceiling.
 Lines alone do not hold the budget, because folding two rule lines into one keeps the line count
 while the words grow (#664). No outside source sets a co-load size, so the bytes are a growth
