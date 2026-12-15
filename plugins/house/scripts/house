@@ -2339,6 +2339,10 @@ function isPackageCheckout(repoRoot) {
 // the sweep removes, loses the tracked files that matched before and do not
 // now. Read from disk before anything writes, so it holds in a dry run and
 // under --apply. A rule that is new, or only widens, reports nothing.
+//
+// Render has no notion of a renamed rule file: a release that renames one
+// plans the new vendored path as a create and sweeps the old one. So a removed
+// rule loses a file only when no rule this render newly creates loads on it.
 function narrowedRules(repoRoot, plan, removals) {
   const tracked = gitLsFiles(repoRoot);
   const loadsOn = (globs) => {
@@ -2355,9 +2359,25 @@ function narrowedRules(repoRoot, plan, removals) {
     const lost = tracked.filter((f) => was(f) && !after(f));
     if (lost.length) out.push({ path: rel, removed, lost });
   };
+  const created = plan.filter((p) => p.target.kind === 'rule' && before(p.target.path) === null).map((p) => loadsOn(p.target.globs));
   for (const p of plan) if (p.target.kind === 'rule') consider(p.target.path, loadsOn(p.target.globs), false);
-  for (const rel of removals) if (/^\.claude\/rules\/house\/[^/]+\.md$/.test(rel)) consider(rel, () => false, true);
+  for (const rel of removals) if (/^\.claude\/rules\/house\/[^/]+\.md$/.test(rel)) consider(rel, (f) => created.some((loads) => loads(f)), true);
   return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+// A tracked path is attacker-shaped text: a name can hold a newline, and
+// scripts/sync-pr-body.mjs reads this output line by line. Print one that has a
+// control character, a line separator, a quote or a backslash the way git
+// quotes a path: one double-quoted line with C escapes.
+function reportPath(f) {
+  if (!/[\u0000-\u001f\u007f-\u009f\u2028\u2029"\\]/.test(f)) return f;
+  const esc = { '\n': '\\n', '\t': '\\t', '\r': '\\r', '"': '\\"', '\\': '\\\\' };
+  const body = [...f].map((ch) => {
+    if (esc[ch]) return esc[ch];
+    const cp = ch.codePointAt(0);
+    return /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(ch) ? `\\u${cp.toString(16).padStart(4, '0')}` : ch;
+  }).join('');
+  return `"${body}"`;
 }
 
 const NARROWED_LISTED = 5;
@@ -2366,7 +2386,7 @@ function printNarrowedRules(narrowed, apply) {
   console.log(`\nNarrowed paths (${apply ? 'these rules no longer load' : 'a render with --apply would stop these rules loading'} on tracked files they loaded on before this render):`);
   for (const n of narrowed) {
     console.log(`  ${n.path}${n.removed ? ' (removed)' : ''}: ${n.lost.length} tracked file(s)`);
-    for (const f of n.lost.slice(0, NARROWED_LISTED)) console.log(`    ${f}`);
+    for (const f of n.lost.slice(0, NARROWED_LISTED)) console.log(`    ${reportPath(f)}`);
     if (n.lost.length > NARROWED_LISTED) console.log(`    ... and ${n.lost.length - NARROWED_LISTED} more`);
   }
 }

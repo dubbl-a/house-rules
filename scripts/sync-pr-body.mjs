@@ -64,7 +64,10 @@ function readOrNull(path) {
  */
 function renderedRules(render, total) {
   if (render === null) return null;
-  const m = /^co-load bytes: recorded (\d+)(?: \(was [^)]*\))? in ratchet\["coload:bytes"\], the worst set on \d+ path\(s\), e\.g\. [\s\S]*? from: ([\s\S]*)$/m.exec(render);
+  // Render prints its own line after a blank line (or first in the output). A
+  // line that starts the same way inside other output, such as a path printed
+  // in the narrowed-paths block, is not render's and is never read (#694).
+  const m = /(?:^|\n\n)co-load bytes: recorded (\d+)(?: \(was [^)]*\))? in ratchet\["coload:bytes"\], the worst set on \d+ path\(s\), e\.g\. [\s\S]*? from: ([\s\S]*)$/.exec(render);
   if (!m || Number(m[1]) !== total) return null;
   // Render prints more after this line only on a re-run of the checker.
   const tail = m[2].split(/\n(?:Co-load findings that still hold|warning:)/)[0].trimEnd();
