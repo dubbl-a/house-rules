@@ -113,7 +113,6 @@ test('#729 brace alternation and bracket classes match as Claude Code reads them
       'src/{a}.ts', // no top-level comma: literal braces
       'src/\\{b,c\\}.ts', // escaped braces: literal
       'src/{a,b.ts', // unbalanced: literal
-      'src/[x.ts', // unclosed bracket: literal
       'src/\\[1\\].ts', // escaped bracket: literal
     ]),
   });
@@ -140,11 +139,58 @@ test('#729 a css file alone is not matched by a ts/tsx brace pattern', () => {
   assert.deepEqual(unmatched(out), ['src/**/*.{ts,tsx}']);
 });
 
-test('#729 a pattern expanding past 1,000 alternatives stops the check with a message, never a silent non-match', () => {
-  const big = (n) => `src/${'{a,b}'.repeat(n)}.ts`;
+// Claude Code shares one budget of 1,000 expanded patterns across a rule's
+// whole `paths:` list, and uses a pattern past it unexpanded (no file matches),
+// so the checker reports the rule, once, and still matches every pattern in full.
+const BUDGET_MSG = /expand to (\d+) patterns, over the 1000 Claude Code allows per rule; a pattern past the budget is used unexpanded/;
+const braces = (n, tail = '.ts') => `src/${'{a,b}'.repeat(n)}${tail}`; // 2^n alternatives
+
+test('#729 globs each under the budget but together over it are one finding on the rule', () => {
+  const files = { 'src/a.ts': 'x\n', 'src/b.ts': 'x\n' };
+  const { code, out } = driftOut({ ...files, '.claude/rules/x.md': quoted([braces(9), braces(9, '.js'), 'src/a.ts']) });
+  assert.equal(code, 1, out);
+  assert.equal(out.match(/\[paths frontmatter\]/g).length, 1, out);
+  assert.equal(out.match(BUDGET_MSG)[1], '1025', out); // 512 + 512 + 1
+});
+
+test('#729 a rule whose paths expand to exactly 1,000 passes, and one pattern of 1,024 is over', () => {
   const files = { 'src/a.ts': 'x\n' };
-  assert.equal(driftOut({ ...files, '.claude/rules/x.md': quoted([big(9)]) }).code, 1, '512 alternatives are within the bound and just match nothing');
-  const { code, out } = driftOut({ ...files, '.claude/rules/x.md': quoted([big(10)]) });
-  assert.notEqual(code, 0, out);
-  assert.match(out, /expands to 1024 alternatives, over the 1000 Claude Code allows per pattern; split it/);
+  const at = [braces(9), braces(8, '.js'), braces(7, '.css'), braces(6, '.md'), braces(5, '.txt'), braces(3, '.json')]; // 512 + 256 + 128 + 64 + 32 + 8
+  const limit = driftOut({ ...files, '.claude/rules/x.md': quoted(at) });
+  assert.doesNotMatch(limit.out, BUDGET_MSG, limit.out);
+  const over = driftOut({ ...files, '.claude/rules/x.md': quoted([...at, 'src/a.ts']) });
+  assert.equal(over.code, 1, over.out);
+  assert.equal(over.out.match(BUDGET_MSG)[1], '1001', over.out);
+});
+
+test('#729 an over-budget pattern is still matched in full, not thrown on', () => {
+  const { out } = driftOut({ [`src/${'a'.repeat(11)}.ts`]: 'x\n', '.claude/rules/x.md': quoted([braces(11)]) });
+  assert.match(out, BUDGET_MSG, out);
+  assert.doesNotMatch(out, /\[paths glob\]/, 'the checker still reads the pattern as matching the file');
+  assert.doesNotMatch(out, /Error|at globToRegExp/, out);
+});
+
+test('#729 an unclosed [ in a rule paths entry is a finding; an escaped one and a closed class are not', () => {
+  const files = { 'src/[x.ts': 'x\n', 'src/x.ts': 'x\n', 'src/[1].ts': 'x\n' };
+  const bad = driftOut({ ...files, '.claude/rules/x.md': quoted(['src/[x.ts']) });
+  assert.equal(bad.code, 1, bad.out);
+  assert.match(bad.out, /\[paths frontmatter\] the \`paths:\` glob src\/\[x\.ts has an unclosed \`\[\`; Claude Code treats the pattern as invalid and it matches nothing\. Write a literal bracket as \`\\\[\`/);
+  const good = driftOut({ ...files, '.claude/rules/x.md': quoted(['src/\\[x.ts', 'src/[xy].ts', 'src/\\[1\\].ts']) });
+  assert.doesNotMatch(good.out, /unclosed/, good.out);
+});
+
+test('#729 a house.json slot value reaches the rendered rule, so the budget finding covers slots', () => {
+  const d = mkdtempSync(join(tmpdir(), 'house-budget-'));
+  git(d, 'init', '-q'); git(d, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+  git(d, 'config', 'user.email', 't@t'); git(d, 'config', 'user.name', 't');
+  for (const f of ['a.mjs', 'README.md', 'CLAUDE.md']) writeFileSync(join(d, f), '# X\n');
+  git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', 'init');
+  house(d, 'init', '--apply');
+  const hj = JSON.parse(readFileSync(join(d, 'house.json'), 'utf8'));
+  hj.modules.engineering.config.codeGlobs = [`a${'{,0}'.repeat(10)}.mjs`]; // 1,024 alternatives, one of them a.mjs
+  writeFileSync(join(d, 'house.json'), JSON.stringify(hj, null, 2));
+  house(d, 'render', '--apply');
+  git(d, 'add', '-A');
+  const res = spawnSync('node', [join(d, '.house/check.mjs'), '--only=drift'], { cwd: d, encoding: 'utf8' });
+  assert.match(res.stdout, /engineering\.md \[paths frontmatter\] this rule's \`paths:\` expand to \d+ patterns/, res.stdout);
 });

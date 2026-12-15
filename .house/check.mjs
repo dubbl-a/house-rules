@@ -273,6 +273,7 @@ function gitIgnoredMap(repoRoot, paths) {
 function globSyntax(pat) {
   const groups = new Map(); // index of a `{` -> its group, or null when it is literal
   let special = false;
+  let unclosed = false; // an unescaped `[` with no closing `]`
   const classAt = (i) => {
     let j = i + 1;
     const neg = pat[j] === '!' || pat[j] === '^';
@@ -288,6 +289,7 @@ function globSyntax(pat) {
       body += /[\][^]/.test(ch) ? `\\${ch}` : ch;
       j += 1;
     }
+    if (j >= pat.length) unclosed = true;
     if (j >= pat.length || body === '') return null;
     const src = `(?!/)[${neg ? '^' : ''}${body}]`;
     try { new RegExp(src); } catch { return null; }
@@ -345,12 +347,13 @@ function globSyntax(pat) {
     return res;
   };
   const top = seq(0, false);
-  return { src: top.src, count: top.count, special };
+  return { src: top.src, count: top.count, special, unclosed };
 }
 
-// Claude Code expands braces up to 1,000 patterns per rule (as reported in
-// #693); past that this throws, loudly, rather than match on a pattern the
-// harness would not load.
+// Claude Code gives a rule's whole `paths:` list one budget of 1,000 expanded
+// patterns and uses a pattern that would pass it unexpanded, so its literal
+// braces match no file. The matcher still expands in full; validateRulesFrontmatter
+// reports a rule past the budget (#729).
 const GLOB_MAX_ALTERNATIVES = 1000;
 
 // Is `pattern` a glob rather than a literal path: a wildcard, brace
@@ -367,11 +370,7 @@ function isGlobPattern(pattern) {
 // braces) is anchored, not given the `**/` prefix.
 function globToRegExp(glob) {
   const pat = glob.includes('/') ? glob : `**/${glob}`;
-  const { src, count } = globSyntax(pat);
-  if (count > GLOB_MAX_ALTERNATIVES) {
-    throw new Error(`glob ${JSON.stringify(glob)} expands to ${count} alternatives, over the ${GLOB_MAX_ALTERNATIVES} Claude Code allows per pattern; split it into several patterns`);
-  }
-  return new RegExp(`^${src}$`);
+  return new RegExp(`^${globSyntax(pat).src}$`);
 }
 
 // Looser matcher used for the convenience config lists (excludeFiles,
@@ -800,7 +799,14 @@ function validateRulesFrontmatter(docPath, raw, repoRoot, findings, allTracked) 
     findings.push(mk('drift', docPath, 1, 'always-on rule', 'no `paths:` frontmatter'));
     return;
   }
+  const expanded = globs.reduce((n, g) => n + globSyntax(g).count, 0);
+  if (expanded > GLOB_MAX_ALTERNATIVES) {
+    findings.push(mk('drift', docPath, null, 'paths frontmatter', `this rule's \`paths:\` expand to ${expanded} patterns, over the ${GLOB_MAX_ALTERNATIVES} Claude Code allows per rule; a pattern past the budget is used unexpanded and its literal braces match no file. Split the rule or narrow the braces`));
+  }
   for (const glob of globs) {
+    if (globSyntax(glob).unclosed) {
+      findings.push(mk('drift', docPath, null, 'paths frontmatter', `the \`paths:\` glob ${glob} has an unclosed \`[\`; Claude Code treats the pattern as invalid and it matches nothing. Write a literal bracket as \`\\[\``));
+    }
     const firstGlob = glob.search(/[*[{]/);
     // The probe is the glob's LITERAL PARENT DIRECTORY, or the repo root
     // when the glob has no `/` before its first wildcard. Probing the raw

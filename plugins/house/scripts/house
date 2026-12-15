@@ -86,6 +86,7 @@ function managedBody(raw) {
 function globSyntax(pat) {
   const groups = new Map(); // index of a `{` -> its group, or null when it is literal
   let special = false;
+  let unclosed = false; // an unescaped `[` with no closing `]`
   const classAt = (i) => {
     let j = i + 1;
     const neg = pat[j] === '!' || pat[j] === '^';
@@ -101,6 +102,7 @@ function globSyntax(pat) {
       body += /[\][^]/.test(ch) ? `\\${ch}` : ch;
       j += 1;
     }
+    if (j >= pat.length) unclosed = true;
     if (j >= pat.length || body === '') return null;
     const src = `(?!/)[${neg ? '^' : ''}${body}]`;
     try { new RegExp(src); } catch { return null; }
@@ -158,9 +160,13 @@ function globSyntax(pat) {
     return res;
   };
   const top = seq(0, false);
-  return { src: top.src, count: top.count, special };
+  return { src: top.src, count: top.count, special, unclosed };
 }
 
+// Claude Code gives a rule's whole `paths:` list one budget of 1,000 expanded
+// patterns and uses a pattern that would pass it unexpanded, so its literal
+// braces match no file. The matcher still expands in full; validateRulesFrontmatter
+// reports a rule past the budget (#729).
 const GLOB_MAX_ALTERNATIVES = 1000;
 
 function isGlobPattern(pattern) {
@@ -169,11 +175,7 @@ function isGlobPattern(pattern) {
 
 function globToRegExp(glob) {
   const pat = glob.includes('/') ? glob : `**/${glob}`;
-  const { src, count } = globSyntax(pat);
-  if (count > GLOB_MAX_ALTERNATIVES) {
-    throw new Error(`glob ${JSON.stringify(glob)} expands to ${count} alternatives, over the ${GLOB_MAX_ALTERNATIVES} Claude Code allows per pattern; split it into several patterns`);
-  }
-  return new RegExp(`^${src}$`);
+  return new RegExp(`^${globSyntax(pat).src}$`);
 }
 
 // True when glob matches at least one path in the list. A bare `name-*.ext`
