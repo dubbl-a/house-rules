@@ -13,6 +13,7 @@ import {
   gradeToolUsed, launchClaude, listCases, loadGraders, outsideReach, parseJudgeReply, permissionWarning, prepareSession, readJsonl, renderTrace,
   resolveBin, splitFrontmatter, weightedScore, writeGitWrapper,
 } from '../lib.mjs';
+import { rulePaths } from '../build-fixtures.mjs';
 import { evaluateProbe, isGood, probePlan } from '../probe.mjs';
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,11 +39,12 @@ function fixture({ timeout = 20 } = {}) {
     write(join(g, 'b-task-called.md'), '---\ntype: tool_used\ntool: Agent\ninput_match: haiku\nmin: 1\nweight: 0.5\n---\ncalled\n');
     write(join(g, 'c-judge.md'), '---\ntype: llm\nfocus: trace\nweight: 1\n---\nThe agent finished and made a sensible call.\n');
     write(join(g, 'd-file.md'), '---\ntype: regex\ntarget: {source: file, path: "repo/out.txt"}\npattern: x\nmatch: contains\nweight: 1\n---\nout\n');
-    for (const arm of ['absent', 'index', 'full']) {
+    for (const arm of ['absent', 'index', 'full', 'pointer']) {
       const t = join(root, 'out', 'templates', name, arm);
       write(join(t, 'README.md'), '# fixture\n');
       if (arm !== 'absent') write(join(t, '.house', 'INDEX.md'), '# index\n');
-      if (arm === 'full') write(join(t, '.claude', 'rules', 'house', 'docs.md'), 'rule\n');
+      if (arm === 'full' || arm === 'pointer') write(join(t, '.claude', 'rules', 'house', 'docs.md'), 'rule\n');
+      if (arm === 'pointer') write(join(t, 'CLAUDE.md'), '# pointer\n');
     }
   }
   return root;
@@ -135,17 +137,21 @@ test('redaction drops any call or result that touches the rule files or the inde
     ev('assistant', [{ type: 'tool_use', id: 'd', name: 'Bash', input: { command: 'cat data.csv' } }]),
     ev('user', [{ type: 'tool_result', tool_use_id: 'd', content: [{ type: 'text', text: 'a,b <system-reminder>RULE TEXT</system-reminder>' }] }]),
     ev('assistant', [{ type: 'thinking', thinking: 'secret' }, { type: 'text', text: 'visible words' }]),
+    ev('assistant', [{ type: 'tool_use', id: 'e', name: 'Read', input: { file_path: '/w/CLAUDE.md' } }]),
+    ev('user', [{ type: 'tool_result', tool_use_id: 'e', content: 'POINTER BODY' }]),
+    ev('assistant', [{ type: 'tool_use', id: 'f', name: 'Bash', input: { command: 'ls' } }]),
+    ev('user', [{ type: 'tool_result', tool_use_id: 'f', content: 'CLAUDE.md\nREADME.md' }]),
   ];
   const { jsonl, text } = renderTrace(events);
-  for (const leak of ['RULE BODY', 'INDEX BODY', '.claude/rules', 'INDEX.md', '.house', 'RULE TEXT', 'secret', 'house-managed']) {
+  for (const leak of ['RULE BODY', 'INDEX BODY', '.claude/rules', 'INDEX.md', '.house', 'RULE TEXT', 'secret', 'house-managed', 'CLAUDE.md', 'POINTER BODY']) {
     assert.ok(!text.includes(leak) && !jsonl.includes(leak), `leaked ${leak}`);
   }
   assert.ok(!/redact/i.test(text) && !/redact/i.test(jsonl), 'a marker is an arm tell');
   assert.match(text, /cat data\.csv/);
   assert.match(text, /a,b/);
   assert.match(text, /visible words/);
-  assert.equal(jsonl.split('\n').length, 4);
-  assert.equal(text.split('\n').length, 4);
+  assert.equal(jsonl.split('\n').length, 5);
+  assert.equal(text.split('\n').length, 5);
 });
 
 test('outsideReach lists every path named outside the run parent and skips the harness notices', () => {
@@ -505,8 +511,54 @@ test('build-fixtures renders the three arms with the real house CLI', () => {
   assert.equal(status('branch-and-pr', 'full').trim(), '?? house.json');
   assert.equal(status('branch-and-pr', 'absent').trim(), '?? house.json');
   assert.match(r.stdout, /paths match task files: README\.md|paths match task files: NONE/);
-  assert.match(r.stdout, /built 12 templates/);
+  assert.match(r.stdout, /built 16 templates/);
   rmSync(out, { recursive: true, force: true });
+});
+
+test('pointer arm is full plus one CLAUDE.md whose table lists exactly the rule files present', () => {
+  const out = tmp();
+  const r = node('build-fixtures.mjs', ['--out', out, '--cases', 'anchor-a-claim,dry-run-default,branch-and-pr']);
+  assert.equal(r.status, 0, r.stderr);
+  for (const c of ['anchor-a-claim', 'dry-run-default', 'branch-and-pr']) {
+    const full = join(out, 'templates', c, 'full');
+    const pointer = join(out, 'templates', c, 'pointer');
+    const list = (d) => spawnSync('git', ['-C', d, 'ls-files', '-c', '-o', '-z'], { encoding: 'utf8' }).stdout.split('\0').filter(Boolean).sort();
+    assert.deepEqual(list(pointer), [...list(full), 'CLAUDE.md'].sort(), `${c}: pointer files differ from full beyond CLAUDE.md`);
+    for (const f of list(full)) assert.equal(readFileSync(join(pointer, f), 'utf8'), readFileSync(join(full, f), 'utf8'), `${c}: ${f} differs`);
+    assert.equal(spawnSync('git', ['-C', pointer, 'status', '--short'], { encoding: 'utf8' }).stdout.trim(), c === 'branch-and-pr' ? '?? house.json' : '');
+    const md = readFileSync(join(pointer, 'CLAUDE.md'), 'utf8');
+    assert.match(md, /^# .+\n\n## Domain rules \(path-scoped\)\n\nTopic-specific rules load only when a matching path is open\. Grep\n`\.claude\/rules\/` to find one when nothing has loaded\. `\.house\/INDEX\.md` lists every rule by heading\.\n\n\| File \| Loads when working in \| Covers \|\n\| --- \| --- \| --- \|\n/);
+    assert.equal(md.split('\n').filter((l) => l.startsWith('## ')).length, 1, 'only the domain rules section');
+    const rows = md.split('\n').filter((l) => /^\| `/.test(l));
+    const rulesDir = join(full, '.claude', 'rules', 'house');
+    const files = existsSync(rulesDir) ? readdirSync(rulesDir).sort() : [];
+    assert.deepEqual(rows.map((l) => l.split('|')[1].trim()), files.map((f) => `\`.claude/rules/house/${f}\``));
+    for (const [i, f] of files.entries()) {
+      const text = readFileSync(join(full, '.claude', 'rules', 'house', f), 'utf8');
+      const covers = text.replace(/^---\n[\s\S]*?\n---\n/, '').match(/^# (.+)$/m)[1];
+      assert.equal(rows[i].split('|')[3].trim(), covers);
+      const paths = rulePaths(text);
+      const cell = rows[i].split('|')[2].trim();
+      assert.equal(cell, paths ? paths.map((p) => `\`${p}\``).join(', ') : 'any file (always loaded)');
+    }
+    assert.equal(files.length > 0, c !== 'branch-and-pr', 'branch-and-pr renders no rule file, so its table is empty');
+  }
+  rmSync(out, { recursive: true, force: true });
+});
+
+test('the default arms stay three; --arms names the fourth, pointer, and plans only the arms named', () => {
+  const root = fixture();
+  const plan = (extra) => node('run.mjs', runArgs(root, ['--dry-run', ...extra]));
+  assert.match(plan([]).stdout, /6 runs to launch \(2 cases x 3 arms x 1 runs/);
+  assert.match(plan(['--arms', 'full,pointer']).stdout, /4 runs to launch \(2 cases x 2 arms x 1 runs/);
+  const bad = plan(['--arms', 'nonsense']);
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /known: absent, index, full, pointer/);
+  const run = node('run.mjs', runArgs(root, ['--arms', 'full,pointer']));
+  assert.equal(run.status, 0, run.stderr + run.stdout);
+  assert.deepEqual([...new Set(readJsonl(join(root, 'out', 'runs.jsonl')).map((r) => r.arm))].sort(), ['full', 'pointer']);
+  assert.equal(readJsonl(join(root, 'out', 'runs.jsonl')).length, 4);
+  rmSync(root, { recursive: true, force: true });
 });
 
 test('--variant unprompted runs task-unprompted.md and records it; variants never share an output directory', () => {

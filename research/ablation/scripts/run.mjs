@@ -17,11 +17,11 @@ import { randomBytes } from 'node:crypto';
 import { appendFileSync, cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ARMS, CASES_DIR, VARIANTS, appendJsonl, assertSafeOut, claudeBin, confinementArgs, confinementSettings, confinedEnv, homeDir, initEvent,
+  ARMS, BUILT_ARMS, CASES_DIR, VARIANTS, appendJsonl, assertSafeOut, claudeBin, confinementArgs, confinementSettings, confinedEnv, homeDir, initEvent,
   launchClaude, listCases, loadCase, outsideReach, parseCli, parseStream, permissionWarning, readJsonl, resultEvent, sessionArgs, shuffle, taskFile, totalSpend,
 } from './lib.mjs';
 
-const USAGE = `usage: run.mjs --out <dir> [--cases a,b|all] [--arms absent,index,full] [--runs 5] [--model opus]
+const USAGE = `usage: run.mjs --out <dir> [--cases a,b|all] [--arms absent,index,full[,pointer]] [--runs 5] [--model opus]
                [--concurrency 2] [--max-total-usd 120] [--assume-usd 2] [--seed N] [--retry-errors]
                [--variant default|unprompted] [--cases-dir <dir>] [--templates <dir>] [--dry-run]
 <dir> must be outside any git repo and your home directory, and hold templates from build-fixtures.mjs.
@@ -29,6 +29,7 @@ const USAGE = `usage: run.mjs --out <dir> [--cases a,b|all] [--arms absent,index
 repo's conventions. One <dir> holds one variant; use a separate --out for the other.
 Run one out root at a time: a session is denied read and write on every other entry beside <dir>
 as of launch, so a second out root next to it is not reachable, and a late-made one is not covered.
+--arms defaults to absent,index,full. pointer is full plus a CLAUDE.md pointing at the rules, and runs only when named.
 --dry-run prints the plan and the command and spawns nothing.
 Env: ABLATION_CLAUDE_BIN names the binary (default claude).`;
 
@@ -58,7 +59,7 @@ const known = listCases(casesDir);
 const cases = !opts.cases || opts.cases === 'all' ? known : opts.cases.split(',');
 const arms = opts.arms ? opts.arms.split(',') : ARMS;
 for (const c of cases) if (!known.includes(c)) fail(`unknown case ${c}; known: ${known.join(', ')}`);
-for (const a of arms) if (!ARMS.includes(a)) fail(`unknown arm ${a}; known: ${ARMS.join(', ')}`);
+for (const a of arms) if (!BUILT_ARMS.includes(a)) fail(`unknown arm ${a}; known: ${BUILT_ARMS.join(', ')}`);
 const variant = opts.variant ?? 'default';
 if (!VARIANTS.includes(variant)) fail(`unknown variant ${variant}; known: ${VARIANTS.join(', ')}`);
 for (const c of cases) if (!existsSync(join(casesDir, c, taskFile(variant)))) fail(`case ${c} has no ${taskFile(variant)}`);

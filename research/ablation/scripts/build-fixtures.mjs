@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// Builds the three template trees per ablation case under <out>/templates/<case>/<arm>:
+// Builds the four template trees per ablation case under <out>/templates/<case>/<arm>:
 //   absent  setup.sh output only, house.json as the original eval case wrote it
 //   full    absent, then the real house CLI renders it, so .claude/rules/house/*.md
 //           carries real `paths:` frontmatter next to .house/INDEX.md and the rest
 //   index   full without .claude/rules/house/
+//   pointer full plus a CLAUDE.md of only the "Domain rules (path-scoped)" section and its
+//           table; built always, run only when run.mjs --arms names it
 // Each tree ends on one commit on main (the amended initial commit), clean except what
 // the case leaves untracked on purpose: dist/app.css (ignored build output) and, for
 // branch-and-pr, the uncommitted house.json. Prints, per case and arm, the file list
@@ -13,10 +15,10 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ARMS, CASES_DIR, EVALS_DIR, REPO_ROOT, assertSafeOut, globToRegex, listCases, loadGraders, mapPath, parseCli } from './lib.mjs';
+import { BUILT_ARMS, CASES_DIR, POINTER_ARM, EVALS_DIR, REPO_ROOT, assertSafeOut, globToRegex, listCases, loadGraders, mapPath, parseCli } from './lib.mjs';
 
 const USAGE = `usage: build-fixtures.mjs --out <dir> [--cases a,b] [--cases-dir <dir>] [--evals-dir <dir>]
-Builds <out>/templates/<case>/<absent|index|full>. <out> must be outside any git repo and your home directory.`;
+Builds <out>/templates/<case>/<absent|index|full|pointer>. <out> must be outside any git repo and your home directory.`;
 
 const HOUSE_CLI = join(REPO_ROOT, 'plugins', 'house', 'scripts', 'house');
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
@@ -91,6 +93,33 @@ export function rulePaths(text) {
   return [...fm[1].matchAll(/^\s+-\s+"?([^"\n]+?)"?\s*$/gm)].map((m) => m[1]);
 }
 
+/**
+ * The pointer arm's whole CLAUDE.md: a title and the skeleton's "Domain rules (path-scoped)"
+ * section, one table row per rule file in `rulesDir` (its `paths:` globs, its first `# ` heading).
+ * Nothing from the skeleton's contributing or docs sections.
+ */
+export function pointerClaudeMd(rulesDir) {
+  const rows = (existsSync(rulesDir) ? readdirSync(rulesDir).sort() : []).map((f) => {
+    const text = readFileSync(join(rulesDir, f), 'utf8');
+    const paths = rulePaths(text);
+    const covers = text.replace(/^---\n[\s\S]*?\n---\n/, '').match(/^# (.+)$/m)?.[1] ?? f;
+    return `| \`.claude/rules/house/${f}\` | ${paths ? paths.map((p) => `\`${p}\``).join(', ') : 'any file (always loaded)'} | ${covers} |`;
+  });
+  return [
+    '# Project',
+    '',
+    '## Domain rules (path-scoped)',
+    '',
+    'Topic-specific rules load only when a matching path is open. Grep',
+    '`.claude/rules/` to find one when nothing has loaded. `.house/INDEX.md` lists every rule by heading.',
+    '',
+    '| File | Loads when working in | Covers |',
+    '| --- | --- | --- |',
+    ...rows,
+    '',
+  ].join('\n');
+}
+
 const git = (dir, args) => {
   const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} in ${dir} failed: ${r.stderr || r.stdout}`);
@@ -112,6 +141,7 @@ function buildCase(casesDir, evalsDir, name, templates) {
   const absent = join(templates, name, 'absent');
   const full = join(templates, name, 'full');
   const index = join(templates, name, 'index');
+  const pointer = join(templates, name, POINTER_ARM);
   rmSync(join(templates, name), { recursive: true, force: true });
   mkdirSync(absent, { recursive: true });
   const setup = spawnSync('bash', [join(casesDir, name, 'setup.sh')], { cwd: absent, encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
@@ -134,6 +164,11 @@ function buildCase(casesDir, evalsDir, name, templates) {
   rmSync(join(index, '.claude', 'rules', 'house'), { recursive: true, force: true });
   recommit(index);
 
+  cpSync(full, pointer, { recursive: true });
+  if (existsSync(join(pointer, 'CLAUDE.md'))) throw new Error(`${name}: the full arm already has a CLAUDE.md, so the pointer arm would not differ only by one`);
+  writeFileSync(join(pointer, 'CLAUDE.md'), pointerClaudeMd(join(pointer, '.claude', 'rules', 'house')));
+  recommit(pointer);
+
   const touches = taskFiles(casesDir, evalsDir, name, absent);
   const rules = {};
   const rulesDir = join(full, '.claude', 'rules', 'house');
@@ -153,6 +188,7 @@ function buildCase(casesDir, evalsDir, name, templates) {
       rule: holder ? { file: `.claude/rules/house/${holder[0]}`, paths: holder[1].paths, triggersOn: triggers } : null,
     },
   };
+  arms[POINTER_ARM] = { ...arms.full, files: fileList(pointer) };
   return { name, heading: spec.heading, touches, arms, extraModules: spec.modules ?? {} };
 }
 
@@ -181,11 +217,11 @@ function main() {
     console.log(`\n== ${c.name}`);
     console.log(`   heading: ${c.heading ?? '(none: the case declares no module)'}`);
     console.log(`   task files: ${c.touches.join(' ') || '(none)'}`);
-    for (const arm of ARMS) {
+    for (const arm of BUILT_ARMS) {
       const a = c.arms[arm];
       let rule = 'no rule file';
       if (arm === 'index') rule = `no rule file; heading in .house/INDEX.md: ${c.heading ? (a.headingInIndex ? 'yes' : 'NO') : 'n/a'}`;
-      if (arm === 'full') {
+      if (arm === 'full' || arm === POINTER_ARM) {
         rule = a.rule
           ? `${a.rule.file} paths ${a.rule.paths ? `[${a.rule.paths.join(', ')}]` : 'none (always on)'}; paths match task files: ${a.rule.triggersOn.length ? a.rule.triggersOn.join(' ') : 'NONE'}`
           : `no rule file holds the heading${c.heading ? ' (HEADING MISSING)' : ''}`;
@@ -193,7 +229,7 @@ function main() {
       console.log(`   ${arm.padEnd(6)} ${a.files.length} files: ${a.files.join(' ')}\n          ${rule}`);
     }
   }
-  console.log(`\nbuilt ${built.length * 3} templates under ${templates}`);
+  console.log(`\nbuilt ${built.length * BUILT_ARMS.length} templates under ${templates}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
