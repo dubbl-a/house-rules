@@ -1071,6 +1071,12 @@ function ruleHeadings(content) {
 // rule by its heading, grouped by the file that holds the full text. Built
 // from the rule entries of the plan, so it lists exactly the rules this render
 // writes; with none there is no list. `"rulesList": false` turns it off.
+// A shell write or a piped view loads no path-scoped rule (#817), so the list
+// says so and gives each file's paths: a session that works through the shell
+// then knows which file to open first.
+const RULES_LIST_OPENING = `Each line is a rule this repo follows. The full text is in \`${VENDORED_RULE_PREFIX}\`, one file per group, with the paths it covers beside its name. `
+  + 'That text loads by itself when you use Read, Edit or Write on a covered path. It does not load when you write a file from the shell or view one through a pipe, so open the rule file yourself before you do either.';
+
 function wantsRulesList(houseData) { return !(isPlainObject(houseData) && houseData.rulesList === false); }
 
 function buildRulesList(plan, pluginVersion) {
@@ -1078,11 +1084,12 @@ function buildRulesList(plan, pluginVersion) {
   for (const p of plan) {
     if (p.target.kind !== 'rule') continue;
     const headings = ruleHeadings(p.target.content);
-    if (headings.length) groups.push('', `### ${path.posix.basename(p.target.path)}`, ...headings.map((h) => `- ${h}`));
+    const covers = p.target.globs.map((g) => `\`${g}\``).join(', ');
+    if (headings.length) groups.push('', `### ${path.posix.basename(p.target.path)} (${covers})`, ...headings.map((h) => `- ${h}`));
   }
   if (!groups.length) return null;
   const header = `<!-- house-managed v${pluginVersion} generated=rules-list DO NOT EDIT: house render writes this list from the rule files beside it; "rulesList": false in house.json turns it off -->`;
-  return [header, `Each line is a rule this repo follows. The full text is in \`${VENDORED_RULE_PREFIX}\`.`, ...groups, ''].join('\n');
+  return [header, RULES_LIST_OPENING, ...groups, ''].join('\n');
 }
 
 // ── targets: the AGENTS.md block (ADR 0015) ──────────────────────────────
