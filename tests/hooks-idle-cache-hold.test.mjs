@@ -12,7 +12,7 @@ import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -372,4 +372,50 @@ test('missing transcript, malformed stdin and odd payloads stay silent and exit 
     assert.equal(r.status, 0, raw);
     assert.equal(r.stdout, '', raw);
   }
+});
+
+// The /clear advice names where a handoff is: a live CURRENT.md in the session's
+// repo (found locally), else where the SessionStart pointer looks.
+function inRepo(box, files) {
+  assert.equal(spawnSync('git', ['init', '-q'], { cwd: box.dir }).status, 0);
+  writeFileSync(join(box.dir, '.gitignore'), 'handoffs/\n');
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(box.dir, rel)), { recursive: true });
+    writeFileSync(join(box.dir, rel), text);
+  }
+}
+
+test('names a live CURRENT.md and the line to give a fresh session, in the hold and in the warning', () => {
+  const sentenceFor = (box) => {
+    const file = join(realpathSync(box.dir), 'handoffs', 'export', 'CURRENT.md');
+    return `A handoff is in ${file}; after /clear, tell the new session "Continue from the handoff in ${file}; read it and run its resume checks first."`;
+  };
+  const box = sandbox([user('start'), assistant()]);
+  inRepo(box, { 'handoffs/export/CURRENT.md': 'Goal: ship it\n' });
+  const held = parsed(run(box));
+  assert.equal(held.decision, 'block');
+  assert.ok(held.reason.includes(sentenceFor(box)), held.reason);
+  assert.ok(held.reason.includes('a /compact now would pay the same rewrite first.'), held.reason);
+  const warnBox = sandbox([user('start'), assistant()]);
+  inRepo(warnBox, { 'handoffs/export/CURRENT.md': 'Goal: ship it\n' });
+  const warned = parsed(run(warnBox, { env: { HOUSE_IDLE_CACHE_HOLD: 'warn' } }));
+  assert.ok(warned.systemMessage.includes(sentenceFor(warnBox)), warned.systemMessage);
+});
+
+test('points at the pull request lookup when the repo has no live CURRENT.md', () => {
+  const generic = /After \/clear, a new session is pointed at handoffs on your open pull requests; to name one yourself, tell it "Continue from the handoff in <the pull request, issue or CURRENT\.md that holds it>; read it and run its resume checks first\."/;
+  const cases = {
+    'no CURRENT.md': { 'handoffs/export/notes.md': 'x\n' },
+    'empty CURRENT.md': { 'handoffs/export/CURRENT.md': ' \n' },
+    'archived CURRENT.md': { 'handoffs/export/archive/CURRENT.md': 'Goal\n' },
+  };
+  for (const [name, files] of Object.entries(cases)) {
+    const box = sandbox([user('start'), assistant()]);
+    inRepo(box, files);
+    const reason = parsed(run(box)).reason;
+    assert.match(reason, generic, name);
+    assert.doesNotMatch(reason, /A handoff is in/, name);
+  }
+  const plain = parsed(run(sandbox([user('start'), assistant()]))).reason;
+  assert.match(plain, generic, 'not a repo');
 });

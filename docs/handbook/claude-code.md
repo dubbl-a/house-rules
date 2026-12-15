@@ -1626,7 +1626,12 @@ Gate verdicts and counts stay out, for the reason above. The `handoff-pointer.mj
 hook (`plugins/house/hooks/`) finds those sections on the user's open pull requests and names
 them to a new session, which verifies the baseline with the note's resume checks before trusting
 it; the research found that step sourced, while the placement per setup, the hook, and the
-wording of the steps are inference from it (its gaps are listed in the note).
+wording of the steps are inference from it (its gaps are listed in the note). Added 2026-12-14
+(#720, item 1): the hook also names live `CURRENT.md` files, found by `handoff-files.mjs` with one
+local git call, and the stale-session messages in `resume-cost.mjs` and `idle-cache-hold.mjs`
+name one the same way. A handoff written as a tracker issue comment is still not found: the skill
+gives it no fixed marker to match, and one list call with comments would fetch the full text of
+every comment on every issue it lists (not measured), so it is not built.
 
 Added from aaron-gtm, dated 2026-10-19 (#279): a session deferring a model-choice decision first wrote its issue with its own reading stated as findings, resting on three failures from two single runs it never inspected, with a 35 h build time estimated from parameter count sitting unlabelled beside measured numbers. Aaron's correction was to let a new session reach independent conclusions and to share the earlier research passes. The issue was rewritten into Measured (with n and run count), Estimates (labelled), Limits of these numbers, One session's interpretations (unverified), Prior research, and Where things are. The evals rule covers the ratio and the sample, and research covers UNVERIFIED marks; neither covers the hand-off framing, which is what the sentence adds.
 
