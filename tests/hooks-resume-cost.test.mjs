@@ -9,6 +9,8 @@ import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -117,5 +119,40 @@ test('malformed stdin stays silent and exits 0', () => {
     const r = run(input);
     assert.equal(r.status, 0, input);
     assert.equal(r.stdout, '', input);
+  }
+});
+
+// The /clear advice names where a handoff is: a live CURRENT.md in the repo the
+// session resumed in (found locally), else where the SessionStart pointer looks.
+function repoAt(files) {
+  const dir = mkdtempSync(join(tmpdir(), 'resume-cost-repo-'));
+  assert.equal(spawnSync('git', ['init', '-q'], { cwd: dir }).status, 0);
+  writeFileSync(join(dir, '.gitignore'), 'handoffs/\n');
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+  }
+  return dir;
+}
+
+test('names a live CURRENT.md and the line to give a fresh session, keeping the compaction advice', () => {
+  const dir = repoAt({ 'handoffs/export/CURRENT.md': 'Goal: ship it\n' });
+  const file = join(realpathSync(dir), 'handoffs', 'export', 'CURRENT.md');
+  const msg = JSON.parse(runPayload({ cwd: dir }).stdout).systemMessage;
+  assert.ok(msg.includes(`A handoff is in ${file}; after /clear, tell the new session "Continue from the handoff in ${file}; read it and run its resume checks first."`), msg);
+  assert.ok(msg.includes('a /compact now would pay the same rewrite first.'), msg);
+});
+
+test('points at the pull request lookup when the repo has no live CURRENT.md', () => {
+  const cases = {
+    'no CURRENT.md': repoAt({ 'handoffs/export/notes.md': 'x\n' }),
+    'empty CURRENT.md': repoAt({ 'handoffs/export/CURRENT.md': ' \n' }),
+    'archived CURRENT.md': repoAt({ 'handoffs/export/archive/CURRENT.md': 'Goal\n' }),
+    'not a repo': mkdtempSync(join(tmpdir(), 'resume-cost-plain-')),
+  };
+  for (const [name, dir] of Object.entries(cases)) {
+    const msg = JSON.parse(runPayload({ cwd: dir }).stdout).systemMessage;
+    assert.match(msg, /After \/clear, a new session is pointed at handoffs on your open pull requests; to name one yourself, tell it "Continue from the handoff in <the pull request, issue or CURRENT\.md that holds it>; read it and run its resume checks first\."/, name);
+    assert.doesNotMatch(msg, /A handoff is in/, name);
   }
 });

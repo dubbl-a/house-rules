@@ -8,7 +8,12 @@
 // same repo has no way to know that note exists, so this hook lists the open
 // pull requests the user authored whose body carries the heading, with the
 // worktree each branch lives in, and tells the session to read the note and
-// run its resume checks before new work on it.
+// run its resume checks before new work on it. It also lists the live CURRENT.md
+// files a repo with `Handoff: CURRENT.md` keeps (found by handoff-files.mjs with
+// one local git call, no network, inside what is left of a 4.5 s budget after
+// gh), and ends with a line the user can give a fresh session. A handoff
+// written as a comment on a tracker issue is not found: it has no fixed marker
+// to match and no single call bounds the lookup.
 //
 // Sessions usually start in the main checkout, so the branch of each pull
 // request is mapped to a path through `git worktree list --porcelain`, which
@@ -24,10 +29,13 @@
 // additionalContext is ignored).
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { liveHandoffFiles, mainCheckout, startLine } from './handoff-files.mjs';
 
 const MAX_LINES = 5;
+const MAX_FILE_LINES = 3;
 const DEFAULT_TIMEOUT_MS = 3000;
-const GIT_TIMEOUT_MS = 1500; // git 1.5 s plus gh 3 s stays inside the hook's 5 s
+const GIT_TIMEOUT_MS = 1500; // each git call; gh's 3 s and the CURRENT.md lookup draw on one 4.5 s budget
+const HOOK_BUDGET_MS = 4500; // inside the hook's 5 s, so no call can run the hook out
 const HANDOFF_HEADING = /^## Handoff[ \t]*$/m;
 
 function run(cmd, args, cwd, timeout) {
@@ -59,22 +67,42 @@ try {
     const override = Number.parseInt(process.env.HOUSE_HANDOFF_POINTER_TIMEOUT_MS, 10);
     const ghTimeout = override > 0 ? Math.min(override, DEFAULT_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS;
 
-    const worktrees = worktreesByBranch(run('git', ['worktree', 'list', '--porcelain'], cwd, GIT_TIMEOUT_MS));
-    const prs = JSON.parse(run('gh', ['pr', 'list', '--author', '@me', '--state', 'open',
-      '--json', 'number,title,headRefName,body', '--limit', '100'], cwd, ghTimeout));
-    const withHandoff = Array.isArray(prs)
-      ? prs.filter((pr) => pr && Number.isInteger(pr.number) && typeof pr.body === 'string' && HANDOFF_HEADING.test(pr.body))
-      : [];
+    const started = Date.now();
+    const porcelain = run('git', ['worktree', 'list', '--porcelain'], cwd, GIT_TIMEOUT_MS);
+    const worktrees = worktreesByBranch(porcelain);
+    let withHandoff = [];
+    try {
+      const prs = JSON.parse(run('gh', ['pr', 'list', '--author', '@me', '--state', 'open',
+        '--json', 'number,title,headRefName,body', '--limit', '100'], cwd, ghTimeout));
+      if (Array.isArray(prs)) withHandoff = prs.filter((pr) => pr && Number.isInteger(pr.number) && typeof pr.body === 'string' && HANDOFF_HEADING.test(pr.body));
+    } catch { /* no gh or no network: a live CURRENT.md can still be named */ }
+    // The local lookup gets what is left of the hook's budget, at most GIT_TIMEOUT_MS.
+    const left = HOOK_BUDGET_MS - (Date.now() - started);
+    const main = mainCheckout(porcelain);
+    const files = main && left > 0 ? liveHandoffFiles(main, Math.min(GIT_TIMEOUT_MS, left)) : [];
+
+    const sections = [];
     if (withHandoff.length > 0) {
       const lines = withHandoff.slice(0, MAX_LINES).map((pr) => {
         const path = worktrees.get(pr.headRefName);
         return `- PR #${pr.number} (${oneLine(pr.title, 80)}) has a handoff; worktree: ${path || 'none'}.`;
       });
       const more = withHandoff.length - lines.length;
-      const additionalContext = '<house-handoff>\n' +
-        'Pull requests of yours with a handoff written by /house-rules:wrap-up. For one you are about to work on, read it with `gh pr view <N>`, ' +
+      sections.push('Pull requests of yours with a handoff written by /house-rules:wrap-up. For one you are about to work on, read it with `gh pr view <N>`, ' +
         'follow any Linear issue it points to, and run its resume checks before new work on it; the note describes a past tree, so verify it first.\n' +
-        lines.join('\n') + (more > 0 ? `\n- and ${more} more (gh pr list --author @me).` : '') + '\n</house-handoff>';
+        lines.join('\n') + (more > 0 ? `\n- and ${more} more (gh pr list --author @me).` : ''));
+    }
+    if (files.length > 0) {
+      const lines = files.slice(0, MAX_FILE_LINES).map((file) => `- ${file}`);
+      const more = files.length - lines.length;
+      sections.push('Live handoff files (CURRENT.md) written by /house-rules:wrap-up. For one you are about to work on, read it and run its resume checks before new work on it; ' +
+        'the note describes a past tree, so verify it first.\n' +
+        lines.join('\n') + (more > 0 ? `\n- and ${more} more CURRENT.md in this repo.` : ''));
+    }
+    if (sections.length > 0) {
+      const first = withHandoff.length > 0 ? `PR #${withHandoff[0].number}` : files[0];
+      sections.push(`To start a fresh session on one, give it a line such as ${startLine(first)}`);
+      const additionalContext = `<house-handoff>\n${sections.join('\n')}\n</house-handoff>`;
       process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext } }) + '\n');
     }
   }

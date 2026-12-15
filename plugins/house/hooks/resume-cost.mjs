@@ -24,8 +24,10 @@
 // only channel the harness reads, and only a JSON object is hook output;
 // systemMessage is shown to the user.
 import { readFileSync } from 'node:fs';
+import { findLiveHandoffs, handoffSentence } from './handoff-files.mjs';
 
 const DEFAULT_THRESHOLD_USD = 5;
+const HANDOFF_LOOKUP_MS = 1000; // each of two local git calls, only when the warning is about to print
 
 function idle(seconds) {
   const minutes = Math.round(seconds / 60);
@@ -43,6 +45,7 @@ try {
       const systemMessage = `house: this session's prompt cache has likely expired (last response ${idle(secs)} ago, or a later compaction replaced it). ` +
         `Your first message will rewrite about ${tokens.toLocaleString('en-US')} tokens of context into the cache, an estimated $${usd.toFixed(2)} at list price. ` +
         'If you do not need this history, /clear and start fresh from a handoff note in the repo; a /compact now would pay the same rewrite first. ' +
+        `${handoffSentence(findLiveHandoffs(typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd(), HANDOFF_LOOKUP_MS))} ` +
         'To silence this, set HOUSE_RESUME_COST_WARN=off, or raise HOUSE_RESUME_COST_WARN_USD (default 5), in your shell or the env block of your settings.';
       process.stdout.write(JSON.stringify({ systemMessage }) + '\n');
     }

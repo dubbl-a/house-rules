@@ -161,3 +161,98 @@ test('still runs when the payload is empty, using its own directory', () => {
   assert.equal(res.status, 0);
   assert.match(res.stdout, /PR #41/);
 });
+
+// CURRENT.md handoffs: a gitignored file in the main checkout, found with a
+// local git call. Each case builds its own repo so none inherits another's files.
+function repoWith(name, files, ignore = 'handoffs/\n') {
+  const dir = join(root, name);
+  mkdirSync(dir);
+  git(dir, 'init', '-q', '-b', 'main');
+  writeFileSync(join(dir, '.gitignore'), ignore);
+  git(dir, 'add', '.gitignore');
+  git(dir, 'commit', '-q', '-m', 'init');
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+  }
+  return dir;
+}
+
+const NOTE = 'Updated 2026-12-14 at abc123\nGoal: ship it\n';
+const none = listing([]);
+const ctxOf = (r) => JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+
+test('names a live CURRENT.md with the line to give a fresh session, when no PR has a handoff', () => {
+  const dir = repoWith('cur-only', { 'handoffs/export/CURRENT.md': NOTE });
+  const r = run(stubBin('cur-only', none), { cwd: dir });
+  assert.equal(r.status, 0);
+  const ctx = ctxOf(r);
+  const file = join(dir, 'handoffs', 'export', 'CURRENT.md');
+  assert.ok(ctx.includes(`- ${file}`), ctx);
+  assert.ok(ctx.includes(`"Continue from the handoff in ${file}; read it and run its resume checks first."`), ctx);
+  assert.doesNotMatch(ctx, /has a handoff/);
+});
+
+test('lists pull request handoffs and CURRENT.md files together', () => {
+  const dir = repoWith('cur-and-pr', { 'handoffs/a/CURRENT.md': NOTE });
+  const ctx = ctxOf(run(stubBin('cur-and-pr', listing(PRS)), { cwd: dir }));
+  assert.match(ctx, /PR #41 \(Add the export\) has a handoff/);
+  assert.ok(ctx.includes(join(dir, 'handoffs', 'a', 'CURRENT.md')), ctx);
+});
+
+test('finds the main checkout CURRENT.md from a linked worktree', () => {
+  const dir = repoWith('cur-wt', { 'handoffs/a/CURRENT.md': NOTE });
+  const linked = join(root, 'cur-wt-linked');
+  git(dir, 'worktree', 'add', '-q', '-b', 'side', linked);
+  const ctx = ctxOf(run(stubBin('cur-wt', none), { cwd: linked }));
+  assert.ok(ctx.includes(join(dir, 'handoffs', 'a', 'CURRENT.md')), ctx);
+});
+
+test('still names a CURRENT.md when gh fails, as offline or signed out', () => {
+  const dir = repoWith('cur-offline', { 'handoffs/a/CURRENT.md': NOTE });
+  const r = run(stubBin('cur-offline', 'exit 1'), { cwd: dir });
+  assert.equal(r.status, 0);
+  assert.match(ctxOf(r), /handoffs\/a\/CURRENT\.md/);
+});
+
+test('caps the CURRENT.md list and says how many more there are', () => {
+  const files = Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((w) => [`handoffs/${w}/CURRENT.md`, NOTE]));
+  const dir = repoWith('cur-many', files);
+  const ctx = ctxOf(run(stubBin('cur-many', none), { cwd: dir }));
+  assert.equal((ctx.match(/^- .*CURRENT\.md$/gm) || []).length, 3);
+  assert.match(ctx, /and 2 more CURRENT\.md/);
+});
+
+test('stays silent when the handoff directory holds no CURRENT.md', () => {
+  const dir = repoWith('cur-absent', { 'handoffs/a/notes.md': NOTE });
+  const r = run(stubBin('cur-absent', none), { cwd: dir });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, '');
+});
+
+test('stays silent on an empty CURRENT.md', () => {
+  const dir = repoWith('cur-empty', { 'handoffs/a/CURRENT.md': '  \n\n' });
+  assert.equal(run(stubBin('cur-empty', none), { cwd: dir }).stdout, '');
+});
+
+test('stays silent on an archived CURRENT.md and one that is not gitignored', () => {
+  const dir = repoWith('cur-archived', { 'handoffs/a/archive/CURRENT.md': NOTE, 'docs/CURRENT.md': NOTE });
+  const r = run(stubBin('cur-archived', none), { cwd: dir });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, '');
+});
+
+test('a failing CURRENT.md lookup costs the pull request lines nothing, and silence otherwise', () => {
+  const dir = repoWith('cur-lookup-fails', { 'handoffs/a/CURRENT.md': NOTE });
+  const lsFailsBin = (name, ghBody) => {
+    const bin = stubBin(name, ghBody);
+    rmSync(join(bin, 'git'));
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\nif [ "$1" = ls-files ]; then exit 1; fi\nexec "${GIT}" "$@"\n`);
+    chmodSync(join(bin, 'git'), 0o755);
+    return bin;
+  };
+  const ctx = ctxOf(run(lsFailsBin('cur-lookup-fails', listing(PRS)), { cwd: dir }));
+  assert.match(ctx, /PR #41/);
+  assert.doesNotMatch(ctx, /CURRENT\.md/);
+  assert.equal(run(lsFailsBin('cur-lookup-fails-quiet', none), { cwd: dir }).stdout, '');
+});
