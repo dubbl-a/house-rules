@@ -129,19 +129,7 @@ Receipts: `docs/handbook/testing.md#keep-a-demoted-check-running-reported-and-co
 ## Don't
 
 - Don't hand a change back for review with no command the reviewer can run.
-- Don't put a test needing a credential, a database, or a network in the pull-request gate.
-- Don't leave the guard that protects the workflow as the one thing with no test.
-- Don't assert against a value the test computed the way the code computes it.
 - Don't reach past the entry point and call the result an integration test.
-- Don't pin a test to the calls an implementation makes when the result it produces can be asserted. Don't add a test for a branch another test already takes when a case in that test would do.
-- Don't call a suite of passing cases proof that a check can still fail.
-- Don't accept a snapshot whose diff you have not read.
-- Don't retry a flaky test where nobody sees it, and don't delete it quietly.
-- Don't remove a test as redundant without naming the test that still covers it, or remove half of a control pair.
-- Don't treat a smell detector's count as a backlog or a severity ranking.
-- Don't set a coverage number as a target, and don't read the summary figure instead of the branches.
-- Don't share one fixture workspace across cases, or leave one behind when the test ends.
-- Don't leave a test-runner setting unexplained.
 - Don't delete a check that has been wrong; demote it and count it.
 
 Anchor: each prohibition is the negative of a rule above and inherits that rule's enforcement.

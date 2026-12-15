@@ -4,7 +4,7 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.25.7 module=engineering source=modules/engineering/rules/engineering.md body-sha256=f906a3746e9fd04db42f834c6f29b1d298ea20a8f870ac15c769bc064d60cd28 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.7 module=engineering source=modules/engineering/rules/engineering.md body-sha256=604a37090d546b1cebafaf5ab98d1a290f71637ab2b7240eb356357ee2d2d46c DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Engineering
 
@@ -26,8 +26,7 @@ Receipts: `docs/handbook/engineering.md#keep-one-implementation-per-computation-
 
 ## Prove a check can fail before trusting that it passed
 
-Run a case with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints.
-Ask what a totally broken version would have printed, run the positive control first, and keep a yardstick set you run before trusting a batch.
+Run a positive control with a known-independent answer before trusting a clean result, and a yardstick set you keep before trusting a batch, asking what a totally broken version would have printed, because zero findings is also what a broken check prints.
 Turn a review finding into a mechanical check, make a real surfaced case the acceptance test, and paste the command with its output instead of asserting the result; a guard sharing the blind spot cannot falsify it.
 Zero false positives is necessary but never sufficient: graduate a check only once it has caught a real case, and return a null rather than a false when it cannot evaluate.
 Anchor: `node --test tests/`, requiring a positive and negative control per check, eval case `known-answer-control`; the harness's baseline arm only compares runs, never proving the check can fail, so the paired control is this repo's requirement.
@@ -114,8 +113,7 @@ Receipts: `docs/handbook/engineering.md#enumerate-from-the-system-of-record-and-
 
 ## Normalize against fixed anchors, never against the live population
 
-State a share on a denominator that could produce the numerator, and hold that denominator fixed, since a rate measured against a moving population is not comparable between runs.
-Subtract the structurally ineligible, or say plainly you did not.
+State a share on a denominator that could produce the numerator, subtracting the structurally ineligible or saying plainly you did not, and hold that denominator fixed, since a rate measured against a moving population is not comparable between runs.
 Anchor: none (because which pool is eligible is a domain judgment no checker can look up)
 Receipts: `docs/handbook/engineering.md#normalize-against-fixed-anchors-never-against-the-live-population`
 

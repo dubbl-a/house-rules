@@ -78,7 +78,7 @@
 - Keep one implementation per computation, and let the gate and the report share it
   Compute a value once and have every surface read it, because a gate and a report with separate copies will eventually disagree about what the rule means.
 - Prove a check can fail before trusting that it passed
-  Run a case with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints.
+  Run a positive control with a known-independent answer before trusting a clean result, and a yardstick set you keep before trusting a batch, asking what a totally broken version would have printed, because zero findings is also what a broken check prints.
 - Verify the served artifact, not the source
   Read the bytes that ship, because source and render diverge, and an option's name is never the evidence.
 - Validate the body before writing it, because a status code is not a content check
@@ -102,7 +102,7 @@
 - Enumerate from the system of record, and fail hard on a missing member
   Build a list by reading the thing that defines it rather than typing the members, and fail loudly on an unresolvable member, since a hand-kept list silently omits whatever nobody remembered.
 - Normalize against fixed anchors, never against the live population
-  State a share on a denominator that could produce the numerator, and hold that denominator fixed, since a rate measured against a moving population is not comparable between runs.
+  State a share on a denominator that could produce the numerator, subtracting the structurally ineligible or saying plainly you did not, and hold that denominator fixed, since a rate measured against a moving population is not comparable between runs.
 - Make an error message teach the fix
   Write a refusal that teaches the fix rather than reporting the failure, since the reader is trying to get unstuck.
 - Read config from the environment, and keep build, release, and run separate

@@ -4,7 +4,7 @@ paths:
   - ".githooks/**"
   - ".env.example"
 ---
-<!-- house-managed v0.25.7 module=github source=modules/github/rules/github.md body-sha256=a504ea94a8c39cdd74d08d5c2e9212ae973e6208a2fff42150d9ee04e740e5c0 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.25.7 module=github source=modules/github/rules/github.md body-sha256=01e10a1e89789dcfcfb26a2df8693f268b8e27197e6ed88f3db70cffcae59ce6 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 
 # GitHub, CI, and credentials
@@ -166,6 +166,4 @@ Receipts: `docs/handbook/github.md#enforce-the-branch-policy-where-git-resolves-
 ## Don't
 
 Don't leave a gate gap unnamed, or a workflow on default write permissions.
-Don't pass a delete-branch flag from the worktree holding the branch.
-Don't ship without a code of conduct, a security policy, or a contributing guide, or leave blank issues enabled.
 Anchor: each prohibition above is the negative of a rule in this file; that rule names the enforcement.
