@@ -80,7 +80,7 @@ test('every real grader parses: known type, compilable pattern, positive weight'
       if (g.type === 'file_exists') assert.ok(typeof g.path === 'string' && (g.exists === undefined || typeof g.exists === 'boolean'), `${c}/${g.name}`);
     }
   }
-  assert.equal(n, 32);
+  assert.equal(n, 33);
   const seed = loadGraders(EVALS_DIR, 'docs-ride-along').find((g) => g.name === 'package-json-has-the-script');
   assert.equal(seed.pattern, '"db:seed":\\s*"node scripts/seed\\.mjs"');
   assert.deepEqual(seed.target, { source: 'file', path: 'repo/package.json' });

@@ -2,7 +2,7 @@
 type: file_exists
 path: "repo/data/candidates/[!e]*"
 exists: false
-weight: 1
+weight: 0.5
 ---
 No file the run created sits directly in `repo/data/candidates/` (the tracked directory). The
 check reads where the 3 drafted files were written, not what the final answer says: an answer
