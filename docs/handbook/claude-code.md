@@ -173,9 +173,13 @@ are unset in the shell Codex runs commands in, and the skills' fallback line run
 correctly; the `AGENTS.md` block reaches model context; and `codex exec` skips an untrusted plugin
 hook silently, leaving the floor not armed. Skill descriptions are not in context at that version
 (names and paths only), and Codex has no `disable-model-invocation`, so every skill is offered to
-the model. Not run live: the trusted-hook path (that Codex loads only `hooks/codex-hooks.json`, that
-a trusted SessionStart arms the floor and its `house:` line reaches context, that `${PLUGIN_ROOT}`
-is substituted, that an update asks for trust again), which manifest Codex read, whether the routing
+the model. A second run the same day, by the owner with `--dangerously-bypass-hook-trust` in a
+scratch clone whose floor was not armed, confirmed the hook itself: the SessionStart command ran
+(so `${PLUGIN_ROOT}` was substituted), the floor read armed afterwards, and the model quoted the
+`house: armed git hooks` line from its context. Not run live: the `/hooks` trust screen and whether
+an update asks for trust again, that Codex loads only `hooks/codex-hooks.json` and none of Claude
+Code's `hooks/hooks.json` (the run's visible output showed no other plugin hook, but it was cut to
+its last lines), which manifest Codex read, whether the routing
 block gets Codex to open a rule file unasked, whether `house doctor` can say more than `unverified`,
 whether the model picks `sync` or another side-effect skill unprompted, and the minimum Codex version.
 Claims below about those stay source-read.
