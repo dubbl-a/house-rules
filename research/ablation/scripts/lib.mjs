@@ -49,6 +49,8 @@ export const CONFINE_TOOLS = ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', '
 // PATH is system directories plus the running node's directory, so an installed `house` CLI is not on it.
 export const SYSTEM_PATH = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
 export const HARNESS_ENV = /^(ABLATION|STUB)_/;
+// The home git config is unreadable under the sandbox and should not steer a run anyway.
+export const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 export const homeDir = () => realpathSync(process.env.HOME || os.homedir());
 
 /**
@@ -76,7 +78,10 @@ export function outsideSiblings({ out, parent, runIds = [] }) {
  * may run unsandboxed. `home` must not contain `out`: assertSafeOut refuses that.
  */
 export function confinementSettings({ out, parent, home, runIds = [] }) {
+  const denied = [home, ...outsideSiblings({ out, parent, runIds })];
   return {
+    // The spawn env does not reach the Bash tool's subprocesses; the settings env does.
+    env: { ...GIT_ENV },
     permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true },
     sandbox: {
       enabled: true,
@@ -84,7 +89,9 @@ export function confinementSettings({ out, parent, home, runIds = [] }) {
       allowUnsandboxedCommands: false,
       network: { allowedDomains: [] },
       filesystem: {
-        denyRead: [home, ...outsideSiblings({ out, parent, runIds })],
+        denyRead: denied,
+        // Not the run's own parent: a deny there would beat the allow on its fixture. The parent stays writable.
+        denyWrite: denied,
         allowWrite: [join(parent, 'fixture'), join(parent, 'tmp')],
       },
     },
@@ -102,9 +109,7 @@ export function confinedEnv({ tmp, source = process.env }) {
     TMPDIR: tmp,
     LANG: source.LANG ?? 'en_US.UTF-8',
     ...CLAUDE_ENV,
-    // The home git config is unreadable under the sandbox and should not steer a run anyway.
-    GIT_CONFIG_GLOBAL: '/dev/null',
-    GIT_CONFIG_NOSYSTEM: '1',
+    ...GIT_ENV,
   };
   for (const [k, v] of Object.entries(source)) if (HARNESS_ENV.test(k)) env[k] = v;
   return env;

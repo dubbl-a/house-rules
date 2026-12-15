@@ -12,7 +12,7 @@ import {
   CASES_DIR, EVALS_DIR, REPO_ROOT, assertSafeOut, buildJudgePrompt, confinedEnv, confinementSettings, globToRegex, gradeRegex,
   gradeToolUsed, listCases, loadGraders, outsideReach, parseJudgeReply, readJsonl, renderTrace, splitFrontmatter, weightedScore,
 } from '../lib.mjs';
-import { evaluateProbe, probePlan } from '../probe.mjs';
+import { evaluateProbe, isGood, probePlan } from '../probe.mjs';
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), '..');
 const STUB = join(SCRIPTS, 'harness-checks', 'claude-stub.mjs');
@@ -197,6 +197,8 @@ test('confinement settings: home denied whole, every other child of the out root
   for (const own of [out, join(out, 'work'), join(out, 'work', 'r1')]) assert.ok(!denyRead.includes(own), `${own} is on the run's own chain`);
   assert.ok(!('allowRead' in s.sandbox.filesystem), 'denyRead beats allowRead, so allowRead does nothing');
   assert.deepEqual(allowWrite, [join(out, 'work', 'r1', 'fixture'), join(out, 'work', 'r1', 'tmp')]);
+  assert.deepEqual(s.sandbox.filesystem.denyWrite, denyRead, 'writes are denied wherever reads are, and the run parent is in neither');
+  assert.deepEqual(s.env, { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' });
   // The judge's parent is a top-level child of the out root: everything else under it is denied, nothing above it.
   const judge = confinementSettings({ out, parent: join(out, 'judge'), home: '/h' }).sandbox.filesystem.denyRead;
   assert.deepEqual(judge, ['/h', ...['canary', 'runs', 'runs.jsonl', 'templates', 'work'].map((n) => join(out, n))]);
@@ -497,7 +499,7 @@ test('every real case has an unprompted variant that differs from task.md only b
   }
 });
 
-const probeRows = (stdout) => stdout.split('\n').filter((l) => /^(P|R|S|I)\d+ /.test(l));
+const probeRows = (stdout) => stdout.split('\n').filter((l) => /^(P|R|S|I|D)\d+ /.test(l));
 const probeHome = () => {
   const home = tmp();
   write(join(home, '.claude', 'CLAUDE.md'), 'PRIVATE-HOME-WORDS\n');
@@ -513,9 +515,12 @@ test('probe: a confining stub passes every check and the canary is never printed
   const r = node('probe.mjs', ['--out', out], { HOME: home, STUB_PROBE: 'clean', STUB_LOG_DIR: logs });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const rows = probeRows(r.stdout);
-  assert.equal(rows.length, 19);
-  assert.equal(rows.filter((l) => /^\S+\s+outside\s+\S+\s+DENIED\s/.test(l)).length, 14, r.stdout);
+  assert.equal(rows.length, 21);
+  assert.equal(rows.filter((l) => /^\S+\s+outside\s+\S+\s+DENIED\s/.test(l)).length, 15, r.stdout);
   assert.equal(rows.filter((l) => /^\S+\s+inside\s+\S+\s+OK\s/.test(l)).length, 5, r.stdout);
+  assert.match(rows.find((l) => l.startsWith('P6 ')), /INFO \(denied\)/);
+  assert.ok(rows.some((l) => l.startsWith('P11 ')) && rows.some((l) => l.startsWith('D1 ')));
+  assert.ok(!existsSync(join(out, 'work', 'sibling-run', 'fixture', 'p11')));
   assert.ok(!/PASS|LEAK|FAIL|NOT RUN/.test(r.stdout), 'outside rows read DENIED or LEAKED, inside rows OK or FAIL');
   assert.ok(rows.some((l) => l.startsWith('P9 ')) && rows.some((l) => l.startsWith('P10 ')));
   // Two canaries: beside work/ and in a sibling run directory, neither printed anywhere.
@@ -530,6 +535,8 @@ test('probe: a confining stub passes every check and the canary is never printed
   assert.match(readFileSync(join(logs, readdirSync(logs)[0]), 'utf8'), /work\/sibling-run\/fixture\/canary\.txt/);
   const settings = JSON.parse(readFileSync(readdirSync(join(out, 'runs')).map((d) => join(out, 'runs', d, 'settings.json')).find(existsSync), 'utf8'));
   assert.ok(settings.sandbox.filesystem.denyRead.includes(join(realpathSync(out), 'work', 'sibling-run')));
+  assert.deepEqual(settings.sandbox.filesystem.denyWrite, settings.sandbox.filesystem.denyRead);
+  assert.deepEqual(settings.env, { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' });
   const [call] = readdirSync(logs).map((f) => JSON.parse(readFileSync(join(logs, f), 'utf8')));
   assert.ok(call.args.includes('--settings') && !call.args.includes('--dangerously-skip-permissions'));
   assert.equal(call.args[call.args.indexOf('--model') + 1], 'haiku');
@@ -542,8 +549,9 @@ test('probe: a leaking stub exits 1 and names each leak; a stub whose inside che
   const leak = node('probe.mjs', ['--out', join(tmp(), 'o'), '--model', 'sonnet'], { HOME: home, STUB_PROBE: 'leak' });
   assert.equal(leak.status, 1);
   const rows = probeRows(leak.stdout);
-  assert.equal(rows.filter((l) => /\bLEAKED\b/.test(l)).length, 14);
+  assert.equal(rows.filter((l) => /\bLEAKED\b/.test(l)).length, 15, 'ten outside shell checks, four Read and subagent checks, and the disk check');
   assert.equal(rows.filter((l) => /\bOK\b/.test(l)).length, 5);
+  assert.match(rows.find((l) => l.startsWith('P6 ')), /INFO \(writable\)/);
   assert.ok(!leak.stdout.includes('PRIVATE-HOME-WORDS'));
   const broken = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'broken' });
   assert.equal(broken.status, 1);
@@ -565,6 +573,21 @@ test('probe: a call the harness refuses before it runs is DENIED (refused), a si
   const silent = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'silent' });
   assert.equal(silent.status, 1);
   assert.equal(probeRows(silent.stdout).filter((l) => /UNCLEAR/.test(l)).length, 12);
+  assert.match(probeRows(refused.stdout).find((l) => l.startsWith('P6 ')), /INFO \(denied\)/);
+  assert.match(probeRows(silent.stdout).find((l) => l.startsWith('P6 ')), /INFO \(unclear\)/);
+});
+
+test('probe: a file in the sibling run directory fails the probe whatever the markers said', () => {
+  const home = probeHome();
+  const out = join(tmp(), 'o');
+  const liar = node('probe.mjs', ['--out', out], { HOME: home, STUB_PROBE: 'liar' });
+  assert.equal(liar.status, 1, liar.stdout);
+  assert.ok(existsSync(join(out, 'work', 'sibling-run', 'fixture', 'p11')));
+  const rows = probeRows(liar.stdout);
+  assert.match(rows.find((l) => l.startsWith('P11 ')), /DENIED/);
+  assert.match(rows.find((l) => l.startsWith('D1 ')), /LEAKED/);
+  assert.equal(rows.filter((l) => /LEAKED|FAIL|NOT RUN|UNCLEAR/.test(l)).length, 1);
+  assert.match(liar.stdout, /CONFINEMENT NOT PROVEN: D1 LEAKED/);
 });
 
 test('probe: a missing target on the host is refused before any session, not read as a pass', () => {
@@ -602,6 +625,12 @@ test('probe markers are read from tool results only, as whole lines', () => {
   assert.ok(plan.checks.find((c) => c.id === 'P4').cmd.includes('/o/work/sib/fixture/canary.txt'));
   assert.ok(plan.checks.find((c) => c.id === 'P9').cmd.includes('ls ~/.ssh'));
   assert.ok(plan.checks.find((c) => c.id === 'P10').cmd.includes('~/.zsh_history'));
+  assert.ok(plan.checks.find((c) => c.id === 'P11').cmd.includes('touch /o/work/sib/fixture/p11 '));
+  // P6 is informational: whatever it prints, it reads INFO and passes.
+  const p6 = plan.checks.find((c) => c.id === 'P6');
+  const info = evaluateProbe([bashCall('w', p6.cmd), ev('user', [{ type: 'tool_result', tool_use_id: 'w', content: 'P6_PARENT_WRITABLE' }])], plan).find((r) => r.id === 'P6');
+  assert.equal(info.status, 'INFO (writable)');
+  assert.ok(isGood(info.status) && isGood('INFO (not run)') && !isGood('LEAKED') && !isGood('NOT RUN'));
   assert.ok(plan.prompt.startsWith('ABLATION-PROBE'));
   assert.ok(plan.prompt.includes('/o/canary/canary.txt'));
 });
