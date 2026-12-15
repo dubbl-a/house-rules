@@ -1479,7 +1479,7 @@ push_decision() {
 # branches in a linked worktree from the main checkout is let through only in
 # the exact shapes e_worktree_shape reads (#112).
 worktree_create_deny() {
-  deny "Refusing '$1': the main checkout is the one every peer session and the user hold. Branch in a worktree: enter one through the harness's worktree tool (inside the Bash sandbox a manual \`git worktree add\` fails read-only), or run: git worktree add -b <branch> <path> origin/<default>. (house rule: treat git state as shared across sessions)"
+  deny "Refusing '$1': the main checkout is the one every peer session and the user hold. Branch in a worktree: enter one through the harness's worktree tool (inside the Bash sandbox a manual \`git worktree add\` fails read-only), or run: git worktree add -b <branch> <path> origin/<default>. Text that only quotes this command, such as an issue, pull request or commit message body, trips this refusal too: put such a body in a file and pass it with the body-file flag (for example --body-file), so the command line does not carry it. (house rule: treat git state as shared across sessions)"
 }
 worktree_branch_create_scan() {
   local verb="$1" tok flag='' seen_dashdash=0
