@@ -72,7 +72,7 @@ function fakeNativeBody(overrides = {}) {
     '        return false',
     '      }',
     '      seen.set(key, { angle: searchResult.angle, title: r.title })',
-    '      fetchSlots--',
+    overrides.dealAnchor === false ? '      fetchSlots -= 1' : '      fetchSlots--',
     '      return true',
     '    })',
     '    if (novel.length < searchResult.results.length) {',
@@ -702,7 +702,7 @@ test('deep-research check: the rebuilt tally rescues a claim refuted only on sou
 
 const AsyncFunction = (async () => {}).constructor;
 
-test('deep-research check: the rebuilt search stage starts fetches in angle order, whatever order the searches finish in (issue #665)', async () => {
+test('deep-research check: the rebuilt search stage starts fetches in one fixed order, whatever order the searches finish in (issue #665)', async () => {
   const { res, fork } = await rebuiltDefaultFork();
   assert.equal(res.status, 0, res.stdout + res.stderr);
   assert.ok(!fork.includes('await pipeline('), 'the no-barrier pipeline is still present');
@@ -744,10 +744,12 @@ test('deep-research check: the rebuilt search stage starts fetches in angle orde
     };
   };
   const inOrder = await run(['A', 'B', 'C', 'D']);
-  assert.deepEqual(inOrder.fetches, ['fetch:https://a.example/1', 'fetch:https://shared.example/x', 'fetch:https://b.example/1']);
-  assert.deepEqual(inOrder.sources, ['A https://a.example/1', 'A https://shared.example/x', 'B https://b.example/1']);
-  assert.deepEqual(inOrder.dupes, ['B https://shared.example/x/ dupOf A', 'C https://b.example/1 dupOf B']);
-  assert.deepEqual(inOrder.dropped, ['C https://c.example/1']);
+  // Slots are dealt one result per angle per round (issue #716), so B's
+  // high-relevance shared URL is taken in round one, before A's medium copy.
+  assert.deepEqual(inOrder.fetches, ['fetch:https://a.example/1', 'fetch:https://shared.example/x/', 'fetch:https://c.example/1']);
+  assert.deepEqual(inOrder.sources, ['A https://a.example/1', 'B https://shared.example/x/', 'C https://c.example/1']);
+  assert.deepEqual(inOrder.dupes, ['A https://shared.example/x dupOf B']);
+  assert.deepEqual(inOrder.dropped, ['B https://b.example/1', 'C https://b.example/1']);
   for (const order of [['D', 'C', 'B', 'A'], ['C', 'A', 'D', 'B'], ['B', 'D', 'A', 'C']]) {
     assert.deepEqual(await run(order), inOrder, `searches finishing ${order.join('')} must give the same fetch calls, in the same order`);
   }
@@ -761,6 +763,93 @@ test('deep-research check: --rebuild refuses, naming the patch, when the search 
   assert.equal(res.status, 3, res.stdout + res.stderr);
   assert.match(res.stdout, /rebuild refused/);
   assert.match(res.stdout, /fetch order \(#665\)/);
+  assert.ok(!existsSync(out), 'no partial fork written');
+});
+
+/**
+ * Runs the rebuilt search-to-fetch stage over `searches` (angle label to its
+ * results, null for a failed search) at the given fetch budget, and reports
+ * the fetch calls in start order, the per-angle fetch counts the fork returns,
+ * the dupes and budget drops, and the log lines.
+ */
+async function runFetchDeal(searches, { maxFetch, fetchOverflow }) {
+  const { fork } = await rebuiltDefaultFork();
+  const start = fork.indexOf('const seen = new Map()');
+  const block = fork.slice(start, fork.indexOf('\n', fork.indexOf('const allSources = ')));
+  const fetches = [];
+  const logs = [];
+  const agent = (prompt, opts) => {
+    if (opts.phase === 'Search') return Promise.resolve(searches[prompt] && { results: searches[prompt] });
+    fetches.push(opts.label.slice('fetch:'.length));
+    return Promise.resolve({ sourceQuality: 'primary', claims: [] });
+  };
+  const parallel = (thunks) => Promise.all(thunks.map((t) => t()));
+  const normURL = (u) => String(u).toLowerCase().replace(/\/$/, '');
+  const out = await new AsyncFunction('scope', 'agent', 'parallel', 'log', 'normURL', 'stripLabelChars', 'MAX_FETCH', 'BUDGET', 'MODELS', 'EFFORTS', 'SEARCH_PROMPT', 'FETCH_PROMPT', 'SEARCH_SCHEMA', 'EXTRACT_SCHEMA', `
+    ${block}
+    return { dupes, budgetDropped, fetchedPerAngle }`)(
+    { angles: Object.keys(searches).map((label) => ({ label })) }, agent, parallel, (line) => logs.push(line), normURL, String, maxFetch, { fetchOverflow }, {}, {},
+    (angle) => angle.label, (source, angle) => angle + ' ' + source.url, {}, {});
+  return { fetches, logs, dupes: out.dupes, dropped: out.budgetDropped, fetchedPerAngle: out.fetchedPerAngle };
+}
+
+const fiveAngles = (relevance) => Object.fromEntries(['A', 'B', 'C', 'D', 'E'].map((a) => [a, [1, 2, 3, 4].map((n) => ({ url: `https://${a.toLowerCase()}.example/${n}`, title: a + n, relevance }))]));
+
+test('deep-research check: the rebuilt fetch stage deals slots round-robin, so every angle is read at light depth (issue #716)', async () => {
+  const { res, fork } = await rebuiltDefaultFork();
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  assert.equal(fork.split('\n    fetchedPerAngle,\n').length, 2, 'the final stats carry the per-angle fetch counts, once');
+  const run = await runFetchDeal(fiveAngles('medium'), { maxFetch: 8, fetchOverflow: 2 });
+  assert.deepEqual(run.fetchedPerAngle, { A: 2, B: 2, C: 2, D: 1, E: 1 }, 'five angles of four results, eight slots: every angle gets a fetch');
+  assert.equal(run.fetches.length, 8);
+  assert.equal(run.dropped.length, 12);
+  assert.deepEqual(run.fetches.slice(0, 6), ['a/1', 'b/1', 'c/1', 'd/1', 'e/1', 'a/2'].map((p) => `https://${p.replace('/', '.example/')}`), 'calls start in deal order, one result per angle per round');
+});
+
+test('deep-research check: the rebuilt fetch stage keeps high-relevance overflow bounded by fetchOverflow (issue #716)', async () => {
+  const run = await runFetchDeal(fiveAngles('high'), { maxFetch: 8, fetchOverflow: 2 });
+  assert.equal(run.fetches.length, 10, 'eight slots plus two overflow, then every further result is dropped');
+  assert.equal(run.dropped.length, 10);
+  assert.deepEqual(run.fetchedPerAngle, { A: 2, B: 2, C: 2, D: 2, E: 2 });
+});
+
+test('deep-research check: the rebuilt fetch stage lets a duplicate URL cost an angle no turn (issue #716)', async () => {
+  const run = await runFetchDeal({
+    A: [{ url: 'https://x.example/shared', title: 's', relevance: 'high' }, { url: 'https://a.example/2', title: 'a2', relevance: 'medium' }],
+    B: [{ url: 'https://x.example/shared/', title: 's', relevance: 'high' }, { url: 'https://b.example/1', title: 'b1', relevance: 'medium' }],
+  }, { maxFetch: 2, fetchOverflow: 0 });
+  assert.equal(run.dupes.length, 1);
+  assert.deepEqual(run.fetchedPerAngle, { A: 1, B: 1 }, 'B draws its next result in the turn its first one was a duplicate');
+  assert.deepEqual(run.fetches, ['https://x.example/shared', 'https://b.example/1']);
+});
+
+test('deep-research check: the rebuilt fetch stage names an angle with results and no fetch, and counts it as zero (issue #716)', async () => {
+  const run = await runFetchDeal({
+    A: [{ url: 'https://a.example/1', title: 'a1', relevance: 'medium' }],
+    B: [{ url: 'https://b.example/1', title: 'b1', relevance: 'medium' }],
+    C: null,
+    D: [],
+  }, { maxFetch: 1, fetchOverflow: 0 });
+  assert.deepEqual(run.fetchedPerAngle, { A: 1, B: 0, C: 0, D: 0 });
+  assert.ok(run.logs.some((l) => /^B: 1 results, none fetched/.test(l)), run.logs.join('\n'));
+  assert.ok(!run.logs.some((l) => /^D: .*none fetched/.test(l)), 'an angle with no results is not reported as unread');
+});
+
+test('deep-research check: fetches at one maxFetch are a prefix of the fetches at a larger one, so a raised-cap resume keeps them (issue #716)', async () => {
+  const small = await runFetchDeal(fiveAngles('medium'), { maxFetch: 4, fetchOverflow: 0 });
+  const large = await runFetchDeal(fiveAngles('medium'), { maxFetch: 9, fetchOverflow: 0 });
+  assert.equal(small.fetches.length, 4);
+  assert.deepEqual(large.fetches.slice(0, 4), small.fetches);
+});
+
+test('deep-research check: --rebuild refuses, naming the patch, when the fetch deal anchors no longer match (issue #716)', () => {
+  const dir = mktemp('house-dr-');
+  const bin = fakeBinary(dir, fakeNativeBody({ dealAnchor: false }));
+  const out = join(dir, 'deep-research-pinned.js');
+  const res = runDrCheck([`--binary=${bin}`, `--rebuild=${out}`]);
+  assert.equal(res.status, 3, res.stdout + res.stderr);
+  assert.match(res.stdout, /rebuild refused/);
+  assert.match(res.stdout, /fetch deal \(#716\)/);
   assert.ok(!existsSync(out), 'no partial fork written');
 });
 
