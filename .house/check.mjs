@@ -2335,7 +2335,7 @@ function checkCoload(ctx) {
   // the count says how many share it. `worst` (and --json coloadWorst) keeps
   // its shape for callers that already read it.
   for (const g of [...groups.values()].filter((g) => g.sum > maxLines).sort((a, b) => b.sum - a.sum)) {
-    findings.push(mk('coload', g.paths[0], null, 'coload', `co-load ${g.sum} lines > ${maxLines} on ${g.paths.length} path(s), e.g. ${g.paths[0]}, from: ${g.rules.map((r) => `${r.file} (${r.lines})`).join(', ')}. Narrow the colliding module's path slot in house.json, tighten this repo's own rule paths, or trim; raise maxCoLoadLines only with a deviations entry (kind "coload-ceiling", \`ceiling\` set to the new value)`));
+    findings.push(mk('coload', g.paths[0], null, 'coload', `co-load ${g.sum} lines > ${maxLines} on ${g.paths.length} path(s), e.g. ${g.paths[0]}, from: ${g.rules.map((r) => `${r.file} (${r.lines})`).join(', ')}. Narrow the colliding module's path slot in house.json, tighten this repo's own rule paths, or trim; raise maxCoLoadLines only with a deviations entry (kind "coload-ceiling", \`ceiling\` set to the new value), leaving room for the next release because a ceiling set to today's worst set fails the next sync as soon as a house rule in that set grows a line, and the adopter-preflight summary on a house-rules PR shows each adopter's worst set beside its ceiling`));
   }
   // #664: no outside source sets a co-load size, so the byte total is a growth
   // budget. `house render --apply` records the worst set's bytes in `ratchet`
