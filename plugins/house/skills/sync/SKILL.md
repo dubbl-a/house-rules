@@ -15,7 +15,7 @@ The CLI this skill drives:
 node ${CLAUDE_PLUGIN_ROOT}/scripts/house <init|render|check> [--repo <path>] [--apply] [--force-managed <path>]
 ```
 
-On Codex, where `${CLAUDE_PLUGIN_ROOT}` is likewise unconfirmed, run `node <that directory>/scripts/house <args>`, where `<that directory>` is the one holding this `skills/` folder.
+On Codex, where `${CLAUDE_PLUGIN_ROOT}` is unset (confirmed on codex-cli 0.177.4), run `node <that directory>/scripts/house <args>`, where `<that directory>` is the one holding this `skills/` folder.
 
 `--repo` defaults to the current directory. Nothing below invents a subcommand outside `init`, `render`, `check`, plus the read-only `doctor` (steps 0 and 7) and `changes <from> [<to>]` (step 7b).
 

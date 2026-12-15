@@ -165,7 +165,20 @@ On 2026-12-13 the Antigravity CLI target and plugin were removed untested: they 
 ### Adopting on Codex
 
 The same `plugins/house/` directory is also a Codex plugin. Everything below was written against the
-Codex 0.164.0 source (openai/codex at tag rust-v0.164.0); it was not run against a live `codex`.
+Codex 0.164.0 source (openai/codex at tag rust-v0.164.0). On 2026-12-14 part of it was run against a
+live codex-cli 0.177.4 (issue #471). That run confirmed: the `codex plugin marketplace add` and
+`codex plugin add` install above works with the Claude-shaped marketplace entry; all nine skills load
+from `skills/` as `house-rules:<name>`; `${CLAUDE_PLUGIN_ROOT}`, `PLUGIN_ROOT` and `CODEX_PLUGIN_ROOT`
+are unset in the shell Codex runs commands in, and the skills' fallback line runs `house check`
+correctly; the `AGENTS.md` block reaches model context; and `codex exec` skips an untrusted plugin
+hook silently, leaving the floor not armed. Skill descriptions are not in context at that version
+(names and paths only), and Codex has no `disable-model-invocation`, so every skill is offered to
+the model. Not run live: the trusted-hook path (that Codex loads only `hooks/codex-hooks.json`, that
+a trusted SessionStart arms the floor and its `house:` line reaches context, that `${PLUGIN_ROOT}`
+is substituted, that an update asks for trust again), which manifest Codex read, whether the routing
+block gets Codex to open a rule file unasked, whether `house doctor` can say more than `unverified`,
+whether the model picks `sync` or another side-effect skill unprompted, and the minimum Codex version.
+Claims below about those stay source-read.
 
 To adopt: `codex plugin marketplace add dubbl-a/house-rules --ref main`, then
 `codex plugin add house-rules@house-rules`. Codex reads `.claude-plugin/marketplace.json` as it
