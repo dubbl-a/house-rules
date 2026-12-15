@@ -758,7 +758,7 @@ test('cleanup-worktree.sh: reports head-branch deletion off and hands a refused 
 // #617: `beforeWorktree` runs on the main checkout before the worktree is made,
 // `extraEnv` adds to the script's environment, `script` swaps the script run
 // (a path, or a function of {work}), and `gitShim` logs the script's `git fetch` and `git merge` calls.
-function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false } = {}) {
+function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false, failIgnoredScan = false } = {}) {
   const priorHash = process.env.GIT_DEFAULT_HASH;
   if (sha256) process.env.GIT_DEFAULT_HASH = 'sha256';
   let made;
@@ -804,7 +804,7 @@ function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, oth
   let env;
   if (noGh) {
     // Only the tools the script reaches before its refusal, so `command -v gh` fails.
-    for (const tool of ['git', 'awk', 'grep', 'sort']) {
+    for (const tool of ['git', 'awk', 'grep', 'sort', 'mktemp', 'rm']) {
       const found = execFileSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim();
       symlinkSync(found, join(bin, tool));
     }
@@ -824,11 +824,13 @@ function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, oth
     ].join('\n'), { mode: 0o755 });
     env = { ...process.env, HOUSE_CLEANUP_LOOKUP_DELAY: '0', PATH: `${bin}:${process.env.PATH}` };
   }
-  if (gitShim) {
+  if (gitShim || failIgnoredScan) {
     const realGit = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
     writeFileSync(join(bin, 'git'), [
       '#!/usr/bin/env bash',
       `case "$1" in fetch|merge) echo "$*" >> "${base}/git-calls.log" ;; esac`,
+      // Fails only the ignored-files scan, as a git that errors on that one call.
+      ...(failIgnoredScan ? ['case "$*" in *--ignored=matching*) echo "git: boom" >&2; exit 128 ;; esac'] : []),
       `exec "${realGit}" "$@"`,
       '',
     ].join('\n'), { mode: 0o755 });
@@ -1151,7 +1153,7 @@ test('cleanup-worktree.sh: an untracked node_modules alone does not block remova
 // (by its last path segment) or a regular file the main checkout holds
 // byte-identical at the same path. Anything else exists nowhere else: refused
 // with exit 3 unless --delete-ignored.
-const IGNORE_RULES = '*.log\n*.env\nnode_modules/\ndist/\ndrafts/\n';
+const IGNORE_RULES = '*.log\n*.env\n*.lnk\nnode_modules/\ndist/\nmydist/\ndrafts/\n*.DS_Store\n';
 const commitIgnore = (wt) => {
   writeFileSync(join(wt, '.gitignore'), IGNORE_RULES);
   execFileSync('git', ['-C', wt, 'add', '.gitignore']);
@@ -1164,6 +1166,12 @@ test('cleanup-worktree.sh: an ignored file that exists nowhere else is refused a
   assertKept(res, /ignored files that exist nowhere else/);
   assert.match(res.stderr, /^ {2}keep-me\.log$/m);
   assert.match(res.stderr, /--delete-ignored/);
+  assert.ok(existsSync(join(res.wt, 'keep-me.log')), 'the ignored file must still exist');
+});
+
+test('cleanup-worktree.sh: a failed ignored-file listing is refused, never read as nothing ignored', () => {
+  const res = runCleanupWithFakeGh({ commit: commitIgnore, dirty: unsafeLog, failIgnoredScan: true });
+  assertKept(res, /could not list ignored files/);
   assert.ok(existsSync(join(res.wt, 'keep-me.log')), 'the ignored file must still exist');
 });
 
@@ -1180,7 +1188,7 @@ test('cleanup-worktree.sh: --delete-ignored removes the worktree and lists what 
   assert.ok(!res.branchPresent);
 });
 
-test('cleanup-worktree.sh: node_modules and other rebuildable names alone do not refuse', () => {
+test('cleanup-worktree.sh: node_modules, other rebuildable names and an empty ignored directory alone do not refuse', () => {
   const res = runCleanupWithFakeGh({
     commit: commitIgnore,
     dirty: (wt) => {
@@ -1190,12 +1198,44 @@ test('cleanup-worktree.sh: node_modules and other rebuildable names alone do not
       writeFileSync(join(wt, 'dist', 'b.js'), '2\n');
       mkdirSync(join(wt, 'packages', 'a', 'node_modules'), { recursive: true });
       writeFileSync(join(wt, 'packages', 'a', 'node_modules', 'y.js'), '3\n');
+      writeFileSync(join(wt, '.DS_Store'), 'd\n');
+      mkdirSync(join(wt, 'drafts')); // an empty ignored directory holds nothing
     },
   });
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /dist\//);
   assert.doesNotMatch(res.stdout, /x\.js/);
   assert.ok(!existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: an ignored symlink alone does not refuse, and its target outside the worktree stays', () => {
+  let target;
+  const res = runCleanupWithFakeGh({
+    commit: commitIgnore,
+    dirty: (wt) => {
+      target = join(wt, '..', 'shared-fixture');
+      mkdirSync(target);
+      writeFileSync(join(target, 'f.csv'), 'labels\n');
+      symlinkSync(target, join(wt, 'shared.lnk'));
+    },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+  assert.ok(existsSync(join(target, 'f.csv')), 'the symlink target must be left alone');
+});
+
+test('cleanup-worktree.sh: a name that only ends in a rebuildable name is not rebuildable', () => {
+  const res = runCleanupWithFakeGh({
+    commit: commitIgnore,
+    dirty: (wt) => {
+      mkdirSync(join(wt, 'mydist'));
+      writeFileSync(join(wt, 'mydist', 'a.js'), '1\n');
+      writeFileSync(join(wt, 'x.DS_Store'), 'd\n');
+    },
+  });
+  assertKept(res, /ignored files that exist nowhere else/);
+  assert.match(res.stderr, /^ {2}mydist\/$/m);
+  assert.match(res.stderr, /^ {2}x\.DS_Store$/m);
 });
 
 test('cleanup-worktree.sh: an ignored file byte-identical to the main checkout copy does not refuse', () => {

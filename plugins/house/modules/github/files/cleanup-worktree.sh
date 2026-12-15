@@ -27,11 +27,13 @@
 #      or assume-unchanged entry (which status cannot see), also refuses.
 #      An ignored entry is safe to delete when its last path segment is a
 #      rebuildable name (node_modules, dist, out, .astro, .wrangler, .vercel,
-#      __pycache__, .DS_Store) or it is a regular file and the main checkout
-#      holds a byte-identical file at the same relative path (a `.env` that
+#      __pycache__, .DS_Store), or it is a symlink (the target stays), or an
+#      empty directory, or a regular file the main checkout holds
+#      byte-identical at the same relative path (a `.env` that
 #      `.worktreeinclude` copied in). Any other ignored entry exists nowhere
-#      else and refuses, listed one per line; --delete-ignored proceeds and
-#      prints what it deletes. --allow-unmerged does not skip this check.
+#      else and refuses, listed one per line; so does a failed listing of
+#      ignored files. --delete-ignored proceeds past the first and prints what
+#      it deletes. --allow-unmerged does not skip this check.
 # Exit 0: removed (with --dry-run, would remove; nothing changed). Exit 3:
 # refused, worktree kept, nothing killed. Exit 1 or 2: a pre-flight or
 # usage error.
@@ -393,23 +395,40 @@ fi
 # --ignored=matching with --untracked-files=all prints an ignored directory
 # (node_modules/ at any depth, or drafts/) as one entry with a trailing slash
 # and every other ignored file on its own, never an untracked parent directory.
+# The scan goes to a temp file, not a command substitution (bash 3.2 drops the
+# NUL bytes) or a process substitution (its exit status is lost): a failed scan
+# must refuse, never read as "nothing ignored".
 ignored_all=()
 ignored_unsafe=()
-while IFS= read -r -d '' entry; do
-  [[ "$entry" == "!! "* ]] || continue
-  ignored_path="${entry#!! }"
-  ignored_all+=("$ignored_path")
-  ignored_name="${ignored_path%/}"
-  ignored_name="${ignored_name##*/}"
-  case "$ignored_name" in
-    node_modules|dist|out|.astro|.wrangler|.vercel|__pycache__|.DS_Store) continue ;;
-  esac
-  if [[ -f "$ABS_WT/$ignored_path" && ! -L "$ABS_WT/$ignored_path" && -f "$MAIN_WT/$ignored_path" ]] \
-    && cmp -s "$ABS_WT/$ignored_path" "$MAIN_WT/$ignored_path"; then
-    continue
-  fi
-  ignored_unsafe+=("$ignored_path")
-done < <(git -C "$ABS_WT" status --porcelain -z --ignored=matching --untracked-files=all 2>/dev/null)
+ignored_tmp="$(mktemp)"
+trap 'rm -f "$ignored_tmp"' EXIT
+if ! git -C "$ABS_WT" status --porcelain -z --ignored=matching --untracked-files=all >"$ignored_tmp" 2>/dev/null; then
+  refusals+=("could not list ignored files, so lost work cannot be ruled out")
+else
+  while IFS= read -r -d '' entry; do
+    [[ "$entry" == "!! "* ]] || continue
+    ignored_path="${entry#!! }"
+    ignored_all+=("$ignored_path")
+    ignored_name="${ignored_path%/}"
+    ignored_name="${ignored_name##*/}"
+    case "$ignored_name" in
+      node_modules|dist|out|.astro|.wrangler|.vercel|__pycache__|.DS_Store) continue ;;
+    esac
+    # A symlink goes without its target (a target inside the worktree is its own
+    # entry); an empty directory holds nothing.
+    if [[ -L "$ABS_WT/$ignored_path" ]]; then
+      continue
+    fi
+    if [[ -d "$ABS_WT/$ignored_path" && -z "$(ls -A "$ABS_WT/$ignored_path" 2>/dev/null)" ]]; then
+      continue
+    fi
+    if [[ -f "$ABS_WT/$ignored_path" && -f "$MAIN_WT/$ignored_path" ]] \
+      && cmp -s "$ABS_WT/$ignored_path" "$MAIN_WT/$ignored_path"; then
+      continue
+    fi
+    ignored_unsafe+=("$ignored_path")
+  done <"$ignored_tmp"
+fi
 if [[ $DELETE_IGNORED -eq 0 && ${#ignored_unsafe[@]} -gt 0 ]]; then
   refusals+=("ignored files that exist nowhere else would be deleted with the worktree (--delete-ignored deletes them):")
   for ignored_path in "${ignored_unsafe[@]}"; do
