@@ -8,7 +8,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [0.26.1] - 2026-12-15
 
-A patch release under ADR 0012: rule prose moves by one sentence, adapting to Claude Code 2.1.347 (`/eval-builder`), and by words on one Anchor line (#720), with no heading renamed and nothing the branch guard denies changed. It also carries the wrap-up skill's session-naming step, the checker's `--coload-for=<path>` report (#773), two additions to the docs handbook on splitting rule files (#772, #776), and a repo-only gate for the prune scripts (#783). Upgrading from 0.26.0: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`.
+A patch release under ADR 0012: rule prose moves by one sentence, adapting to Claude Code 2.1.347 (`/eval-builder`), and by words on one Anchor line (#720), with no heading renamed and nothing the branch guard denies changed. It also carries the wrap-up skill's session-naming step, the checker's `--coload-for=<path>` report (#773), two additions to the docs handbook on splitting rule files (#772, #776), a security handbook section naming official plugins to use alongside the package, and a repo-only gate for the prune scripts (#783). One fix changes what a shipped script does: `cleanup-worktree.sh` now refuses on a gitignored file that exists nowhere else, where it used to warn and delete it (#789); that is not in the breaking class, since it is neither the branch guard nor a layout change. Upgrading from 0.26.0: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`.
 
 ### Added
 
