@@ -152,7 +152,7 @@ test('points at the pull request lookup when the repo has no live CURRENT.md', (
   };
   for (const [name, dir] of Object.entries(cases)) {
     const msg = JSON.parse(runPayload({ cwd: dir }).stdout).systemMessage;
-    assert.match(msg, /After \/clear, a new session is pointed at handoffs on your open pull requests; to name one yourself, tell it "Continue from the handoff in <the pull request, issue or CURRENT\.md that holds it>; read it and run its resume checks first\."/, name);
+    assert.match(msg, /After \/clear, a new session is pointed at handoffs on your open pull requests, in your newest comment on an open issue, and in live CURRENT\.md files; to name one yourself, tell it "Continue from the handoff in <the pull request, issue or CURRENT\.md that holds it>; read it and run its resume checks first\."/, name);
     assert.doesNotMatch(msg, /A handoff is in/, name);
   }
 });

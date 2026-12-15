@@ -1656,7 +1656,8 @@ local git call, and the stale-session messages in `resume-cost.mjs` and `idle-ca
 name one the same way. Added the same day (#720): the skill's no-pull-request handoff, a comment on
 the tracker issue, now opens with a `## Handoff` heading, and the hook makes one `gh api graphql`
 call for the last three comments of the twenty most recently updated open issues, naming each issue
-where a comment by the viewer carries the heading. Measured against this repo: five runs of 0.57 to
+where the viewer's newest comment of those carries the heading, so a later comment of the viewer's
+retires the handoff (the first run named #710 and #715 after other sessions had acted on them). Measured against this repo: five runs of 0.57 to
 0.78 s, median 0.63 s, a response of about 79 KB. A handoff comment older than that window, or on a
 Linear issue, is not found.
 

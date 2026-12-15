@@ -403,7 +403,7 @@ test('names a live CURRENT.md and the line to give a fresh session, in the hold 
 });
 
 test('points at the pull request lookup when the repo has no live CURRENT.md', () => {
-  const generic = /After \/clear, a new session is pointed at handoffs on your open pull requests; to name one yourself, tell it "Continue from the handoff in <the pull request, issue or CURRENT\.md that holds it>; read it and run its resume checks first\."/;
+  const generic = /After \/clear, a new session is pointed at handoffs on your open pull requests, in your newest comment on an open issue, and in live CURRENT\.md files; to name one yourself, tell it "Continue from the handoff in <the pull request, issue or CURRENT\.md that holds it>; read it and run its resume checks first\."/;
   const cases = {
     'no CURRENT.md': { 'handoffs/export/notes.md': 'x\n' },
     'empty CURRENT.md': { 'handoffs/export/CURRENT.md': ' \n' },

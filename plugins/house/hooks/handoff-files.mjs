@@ -70,6 +70,6 @@ export function handoffSentence(files) {
     const more = files.length > 1 ? ` (${files.length - 1} more CURRENT.md in this repo)` : '';
     return `A handoff is in ${files[0]}${more}; after /clear, tell the new session ${startLine(files[0])}`;
   }
-  return 'After /clear, a new session is pointed at handoffs on your open pull requests; to name one yourself, tell it ' +
+  return 'After /clear, a new session is pointed at handoffs on your open pull requests, in your newest comment on an open issue, and in live CURRENT.md files; to name one yourself, tell it ' +
     `${startLine('<the pull request, issue or CURRENT.md that holds it>')}`;
 }
