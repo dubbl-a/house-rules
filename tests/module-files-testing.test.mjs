@@ -270,3 +270,58 @@ test('gate-slot: a sibling run, not nested, still waits for the slot a running g
     sibling.child.kill('SIGKILL');
   }
 });
+
+// ===========================================================================
+// recommended-packages.json: the catalogue the module vendors to .house/ (#711)
+// ===========================================================================
+
+const CATALOGUE_SRC = join(ROOT, 'plugins/house/modules/testing/files/recommended-packages.json');
+const CATALOGUE_DEST = '.house/recommended-packages.json';
+const catalogue = () => JSON.parse(readFileSync(CATALOGUE_SRC, 'utf8'));
+
+test('recommended packages: the testing module vendors the catalogue to .house/, and this repo\'s lock records it', () => {
+  const mod = JSON.parse(readFileSync(join(ROOT, 'plugins/house/modules/testing/module.json'), 'utf8'));
+  assert.ok(mod.files.some((f) => f.src === 'files/recommended-packages.json' && f.dest === CATALOGUE_DEST), 'module.json registers the file');
+  assert.equal(readFileSync(join(ROOT, CATALOGUE_DEST), 'utf8'), readFileSync(CATALOGUE_SRC, 'utf8'), 'the vendored copy is the source');
+  const lock = JSON.parse(readFileSync(join(ROOT, '.house/lock.json'), 'utf8'));
+  const row = lock.files.find((f) => f.path === CATALOGUE_DEST);
+  assert.ok(row, 'the lock has a row for it');
+  assert.equal(row.module, 'testing');
+  assert.equal(row.source, 'modules/testing/files/recommended-packages.json');
+});
+
+test('recommended packages: the catalogue parses and carries the one test-runner entry', () => {
+  const c = catalogue();
+  assert.match(c.asOf, /^\d{4}-\d{2}-\d{2}$/);
+  assert.deepEqual(c.entries.map((e) => e.id), ['test-runner']);
+  const [e] = c.entries;
+  assert.equal(e.recommend.default, 'node --test');
+  assert.deepEqual(e.recommend.when, { package: 'vitest', range: '^5.1', resolvedMin: '5.1.0' });
+  assert.ok(e.acceptedReasons.length >= 2 && e.limits.length >= 1);
+  assert.ok(e.sources.length >= 3 && e.sources.every((s) => /^https:\/\/github\.com\/dubbl-a\/house-rules\//.test(s)), 'sources are GitHub URLs an adopter can open');
+});
+
+test('recommended packages: every need has a name, a scope, and a pattern that compiles as a JavaScript regular expression', () => {
+  const needs = catalogue().entries[0].needs;
+  assert.deepEqual([...new Set(needs.map((n) => n.name))], ['module mocking', 'DOM environment', 'projects or workspace config', 'change-based selection', 'transforms']);
+  for (const n of needs) {
+    assert.ok(['tests', 'config'].includes(n.scope), `${n.name}: scope`);
+    assert.ok(typeof n.pattern === 'string' && n.pattern.length > 0, `${n.name}: pattern`);
+    assert.doesNotThrow(() => new RegExp(n.pattern), n.name);
+  }
+});
+
+test('recommended packages: spies are not a need, and each pattern matches a line it should and misses one it should not', () => {
+  const byName = Object.fromEntries(catalogue().entries[0].needs.map((n) => [`${n.name}/${n.scope}`, new RegExp(n.pattern)]));
+  assert.ok(byName['module mocking/tests'].test("vi.mock('./db.js')"));
+  assert.ok(byName['module mocking/tests'].test('mock.module("x")'));
+  assert.ok(!byName['module mocking/tests'].test('const f = vi.fn()'), 'vi.fn is not module mocking');
+  assert.ok(!byName['module mocking/tests'].test('vi.spyOn(a, "b")'), 'vi.spyOn is not module mocking');
+  assert.ok(byName['DOM environment/tests'].test('// @vitest-environment jsdom'));
+  assert.ok(byName['DOM environment/tests'].test("environment: 'happy-dom'"));
+  assert.ok(byName['projects or workspace config/config'].test('  projects: ['));
+  assert.ok(byName['change-based selection/config'].test('vitest run --changed'));
+  assert.ok(byName['transforms/tests'].test("import { Page } from '../src/page.tsx'"));
+  assert.ok(byName['transforms/config'].test('  jsx: "automatic",'));
+  assert.ok(!byName['transforms/tests'].test("import { x } from './x.ts'"));
+});

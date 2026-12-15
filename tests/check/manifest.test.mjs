@@ -225,7 +225,7 @@ test('manifest: every deviation kind in the schema enum is accepted; an unknown 
   const kinds = JSON.parse(readFileSync(schemaPath, 'utf8')).properties.deviations.items.properties.kind.enum;
   assert.ok(kinds.includes('coload-ceiling'), 'the schema declares coload-ceiling');
   for (const kind of kinds) {
-    const extra = kind === 'coload-ceiling' ? { ceiling: 500 } : kind === 'declined-step' ? { module: 'github', step: 'community-profile' } : kind === 'deferred-step' ? { module: 'github', step: 'community-profile', until: '2099-12-31' } : {};
+    const extra = kind === 'coload-ceiling' ? { ceiling: 500 } : kind === 'declined-step' ? { module: 'github', step: 'community-profile' } : kind === 'deferred-step' ? { module: 'github', step: 'community-profile', until: '2099-12-31' } : kind === 'recommended-package' ? { entry: 'test-runner', root: '.' } : {};
     const dir = sandbox({ 'house.json': houseJson({ modules: { github: { enabled: true } }, deviations: [{ kind, ...extra, what: 'x', why: 'y', decided: '2026-08-25' }] }) });
     const { code, out } = run(dir, ['--only=manifest'], NO_PLUGIN);
     assert.equal(code, 0, `${kind}: ${out}`);
@@ -835,6 +835,25 @@ test('#448 manifest: a deferred-step deviation missing module, step, or a real u
     const { code, out } = run(sandbox({ 'house.json': declinedHouse(deferredStep(over)) }), ['--only=manifest']);
     assert.equal(code, 1, `${JSON.stringify(over)}: ${out}`);
     assert.match(out, re, JSON.stringify(over));
+  }
+});
+
+// #711: a recorded reason to differ from the recommended-packages catalogue.
+// Shape only: the entry id and root are matched by `house doctor`, not here.
+const recommendedPackage = (over = {}) => ({ kind: 'recommended-package', entry: 'test-runner', root: '.', what: 'Runs node --test', why: 'small suite, no dependencies', decided: '2026-12-14', ...over });
+
+test('#711 manifest: a well-formed recommended-package deviation passes', () => {
+  for (const over of [{}, { root: 'app' }]) {
+    const { code, out } = run(sandbox({ 'house.json': houseJson({ deviations: [recommendedPackage(over)] }) }), ['--only=manifest']);
+    assert.equal(code, 0, out);
+  }
+});
+
+test('#711 manifest: a recommended-package deviation missing entry or root, or with an empty one, is a finding', () => {
+  for (const over of [{ entry: undefined }, { root: undefined }, { entry: '' }, { root: 7 }]) {
+    const { code, out } = run(sandbox({ 'house.json': houseJson({ deviations: [recommendedPackage(over)] }) }), ['--only=manifest']);
+    assert.equal(code, 1, `${JSON.stringify(over)}: ${out}`);
+    assert.match(out, /deviations\[0\] \(recommended-package\) must name an? `(entry|root)`/, JSON.stringify(over));
   }
 });
 

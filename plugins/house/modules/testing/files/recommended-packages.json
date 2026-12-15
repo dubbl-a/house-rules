@@ -1,0 +1,47 @@
+{
+  "asOf": "2026-12-14",
+  "about": "Recommended packages: one entry per job, written by hand and read as advice, never as a check. A repo differs only with a stated reason, recorded once as a house.json deviation of kind recommended-package.",
+  "howToRead": {
+    "patterns": "Each needs[].pattern is a JavaScript regular expression, tried against one line at a time.",
+    "scopes": {
+      "tests": "Tracked test files: *.test.*, *.spec.*, and anything under tests/ or test/.",
+      "config": "Vitest and Vite config files, package.json, CI workflows under .github/, and scripts/."
+    }
+  },
+  "entries": [
+    {
+      "id": "test-runner",
+      "job": "Test runner for a Node or TypeScript repo",
+      "recommend": {
+        "default": "node --test",
+        "when": { "package": "vitest", "range": "^5.1", "resolvedMin": "5.1.0" }
+      },
+      "needs": [
+        { "name": "module mocking", "pattern": "vi\\.(mock|doMock|hoisted)\\(|mock\\.module\\(", "scope": "tests" },
+        { "name": "DOM environment", "pattern": "jsdom|happy-dom|@vitest-environment|environment: *.(jsdom|happy-dom|edge-runtime)", "scope": "tests" },
+        { "name": "DOM environment", "pattern": "jsdom|happy-dom|@vitest-environment|environment: *.(jsdom|happy-dom|edge-runtime)", "scope": "config" },
+        { "name": "projects or workspace config", "pattern": "^\\s*(projects|workspace)\\s*:", "scope": "config" },
+        { "name": "change-based selection", "pattern": "--changed|vitest related|--since-last-run", "scope": "config" },
+        { "name": "transforms", "pattern": "['\"][^'\"]*\\.(tsx|jsx)['\"]", "scope": "tests" },
+        { "name": "transforms", "pattern": "\\bjsx\"?\\s*:", "scope": "config" }
+      ],
+      "reason": "Nothing in the evidence favours either runner for agent success, run cost or flake rate, so the choice follows feature fit and consistency: Vitest where the tests need module mocking, a DOM environment, projects, change-based selection or a transform, and node --test otherwise, which adds no dependency. Spies (vi.fn, vi.spyOn) are not a need, since node:test has mock.fn and mock.method. A repo that does use Vitest declares ^5.1 and resolves 5.1.0 or later, so adopters do not run different versions.",
+      "sources": [
+        "https://github.com/dubbl-a/house-rules/blob/main/research/test-reduction/2026-12-12.md",
+        "https://github.com/dubbl-a/house-rules/blob/main/research/recommended-packages/2026-12-14.md",
+        "https://github.com/dubbl-a/house-rules/issues/711"
+      ],
+      "acceptedReasons": [
+        "small suite, no dependencies",
+        "already on Vitest alongside a sibling project that needs it"
+      ],
+      "limits": [
+        "A text search matches only the vi. spelling: a destructured or aliased import of mock, hoisted or the DOM setup is missed.",
+        "Test helpers outside tests/, test/ and *.test.* or *.spec.* names are not searched.",
+        "A Vitest config built at run time, or one that reads its projects from another file, is not read.",
+        "Presence of a feature is counted, not how much of it is used: one module mock in one of many files still counts.",
+        "Small suite has no threshold; the advice does not say where a suite stops being small."
+      ]
+    }
+  ]
+}
