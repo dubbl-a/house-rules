@@ -6780,3 +6780,35 @@ test('ADR 0021 disable: turning off the last rule-bearing module removes the lis
   assert.ok(!existsSync(join(repo, RULES_LIST)), 'no rule left to list, so no list');
   assert.ok(!JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8')).files.some((e) => e.path === RULES_LIST));
 });
+
+test('ADR 0021 render: a repo file of its own at the list path is refused as the repo\'s, with "rulesList": false as a way out', () => {
+  const { cliPath } = buildFixturePlugin();
+  const repo = buildTargetRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', [RULES_LIST]: '# Our own list\n' });
+  const on = { ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} } } };
+  writeHouseJson(repo, on);
+  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(r.code, 1, r.out + r.err);
+  assert.match(r.out, /REFUSE\s+\.claude\/rules\/house\/all-rules\.md/);
+  assert.match(r.out, /this repo already has its own file at \.claude\/rules\/house\/all-rules\.md/);
+  assert.match(r.out, /"rulesList": false/);
+  assert.doesNotMatch(r.out, /no longer matches its managed source/, 'the file was never managed');
+  assert.equal(readFileSync(join(repo, RULES_LIST), 'utf8'), '# Our own list\n');
+
+  writeHouseJson(repo, { ...on, rulesList: false });
+  const off = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(off.code, 0, off.out + off.err);
+  assert.equal(readFileSync(join(repo, RULES_LIST), 'utf8'), '# Our own list\n', 'the repo\'s file is left alone');
+});
+
+test('ADR 0021 doctor: a lock entry whose kind was edited to "rules-list" still counts as a vendored rule', () => {
+  const { cliPath } = buildFixturePlugin();
+  const repo = buildTargetRepo();
+  writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} } } });
+  assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
+  const lockPath = join(repo, '.house', 'lock.json');
+  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+  for (const e of lock.files) if (e.path === '.claude/rules/house/alpha.md') e.kind = 'rules-list';
+  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+  const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out);
+  assert.equal(j.ruleLoadProbe.vendoredTotal, 1, 'alpha.md stays counted; only the list path is the list');
+});

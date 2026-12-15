@@ -2177,7 +2177,7 @@ function checkLengths(ctx) {
     // 110 is a house choice; origin in docs/handbook/docs.md.
     warnings.push(mk('lengths', 'README.md', null, 'length', 'no README.md limit set in house.json (house target 110). Set modules.docs.config.lengthLimits["README.md"] so the budget is measured.'));
   }
-  const vendoredRules = ctx.allTracked.filter((f) => /^\.claude\/rules\/house\/.*\.md$/.test(f));
+  const vendoredRules = ctx.allTracked.filter((f) => /^\.claude\/rules\/house\/.*\.md$/.test(f) && !isRulesList(ctx, f));
   if (vendoredRules.length && !vendoredRules.every((f) => hasLimitFor(f))) {
     warnings.push(mk('lengths', 'house.json', null, 'length', 'no length limit covers .claude/rules/house/*.md (house target 200). Set modules.docs.config.lengthLimits[".claude/rules/house/*.md"] so vendored-rule budgets are measured.'));
   }
@@ -2204,7 +2204,9 @@ function checkLengths(ctx) {
     const matches = isGlobPattern(pattern)
       ? ctx.allTracked.filter((f) => globToRegExp(pattern).test(f))
       : (ctx.allTracked.includes(pattern) ? [pattern] : []);
-    for (const f of matches) perFile.set(f, { limitLines, limitBytes });
+    // ADR 0021: the generated rule list cannot be trimmed by the adopter, so
+    // no limit holds it; its size is the coload family's info line.
+    for (const f of matches) if (!isRulesList(ctx, f)) perFile.set(f, { limitLines, limitBytes });
   }
 
   // Claude Code documents 500 lines as the ceiling for a SKILL.md body, and

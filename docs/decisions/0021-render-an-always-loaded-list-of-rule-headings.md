@@ -49,7 +49,7 @@ locked with `kind: "rules-list"`, re-rendered, tamper-checked, refused on a hand
 false` in `house.json` turns it off, and the schema and the manifest family accept only a boolean.
 
 It is not a rule. The checker exempts it from the `paths:` check, the anchor scan, the shape
-family and the co-load sums, and only where the lock records an entry of kind `rules-list` at that
+family, the length limits and the co-load sums, and only where the lock records an entry of kind `rules-list` at that
 path, so the same file written by hand, or any other rule file with no `paths:`, still fails. It
 stays out of `.house/INDEX.md`, the `AGENTS.md` block, and every rule count. The docs and
 claude-code rules that require a `paths:` list name it as their one exception.
@@ -58,8 +58,10 @@ Co-load: the list is reported beside the co-load sets, as an info line with its 
 and not counted in them, neither against `maxCoLoadLines` nor in the `coload:bytes` record. It is
 a fixed overhead every session pays, not a collision the adopter resolves by narrowing a slot,
 and counting it would have put five of the six adopters over their 400-line ceiling on the day it
-shipped (table below). Its own size is held by the lengths family, under the same
-`.claude/rules/house/*.md` limit as the rules.
+shipped (table below). No length limit holds it either, the `.claude/rules/house/*.md` limit
+included, and render records no ratchet for it, since the adopter cannot trim a generated file;
+the same lock identity exempts it, so a hand-written rule over that limit still fails. Its size
+shows only in the co-load info line, and the way to drop the cost is `"rulesList": false`.
 
 ### Consequences
 

@@ -456,7 +456,7 @@ const VENDORED_RULE_PREFIX = '.claude/rules/house/';
 const RULES_LIST = `${VENDORED_RULE_PREFIX}all-rules.md`;
 
 function vendoredRuleDests(repoRoot) {
-  return [...loadPriorLock(repoRoot)].filter(([p, e]) => p.startsWith(VENDORED_RULE_PREFIX) && p.endsWith('.md') && e.kind !== 'rules-list').map(([p]) => p);
+  return [...loadPriorLock(repoRoot)].filter(([p, e]) => p.startsWith(VENDORED_RULE_PREFIX) && p.endsWith('.md') && !(p === RULES_LIST && e.kind === 'rules-list')).map(([p]) => p);
 }
 
 // Evidence comes from the log itself: the max timestamp seen, and how many
@@ -948,7 +948,7 @@ function classify(repoRoot, target, priorLock, forceManagedPath, treatAsAbsent =
   const compareHash = priorEntry ? priorEntry.bodySha256 : target.lockHash;
   if (onDiskHash === compareHash) return { status: 'clean', target };
   if (forceManagedPath && forceManagedPath.has(target.path)) return { status: 'clean-forced', target };
-  return { status: 'refuse', target, onDiskHash, expectedHash: compareHash };
+  return { status: 'refuse', target, onDiskHash, expectedHash: compareHash, unrecorded: !priorEntry };
 }
 
 function writeIfChanged(absPath, content) {
@@ -1567,6 +1567,8 @@ function computeRatchetUpdates(repoRoot, houseData) {
       ? tracked.filter((f) => globToRegExp(pattern).test(f))
       : (tracked.includes(pattern) ? [pattern] : []);
     for (const f of matches) {
+      // ADR 0021: no limit holds the generated rule list, so it gets no ceiling.
+      if (f === RULES_LIST) continue;
       const abs = path.join(repoRoot, f);
       if (!existsSync(abs)) continue;
       const raw = readFileSync(abs, 'utf8');
@@ -2308,6 +2310,10 @@ function printRenderPlan({ repoRoot, plan, skips, moduleWarnings, available, dro
       console.log(`  ${AGENTS_MD}'s house-managed markers are broken, and ${markerProblemLines(p.problems)} do not match the block the lock recorded, so they cannot be told apart from your own text. Delete the stale block lines there by hand (keep anything of yours), then \`house render --apply\`.`);
     } else if (p.status === 'refuse' && p.target.kind === 'block') {
       console.log(`  the house-managed block in ${AGENTS_MD} was edited by hand since the last render (text outside the markers is never read). Exits: move your edit outside the markers and \`house render --force-managed ${AGENTS_MD}\`, or propose the change upstream in house.`);
+    } else if (p.status === 'refuse' && p.target.kind === 'rules-list' && p.unrecorded) {
+      console.log(`  this repo already has its own file at ${RULES_LIST}, which render did not write and will not overwrite. Exits: rename your file, or set "rulesList": false in house.json so render writes no list there (ADR 0021).`);
+    } else if (p.status === 'refuse' && p.target.kind === 'rules-list') {
+      console.log(`  ${RULES_LIST} was edited by hand since the last render; it is generated from the rule files, so an edit there has no upstream. Exits: \`house render --force-managed ${RULES_LIST}\` to rewrite it, or set "rulesList": false in house.json and keep your text under another name.`);
     } else if (p.status === 'refuse') {
       console.log(`  on-disk body no longer matches its managed source. Exits: propose the change upstream in house, record a deviation and unmanage this file, or \`house render --force-managed ${p.target.path}\`.`);
     }

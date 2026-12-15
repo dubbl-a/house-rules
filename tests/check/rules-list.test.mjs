@@ -36,10 +36,10 @@ function bigRule(lines) {
   return `---\npaths:\n  - "src/**"\n---\n${body.join('\n')}\n`;
 }
 
-function repo({ entry = { kind: 'rules-list' }, list = LIST_BODY, extra = {} } = {}) {
-  const lock = { files: entry === null ? [] : [{ path: LIST, module: '_render', source: 'rules-list', ...entry, bodySha256: bodyHash(LIST_BODY) }] };
+function repo({ entry = { kind: 'rules-list' }, list = LIST_BODY, extra = {}, house = {} } = {}) {
+  const lock = { files: entry === null ? [] : [{ path: LIST, module: '_render', source: 'rules-list', ...entry, bodySha256: bodyHash(list) }] };
   return sandbox({
-    'house.json': houseJson({ ratchet: { 'coload:bytes': 100000 } }),
+    'house.json': houseJson({ ratchet: { 'coload:bytes': 100000 }, ...house }),
     '.house/lock.json': JSON.stringify(lock, null, 2),
     'src/a.ts': 'export const a = 1;\n',
     '.claude/rules/house/big.md': bigRule(396),
@@ -85,6 +85,24 @@ test('a hand edit to the generated list is tamper', () => {
   const { code, out } = run(dir, ['--only=tamper']);
   assert.equal(code, 1, out);
   assert.match(out, /all-rules\.md \[tamper\] .*no longer matches its managed source/);
+});
+
+// The adopter cannot trim a generated list, so a length limit that covers the
+// vendored rules does not hold it; it does hold a rule file written by hand.
+test('lengths: the generated list is not held to the vendored-rule limit, a hand-written rule over it still fails', () => {
+  const longList = `${LIST_BODY}${Array.from({ length: 450 }, (_, i) => `- Rule ${i + 1}`).join('\n')}\n`;
+  const house = { modules: { docs: { enabled: true, config: { lengthLimits: { '.claude/rules/house/*.md': 420 } } } } };
+  const mine = `---\npaths:\n  - "src/**"\n---\n${'Line.\n'.repeat(430)}`;
+  const dir = repo({ list: longList, house, extra: { '.claude/rules/house/mine.md': mine } });
+  const { code, out } = run(dir, ['--only=lengths']);
+  assert.equal(code, 1, out);
+  assert.match(out, /\.claude\/rules\/house\/mine\.md \[length\] 430 lines \(limit 420\)/);
+  assert.doesNotMatch(out, /all-rules\.md \[(length|headroom)\]/, 'the list is neither failed nor measured against the limit');
+
+  const handWritten = repo({ entry: null, list: longList, house });
+  const r = run(handWritten, ['--only=lengths']);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /all-rules\.md \[length\] 456 lines \(limit 420\)/, 'the same file unrecorded is a rule like any other');
 });
 
 test('manifest: "rulesList" takes true or false and nothing else', () => {
