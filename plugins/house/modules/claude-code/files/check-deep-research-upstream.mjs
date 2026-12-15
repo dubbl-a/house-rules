@@ -304,8 +304,9 @@ export const FETCH_ORDER_PINS = [
 // angle's turn, so it draws its next result in the same turn. The native
 // per-result test (dedup, slot count, bounded overflow) is kept whole as
 // takeResult and applied in deal order. The fetch calls start in deal order, so
-// the picks at one maxFetch are a prefix of the picks at a larger one and a
-// resume with a raised cap keeps every fetch before the first added one.
+// a resume with a raised cap keeps every fetch before the first added one. The
+// smaller cap's picks are not a prefix of the larger's when fetchOverflow is
+// above zero: an overflow pick moves back behind the results the larger cap adds.
 export const FETCH_DEAL_PINS = [
   [
     'const fetchThunks = searchResult => {\n    const sorted = [...searchResult.results].sort((a, b) => relRank[a.relevance] - relRank[b.relevance])\n    const novel = sorted.filter(r => {\n',
@@ -329,7 +330,7 @@ const dealFetches = outcomes => {
   }
   for (const q of queues) {
     if (q.taken < q.o.results.length) log(q.o.angle + ": " + q.taken + " novel (" + (q.o.results.length - q.taken) + " filtered)")
-    if (q.taken === 0 && q.o.results.length > 0) log(q.o.angle + ": " + q.o.results.length + " results, none fetched; this angle is unread, not answered in the negative")
+    if (q.taken === 0 && q.o.results.length > 0) log(q.o.angle + ": " + q.o.results.length + " results, none fetched for this angle (dropped, or duplicates of another angle's); it is not answered in the negative")
   }
   return { picks, fetchedPerAngle: Object.fromEntries(scope.angles.map(a => [a.label, queues.filter(q => q.o.angle === a.label).reduce((n, q) => n + q.taken, 0)])) }
 }

@@ -835,7 +835,7 @@ test('deep-research check: the rebuilt fetch stage names an angle with results a
   assert.ok(!run.logs.some((l) => /^D: .*none fetched/.test(l)), 'an angle with no results is not reported as unread');
 });
 
-test('deep-research check: fetches at one maxFetch are a prefix of the fetches at a larger one, so a raised-cap resume keeps them (issue #716)', async () => {
+test('deep-research check: with no overflow, fetches at one maxFetch are a prefix of the fetches at a larger one (issue #716)', async () => {
   const small = await runFetchDeal(fiveAngles('medium'), { maxFetch: 4, fetchOverflow: 0 });
   const large = await runFetchDeal(fiveAngles('medium'), { maxFetch: 9, fetchOverflow: 0 });
   assert.equal(small.fetches.length, 4);
