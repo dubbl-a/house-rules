@@ -2715,7 +2715,7 @@ function recordColoadBytes(repoRoot, housePath, houseData, json) {
   const was = prev !== undefined && prev !== (live ? live.bytes : undefined) ? ` (was ${JSON.stringify(prev)})` : '';
   console.log(live === null
     ? `\nco-load bytes: no rule loads on any path, so ratchet["${COLOAD_BYTES_KEY}"] is not recorded${was}`
-    : `\nco-load bytes: recorded ${live.bytes}${was} in ratchet["${COLOAD_BYTES_KEY}"], the worst set on ${live.paths} path(s), e.g. ${live.path}, from: ${live.rules.map((r) => `${r.file} (${r.bytes})`).join(', ')}`);
+    : `\nco-load bytes: recorded ${live.bytes}${was} in ratchet["${COLOAD_BYTES_KEY}"], the worst set on ${live.paths} path(s), e.g. ${reportPath(live.path)}, from: ${live.rules.map((r) => `${r.file} (${r.bytes})`).join(', ')}`);
   // Only a run that had findings is repeated, to show what the new record
   // did not clear.
   if (!Array.isArray(report.findings) || report.findings.length === 0) return;

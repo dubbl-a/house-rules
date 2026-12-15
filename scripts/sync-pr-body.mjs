@@ -67,10 +67,26 @@ function renderedRules(render, total) {
   // Render prints its own line after a blank line (or first in the output). A
   // line that starts the same way inside other output, such as a path printed
   // in the narrowed-paths block, is not render's and is never read (#694).
-  const m = /(?:^|\n\n)co-load bytes: recorded (\d+)(?: \(was [^)]*\))? in ratchet\["coload:bytes"\], the worst set on \d+ path\(s\), e\.g\. [\s\S]*? from: ([\s\S]*)$/.exec(render);
+  const m = /(?:^|\n\n)co-load bytes: recorded (\d+)(?: \(was [^)]*\))? in ratchet\["coload:bytes"\], the worst set on \d+ path\(s\), e\.g\. ([\s\S]*)$/.exec(render);
   if (!m || Number(m[1]) !== total) return null;
   // Render prints more after this line only on a re-run of the checker.
-  const tail = m[2].split(/\n(?:Co-load findings that still hold|warning:)/)[0].trimEnd();
+  const rest = m[2].split(/\n(?:Co-load findings that still hold|warning:)/)[0].trimEnd();
+  // The example path is a tracked file's name and may itself hold " from: ", so
+  // the list is the last one that parses and adds up, never the first (#694).
+  const SEP = ' from: ';
+  for (let at = rest.lastIndexOf(SEP); at !== -1; at = rest.lastIndexOf(SEP, at - 1)) {
+    const rules = parseRules(rest.slice(at + SEP.length), total);
+    if (rules) return rules;
+  }
+  return null;
+}
+
+/**
+ * @param {string} tail the text after "from:" on render's co-load line
+ * @param {number} total
+ * @returns {{ file: string, bytes: number }[] | null}
+ */
+function parseRules(tail, total) {
   const rules = [];
   const entry = /(.+?) \((\d+)\)(?:, |$)/gsy;
   let at = 0;
