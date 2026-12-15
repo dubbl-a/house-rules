@@ -1636,9 +1636,12 @@ it; the research found that step sourced, while the placement per setup, the hoo
 wording of the steps are inference from it (its gaps are listed in the note). Added 2026-12-14
 (#720, item 1): the hook also names live `CURRENT.md` files, found by `handoff-files.mjs` with one
 local git call, and the stale-session messages in `resume-cost.mjs` and `idle-cache-hold.mjs`
-name one the same way. A handoff written as a tracker issue comment is still not found: the skill
-gives it no fixed marker to match, and one list call with comments would fetch the full text of
-every comment on every issue it lists (not measured), so it is not built.
+name one the same way. Added the same day (#720): the skill's no-pull-request handoff, a comment on
+the tracker issue, now opens with a `## Handoff` heading, and the hook makes one `gh api graphql`
+call for the last three comments of the twenty most recently updated open issues, naming each issue
+where a comment by the viewer carries the heading. Measured against this repo: five runs of 0.57 to
+0.78 s, median 0.63 s, a response of about 79 KB. A handoff comment older than that window, or on a
+Linear issue, is not found.
 
 Added from aaron-gtm, dated 2026-10-19 (#279): a session deferring a model-choice decision first wrote its issue with its own reading stated as findings, resting on three failures from two single runs it never inspected, with a 35 h build time estimated from parameter count sitting unlabelled beside measured numbers. Aaron's correction was to let a new session reach independent conclusions and to share the earlier research passes. The issue was rewritten into Measured (with n and run count), Estimates (labelled), Limits of these numbers, One session's interpretations (unverified), Prior research, and Where things are. The evals rule covers the ratio and the sample, and research covers UNVERIFIED marks; neither covers the hand-off framing, which is what the sentence adds.
 

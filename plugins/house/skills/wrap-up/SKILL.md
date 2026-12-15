@@ -257,7 +257,10 @@ take. A merged and finished pull request needs none; say so in the report.
 - Linear repo: a comment on the Linear issue, and the pull request's `## Handoff` section holds
   only a one-line pointer to that issue. The SessionStart pointer reads the PR, so the section
   must exist.
-- No pull request (a research-only session): a comment on the tracker issue.
+- No pull request (a research-only session): a comment on the tracker issue, whose first line is
+  `## Handoff`. The SessionStart pointer finds a GitHub issue comment of yours by that heading, in
+  the last three comments of the twenty most recently updated open issues, so post it on the issue
+  and keep it among the newest.
 
 **Fields**, about one screen, pointers and not copies:
 

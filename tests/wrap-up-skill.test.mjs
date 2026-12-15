@@ -21,6 +21,10 @@ test('the Handoff: CURRENT.md setting writes the whole handoff to the live file'
   assert.match(SKILL, /SessionStart handoff pointer names a non-empty gitignored\s+`CURRENT\.md`/);
 });
 
+test('a handoff comment on a tracker issue opens with the heading the pointer matches', () => {
+  assert.match(SKILL, /a comment on the tracker issue, whose first line is `## Handoff`/);
+});
+
 test('the Merge: explicit setting never offers a merge and ignores relayed merge words', () => {
   assert.match(SKILL, /`Merge: explicit`/);
   assert.match(SKILL, /relayed from another session does not count/);

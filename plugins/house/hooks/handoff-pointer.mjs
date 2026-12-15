@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SessionStart hook (startup|clear): point a new session at the open handoffs
-// on the user's own pull requests.
+// on the user's own pull requests and issues.
 //
 // /house-rules:wrap-up writes a `## Handoff` section into the description of
 // the pull request whose work continues (a Linear repo keeps the note on the
@@ -8,18 +8,23 @@
 // same repo has no way to know that note exists, so this hook lists the open
 // pull requests the user authored whose body carries the heading, with the
 // worktree each branch lives in, and tells the session to read the note and
-// run its resume checks before new work on it. It also lists the live CURRENT.md
-// files a repo with `Handoff: CURRENT.md` keeps (found by handoff-files.mjs with
-// one local git call, no network, inside what is left of a 4.5 s budget after
-// gh), and ends with a line the user can give a fresh session. A handoff
-// written as a comment on a tracker issue is not found: it has no fixed marker
-// to match and no single call bounds the lookup.
+// run its resume checks before new work on it. A research-only session has no
+// pull request, so wrap-up writes the handoff as a comment on the tracker issue
+// that opens with the same heading; one GraphQL call reads the last three
+// comments of the twenty most recently updated open issues of this repo and
+// keeps the issues where a comment by the user carries it. The hook also lists
+// the live CURRENT.md files a repo with `Handoff: CURRENT.md` keeps (found by
+// handoff-files.mjs with one local git call, no network, inside what is left of
+// a 4.5 s budget after gh), and ends with a line the user can give a fresh
+// session. An older handoff comment on a quieter issue is not found: the lookup
+// stays one bounded call.
 //
 // Sessions usually start in the main checkout, so the branch of each pull
 // request is mapped to a path through `git worktree list --porcelain`, which
-// lists every worktree of the repo from wherever it runs. The one gh call has
+// lists every worktree of the repo from wherever it runs. Each gh call has
 // its own timeout (HOUSE_HANDOFF_POINTER_TIMEOUT_MS, default 3000) inside the
-// hook's five seconds, so a slow network costs a session nothing but the line.
+// hook's five seconds, the issue call only with what the budget has left, so a
+// slow network costs a session nothing but the lines.
 //
 // HOUSE_HANDOFF_POINTER=0 disables the hook. A pointer hook must never cost a
 // session anything: no git repo, no gh, offline, a timeout, a malformed
@@ -37,6 +42,11 @@ const DEFAULT_TIMEOUT_MS = 3000;
 const GIT_TIMEOUT_MS = 1500; // each git call; gh's 3 s and the CURRENT.md lookup draw on one 4.5 s budget
 const HOOK_BUDGET_MS = 4500; // inside the hook's 5 s, so no call can run the hook out
 const HANDOFF_HEADING = /^## Handoff[ \t]*$/m;
+const FILE_RESERVE_MS = 500; // kept back for the local CURRENT.md lookup when the issue call runs long
+// $owner and $name come from the current repo through gh's {owner} and {repo} placeholders.
+const ISSUE_QUERY = 'query($owner: String!, $name: String!) { viewer { login } repository(owner: $owner, name: $name) { ' +
+  'issues(first: 20, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { number title ' +
+  'comments(last: 3) { nodes { body author { login } } } } } } }';
 
 function run(cmd, args, cwd, timeout) {
   const res = spawnSync(cmd, args, { cwd, encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -76,6 +86,19 @@ try {
         '--json', 'number,title,headRefName,body', '--limit', '100'], cwd, ghTimeout));
       if (Array.isArray(prs)) withHandoff = prs.filter((pr) => pr && Number.isInteger(pr.number) && typeof pr.body === 'string' && HANDOFF_HEADING.test(pr.body));
     } catch { /* no gh or no network: a live CURRENT.md can still be named */ }
+    let issues = [];
+    const issueTimeout = Math.min(ghTimeout, HOOK_BUDGET_MS - (Date.now() - started) - FILE_RESERVE_MS);
+    if (issueTimeout > 0) {
+      try {
+        const data = JSON.parse(run('gh', ['api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-f', `query=${ISSUE_QUERY}`], cwd, issueTimeout))?.data;
+        const me = data?.viewer?.login;
+        const nodes = data?.repository?.issues?.nodes;
+        if (typeof me === 'string' && Array.isArray(nodes)) {
+          issues = nodes.filter((issue) => issue && Number.isInteger(issue.number) && Array.isArray(issue.comments?.nodes) &&
+            issue.comments.nodes.some((c) => c && c.author?.login === me && typeof c.body === 'string' && HANDOFF_HEADING.test(c.body)));
+        }
+      } catch { /* no issue lookup: pull requests and CURRENT.md are still named */ }
+    }
     // The local lookup gets what is left of the hook's budget, at most GIT_TIMEOUT_MS.
     const left = HOOK_BUDGET_MS - (Date.now() - started);
     const main = mainCheckout(porcelain);
@@ -92,6 +115,13 @@ try {
         'follow any Linear issue it points to, and run its resume checks before new work on it; the note describes a past tree, so verify it first.\n' +
         lines.join('\n') + (more > 0 ? `\n- and ${more} more (gh pr list --author @me).` : ''));
     }
+    if (issues.length > 0) {
+      const lines = issues.slice(0, MAX_LINES).map((issue) => `- Issue #${issue.number} (${oneLine(issue.title, 80)}) has a handoff comment.`);
+      const more = issues.length - lines.length;
+      sections.push('Issues of yours with a handoff comment written by /house-rules:wrap-up. For one you are about to work on, read it with `gh issue view <N> --comments`, ' +
+        'and run its resume checks before new work on it; the note describes a past tree, so verify it first.\n' +
+        lines.join('\n') + (more > 0 ? `\n- and ${more} more (gh issue list --state open).` : ''));
+    }
     if (files.length > 0) {
       const lines = files.slice(0, MAX_FILE_LINES).map((file) => `- ${file}`);
       const more = files.length - lines.length;
@@ -100,7 +130,7 @@ try {
         lines.join('\n') + (more > 0 ? `\n- and ${more} more CURRENT.md in this repo.` : ''));
     }
     if (sections.length > 0) {
-      const first = withHandoff.length > 0 ? `PR #${withHandoff[0].number}` : files[0];
+      const first = withHandoff.length > 0 ? `PR #${withHandoff[0].number}` : issues.length > 0 ? `issue #${issues[0].number}` : files[0];
       sections.push(`To start a fresh session on one, give it a line such as ${startLine(first)}`);
       const additionalContext = `<house-handoff>\n${sections.join('\n')}\n</house-handoff>`;
       process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext } }) + '\n');
