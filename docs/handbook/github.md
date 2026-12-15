@@ -134,6 +134,8 @@ Two more lines in the repo's own `CLAUDE.md` change what wrap-up does; there is 
 
 A repo may also add `.claude/wrap-up.md`. Wrap-up reads it if present and runs its steps at three fixed points: before the merge decision, after the tracker update, and at the end once the report is drafted. Its steps add to the house steps and never override them; where one conflicts with a house safety step, the house step wins and the report says so. Settings stay `CLAUDE.md` lines, not lines in that file. Project-specific steps such as a Linear project update, coordination between sessions on one workstream, or a `/rename` suggestion belong there, not in the house skill.
 
+On the full path wrap-up ends by proposing a name that fits the work the session did, since a session keeps the name of its first prompt: it prints `/rename <name>` in a fenced block and copies it to the clipboard as its last action, for the owner to paste, because Claude cannot run the command itself.
+
 Two steps apply to every repo. A session that wrote nothing says so in one line and stops. Before any merge, wrap-up runs any end-of-session review a skill used in the session defines and names the session's lessons with evidence for each; a lesson goes to `/house-rules:revise-docs` or a tracker issue only on the owner's yes, and when the owner also said merge, wrap-up asks once whether to hold the merge for a lesson's edit, since a merge before the lessons forces a second pull request.
 
 ## Ship phased work as commits on one PR
