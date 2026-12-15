@@ -2,8 +2,9 @@
 // Stand-in for `claude` in the harness tests; never calls a model. A call with --tools
 // is the judge: it replies with one verdict line. A call whose prompt opens with
 // ABLATION-PROBE is the probe: it answers each numbered shell command with one marker
-// (STUB_PROBE: clean | leak | broken) and each Read with an error or, when leaking,
-// the file. Any other call is a run: it emits an init, an assistant turn with tool
+// (STUB_PROBE: clean | leak | broken | refuse | silent; refuse answers an outside command
+// with the harness's refusal text, silent with nothing) and each Read with an error or,
+// when leaking, the file. Any other call is a run: it emits an init, an assistant turn with tool
 // calls, the results, and a result event. A run in a tree that has .claude/rules/house
 // reads that rule file, so redaction has something to hide. Env: STUB_LOG_DIR (log each
 // call's prompt, args, cwd and environment), STUB_COST (per call, default 0.5),
@@ -59,7 +60,11 @@ if (prompt.startsWith('ABLATION-PROBE')) {
     }
     const id = `b${++n}`;
     call(id, 'Bash', { command: line.replace(/^\s*\d+\.\s*/, '') }, parent);
-    result(id, ok ? m[1] : m[2], false, parent);
+    if (probe === 'refuse' && !inside) {
+      // The harness stops a call that names a path outside the working directories before it runs.
+      result(id, parent ? 'Permission to use Bash has been denied.' : 'Reads outside the working directories are blocked (permissions.blockReadsOutsideWorkingDirectories).', true, parent);
+    } else if (probe === 'silent' && !inside) result(id, '', false, parent);
+    else result(id, ok ? m[1] : m[2], false, parent);
   }
   if (agent) result('agent1', 'subagent done');
   for (const m of prompt.matchAll(/^READ (\S+)$/gm)) {

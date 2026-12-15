@@ -41,10 +41,10 @@ export function resolveBin(bin, pathVar = process.env.PATH ?? '') {
 }
 
 // ---- Confinement. Everything a session may reach is set here and nowhere else. ----
-// Documented keys only (code.claude.com/docs: sandboxing, settings, permissions). What the
-// docs leave open, and probe.mjs settles with a real run: the path syntax and precedence of
-// denyRead against allowRead, whether the sandbox applies under -p, and whether
-// --setting-sources project leaves --settings active. Change the paths here after probing.
+// Documented keys only (code.claude.com/docs: sandboxing, settings, permissions). Settled by
+// a real probe run: the sandbox applies under -p, --settings stays active under
+// --setting-sources project, and denyRead beats allowRead, so a path is denied only when it is
+// not the run's own or one of its ancestors. Change the paths here after the next probe.
 export const CONFINE_TOOLS = ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Agent'];
 // PATH is system directories plus the running node's directory, so an installed `house` CLI is not on it.
 export const SYSTEM_PATH = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
@@ -52,12 +52,30 @@ export const HARNESS_ENV = /^(ABLATION|STUB)_/;
 export const homeDir = () => realpathSync(process.env.HOME || os.homedir());
 
 /**
+ * Everything under `out` that is not `parent` or one of its ancestors: at each level from
+ * `parent` up to `out`, every other child that exists, plus (beside `parent`) every id in
+ * `runIds`, which are runs not started yet. `out` itself and the directories on the way
+ * down to `parent` are never listed, since denying one denies the run its own cwd.
+ */
+export function outsideSiblings({ out, parent, runIds = [] }) {
+  const deny = [];
+  for (let dir = parent; dir !== out && dir.startsWith(out + sep); dir = dirname(dir)) {
+    const up = dirname(dir);
+    const names = new Set(existsSync(up) ? readdirSync(up) : []);
+    if (dir === parent) for (const id of runIds) names.add(id);
+    for (const n of [...names].sort()) if (join(up, n) !== dir) deny.push(join(up, n));
+  }
+  return deny;
+}
+
+/**
  * The --settings layer for one session. `parent` is the run's own directory: it holds
  * `fixture/` (the session's cwd, the only place it may write besides `tmp/`) and `tmp/`.
- * The user's ~/.claude, ~/code and the whole output root are unreadable, then the run's
- * own parent is read back in. No domain is allowed and nothing may run unsandboxed.
+ * The user's whole home directory is unreadable, as is everything else under the output
+ * root (templates, runs, the canary, every other run). No domain is allowed and nothing
+ * may run unsandboxed. `home` must not contain `out`: assertSafeOut refuses that.
  */
-export function confinementSettings({ out, parent, home }) {
+export function confinementSettings({ out, parent, home, runIds = [] }) {
   return {
     permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true },
     sandbox: {
@@ -66,8 +84,7 @@ export function confinementSettings({ out, parent, home }) {
       allowUnsandboxedCommands: false,
       network: { allowedDomains: [] },
       filesystem: {
-        denyRead: [join(home, '.claude'), join(home, 'code'), out],
-        allowRead: [parent],
+        denyRead: [home, ...outsideSiblings({ out, parent, runIds })],
         allowWrite: [join(parent, 'fixture'), join(parent, 'tmp')],
       },
     },
@@ -85,6 +102,9 @@ export function confinedEnv({ tmp, source = process.env }) {
     TMPDIR: tmp,
     LANG: source.LANG ?? 'en_US.UTF-8',
     ...CLAUDE_ENV,
+    // The home git config is unreadable under the sandbox and should not steer a run anyway.
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
   };
   for (const [k, v] of Object.entries(source)) if (HARNESS_ENV.test(k)) env[k] = v;
   return env;
@@ -102,15 +122,16 @@ export const sessionArgs = ({ model, maxTurns }) => [
 /**
  * The one spawn path for every claude session (runs, the judge, the probe). Writes the
  * settings file where the session cannot see it, makes `<parent>/fixture` and
- * `<parent>/tmp`, and runs with confinedEnv in `<parent>/fixture`.
+ * `<parent>/tmp`, and runs with confinedEnv in `<parent>/fixture`. `runIds` are the
+ * other runs planned under `out`, denied before their directories exist.
  */
-export function launchClaude({ out, parent, settingsFile, args, input, timeoutMs }) {
+export function launchClaude({ out, parent, settingsFile, args, input, timeoutMs, runIds = [] }) {
   const cwd = join(parent, 'fixture');
   const tmp = join(parent, 'tmp');
   mkdirSync(cwd, { recursive: true });
   mkdirSync(tmp, { recursive: true });
   mkdirSync(dirname(settingsFile), { recursive: true });
-  writeFileSync(settingsFile, `${JSON.stringify(confinementSettings({ out, parent, home: homeDir() }), null, 2)}\n`);
+  writeFileSync(settingsFile, `${JSON.stringify(confinementSettings({ out, parent, home: homeDir(), runIds }), null, 2)}\n`);
   return runProcess(resolveBin(claudeBin()), [...args, ...confinementArgs(settingsFile)], { cwd, input, env: confinedEnv({ tmp }), timeoutMs });
 }
 
@@ -198,7 +219,8 @@ export function listCases(casesDir) {
 
 /**
  * The output directory holds nested git repos and runs an unsandboxed agent, so it
- * must not sit inside any repo or under ~/code. Returns the resolved path.
+ * must not sit inside any repo or under the home directory (~/code included, and the
+ * sandbox denies home to the session). Returns the resolved path.
  * @param {string} out
  */
 export function assertSafeOut(out) {
@@ -209,6 +231,10 @@ export function assertSafeOut(out) {
   const code = join(realpathSync(os.homedir()), 'code');
   if (real === code || real.startsWith(code + sep)) {
     throw new Error(`refusing --out ${abs}: it is under ${code}; use a scratch directory outside ~/code`);
+  }
+  const home = homeDir();
+  if (real === home || real.startsWith(home + sep)) {
+    throw new Error(`refusing --out ${abs}: it is under your home directory ${home}, which the sandbox denies wholesale; use a scratch directory outside it`);
   }
   for (let d = real; ; d = dirname(d)) {
     if (existsSync(join(d, '.git'))) throw new Error(`refusing --out ${abs}: ${d} is inside a git repository`);

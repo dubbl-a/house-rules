@@ -24,7 +24,7 @@ import {
 const USAGE = `usage: run.mjs --out <dir> [--cases a,b|all] [--arms absent,index,full] [--runs 5] [--model opus]
                [--concurrency 2] [--max-total-usd 120] [--assume-usd 2] [--seed N] [--retry-errors]
                [--variant default|unprompted] [--cases-dir <dir>] [--templates <dir>] [--dry-run]
-<dir> must be outside any git repo and ~/code, and hold templates from build-fixtures.mjs.
+<dir> must be outside any git repo and your home directory, and hold templates from build-fixtures.mjs.
 --variant unprompted runs task-unprompted.md, the task without the clause that asks for the
 repo's conventions. One <dir> holds one variant; use a separate --out for the other.
 --dry-run prints the plan and the command and spawns nothing.
@@ -83,10 +83,12 @@ const units = [];
 for (const c of cases) {
   for (const a of arms) {
     if (!existsSync(join(templates, c, a))) fail(`missing template ${join(templates, c, a)}; run build-fixtures.mjs first`);
-    for (let i = have[`${c}/${a}`] ?? 0; i < runsPerCell; i++) units.push({ case: c, arm: a });
+    for (let i = have[`${c}/${a}`] ?? 0; i < runsPerCell; i++) units.push({ case: c, arm: a, runId: randomBytes(5).toString('hex') });
   }
 }
 const order = shuffle(units, opts.seed ?? Math.floor(Math.random() * 2 ** 31));
+// Every planned run's directory is denied to every other run, before it exists.
+const plannedIds = units.map((u) => u.runId);
 
 if (opts['dry-run']) {
   const c = loadCase(casesDir, cases[0], variant);
@@ -98,7 +100,7 @@ if (opts['dry-run']) {
   console.log(`  ${claudeBin()} ${argv.map((x) => (/[\s{]/.test(x) ? `'${x}'` : x)).join(' ')}`);
   console.log(`env, and nothing else: ${Object.entries(confinedEnv({ tmp: join(sample, 'tmp') })).map(([k, v]) => `${k}=${v}`).join(' ')}`);
   console.log(`settings (${join(out, 'runs', '<runId>', 'settings.json')}):`);
-  console.log(JSON.stringify(confinementSettings({ out, parent: sample, home: homeDir() }), null, 2));
+  console.log(JSON.stringify(confinementSettings({ out, parent: sample, home: homeDir(), runIds: plannedIds.slice(0, 2) }), null, 2));
   process.exit(0);
 }
 
@@ -109,14 +111,14 @@ let budgetStopped = false;
 
 async function execute(unit) {
   const c = loadCase(casesDir, unit.case, variant);
-  const runId = randomBytes(5).toString('hex');
+  const { runId } = unit;
   const parent = join(out, 'work', runId);
   const rundir = join(out, 'runs', runId);
   mkdirSync(rundir, { recursive: true });
   cpSync(join(templates, unit.case, unit.arm), join(parent, 'fixture'), { recursive: true });
   const started = Date.now();
   const res = await launchClaude({
-    out, parent, settingsFile: join(rundir, 'settings.json'), args: claudeArgs(c), input: c.prompt, timeoutMs: c.timeoutSeconds * 1000,
+    out, parent, settingsFile: join(rundir, 'settings.json'), args: claudeArgs(c), input: c.prompt, timeoutMs: c.timeoutSeconds * 1000, runIds: plannedIds,
   });
   writeFileSync(join(rundir, 'trace.jsonl'), res.stdout);
   if (res.stderr) appendFileSync(join(rundir, 'stderr.txt'), res.stderr);

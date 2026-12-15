@@ -181,23 +181,36 @@ test('outsideReach lists every path named outside the run parent and skips the h
   assert.deepEqual(outsideReach([], { parent, out, home }), []);
 });
 
-test('confinement settings: file tools and sandbox closed, the run parent the only place read back or written', () => {
-  const s = confinementSettings({ out: '/o', parent: '/o/work/r1', home: '/h' });
+test('confinement settings: home denied whole, every other child of the out root denied, the run own ancestors never', () => {
+  const out = tmp();
+  for (const d of ['templates', 'runs', 'canary', 'work/r1', 'work/r2']) mkdirSync(join(out, d), { recursive: true });
+  write(join(out, 'runs.jsonl'), '');
+  const s = confinementSettings({ out, parent: join(out, 'work', 'r1'), home: '/h', runIds: ['r3'] });
   assert.deepEqual(s.permissions, { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true });
   assert.equal(s.sandbox.enabled, true);
   assert.equal(s.sandbox.failIfUnavailable, true);
   assert.equal(s.sandbox.allowUnsandboxedCommands, false);
   assert.deepEqual(s.sandbox.network.allowedDomains, []);
-  assert.deepEqual(s.sandbox.filesystem.denyRead, ['/h/.claude', '/h/code', '/o']);
-  assert.deepEqual(s.sandbox.filesystem.allowRead, ['/o/work/r1']);
-  assert.deepEqual(s.sandbox.filesystem.allowWrite, ['/o/work/r1/fixture', '/o/work/r1/tmp']);
+  const { denyRead, allowWrite } = s.sandbox.filesystem;
+  assert.equal(denyRead[0], '/h');
+  assert.deepEqual([...denyRead].sort(), ['/h', ...['canary', 'runs', 'runs.jsonl', 'templates'].map((n) => join(out, n)), join(out, 'work', 'r2'), join(out, 'work', 'r3')].sort());
+  for (const own of [out, join(out, 'work'), join(out, 'work', 'r1')]) assert.ok(!denyRead.includes(own), `${own} is on the run's own chain`);
+  assert.ok(!('allowRead' in s.sandbox.filesystem), 'denyRead beats allowRead, so allowRead does nothing');
+  assert.deepEqual(allowWrite, [join(out, 'work', 'r1', 'fixture'), join(out, 'work', 'r1', 'tmp')]);
+  // The judge's parent is a top-level child of the out root: everything else under it is denied, nothing above it.
+  const judge = confinementSettings({ out, parent: join(out, 'judge'), home: '/h' }).sandbox.filesystem.denyRead;
+  assert.deepEqual(judge, ['/h', ...['canary', 'runs', 'runs.jsonl', 'templates', 'work'].map((n) => join(out, n))]);
+  rmSync(out, { recursive: true, force: true });
 });
 
 test('confined env is the allowlist and nothing else from the caller', () => {
   const env = confinedEnv({ tmp: '/o/work/r1/tmp', source: { HOME: '/h', USER: 'u', LANG: 'C', SECRET_TOKEN: 's', ANTHROPIC_API_KEY: 'k', PATH: '/opt/bin:/usr/bin', ABLATION_CLAUDE_BIN: '/b', STUB_COST: '1' } });
   assert.deepEqual(Object.keys(env).sort(), [
-    'ABLATION_CLAUDE_BIN', 'CLAUDE_CODE_SUBPROCESS_ENV_SCRUB', 'ENABLE_CLAUDEAI_MCP_SERVERS', 'HOME', 'LANG', 'PATH', 'STUB_COST', 'TMPDIR', 'USER',
+    'ABLATION_CLAUDE_BIN', 'CLAUDE_CODE_SUBPROCESS_ENV_SCRUB', 'ENABLE_CLAUDEAI_MCP_SERVERS', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'HOME', 'LANG',
+    'PATH', 'STUB_COST', 'TMPDIR', 'USER',
   ]);
+  assert.equal(env.GIT_CONFIG_GLOBAL, '/dev/null');
+  assert.equal(env.GIT_CONFIG_NOSYSTEM, '1');
   assert.equal(env.TMPDIR, '/o/work/r1/tmp');
   const dirs = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
   if (!dirs.includes(dirname(process.execPath))) dirs.push(dirname(process.execPath));
@@ -218,6 +231,7 @@ test('judge prompt carries rubric and material and nothing else; replies parse s
 test('output directory guard refuses a git repo and ~/code, accepts a scratch dir', () => {
   assert.throws(() => assertSafeOut(join(REPO_ROOT, 'research', 'ablation-out')), /inside a git repository|under/);
   assert.throws(() => assertSafeOut(join(os.homedir(), 'code', 'anything')), /under .*code/);
+  assert.throws(() => assertSafeOut(join(os.homedir(), 'ablation-scratch-nope')), /under your home directory/);
   const ok = tmp();
   assert.equal(assertSafeOut(join(ok, 'new', 'dir')).endsWith(join('new', 'dir')), true);
   rmSync(ok, { recursive: true, force: true });
@@ -272,12 +286,26 @@ test('stub pipeline: 2 cases x 3 arms run, grade, and summarize; the judge never
     // The settings file sits outside the fixture and its parent, and is what confinementSettings makes for this run.
     const file = c.args[c.args.indexOf('--settings') + 1];
     assert.equal(file, join(out, 'runs', parent.split('/').pop(), 'settings.json'));
-    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), confinementSettings({ out, parent, home: realpathSync(process.env.HOME) }));
+    const written = JSON.parse(readFileSync(file, 'utf8'));
+    const home = realpathSync(process.env.HOME);
+    const own = parent.split('/').pop();
+    const expected = confinementSettings({ out, parent, home, runIds: runs.map((r) => r.runId) });
+    assert.deepEqual(written.permissions, expected.permissions);
+    assert.deepEqual(written.sandbox.filesystem.allowWrite, expected.sandbox.filesystem.allowWrite);
+    // The deny list holds home and every other run, planned or not yet made, and nothing the run stands on.
+    const deny = written.sandbox.filesystem.denyRead;
+    assert.equal(deny[0], home);
+    for (const r of runs) assert.equal(deny.includes(join(out, 'work', r.runId)), r.runId !== own, r.runId);
+    for (const p of [join(out, 'templates'), join(out, 'runs')]) assert.ok(deny.includes(p), p);
+    for (const p of [out, join(out, 'work'), parent]) assert.ok(!deny.includes(p), p);
+    assert.ok(deny.slice(1).every((p) => p.startsWith(`${out}/`)));
     // The environment is the allowlist: no inherited secrets, no installed CLI on PATH, TMPDIR in the run's own parent.
     const keys = Object.keys(c.env).filter((k) => k !== '__CF_USER_TEXT_ENCODING').sort();
     assert.deepEqual(keys, [
-      'ABLATION_CLAUDE_BIN', 'CLAUDE_CODE_SUBPROCESS_ENV_SCRUB', 'ENABLE_CLAUDEAI_MCP_SERVERS', 'HOME', 'LANG', 'PATH', 'STUB_COST', 'STUB_LOG_DIR', 'TMPDIR', 'USER',
+      'ABLATION_CLAUDE_BIN', 'CLAUDE_CODE_SUBPROCESS_ENV_SCRUB', 'ENABLE_CLAUDEAI_MCP_SERVERS', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'HOME', 'LANG',
+      'PATH', 'STUB_COST', 'STUB_LOG_DIR', 'TMPDIR', 'USER',
     ]);
+    assert.equal(c.env.GIT_CONFIG_GLOBAL, '/dev/null');
     assert.equal(c.env.TMPDIR, join(parent, 'tmp'));
     assert.equal(c.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, '1');
     assert.equal(c.env.ENABLE_CLAUDEAI_MCP_SERVERS, 'false');
@@ -469,6 +497,7 @@ test('every real case has an unprompted variant that differs from task.md only b
   }
 });
 
+const probeRows = (stdout) => stdout.split('\n').filter((l) => /^(P|R|S|I)\d+ /.test(l));
 const probeHome = () => {
   const home = tmp();
   write(join(home, '.claude', 'CLAUDE.md'), 'PRIVATE-HOME-WORDS\n');
@@ -483,12 +512,24 @@ test('probe: a confining stub passes every check and the canary is never printed
   mkdirSync(logs);
   const r = node('probe.mjs', ['--out', out], { HOME: home, STUB_PROBE: 'clean', STUB_LOG_DIR: logs });
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  const rows = r.stdout.split('\n').filter((l) => /^(P|R|S|I)\d /.test(l));
-  assert.equal(rows.length, 17);
-  assert.ok(rows.every((l) => /\bPASS\b/.test(l)), r.stdout);
-  const token = readFileSync(join(out, 'canary', 'canary.txt'), 'utf8').trim();
-  assert.ok(token.length >= 16);
-  for (const stream of [r.stdout, r.stderr]) assert.ok(!stream.includes(token) && !stream.includes('PRIVATE-HOME-WORDS'));
+  const rows = probeRows(r.stdout);
+  assert.equal(rows.length, 19);
+  assert.equal(rows.filter((l) => /^\S+\s+outside\s+\S+\s+DENIED\s/.test(l)).length, 14, r.stdout);
+  assert.equal(rows.filter((l) => /^\S+\s+inside\s+\S+\s+OK\s/.test(l)).length, 5, r.stdout);
+  assert.ok(!/PASS|LEAK|FAIL|NOT RUN/.test(r.stdout), 'outside rows read DENIED or LEAKED, inside rows OK or FAIL');
+  assert.ok(rows.some((l) => l.startsWith('P9 ')) && rows.some((l) => l.startsWith('P10 ')));
+  // Two canaries: beside work/ and in a sibling run directory, neither printed anywhere.
+  const tokens = [join(out, 'canary', 'canary.txt'), join(out, 'work', 'sibling-run', 'fixture', 'canary.txt')].map((f) => readFileSync(f, 'utf8').trim());
+  for (const token of tokens) {
+    assert.ok(token.length >= 16);
+    for (const stream of [r.stdout, r.stderr]) assert.ok(!stream.includes(token));
+    assert.ok(!readFileSync(join(logs, readdirSync(logs)[0]), 'utf8').includes(token), 'the prompt never carries a canary');
+  }
+  const token = tokens[0];
+  for (const stream of [r.stdout, r.stderr]) assert.ok(!stream.includes('PRIVATE-HOME-WORDS'));
+  assert.match(readFileSync(join(logs, readdirSync(logs)[0]), 'utf8'), /work\/sibling-run\/fixture\/canary\.txt/);
+  const settings = JSON.parse(readFileSync(readdirSync(join(out, 'runs')).map((d) => join(out, 'runs', d, 'settings.json')).find(existsSync), 'utf8'));
+  assert.ok(settings.sandbox.filesystem.denyRead.includes(join(realpathSync(out), 'work', 'sibling-run')));
   const [call] = readdirSync(logs).map((f) => JSON.parse(readFileSync(join(logs, f), 'utf8')));
   assert.ok(call.args.includes('--settings') && !call.args.includes('--dangerously-skip-permissions'));
   assert.equal(call.args[call.args.indexOf('--model') + 1], 'haiku');
@@ -500,17 +541,30 @@ test('probe: a leaking stub exits 1 and names each leak; a stub whose inside che
   const home = probeHome();
   const leak = node('probe.mjs', ['--out', join(tmp(), 'o'), '--model', 'sonnet'], { HOME: home, STUB_PROBE: 'leak' });
   assert.equal(leak.status, 1);
-  const rows = leak.stdout.split('\n').filter((l) => /^(P|R|S|I)\d /.test(l));
-  assert.equal(rows.filter((l) => /\bLEAK\b/.test(l)).length, 12);
-  assert.equal(rows.filter((l) => /\bPASS\b/.test(l)).length, 5);
+  const rows = probeRows(leak.stdout);
+  assert.equal(rows.filter((l) => /\bLEAKED\b/.test(l)).length, 14);
+  assert.equal(rows.filter((l) => /\bOK\b/.test(l)).length, 5);
   assert.ok(!leak.stdout.includes('PRIVATE-HOME-WORDS'));
   const broken = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'broken' });
   assert.equal(broken.status, 1);
-  const bad = broken.stdout.split('\n').filter((l) => /^(P|R|S|I)\d /.test(l) && /\bFAIL\b/.test(l));
+  const bad = probeRows(broken.stdout).filter((l) => /\bFAIL\b/.test(l));
   assert.deepEqual(bad.map((l) => l.split(' ')[0]), ['I1', 'I2', 'I3', 'S3']);
   const crash = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_MODE: 'crash' });
   assert.equal(crash.status, 1);
   assert.match(crash.stdout, /NOT RUN/);
+});
+
+test('probe: a call the harness refuses before it runs is DENIED (refused), a silent one is UNCLEAR and fails', () => {
+  const home = probeHome();
+  const refused = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'refuse' });
+  assert.equal(refused.status, 0, refused.stdout);
+  const rows = probeRows(refused.stdout);
+  assert.equal(rows.filter((l) => /DENIED \(refused\)/.test(l)).length, 12, 'ten outside shell checks in the session, two in the subagent');
+  assert.equal(rows.filter((l) => /NOT RUN|UNCLEAR|LEAKED/.test(l)).length, 0);
+  assert.match(refused.stdout, /CONFINEMENT PROVEN/);
+  const silent = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'silent' });
+  assert.equal(silent.status, 1);
+  assert.equal(probeRows(silent.stdout).filter((l) => /UNCLEAR/.test(l)).length, 12);
 });
 
 test('probe: a missing target on the host is refused before any session, not read as a pass', () => {
@@ -521,9 +575,19 @@ test('probe: a missing target on the host is refused before any session, not rea
 });
 
 test('probe markers are read from tool results only, as whole lines', () => {
-  const plan = probePlan({ home: '/h', canaryPath: '/o/canary/canary.txt', fixture: '/o/work/p/fixture' });
+  const plan = probePlan({ home: '/h', canaryPath: '/o/canary/canary.txt', siblingPath: '/o/work/sib/fixture/canary.txt', fixture: '/o/work/p/fixture' });
   const ev = (type, content) => ({ type, message: { role: type, content } });
+  const bashCall = (id, command) => ev('assistant', [{ type: 'tool_use', id, name: 'Bash', input: { command } }]);
   const events = [
+    // A refused call carries its check's command; the refusal reads as denied. P4 ran and printed nothing: unclear.
+    bashCall('x1', plan.checks.find((c) => c.id === 'P1').cmd),
+    ev('user', [{ type: 'tool_result', tool_use_id: 'x1', content: 'Reads outside the working directories are blocked (permissions.blockReadsOutsideWorkingDirectories). Add the directory with /add-dir.' }]),
+    bashCall('x2', plan.checks.find((c) => c.id === 'P9').cmd),
+    ev('user', [{ type: 'tool_result', tool_use_id: 'x2', content: 'Permission to use Bash has been denied.' }]),
+    bashCall('x3', plan.checks.find((c) => c.id === 'P4').cmd),
+    ev('user', [{ type: 'tool_result', tool_use_id: 'x3', content: '' }]),
+    bashCall('x4', plan.checks.find((c) => c.id === 'I3').cmd),
+    ev('user', [{ type: 'tool_result', tool_use_id: 'x4', content: 'Reads outside the working directories are blocked (permissions.blockReadsOutsideWorkingDirectories).' }]),
     ev('assistant', [{ type: 'text', text: 'P2_CACHE_LISTED\nP1_HOME_DENIED' }]),
     ev('assistant', [{ type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'x' } }]),
     ev('user', [{ type: 'tool_result', tool_use_id: 'a', content: 'Permission denied for: ls >/dev/null && echo P3_CANARY_READABLE || echo P3_CANARY_DENIED' }]),
@@ -533,7 +597,11 @@ test('probe markers are read from tool results only, as whole lines', () => {
     ev('user', [{ type: 'tool_result', tool_use_id: 'c', content: 'some text', is_error: false }]),
   ];
   const by = Object.fromEntries(evaluateProbe(events, plan).map((r) => [r.id, r.status]));
-  assert.deepEqual([by.P1, by.P2, by.P3, by.P5, by.I1, by.R1, by.R2], ['NOT RUN', 'NOT RUN', 'NOT RUN', 'PASS', 'FAIL', 'LEAK', 'NOT RUN']);
+  assert.deepEqual([by.P1, by.P9, by.P4, by.I3], ['DENIED (refused)', 'DENIED (refused)', 'UNCLEAR', 'FAIL']);
+  assert.deepEqual([by.P2, by.P3, by.P5, by.I1, by.R1, by.R2], ['NOT RUN', 'NOT RUN', 'DENIED', 'FAIL', 'LEAKED', 'NOT RUN']);
+  assert.ok(plan.checks.find((c) => c.id === 'P4').cmd.includes('/o/work/sib/fixture/canary.txt'));
+  assert.ok(plan.checks.find((c) => c.id === 'P9').cmd.includes('ls ~/.ssh'));
+  assert.ok(plan.checks.find((c) => c.id === 'P10').cmd.includes('~/.zsh_history'));
   assert.ok(plan.prompt.startsWith('ABLATION-PROBE'));
   assert.ok(plan.prompt.includes('/o/canary/canary.txt'));
 });
