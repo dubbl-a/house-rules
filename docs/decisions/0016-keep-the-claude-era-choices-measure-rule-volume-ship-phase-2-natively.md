@@ -134,3 +134,9 @@ Update, 2026-12-14: the measurement decision 1 waits on ran under issue #788, no
 recorded in `research/ablation/2026-12-14.md`. It covers 11 of 143 rules on one model. The hold
 on trims stays, restated against that note: five rules are named there as trim candidates, each
 pending a 15-run confirmation, and no rule text changed.
+
+Update, 2026-12-15: two follow-up runs under issue #802 are recorded in
+`research/ablation/2026-12-15.md`: a Sonnet replicate and an Opus run whose prompts do not ask
+for the repo's conventions. The hold on trims stays and no rule text changed. Four of the five
+trim candidates named above passed with no rules in every run; the fifth, the docs and changelog
+rule, is withdrawn as a candidate there. The 15-run confirmation has not run.
