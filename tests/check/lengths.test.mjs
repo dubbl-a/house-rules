@@ -1,3 +1,4 @@
+import '../tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, renameSync, realpathSync } from 'node:fs';

@@ -7,6 +7,7 @@
 // on every call, so this suite never reads or writes the real machine's
 // ~/.claude/house/instructions-loaded log.
 
+import './tmp-sandbox.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {

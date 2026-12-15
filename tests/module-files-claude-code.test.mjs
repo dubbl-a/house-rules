@@ -9,6 +9,7 @@
 //
 // Every sandbox is a throwaway dir under the OS tmpdir. No network calls.
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, copyFileSync, readFileSync, existsSync } from 'node:fs';

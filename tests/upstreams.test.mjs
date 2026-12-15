@@ -2,6 +2,7 @@
 // held to the ledger they key into, and the checker that walks them
 // (scripts/check-upstreams.mjs). Network-free: the live remotes are only read
 // by `npm run check:upstreams` and the weekly upstream-watch workflow.
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, writeFileSync } from 'node:fs';

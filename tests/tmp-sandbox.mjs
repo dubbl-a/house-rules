@@ -1,6 +1,13 @@
-// Preloaded into every `node --test` process by the npm `test` script
-// (`--import ./tests/tmp-sandbox.mjs`). Not a test file: the glob matches
-// *.test.mjs only.
+// Imported as the first import of every test file under tests/, so a test run
+// by any command, `node --test <file>` included, gets it. The npm `test` script
+// also preloads it (`--import ./tests/tmp-sandbox.mjs`); both resolve to one
+// module URL, so it evaluates once per process. Not a test file: the glob
+// matches *.test.mjs only.
+//
+// It must stay the first import: ES modules evaluate in source order, so a
+// file's own top-level `mkdtempSync(join(tmpdir(), ...))` and the helpers it
+// imports see the sandbox only if this ran before them. tmp-sandbox.test.mjs
+// fails any test file that does not lead with it.
 //
 // Points TMPDIR at one fresh directory per process and removes it, with
 // everything a test left inside, when the process ends: normal exit, a failed
@@ -8,8 +15,8 @@
 // inherit TMPDIR, so their fixtures land in the same directory. A test file
 // that forgets to remove its mkdtemp directories therefore cannot leave one
 // behind (#708). A process killed with SIGKILL cannot clean up; the runner's own
-// sandbox, the parent of that process's, still sweeps it. `node --test` run by
-// hand without the flag does not get this; use `npm test`.
+// sandbox, the parent of that process's, still sweeps it. The shell suites and
+// any script that is not a test file do not import this and get no sandbox.
 //
 // HOUSE_TEST_TMP names the sandbox, for the test that checks it is in force.
 

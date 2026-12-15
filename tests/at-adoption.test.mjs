@@ -5,6 +5,7 @@
 // prints and `house doctor` lists until confirmed. These tests read the real
 // modules: a rule that grows such a phrase without a declared step fails here.
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';

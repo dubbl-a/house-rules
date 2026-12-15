@@ -7,6 +7,7 @@
 // asserts exit 0 plus the stdout contract: a line is {systemMessage}, silence
 // is empty stdout. Dollars are Opus 5.5 input at $4 per million tokens, so a
 // fixture's cost reads directly.
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

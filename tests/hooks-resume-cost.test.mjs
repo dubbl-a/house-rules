@@ -5,6 +5,7 @@
 // systemMessage on stdout. Silence is empty stdout. The payloads follow the
 // SessionStart input documented at code.claude.com/docs/en/hooks.
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

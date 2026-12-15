@@ -1,6 +1,7 @@
 // Tests for scripts/verify-suites.mjs: the runner end to end, with stub suites
 // in place of the real three (VERIFY_SUITES_JSON), so a hang can be staged.
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';

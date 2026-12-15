@@ -2,6 +2,7 @@
 // since the release workflow runs it that way, then text checks on release.yml
 // for how the sync job calls it (the workflow cannot run in a test).
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

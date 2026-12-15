@@ -2,6 +2,7 @@
 // directly, and the CLI end to end against a fixture changelog via
 // --changelog and --survey (offline, no network).
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';

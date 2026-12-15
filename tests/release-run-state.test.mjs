@@ -1,6 +1,7 @@
 // Tests for scripts/release-run-state.mjs: the CLI end to end, piping the
 // Actions runs API JSON on stdin, since the release workflow runs it that way.
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

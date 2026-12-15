@@ -6,6 +6,7 @@
 // must never block or delay compaction: every case asserts exit 0, an empty
 // stderr, and plain text on stdout (no JSON decision field).
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
