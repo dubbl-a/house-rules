@@ -159,6 +159,4 @@ Receipts: `docs/handbook/github.md#enforce-the-branch-policy-where-git-resolves-
 ## Don't
 
 Don't leave a gate gap unnamed, or a workflow on default write permissions.
-Don't pass a delete-branch flag from the worktree holding the branch.
-Don't ship without a code of conduct, a security policy, or a contributing guide, or leave blank issues enabled.
 Anchor: each prohibition above is the negative of a rule in this file; that rule names the enforcement.
