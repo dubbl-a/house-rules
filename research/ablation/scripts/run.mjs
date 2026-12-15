@@ -7,8 +7,9 @@
 // only fixture/ and the bin/ git wrapper), and an allowlisted environment. Order is shuffled across
 // arms; runIds are random and do not encode the arm. Each run writes
 // <out>/runs/<runId>/trace.jsonl (the raw stream) and one line to <out>/runs.jsonl,
-// with the variant and an outsideReach list of every tool line that named a path
-// beyond the run's own parent. A run that errors or times out is recorded as
+// with the variant, an outsideReach list of every tool line that named a path
+// beyond the run's own parent, and `loads`, what Claude Code loaded (an InstructionsLoaded
+// hook in the generated settings logs it to <out>/runs/<runId>/loads.jsonl). A run that errors or times out is recorded as
 // NOT EVALUATED, never as a pass or a fail. Launching stops once recorded spend
 // reaches --max-total-usd (runs already in flight finish, so the total can pass the
 // cap by up to --concurrency runs). Rerunning the same command resumes: it launches
@@ -17,19 +18,22 @@ import { randomBytes } from 'node:crypto';
 import { appendFileSync, cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ARMS, BUILT_ARMS, CASES_DIR, VARIANTS, appendJsonl, assertSafeOut, claudeBin, confinementArgs, confinementSettings, confinedEnv, homeDir, initEvent,
-  launchClaude, listCases, loadCase, outsideReach, parseCli, parseStream, permissionWarning, readJsonl, resultEvent, sessionArgs, shuffle, taskFile, totalSpend,
+  ARMS, BUILT_ARMS, CASES_DIR, VARIANTS, appendJsonl, assertNativeLoadOut, claudeBin, confinementArgs, confinementSettings, confinedEnv, homeDir, initEvent,
+  launchClaude, listCases, loadCase, outsideReach, parseCli, parseStream, permissionWarning, readJsonl, readLoads, resultEvent, sessionArgs, shuffle, taskFile, totalSpend,
 } from './lib.mjs';
 
-const USAGE = `usage: run.mjs --out <dir> [--cases a,b|all] [--arms absent,index,full[,pointer]] [--runs 5] [--model opus]
+const USAGE = `usage: run.mjs --out <dir> [--cases a,b|all] [--arms absent,index,full[,pointer][,digest]] [--runs 5] [--model opus]
                [--concurrency 2] [--max-total-usd 120] [--assume-usd 2] [--seed N] [--retry-errors]
                [--variant default|unprompted] [--cases-dir <dir>] [--templates <dir>] [--dry-run]
-<dir> must be outside any git repo and your home directory, and hold templates from build-fixtures.mjs.
+<dir> must be outside any git repo and your home directory, and hold templates from build-fixtures.mjs. It must also be
+outside Claude Code's temp root (/tmp/claude-<uid>), where no CLAUDE.md or rule file loads natively.
 --variant unprompted runs task-unprompted.md, the task without the clause that asks for the
 repo's conventions. One <dir> holds one variant; use a separate --out for the other.
 Run one out root at a time: a session is denied read and write on every other entry beside <dir>
 as of launch, so a second out root next to it is not reachable, and a late-made one is not covered.
---arms defaults to absent,index,full. pointer is full plus a CLAUDE.md pointing at the rules, and runs only when named.
+--arms defaults to absent,index,full. pointer is full plus a CLAUDE.md pointing at the rules, digest is full plus a
+CLAUDE.md listing every rule heading; each runs only when named. Each run's runs.jsonl row has \`loads\`: what Claude Code
+loaded, from an InstructionsLoaded hook in the generated settings.
 --dry-run prints the plan and the command and spawns nothing.
 Env: ABLATION_CLAUDE_BIN names the binary (default claude).`;
 
@@ -47,7 +51,7 @@ if (!opts.out) {
   process.stderr.write(`--out is required\n${USAGE}\n`);
   process.exit(2);
 }
-const out = assertSafeOut(opts.out);
+const out = assertNativeLoadOut(opts.out);
 const casesDir = opts['cases-dir'] ?? CASES_DIR;
 const templates = opts.templates ?? join(out, 'templates');
 const runsPerCell = opts.runs ?? 5;
@@ -103,7 +107,7 @@ if (opts['dry-run']) {
   console.log(`  ${claudeBin()} ${argv.map((x) => (/[\s{]/.test(x) ? `'${x}'` : x)).join(' ')}`);
   console.log(`env, and nothing else: ${Object.entries(confinedEnv({ bin: join(sample, 'bin') })).map(([k, v]) => `${k}=${v}`).join(' ')}`);
   console.log(`settings (${join(out, 'runs', '<runId>', 'settings.json')}):`);
-  console.log(JSON.stringify(confinementSettings({ out, parent: sample, home: homeDir(), runIds: plannedIds.slice(0, 2) }), null, 2));
+  console.log(JSON.stringify(confinementSettings({ out, parent: sample, home: homeDir(), runIds: plannedIds.slice(0, 2), loadsFile: join(out, 'runs', '<runId>', 'loads.jsonl') }), null, 2));
   process.exit(0);
 }
 
@@ -121,7 +125,8 @@ async function execute(unit) {
   cpSync(join(templates, unit.case, unit.arm), join(parent, 'fixture'), { recursive: true });
   const started = Date.now();
   const res = await launchClaude({
-    out, parent, settingsFile: join(rundir, 'settings.json'), args: claudeArgs(c), input: c.prompt, timeoutMs: c.timeoutSeconds * 1000, runIds: plannedIds,
+    out, parent, settingsFile: join(rundir, 'settings.json'), loadsFile: join(rundir, 'loads.jsonl'), args: claudeArgs(c), input: c.prompt,
+    timeoutMs: c.timeoutSeconds * 1000, runIds: plannedIds,
   });
   writeFileSync(join(rundir, 'trace.jsonl'), res.stdout);
   if (res.stderr) appendFileSync(join(rundir, 'stderr.txt'), res.stderr);
@@ -142,6 +147,7 @@ async function execute(unit) {
     runId, case: unit.case, arm: unit.arm, variant, state, notEvaluated: state !== 'completed', error,
     requestedModel: model, model: init?.model ?? null,
     loadedPlugins: names(init?.plugins), mcpServers: names(init?.mcp_servers),
+    loads: readLoads(join(rundir, 'loads.jsonl'), { fixture: join(parent, 'fixture'), home: homeDir() }),
     turns: result?.num_turns ?? null, maxTurns: c.maxTurns, costUsd: cost,
     spendUsd: cost ?? assumeUsd, costAssumed: cost === null,
     outsideReach: outsideReach(events, { parent, out, home: homeDir() }),

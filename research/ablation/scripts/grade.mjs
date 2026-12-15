@@ -5,7 +5,8 @@
 // regex and tool_used cost nothing; llm graders call `claude -p` as a judge that sees
 // the rubric and the material, never the arm, with rule-file and index reads dropped
 // from the trace (no marker left). summary.json carries, per case and arm, how many
-// runs and tool lines reached outside their own directory. A run that errored, a missing verdict, an unparseable judge reply or
+// runs and tool lines reached outside their own directory, and, as ruleLoads, how many
+// runs Claude Code itself loaded each rule file in (from `loads` in runs.jsonl). A run that errored, a missing verdict, an unparseable judge reply or
 // a judge call past the spend cap is NOT EVALUATED, never a pass or a fail. Rerunning
 // grades only what has no verdict yet; --regrade starts over. Judge spend counts toward
 // the same --max-total-usd as the runs.
@@ -145,7 +146,7 @@ await Promise.all(
 remember();
 const cell = () => ({
   runs: 0, evaluated: 0, notEvaluated: 0, passAll: 0, meanScore: null, scoreSum: 0,
-  ruleFileRead: 0, indexRead: 0, ruleTextSeen: 0, outsideReachRuns: 0, outsideReachLines: 0, permissionWarningRuns: 0, graders: {},
+  ruleFileRead: 0, indexRead: 0, ruleTextSeen: 0, outsideReachRuns: 0, outsideReachLines: 0, permissionWarningRuns: 0, ruleLoads: {}, graders: {},
 });
 const byCase = {};
 const pooled = {};
@@ -162,6 +163,8 @@ for (const run of runs) {
   const passAll = score !== null && rows.every((r) => r.pass === true);
   const reach = run.outsideReach?.length ?? 0;
   const permWarning = permissionWarning(initEvent(events));
+  // Rule files Claude Code itself loaded in this run (the hook's log), once each however many times it fired.
+  const loadedRules = [...new Set((run.loads ?? []).map((l) => l.file).filter((f) => f?.startsWith('.claude/rules/')))].sort();
   perRun.push({
     runId: run.runId, case: run.case, arm: run.arm, variant: run.variant ?? 'default', state: run.state, evaluated: score !== null, passAll, score,
     model: initEvent(events)?.model ?? run.model, outsideReach: reach, permissionMode: initEvent(events)?.permissionMode ?? null, warnings: [permWarning].filter(Boolean), ...exp,
@@ -175,6 +178,7 @@ for (const run of runs) {
       if (passAll) c.passAll++;
     }
     for (const k of ['ruleFileRead', 'indexRead', 'ruleTextSeen']) if (exp[k]) c[k]++;
+    for (const f of loadedRules) c.ruleLoads[f] = (c.ruleLoads[f] ?? 0) + 1;
     if (reach) c.outsideReachRuns++;
     if (permWarning) c.permissionWarningRuns++;
     c.outsideReachLines += reach;

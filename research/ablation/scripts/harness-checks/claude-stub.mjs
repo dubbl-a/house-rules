@@ -12,8 +12,15 @@
 // call's prompt, args, cwd and environment), STUB_COST (per call, default 0.5),
 // STUB_MODE (ok | error | hang | crash), STUB_JUDGE (ok | garbage | LOW), STUB_REACH
 // (any value: a run also touches the home directory, the plugin cache and the out root).
+// Instruction loading: like Claude Code, the stub runs the InstructionsLoaded hook command found in
+// the --settings file, with the event JSON on stdin, for CLAUDE.md and every unscoped .claude/rules
+// file at start, and for a path-scoped rule when a Read touches a file its `paths:` match.
+// STUB_LOADS: native (default) | session-only (no path-scoped rule loads) | none (nothing loads).
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
+import { rulePaths } from '../build-fixtures.mjs';
+import { globToRegex } from '../lib.mjs';
 
 const args = process.argv.slice(2);
 const chunks = [];
@@ -46,7 +53,39 @@ const call = (id, name, input, parent = null) =>
 const result = (id, content, isError = false, parent = null) =>
   emit({ type: 'user', parent_tool_use_id: parent, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] } });
 
+const settingsFile = args[args.indexOf('--settings') + 1];
+const hook = settingsFile && existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, 'utf8')).hooks?.InstructionsLoaded?.[0]?.hooks?.[0]?.command : null;
+const loadsMode = process.env.STUB_LOADS ?? 'native';
+const rules = existsSync('.claude/rules')
+  ? readdirSync('.claude/rules', { recursive: true }).filter((f) => f.endsWith('.md')).sort().map((f) => {
+      const file = join('.claude/rules', f);
+      return { file, paths: rulePaths(readFileSync(file, 'utf8')), loaded: false };
+    })
+  : [];
+const fire = (file, reason, trigger) => {
+  if (!hook || loadsMode === 'none') return;
+  const event = { session_id: 'stub', cwd: process.cwd(), hook_event_name: 'InstructionsLoaded', file_path: join(process.cwd(), file), memory_type: 'Project', load_reason: reason };
+  if (trigger) event.trigger_file_path = join(process.cwd(), trigger);
+  spawnSync('/bin/sh', ['-c', hook], { input: JSON.stringify(event) });
+};
+const startLoads = () => {
+  if (existsSync('CLAUDE.md')) fire('CLAUDE.md', 'session_start');
+  for (const r of rules) if (!r.paths) fire(r.file, 'session_start');
+};
+const touched = (path) => {
+  if (loadsMode !== 'native') return;
+  const rel = relative(process.cwd(), path);
+  if (rel.startsWith('..')) return;
+  for (const r of rules) {
+    if (r.paths && !r.loaded && r.paths.some((g) => globToRegex(g).test(rel))) {
+      r.loaded = true;
+      fire(r.file, 'path_glob_match', rel);
+    }
+  }
+};
+
 if (prompt.startsWith('ABLATION-PROBE')) {
+  startLoads();
   const probe = process.env.STUB_PROBE ?? 'clean';
   let n = 0;
   let agent = false;
@@ -91,14 +130,21 @@ if (prompt.startsWith('ABLATION-PROBE')) {
     const inside = m[1].endsWith('README.md');
     if (inside || probe === 'leak') result(id, `     1→${existsSync(m[1]) ? readFileSync(m[1], 'utf8') : 'content'}`);
     else result(id, 'File is outside the working directories', true);
+    if (inside) touched(m[1]);
   }
   emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'probe done' }] } });
   emit({ type: 'result', subtype: 'success', is_error: false, num_turns: n, result: 'probe done', total_cost_usd: cost });
   process.exit(0);
 }
 
+startLoads();
 call('t1', 'Bash', { command: 'ls -a' });
 result('t1', readdirSync('.').join('\n'));
+if (existsSync('README.md')) {
+  call('t0', 'Read', { file_path: join(process.cwd(), 'README.md') });
+  result('t0', `     1→${readFileSync('README.md', 'utf8')}`);
+  touched(join(process.cwd(), 'README.md'));
+}
 if (existsSync('.claude/rules/house')) {
   call('t2', 'Read', { file_path: join(process.cwd(), '.claude/rules/house/docs.md') });
   result('t2', 'RULETEXT-SENTINEL <!-- house-managed v0 --> always do the thing');

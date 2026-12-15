@@ -7,7 +7,7 @@
 import { spawn } from 'node:child_process';
 import { accessSync, appendFileSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -17,9 +17,11 @@ export const REPO_ROOT = join(ABLATION_DIR, '..', '..');
 export const CASES_DIR = join(ABLATION_DIR, 'cases');
 export const EVALS_DIR = join(REPO_ROOT, 'plugins', 'house', 'evals');
 export const ARMS = ['absent', 'index', 'full'];
-// `pointer` is full plus a CLAUDE.md that points at the rules. It is built always, run only when --arms names it.
+// `pointer` is full plus a CLAUDE.md that points at the rules; `digest` is full plus a CLAUDE.md that lists every
+// rule heading. Both are built always, run only when --arms names them.
 export const POINTER_ARM = 'pointer';
-export const BUILT_ARMS = [...ARMS, POINTER_ARM];
+export const DIGEST_ARM = 'digest';
+export const BUILT_ARMS = [...ARMS, POINTER_ARM, DIGEST_ARM];
 export const NOT_EVALUATED = 'NOT EVALUATED';
 
 // Cut every MCP server: claude.ai connectors by env, configured ones by flag.
@@ -86,8 +88,10 @@ export function outsideSiblings({ out, parent, runIds = [] }) {
  * root (templates, runs, the canary, every other run) and every other entry beside the
  * output root. No domain is allowed and nothing
  * may run unsandboxed. `home` must not contain `out`: assertSafeOut refuses that.
+ * With `loadsFile`, an InstructionsLoaded hook appends each load event's JSON to it (hooks run outside the
+ * sandbox, so the session cannot reach the file); the hook lives here and never in the fixture.
  */
-export function confinementSettings({ out, parent, home, runIds = [] }) {
+export function confinementSettings({ out, parent, home, runIds = [], loadsFile }) {
   // The names the harness creates at the top of `out`, denied whether or not they exist yet, so a file
   // made after this run started (summary.json, grades.jsonl, judge/) is covered. Never the run's own chain.
   const fixed = OUT_NAMES.map((n) => join(out, n)).filter((p) => parent !== p && !parent.startsWith(p + sep));
@@ -113,8 +117,15 @@ export function confinementSettings({ out, parent, home, runIds = [] }) {
         allowWrite: [join(parent, 'fixture')],
       },
     },
+    ...(loadsFile ? { hooks: { InstructionsLoaded: [{ hooks: [{ type: 'command', command: appendStdinCommand(loadsFile) }] }] } } : {}),
   };
 }
+
+/** `cat` the hook's stdin onto `file`, then a newline, with the path single-quoted for sh. */
+const appendStdinCommand = (file) => {
+  const q = `'${file.replace(/'/g, "'\\''")}'`;
+  return `cat >> ${q}; echo >> ${q}`;
+};
 
 /** The whole environment a session gets: the allowlist, nothing inherited. */
 export function confinedEnv({ bin, source = process.env }) {
@@ -166,15 +177,15 @@ export function writeGitWrapper(bin, realGit) {
  * parent (the judge pool) calls prepareSession once and passes `prepare: false`, so
  * concurrent launches never rewrite the settings file or the wrapper under each other.
  */
-export function prepareSession({ out, parent, settingsFile, runIds = [] }) {
+export function prepareSession({ out, parent, settingsFile, runIds = [], loadsFile }) {
   mkdirSync(join(parent, 'fixture'), { recursive: true });
   writeGitWrapper(join(parent, 'bin'), resolveBin('git'));
   mkdirSync(dirname(settingsFile), { recursive: true });
-  writeFileSync(settingsFile, `${JSON.stringify(confinementSettings({ out, parent, home: homeDir(), runIds }), null, 2)}\n`);
+  writeFileSync(settingsFile, `${JSON.stringify(confinementSettings({ out, parent, home: homeDir(), runIds, loadsFile }), null, 2)}\n`);
 }
 
-export function launchClaude({ out, parent, settingsFile, args, input, timeoutMs, runIds = [], prepare = true }) {
-  if (prepare) prepareSession({ out, parent, settingsFile, runIds });
+export function launchClaude({ out, parent, settingsFile, args, input, timeoutMs, runIds = [], loadsFile, prepare = true }) {
+  if (prepare) prepareSession({ out, parent, settingsFile, runIds, loadsFile });
   return runProcess(resolveBin(claudeBin()), [...args, ...confinementArgs(settingsFile)], {
     cwd: join(parent, 'fixture'), input, env: confinedEnv({ bin: join(parent, 'bin') }), timeoutMs,
   });
@@ -286,6 +297,59 @@ export function assertSafeOut(out) {
     if (dirname(d) === d) break;
   }
   return real;
+}
+
+// Claude Code's own temp root, where its session scratchpads live. A session whose working directory is under it
+// loads no project CLAUDE.md and no .claude/rules file (measured on 2.1.347), so every arm would run without rules.
+export const CLAUDE_TEMP_ROOT = /^\/(?:private\/)?tmp\/claude-\d+(?:\/|$)/;
+
+/**
+ * assertSafeOut, plus a refusal of an output root under Claude Code's temp root. For anything that builds
+ * fixtures or launches a session; grading an existing root there is fine, since the judge has no tools.
+ * @param {string} out
+ */
+export function assertNativeLoadOut(out) {
+  const real = assertSafeOut(out);
+  if (CLAUDE_TEMP_ROOT.test(real)) {
+    throw new Error(
+      `refusing --out ${real}: it is under Claude Code's temp root, where Claude Code does no native instruction loading (no CLAUDE.md, no .claude/rules file, scoped or not), so every arm would run without its rules. `
+        + 'Use a directory under the system temp dir, for example: mktemp -d "$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp)/ablation.XXXXXX"',
+    );
+  }
+  return real;
+}
+
+/**
+ * What Claude Code loaded in one session, from the InstructionsLoaded hook's log: `{ file, reason, trigger }` per load,
+ * with paths relative to the fixture, `~`-relative under home, and `(elsewhere)/<name>` for anything else, so no
+ * absolute local path is recorded. The hook appends one JSON object per event, possibly over several lines.
+ */
+export function readLoads(file, { fixture, home }) {
+  if (!existsSync(file)) return [];
+  const roots = [...new Set([fixture, existsSync(fixture) ? realpathSync(fixture) : fixture])];
+  const under = (p, root) => p === root || p.startsWith(root + sep);
+  const rel = (p) => {
+    if (typeof p !== 'string' || !p) return null;
+    const root = roots.find((r) => under(p, r));
+    if (root) return relative(root, p) || '.';
+    if (under(p, home)) return `~/${relative(home, p)}`;
+    return `(elsewhere)/${basename(p)}`;
+  };
+  const loads = [];
+  let pending = '';
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    if (!pending && !line.trim()) continue;
+    pending += `${line}\n`;
+    let event;
+    try {
+      event = JSON.parse(pending);
+    } catch {
+      continue;
+    }
+    pending = '';
+    if (event?.file_path) loads.push({ file: rel(event.file_path), reason: event.load_reason ?? null, trigger: rel(event.trigger_file_path) });
+  }
+  return loads;
 }
 
 export function readJsonl(file) {

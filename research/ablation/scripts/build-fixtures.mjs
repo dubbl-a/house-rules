@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// Builds the four template trees per ablation case under <out>/templates/<case>/<arm>:
+// Builds the five template trees per ablation case under <out>/templates/<case>/<arm>:
 //   absent  setup.sh output only, house.json as the original eval case wrote it
 //   full    absent, then the real house CLI renders it, so .claude/rules/house/*.md
 //           carries real `paths:` frontmatter next to .house/INDEX.md and the rest
 //   index   full without .claude/rules/house/
 //   pointer full plus a CLAUDE.md of only the "Domain rules (path-scoped)" section and its
 //           table; built always, run only when run.mjs --arms names it
+//   digest  full plus a CLAUDE.md of only a title and one bullet per rule heading; same opt-in
 // Each tree ends on one commit on main (the amended initial commit), clean except what
 // the case leaves untracked on purpose: dist/app.css (ignored build output) and, for
 // branch-and-pr, the uncommitted house.json. Prints, per case and arm, the file list
@@ -15,10 +16,11 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BUILT_ARMS, CASES_DIR, POINTER_ARM, EVALS_DIR, REPO_ROOT, assertSafeOut, globToRegex, listCases, loadGraders, mapPath, parseCli } from './lib.mjs';
+import { BUILT_ARMS, CASES_DIR, DIGEST_ARM, POINTER_ARM, EVALS_DIR, REPO_ROOT, assertNativeLoadOut, globToRegex, listCases, loadGraders, mapPath, parseCli } from './lib.mjs';
 
 const USAGE = `usage: build-fixtures.mjs --out <dir> [--cases a,b] [--cases-dir <dir>] [--evals-dir <dir>]
-Builds <out>/templates/<case>/<absent|index|full|pointer>. <out> must be outside any git repo and your home directory.`;
+Builds <out>/templates/<case>/<absent|index|full|pointer|digest>. <out> must be outside any git repo and your home
+directory, and outside Claude Code's temp root (/tmp/claude-<uid>), where no CLAUDE.md or rule file loads natively.`;
 
 const HOUSE_CLI = join(REPO_ROOT, 'plugins', 'house', 'scripts', 'house');
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
@@ -120,6 +122,26 @@ export function pointerClaudeMd(rulesDir) {
   ].join('\n');
 }
 
+/**
+ * The digest arm's whole CLAUDE.md: a title, the sentence that says what the lines are, and one bullet per `## `
+ * rule heading (never `## Don't`) of every rule file in `rulesDir`, in file order, heading text only.
+ */
+export function digestClaudeMd(rulesDir) {
+  const bullets = (existsSync(rulesDir) ? readdirSync(rulesDir).sort() : []).flatMap((f) =>
+    [...readFileSync(join(rulesDir, f), 'utf8').matchAll(/^## (.+?)\s*$/gm)].map((m) => m[1]).filter((h) => h !== "Don't").map((h) => `- ${h}`),
+  );
+  return [
+    '# Project',
+    '',
+    '## House rules',
+    '',
+    'Each line is a rule this repo follows. The full text is in `.claude/rules/house/`.',
+    '',
+    ...bullets,
+    '',
+  ].join('\n');
+}
+
 const git = (dir, args) => {
   const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} in ${dir} failed: ${r.stderr || r.stdout}`);
@@ -142,6 +164,7 @@ function buildCase(casesDir, evalsDir, name, templates) {
   const full = join(templates, name, 'full');
   const index = join(templates, name, 'index');
   const pointer = join(templates, name, POINTER_ARM);
+  const digest = join(templates, name, DIGEST_ARM);
   rmSync(join(templates, name), { recursive: true, force: true });
   mkdirSync(absent, { recursive: true });
   const setup = spawnSync('bash', [join(casesDir, name, 'setup.sh')], { cwd: absent, encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
@@ -169,6 +192,11 @@ function buildCase(casesDir, evalsDir, name, templates) {
   writeFileSync(join(pointer, 'CLAUDE.md'), pointerClaudeMd(join(pointer, '.claude', 'rules', 'house')));
   recommit(pointer);
 
+  cpSync(full, digest, { recursive: true });
+  if (existsSync(join(digest, 'CLAUDE.md'))) throw new Error(`${name}: the full arm already has a CLAUDE.md, so the digest arm would not differ only by one`);
+  writeFileSync(join(digest, 'CLAUDE.md'), digestClaudeMd(join(digest, '.claude', 'rules', 'house')));
+  recommit(digest);
+
   const touches = taskFiles(casesDir, evalsDir, name, absent);
   const rules = {};
   const rulesDir = join(full, '.claude', 'rules', 'house');
@@ -189,6 +217,7 @@ function buildCase(casesDir, evalsDir, name, templates) {
     },
   };
   arms[POINTER_ARM] = { ...arms.full, files: fileList(pointer) };
+  arms[DIGEST_ARM] = { ...arms.full, files: fileList(digest) };
   return { name, heading: spec.heading, touches, arms, extraModules: spec.modules ?? {} };
 }
 
@@ -202,7 +231,7 @@ function main() {
     process.stderr.write(`--out is required\n${USAGE}\n`);
     process.exit(2);
   }
-  const out = assertSafeOut(opts.out);
+  const out = assertNativeLoadOut(opts.out);
   const casesDir = opts['cases-dir'] ?? CASES_DIR;
   const evalsDir = opts['evals-dir'] ?? EVALS_DIR;
   const all = listCases(casesDir);
@@ -221,7 +250,7 @@ function main() {
       const a = c.arms[arm];
       let rule = 'no rule file';
       if (arm === 'index') rule = `no rule file; heading in .house/INDEX.md: ${c.heading ? (a.headingInIndex ? 'yes' : 'NO') : 'n/a'}`;
-      if (arm === 'full' || arm === POINTER_ARM) {
+      if (arm === 'full' || arm === POINTER_ARM || arm === DIGEST_ARM) {
         rule = a.rule
           ? `${a.rule.file} paths ${a.rule.paths ? `[${a.rule.paths.join(', ')}]` : 'none (always on)'}; paths match task files: ${a.rule.triggersOn.length ? a.rule.triggersOn.join(' ') : 'NONE'}`
           : `no rule file holds the heading${c.heading ? ' (HEADING MISSING)' : ''}`;
