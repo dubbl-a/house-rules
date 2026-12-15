@@ -139,10 +139,16 @@
       "bodySha256": "3577982a507c8d209896a9450931661e17adcb69000f63ea0a4b0ad568933ff3"
     },
     {
+      "path": ".house/recommended-packages.json",
+      "module": "testing",
+      "source": "modules/testing/files/recommended-packages.json",
+      "bodySha256": "54cac1d3790ad60823a809eb514d94ca33503cb5f68c3ff622faff594dbf8a25"
+    },
+    {
       "path": ".house/check.mjs",
       "module": "_payload",
       "source": "payload/check.mjs",
-      "bodySha256": "0e8d786c9751055253bd976dd814f58d3113c5d898d33ccbb0fb3ab9adc1046a"
+      "bodySha256": "032b93f6f72a45f293fd93dfd70b6ae815080fa7f8cbab33d6e5b26221bbc31d"
     },
     {
       "path": "AGENTS.md",

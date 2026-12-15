@@ -2815,6 +2815,7 @@ const CHECKER_SUPPORT = {
   confirm: /k !== 'confirmed'/,
   decline: /DEVIATION_KINDS = new Set\(\[[^\]]*'declined-step'/,
   defer: /DEVIATION_KINDS = new Set\(\[[^\]]*'deferred-step'/,
+  'recommended-package': /DEVIATION_KINDS = new Set\(\[[^\]]*'recommended-package'/,
 };
 function vendoredCheckerSupports(repoRoot, cmd) {
   try {
@@ -4832,6 +4833,155 @@ function headBranchDeletionStatus(repoRoot, houseData) {
   return { state: 'off', repo, line: `head-branch deletion: OFF${repo ? ` for ${repo}` : ''}, so every merged PR leaves a remote branch behind; the owner can turn it on with: gh repo edit ${repo || '<owner/repo>'} --delete-branch-on-merge` };
 }
 
+// #711: the test runner against the vendored recommended-packages catalogue
+// (.house/recommended-packages.json, from the testing module). Advice only,
+// never a failure: no line changes doctor's exit code, and the checker never
+// reads the catalogue. One entry per package root. Reads package.json,
+// package-lock.json, tracked file names and file text; it installs and runs
+// nothing. HOUSE_RECOMMENDED_PACKAGES_FILE points at another catalogue, the
+// seam a trial uses on a repo that has not synced the file yet.
+const RP_LOCKFILES_NOT_READ = ['pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'];
+const RP_CODE_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+const RP_TEST_FILE = /(?:^|\/)(?:tests?\/.+|[^/]+\.(?:test|spec)\.[^/]+)$/;
+const RP_CONFIG_FILE = /(?:^|\/)(?:vitest|vite)\.(?:config|workspace)\.[^/]+$/;
+const RP_SPIES = /vi\.(?:fn|spyOn)\(/;
+const RP_MAX_BYTES = 2 * 1024 * 1024;
+
+function rpReadJson(file) {
+  try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; }
+}
+
+// The leading x.y.z of a version or a range's first version, or null.
+function rpVersion(s) {
+  const m = typeof s === 'string' ? /(\d+)\.(\d+)(?:\.(\d+))?/.exec(s) : null;
+  return m ? `${m[1]}.${m[2]}.${m[3] ?? 0}` : null;
+}
+
+function rpRoots(repoRoot, houseData) {
+  const docs = isPlainObject(houseData) && isPlainObject(houseData.modules) && isPlainObject(houseData.modules.docs) ? houseData.modules.docs : null;
+  const configured = docs && isPlainObject(docs.config) ? arr(docs.config.packageRoots) : [];
+  const roots = ['.'];
+  for (const r of configured) {
+    if (typeof r !== 'string') continue;
+    const n = path.posix.normalize(r.replace(/\\/g, '/')).replace(/\/+$/, '');
+    if (!n || n === '.' || n.startsWith('..') || path.posix.isAbsolute(n) || roots.includes(n)) continue;
+    roots.push(n);
+  }
+  return roots.filter((r) => existsSync(path.join(repoRoot, r, 'package.json')));
+}
+
+function rpLockedVersion(repoRoot, root, name) {
+  const dir = path.join(repoRoot, root);
+  const lockPath = path.join(dir, 'package-lock.json');
+  if (!existsSync(lockPath)) {
+    const other = RP_LOCKFILES_NOT_READ.find((f) => existsSync(path.join(dir, f)));
+    return { cause: other ? `${other} is not read, only package-lock.json` : `no package-lock.json in ${root}` };
+  }
+  const lock = rpReadJson(lockPath);
+  if (!isPlainObject(lock)) return { cause: `${root === '.' ? '' : `${root}/`}package-lock.json is unreadable` };
+  const v = rpVersion((isPlainObject(lock.packages) && isPlainObject(lock.packages[`node_modules/${name}`]) ? lock.packages[`node_modules/${name}`].version : null)
+    ?? (isPlainObject(lock.dependencies) && isPlainObject(lock.dependencies[name]) ? lock.dependencies[name].version : null));
+  return v ? { version: v } : { cause: `package-lock.json has no ${name} entry` };
+}
+
+function recommendedPackagesStatus(repoRoot, houseData) {
+  const file = process.env.HOUSE_RECOMMENDED_PACKAGES_FILE || path.join(repoRoot, '.house', 'recommended-packages.json');
+  if (!existsSync(file)) return null;
+  const whole = (cause) => [{ root: null, entry: 'test-runner', state: 'cannot-tell', line: `recommended packages: cannot tell (${cause})` }];
+  const catalogue = rpReadJson(file);
+  const entry = isPlainObject(catalogue) ? arr(catalogue.entries).find((e) => isPlainObject(e) && e.id === 'test-runner') : null;
+  const when = entry && isPlainObject(entry.recommend) && isPlainObject(entry.recommend.when) ? entry.recommend.when : null;
+  if (!entry || !when || typeof entry.recommend.default !== 'string' || !isNonEmptyString(when.package) || !isNonEmptyString(when.range) || !rpVersion(when.resolvedMin)) {
+    return whole('.house/recommended-packages.json is unreadable or has no usable test-runner entry');
+  }
+  const needs = [];
+  for (const n of arr(entry.needs)) {
+    let re = null;
+    try { re = isPlainObject(n) && isNonEmptyString(n.pattern) ? new RegExp(n.pattern) : null; } catch { /* reported below */ }
+    if (!re || !isNonEmptyString(n.name) || (n.scope !== 'tests' && n.scope !== 'config')) return whole(`a need in .house/recommended-packages.json is malformed: ${isPlainObject(n) ? n.name : '?'}`);
+    needs.push({ name: n.name, scope: n.scope, re });
+  }
+  const recommended = entry.recommend.default;
+  const limit = typeof arr(entry.limits)[0] === 'string' ? entry.limits[0].split(':')[0].replace(/\.$/, '') : null;
+  const reasonHint = typeof arr(entry.acceptedReasons)[0] === 'string' ? entry.acceptedReasons[0] : 'the reason';
+
+  const roots = rpRoots(repoRoot, houseData);
+  const prefix = (r) => (r === '.' ? '' : `${r}/`);
+  const ownerOf = (f) => roots.filter((r) => f.startsWith(prefix(r))).sort((a, b) => prefix(b).length - prefix(a).length)[0];
+  const tracked = gitLsFiles(repoRoot);
+  const texts = new Map();
+  const text = (rel) => {
+    if (!texts.has(rel)) {
+      let t = '';
+      try { if (statSync(path.join(repoRoot, rel)).size <= RP_MAX_BYTES) t = readFileSync(path.join(repoRoot, rel), 'utf8'); } catch { /* a tracked file gone from disk reads as empty */ }
+      texts.set(rel, t);
+    }
+    return texts.get(rel);
+  };
+  const anyLine = (rel, re) => text(rel).split('\n').some((l) => re.test(l));
+  const today = todayIso();
+  const records = arr(isPlainObject(houseData) ? houseData.deviations : null).filter((d) => isPlainObject(d) && d.kind === 'recommended-package' && d.entry === entry.id && isNonEmptyString(d.why));
+
+  const out = [];
+  for (const root of roots) {
+    const mine = tracked.filter((f) => ownerOf(f) === root);
+    const tests = mine.filter((f) => RP_CODE_FILE.test(f) && RP_TEST_FILE.test(f));
+    const configs = mine.filter((f) => RP_CONFIG_FILE.test(f) || f === `${prefix(root)}package.json` || (root === '.' && f.startsWith('.github/')));
+    const row = { root, entry: entry.id, state: 'cannot-tell', runner: null, declared: null, resolved: null, needs: [], recorded: false, line: '' };
+    const say = (state, detail) => { row.state = state; row.line = `recommended packages, test runner (${root}): ${state.replace(/-/g, ' ')}: ${detail}`; out.push(row); };
+    const pkg = rpReadJson(path.join(repoRoot, root, 'package.json'));
+    if (!isPlainObject(pkg)) { say('cannot-tell', `${prefix(root)}package.json is unreadable`); continue; }
+    const declared = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'].map((k) => (isPlainObject(pkg[k]) ? pkg[k][when.package] : undefined)).find((v) => typeof v === 'string');
+    const nodeTest = Object.values(isPlainObject(pkg.scripts) ? pkg.scripts : {}).some((v) => typeof v === 'string' && /\bnode\b[^&|;]*--test\b/.test(v)) || tests.some((f) => /node:test/.test(text(f)));
+    if (declared === undefined && !nodeTest) continue;
+    const runner = declared !== undefined ? when.package : recommended;
+    row.runner = runner;
+    row.declared = declared ?? null;
+    const hit = [];
+    for (const n of needs) {
+      if (hit.includes(n.name)) continue;
+      if ((n.scope === 'tests' ? tests : configs).some((f) => anyLine(f, n.re))) hit.push(n.name);
+    }
+    row.needs = hit;
+    const wantsVitest = hit.length > 0;
+    const isVitest = declared !== undefined;
+
+    // The version part: Vitest roots only, and a recorded reason never silences it.
+    let version = '';
+    if (isVitest) {
+      const locked = rpLockedVersion(repoRoot, root, when.package);
+      row.resolved = locked.version ?? null;
+      const floor = rpVersion(declared);
+      const low = [];
+      if (locked.version && compareSemver(locked.version, rpVersion(when.resolvedMin)) < 0) low.push(`resolves ${locked.version}`);
+      if (floor && compareSemver(floor, rpVersion(when.resolvedMin)) < 0) low.push(`declares ${declared}`);
+      if (low.length) version = `; version advice: ${when.package} ${low.join(' and ')}, below ${rpVersion(when.resolvedMin)}; raise the range to ${when.range} and refresh package-lock.json`;
+      else if (!locked.version) version = `; version: cannot tell (${locked.cause}), so whether ${when.package} resolves ${rpVersion(when.resolvedMin)} or later is not checked`;
+    }
+
+    if (isVitest === wantsVitest) {
+      say('match', isVitest ? `${runner}, ${hit.join(', ')} found${version}` : `${runner}, no ${when.package} need found${version}`);
+      continue;
+    }
+    const record = records.find((d) => typeof d.root === 'string' && (path.posix.normalize(d.root.replace(/\\/g, '/')).replace(/\/+$/, '') || '.') === root);
+    if (record) {
+      row.recorded = true;
+      say('differs-by-record', `runs ${runner} against the recommendation, recorded${isDate(record.decided) ? ` ${record.decided}` : ''}: ${record.why}${version}`);
+      continue;
+    }
+    const spiesOnly = isVitest && tests.some((f) => anyLine(f, RP_SPIES));
+    const reason = isVitest
+      ? `runs ${runner}, but no need for it was found${spiesOnly ? ' (spies, vi.fn and vi.spyOn, are not a need: node:test has mock.fn and mock.method)' : ''}; consider ${recommended}${limit ? ` (${limit.charAt(0).toLowerCase()}${limit.slice(1)})` : ''}`
+      : `runs ${runner}, but ${hit.join(', ')} found; consider ${when.package} ${when.range}`;
+    const json = JSON.stringify({ kind: 'recommended-package', entry: entry.id, root, what: `${root} runs ${runner}; the catalogue recommends ${isVitest ? recommended : `${when.package} ${when.range}`}`, why: `<${reasonHint}, or your own>`, decided: today });
+    const paste = vendoredCheckerSupports(repoRoot, 'recommended-package')
+      ? `to record a reason, add to house.json deviations: ${json}`
+      : `sync first (/house-rules:sync), since the vendored checker does not know this record kind and CI would fail on it; then to record a reason, add to house.json deviations: ${json}`;
+    say('mismatch', `${reason}${version}; ${paste}`);
+  }
+  return out;
+}
+
 async function cmdDoctor(args) {
   const repoRoot = resolveRepoRoot(args);
   const pluginVersion = readPluginVersion();
@@ -4931,11 +5081,13 @@ async function cmdDoctor(args) {
   const autoCompact = await autoCompactDoctorStatus(repoRoot);
   // #375: only a repo that targets Claude Code has a use for the fork.
   const deepResearchFork = houseTargets(houseData).includes('claude-code') ? await deepResearchForkStatus() : null;
+  // #711: null when the repo has not vendored the catalogue.
+  const recommendedPackages = recommendedPackagesStatus(repoRoot, houseData);
 
   const result = {
     effectiveBranchGuard: guard, guardRecorded, caveat, stubGuardScript, jqOnPath, pluginVersion,
     housePin: houseData && houseData.version ? houseData.version : null,
-    pinStatus, latestRelease, claudeFloor, autoCompact, deepResearchFork, headBranchDeletion, npmWiring, settingsLocalExists, ruleLoadProbe, ignoredDests, gitHookFloor, targets,
+    pinStatus, latestRelease, claudeFloor, autoCompact, deepResearchFork, headBranchDeletion, recommendedPackages, npmWiring, settingsLocalExists, ruleLoadProbe, ignoredDests, gitHookFloor, targets,
     atAdoption, houseJsonPresent: houseExists, houseJsonParseError: houseParseError,
   };
 
@@ -4954,6 +5106,7 @@ async function cmdDoctor(args) {
     console.log(autoCompact.line);
     if (deepResearchFork) console.log(deepResearchFork.line);
     if (headBranchDeletion) console.log(headBranchDeletion.line);
+    for (const rp of recommendedPackages || []) console.log(rp.line);
     console.log(`npm wiring (.house/check.mjs referenced by): ${npmWiring.length ? npmWiring.join(', ') : 'none found'}`);
     console.log(`.claude/settings.local.json: ${settingsLocalExists ? 'present' : 'absent'}`);
     if (ruleLoadProbe.source === 'repo') {
