@@ -30,7 +30,7 @@ import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BUILT_ARMS, CASES_DIR, DEFAULT_SCALE, DEFAULT_SHORT_RULES, DIGEST_ARM, LIST_ARM, POINTER_ARM, SHORT_ARM, SHORT_DIGEST_ARM, SHORT_LIST_ARM, EVALS_DIR, REPO_ROOT, SCALES, assertNativeLoadOut, globToRegex, listCases, loadGraders, mapPath, parseCli, templatesScale } from './lib.mjs';
 
-const USAGE = `usage: build-fixtures.mjs --out <dir> [--cases a,b] [--scale case|adopter] [--short-rules <dir>] [--heading-swap <file>] [--cases-dir <dir>] [--evals-dir <dir>]
+const USAGE = `usage: build-fixtures.mjs --out <dir> [--cases a,b] [--scale case|adopter] [--short-rules <dir>] [--heading-swap <file>] [--list-lead <file>] [--cases-dir <dir>] [--evals-dir <dir>]
 Builds <out>/templates/<case>/<absent|index|full|pointer|digest|list[|short|short-digest|short-list]>. <out> must be outside any git repo and your home
 directory, and outside Claude Code's temp root (/tmp/claude-<uid>), where no CLAUDE.md or rule file loads natively.
 --scale case (default) enables only the case's own modules in every arm but absent. --scale adopter enables the ten
@@ -44,10 +44,14 @@ list as house render writes it by default.
 --heading-swap <json file> rewords rule headings after the build: a JSON list of { file, old, new }, each naming a rendered rule file
 (docs.md), the \`## \` heading it holds and the text to put there. The heading is changed in every arm that holds it (the rule file, .house/INDEX.md,
 the list, a digest CLAUDE.md), the lock is rehashed, and nothing else changes. Each file must hold the old heading exactly once, or the
-build is refused, so a build with a swap names only the cases whose rule file it targets (--cases). The swap is recorded in fixtures.json.`;
+build is refused, so a build with a swap names only the cases whose rule file it targets (--cases). The swap is recorded in fixtures.json.
+--list-lead <text file> replaces the opening paragraph of the list ("Each line is a rule this repo follows...") with the file's text, in list and
+short-list only, and rehashes the lock. An empty file, or a list that does not hold that paragraph exactly once, is refused. Every other arm is
+unchanged, and it combines with --heading-swap. The text is recorded in fixtures.json.`;
 
 const HOUSE_CLI = join(REPO_ROOT, 'plugins', 'house', 'scripts', 'house');
 const LIST_FILE = '.claude/rules/house/all-rules.md';
+const LIST_OPENING = 'Each line is a rule this repo follows. The full text is in `.claude/rules/house/`.';
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 
 // Per case: the rule heading the case targets, and the extra render config the full arm
@@ -295,6 +299,21 @@ function applyHeadingSwaps(dir, swaps, label, { list = false, digest = false } =
   recommit(dir);
 }
 
+/** Reads a --list-lead file: its text without the trailing newline. Refuses a missing or empty file. */
+export function loadListLead(path) {
+  if (!existsSync(path)) throw new Error(`--list-lead ${path} does not exist`);
+  const text = readFileSync(path, 'utf8').replace(/\s+$/, '');
+  if (!text) throw new Error(`--list-lead ${path} is empty`);
+  return text;
+}
+
+/** The list text with its one opening paragraph replaced by `lead`; refuses a list that holds the paragraph any other number of times. */
+export function replaceListLead(text, lead) {
+  const n = text.split(LIST_OPENING).length - 1;
+  if (n !== 1) throw new Error(`list lead: the list holds its opening paragraph ${n} times; a lead needs it exactly once`);
+  return text.replace(LIST_OPENING, () => lead);
+}
+
 const git = (dir, args) => {
   const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} in ${dir} failed: ${r.stderr || r.stdout}`);
@@ -310,7 +329,7 @@ function recommit(dir) {
   git(dir, ['commit', '-q', '--amend', '--no-edit']);
 }
 
-function buildCase(casesDir, evalsDir, name, templates, scale, shortDir, swap) {
+function buildCase(casesDir, evalsDir, name, templates, scale, shortDir, swap, lead) {
   const swaps = swap?.swaps;
   const spec = CASES[name];
   if (!spec) throw new Error(`no entry for case ${name} in CASES`);
@@ -402,6 +421,11 @@ function buildCase(casesDir, evalsDir, name, templates, scale, shortDir, swap) {
   const hasRules = existsSync(join(full, '.claude', 'rules', 'house')) && readdirSync(join(full, '.claude', 'rules', 'house')).length > 0;
   const wanted = hasRules ? [LIST_FILE, '.house/lock.json'].sort() : [];
   if (changed.join('\n') !== wanted.join('\n')) throw new Error(`${name}: rendering the list changed ${changed.join(', ') || 'nothing'}, expected ${wanted.join(', ') || 'nothing'}`);
+  // The lead goes in before short-list copies the list file, so both carry it; the lock is rehashed the way a swap does it.
+  if (lead && hasRules) {
+    writeFileSync(join(list, LIST_FILE), replaceListLead(readFileSync(join(list, LIST_FILE), 'utf8'), lead.text));
+    relock(list);
+  }
   recommit(list);
 
   // short plus the same list file and lock entry. The lock is list's, rehashed over short's rule files the way short is.
@@ -459,13 +483,13 @@ function buildCase(casesDir, evalsDir, name, templates, scale, shortDir, swap) {
   if (shortDir) arms[SHORT_DIGEST_ARM] = { ...arms.full, files: fileList(shortDigest) };
   arms[LIST_ARM] = { ...arms.full, files: fileList(list) };
   if (shortDir) arms[SHORT_LIST_ARM] = { ...arms.full, files: fileList(shortList) };
-  return { name, scale, heading, ...(swaps ? { headingSwap: swap } : {}), touches, arms, extraModules: spec.modules ?? {} };
+  return { name, scale, heading, ...(swaps ? { headingSwap: swap } : {}), ...(lead ? { listLead: lead } : {}), touches, arms, extraModules: spec.modules ?? {} };
 }
 
 function main() {
   const opts = parseCli(
     process.argv.slice(2),
-    { out: { type: 'string' }, cases: { type: 'string' }, scale: { type: 'string' }, 'cases-dir': { type: 'string' }, 'evals-dir': { type: 'string' }, 'short-rules': { type: 'string' }, 'heading-swap': { type: 'string' } },
+    { out: { type: 'string' }, cases: { type: 'string' }, scale: { type: 'string' }, 'cases-dir': { type: 'string' }, 'evals-dir': { type: 'string' }, 'short-rules': { type: 'string' }, 'heading-swap': { type: 'string' }, 'list-lead': { type: 'string' } },
     USAGE,
   );
   if (!opts.out) {
@@ -488,13 +512,14 @@ function main() {
     throw new Error(`${templates} holds templates built at scale ${templatesScale(templates)}, not ${scale}; a run reads one scale, so build each scale into a separate --out`);
   }
   const swap = opts['heading-swap'] ? { source: basename(opts['heading-swap']), swaps: loadHeadingSwaps(opts['heading-swap']) } : null;
+  const lead = opts['list-lead'] ? { source: basename(opts['list-lead']), text: loadListLead(opts['list-lead']) } : null;
   mkdirSync(templates, { recursive: true });
   writeFileSync(join(templates, 'scale.json'), `${JSON.stringify({ scale })}\n`);
   const shortRules = opts['short-rules'] ?? DEFAULT_SHORT_RULES;
   const shortDir = existsSync(shortRules) ? shortRules : null;
   if (opts['short-rules'] && !shortDir) throw new Error(`--short-rules ${shortRules} does not exist`);
   if (!shortDir) console.log(`short arm skipped: ${shortRules} does not exist`);
-  const built = names.map((n) => buildCase(casesDir, evalsDir, n, templates, scale, shortDir, swap));
+  const built = names.map((n) => buildCase(casesDir, evalsDir, n, templates, scale, shortDir, swap, lead));
   writeFileSync(join(out, 'fixtures.json'), `${JSON.stringify(built, null, 2)}\n`);
 
   for (const c of built) {
@@ -502,6 +527,7 @@ function main() {
     const f = c.arms.full;
     console.log(`   scale: ${c.scale}; full arm: ${f.ruleFiles} rule files, ${f.headings} headings; path-matched by task files: ${f.matching.join(' ') || 'none'}; no paths (always on): ${f.alwaysOn.join(' ') || 'none'}`);
     console.log(`   heading: ${c.heading ?? '(none: the case declares no module)'}`);
+    if (c.listLead) console.log(`   list lead (${c.listLead.source}): ${c.listLead.text}`);
     for (const s of c.headingSwap?.swaps ?? []) console.log(`   heading swap (${c.headingSwap.source}): ${s.file}: "${s.old}" -> "${s.new}"`);
     console.log(`   task files: ${c.touches.join(' ') || '(none)'}`);
     for (const arm of BUILT_ARMS.filter((x) => c.arms[x])) {

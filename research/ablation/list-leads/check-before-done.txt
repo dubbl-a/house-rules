@@ -1,0 +1,1 @@
+Each line is a rule this repo follows. The full text is in `.claude/rules/house/`. Before you report a change as done, check it against every line here and do what applies.

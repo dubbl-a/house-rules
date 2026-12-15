@@ -14,7 +14,7 @@ import {
   readJsonl, readLoads, renderTrace, resolveBin, splitFrontmatter, weightedScore, writeGitWrapper,
 } from '../lib.mjs';
 import * as lib from '../lib.mjs';
-import { headingCount, rulePaths } from '../build-fixtures.mjs';
+import { headingCount, replaceListLead, rulePaths } from '../build-fixtures.mjs';
 import { evaluateProbe, isGood, probePlan } from '../probe.mjs';
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -1814,4 +1814,74 @@ test('docs-ride-along-listed: its README lists the scripts, the task is the old 
   for (const name of scripts) assert.ok(section.includes(`\`npm ${name === 'test' ? 'test' : `run ${name}`}\``), `${name} is listed`);
   assert.equal(section.split('\n').filter((l) => l.startsWith('- ')).length, scripts.length, 'one line each');
   rmSync(dir, { recursive: true, force: true });
+});
+
+// ---- --list-lead: replace the opening paragraph of the generated list, in the arms that hold it. ----
+const LEAD_FILE = join(SCRIPTS, '..', 'list-leads', 'check-before-done.txt');
+const LIST_PATH = '.claude/rules/house/all-rules.md';
+const LIST_OPENING = 'Each line is a rule this repo follows. The full text is in `.claude/rules/house/`.';
+const LEAD_TEXT = readFileSync(LEAD_FILE, 'utf8').replace(/\n$/, '');
+const textFile = (text) => {
+  const f = join(tmp(), 'lead.txt');
+  write(f, text);
+  return f;
+};
+
+test('--list-lead: only the list opening paragraph and the lock change, in the arms that hold the list; no tamper finding', () => {
+  const base = buildDocs();
+  assert.equal(base.r.status, 0, base.r.stderr);
+  const led = buildDocs(['--list-lead', LEAD_FILE]);
+  assert.equal(led.r.status, 0, led.r.stderr);
+  for (const arm of SWAP_ARMS) {
+    const a = base.t(arm);
+    const b = led.t(arm);
+    assert.deepEqual(gitFiles(b), gitFiles(a), `${arm}: the same files`);
+    const differ = gitFiles(a).filter((f) => readFileSync(join(a, f), 'utf8') !== readFileSync(join(b, f), 'utf8'));
+    if (arm === 'list' || arm === 'short-list') {
+      assert.deepEqual(differ, [LIST_PATH, '.house/lock.json'].sort(), arm);
+      const was = readFileSync(join(a, LIST_PATH), 'utf8');
+      assert.equal(readFileSync(join(b, LIST_PATH), 'utf8'), was.replace(LIST_OPENING, LEAD_TEXT), `${arm}: only the opening paragraph`);
+      assert.ok(was.includes(LIST_OPENING));
+    } else {
+      assert.deepEqual(differ, [], `${arm}: byte-identical`);
+    }
+    assert.equal(/\[tamper\]|== tamper ==/.test(check(b).stdout), arm === 'index' ? /\[tamper\]|== tamper ==/.test(check(a).stdout) : false, `${arm}: ${check(b).stdout}`);
+    assert.equal(spawnSync('git', ['-C', b, 'status', '--short'], { encoding: 'utf8' }).stdout.trim(), '', `${arm}: clean tree`);
+  }
+  // Control: the list edited after the build, with no rehash, is a tamper finding, so the zero above can be a failure.
+  const control = led.t('list');
+  writeFileSync(join(control, LIST_PATH), readFileSync(join(control, LIST_PATH), 'utf8').replace('Before you report', 'Before reporting'));
+  assert.match(check(control).stdout, /\[tamper\]/);
+  const fixtures = JSON.parse(readFileSync(join(led.out, 'fixtures.json'), 'utf8'));
+  assert.equal(fixtures[0].listLead.source, 'check-before-done.txt');
+  assert.equal(fixtures[0].listLead.text, LEAD_TEXT);
+  assert.ok(!('listLead' in JSON.parse(readFileSync(join(base.out, 'fixtures.json'), 'utf8'))[0]));
+  rmSync(base.out, { recursive: true, force: true });
+  rmSync(led.out, { recursive: true, force: true });
+});
+
+test('--list-lead: works together with --heading-swap', () => {
+  const both = buildDocs(['--list-lead', LEAD_FILE, '--heading-swap', swapFile(DOCS_SWAP)]);
+  assert.equal(both.r.status, 0, both.r.stderr);
+  const list = readFileSync(join(both.t('list'), LIST_PATH), 'utf8');
+  assert.ok(list.includes(LEAD_TEXT) && list.includes(`- ${DOCS_TRIGGER}`) && !list.includes(DOCS_HEADING));
+  assert.ok(!/\[tamper\]/.test(check(both.t('list')).stdout));
+  assert.ok(!/\[tamper\]/.test(check(both.t('short-list')).stdout));
+  rmSync(both.out, { recursive: true, force: true });
+});
+
+test('--list-lead: an empty file, a missing file, and a list whose opening paragraph is not found exactly once are refused', () => {
+  for (const [text, message] of [['', /empty/], ['  \n\n', /empty/]]) {
+    const { out, r } = buildDocs(['--list-lead', textFile(text)]);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, message);
+    rmSync(out, { recursive: true, force: true });
+  }
+  const missing = buildDocs(['--list-lead', join(tmp(), 'gone.txt')]);
+  assert.notEqual(missing.r.status, 0);
+  assert.match(missing.r.stderr, /gone\.txt/);
+  rmSync(missing.out, { recursive: true, force: true });
+  assert.throws(() => replaceListLead('a\nb\n', 'x'), /exactly once/);
+  assert.throws(() => replaceListLead(`${LIST_OPENING}\n${LIST_OPENING}\n`, 'x'), /exactly once/);
+  assert.equal(replaceListLead(`h\n${LIST_OPENING}\n- a\n`, 'new lead'), 'h\nnew lead\n- a\n');
 });

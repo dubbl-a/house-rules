@@ -128,3 +128,11 @@ With a fair task the list is enough on Opus. On Sonnet the miss is real, and the
 **Spend.** Cut details $85.09, shipped list $45.54 and $21.90, docs heading $13.01, judge calls included.
 
 **Data.** `research/ablation/results/2026-12-15-native/` holds `runs.jsonl`, `grades.jsonl` and `summary.json` for every batch, with the home path replaced by `~`. Raw traces stay local.
+
+## Addendum 2: an instruction in the list, and a check for the docs task
+
+**An instruction in the list's opening.** The opening paragraph gained "Before you report a change as done, check it against every line here and do what applies." On `docs-ride-along-listed`, ten runs a model with the list: Opus 10 of 10, Sonnet 0 of 10, the same as without it. It misses the mark set on #811 before the run, so it is not adopted, and the four other tasks were not run with it. Data: `results/2026-12-15-native/docs-list-lead-opus/` and `docs-list-lead-sonnet/`.
+
+**A check for scripts missing from a README.** Backtested on this repo and the adopters in `research/docs-scripts-check/2026-12-15.md`. By one reader's judgment 22 of 144 past flags were real misses, and 11 of 136 flags on the current trees. It is not built.
+
+**Where that leaves the docs rule.** Opus follows it with the list. Sonnet does not in this test, and three remedies did not change that enough: a reworded heading (2 of 10), an instruction in the list (0 of 10), and the check. The test ends at the edit. It does not cover what happens later, when the pull-request template asks whether docs were checked or a reviewer reads the diff, so whether those catch the miss is open.
