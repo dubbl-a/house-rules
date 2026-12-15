@@ -2,6 +2,7 @@
 // releases API JSON on stdin with the candidate version as an argument, since
 // the release workflow runs it that way.
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

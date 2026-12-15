@@ -2,6 +2,7 @@
 // commit-pulls API JSON on stdin, since the release workflow runs it that way.
 // The last group reads release.yml itself for the hold and dispatch wiring.
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

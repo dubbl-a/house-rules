@@ -8,6 +8,7 @@
 // follow the UserPromptSubmit input documented at code.claude.com/docs/en/hooks;
 // transcript entries copy the field names of real Claude Code transcripts.
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

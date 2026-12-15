@@ -4,6 +4,7 @@
 // plugin with one. These tests run the real hook and source the file it writes, the way Claude
 // Code does, and run the CLI as an executable from another cwd and through a symlink.
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

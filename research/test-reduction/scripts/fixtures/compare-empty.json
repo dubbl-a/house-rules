@@ -1,0 +1,8 @@
+{
+  "schemaVersion": "2",
+  "thresholds": { "high": 80, "low": 60 },
+  "files": {
+    "src/calc.ts": { "language": "typescript", "source": "", "mutants": [] }
+  },
+  "testFiles": {}
+}

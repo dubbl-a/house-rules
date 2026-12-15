@@ -3,6 +3,7 @@
 // one line under its ceiling, and a text check on how the workflow calls it
 // (the workflow cannot run in a test).
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

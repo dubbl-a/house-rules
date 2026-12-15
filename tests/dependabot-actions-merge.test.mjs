@@ -9,6 +9,7 @@
 // return '...'` check, and each of the four bump parsers (title, Bumps,
 // Updates, table), fails at least one test here.
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

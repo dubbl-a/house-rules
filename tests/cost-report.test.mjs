@@ -1,6 +1,7 @@
 // Tests for plugins/house/scripts/cost-report.mjs and the weekly cost notice
 // in plugins/house/hooks/session-start.mjs. Fixture transcripts live in temp
 // dirs; nothing here reads the real ~/.claude.
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';

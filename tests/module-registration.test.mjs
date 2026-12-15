@@ -8,6 +8,7 @@
 // is covered there without being named, and its few hardcoded name lists are
 // subsets by design.
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';

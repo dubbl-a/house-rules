@@ -1,0 +1,5 @@
+{
+  "list": [
+    { "file": "broken.ts", "line": 5, "name": "b", "testId": "t1" }
+  ]
+}

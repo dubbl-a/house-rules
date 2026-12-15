@@ -10,6 +10,7 @@
 // its own slot directory (HOUSE_GATE_SLOT_DIR) under a temp dir, so no test
 // touches the machine's real slots.
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';

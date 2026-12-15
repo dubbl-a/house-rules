@@ -7,6 +7,7 @@
 // touches the network; git is real, run against a throwaway repo with a second
 // worktree.
 
+import './tmp-sandbox.mjs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

@@ -1,3 +1,4 @@
+import '../tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sandbox, run, houseJson, fakeClaudeConfigDir } from './helpers.mjs';
