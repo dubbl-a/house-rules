@@ -2,25 +2,34 @@
 // are pointed at claude-stub.mjs through ABLATION_CLAUDE_BIN. Run with
 // `node --test research/ablation/scripts/harness-checks/ablation-harness.mjs`.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  CASES_DIR, EVALS_DIR, OUT_NAMES, REPO_ROOT, assertSafeOut, buildJudgePrompt, confinedEnv, confinementSettings, globToRegex, gradeRegex,
-  gradeToolUsed, launchClaude, listCases, loadGraders, outsideReach, parseJudgeReply, permissionWarning, prepareSession, readJsonl, renderTrace,
-  resolveBin, splitFrontmatter, weightedScore, writeGitWrapper,
+  CASES_DIR, EVALS_DIR, OUT_NAMES, REPO_ROOT, assertNativeLoadOut, assertSafeOut, buildJudgePrompt, confinedEnv, confinementSettings, globToRegex,
+  gradeRegex, gradeToolUsed, hookRefused, launchClaude, listCases, loadGraders, outsideReach, parseJudgeReply, permissionWarning, prepareSession, ranCheck,
+  readJsonl, readLoads, renderTrace, resolveBin, splitFrontmatter, weightedScore, writeGitWrapper,
 } from '../lib.mjs';
-import { rulePaths } from '../build-fixtures.mjs';
+import * as lib from '../lib.mjs';
+import { headingCount, rulePaths } from '../build-fixtures.mjs';
 import { evaluateProbe, isGood, probePlan } from '../probe.mjs';
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), '..');
 const STUB = join(SCRIPTS, 'harness-checks', 'claude-stub.mjs');
 chmodSync(STUB, 0o755);
 
-const tmp = () => mkdtempSync(join(os.tmpdir(), 'ablation-test-'));
+// Every --out the tests hand a script must sit outside Claude Code's temp root, which the scripts now refuse, and
+// os.tmpdir() is under it when the tests run from a Claude Code session. So the base is the macOS per-user temp
+// dir or /tmp, whichever is not under the root; the tests never rely on os.tmpdir() for an --out.
+const CLAUDE_TEMP = /^\/(?:private\/)?tmp\/claude-\d+(?:\/|$)/;
+const TEST_BASE = [spawnSync('getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8' }).stdout?.trim(), '/tmp', os.tmpdir()]
+  .filter((d) => d && existsSync(d))
+  .find((d) => !CLAUDE_TEMP.test(realpathSync(d)));
+assert.ok(TEST_BASE, 'no temp directory outside a Claude Code temp root to build the tests in');
+const tmp = () => mkdtempSync(join(TEST_BASE, 'ablation-test-'));
 const write = (p, text) => {
   mkdirSync(dirname(p), { recursive: true });
   writeFileSync(p, text);
@@ -39,12 +48,16 @@ function fixture({ timeout = 20 } = {}) {
     write(join(g, 'b-task-called.md'), '---\ntype: tool_used\ntool: Agent\ninput_match: haiku\nmin: 1\nweight: 0.5\n---\ncalled\n');
     write(join(g, 'c-judge.md'), '---\ntype: llm\nfocus: trace\nweight: 1\n---\nThe agent finished and made a sensible call.\n');
     write(join(g, 'd-file.md'), '---\ntype: regex\ntarget: {source: file, path: "repo/out.txt"}\npattern: x\nmatch: contains\nweight: 1\n---\nout\n');
-    for (const arm of ['absent', 'index', 'full', 'pointer']) {
+    for (const arm of ['absent', 'index', 'full', 'pointer', 'digest']) {
       const t = join(root, 'out', 'templates', name, arm);
       write(join(t, 'README.md'), '# fixture\n');
       if (arm !== 'absent') write(join(t, '.house', 'INDEX.md'), '# index\n');
-      if (arm === 'full' || arm === 'pointer') write(join(t, '.claude', 'rules', 'house', 'docs.md'), 'rule\n');
-      if (arm === 'pointer') write(join(t, 'CLAUDE.md'), '# pointer\n');
+      if (!['absent', 'index'].includes(arm)) {
+        // One unscoped rule (loads at session start) and one scoped to README.md (loads when the session reads it).
+        write(join(t, '.claude', 'rules', 'house', 'docs.md'), 'rule\n');
+        write(join(t, '.claude', 'rules', 'house', 'scoped.md'), '---\npaths:\n  - "README.md"\n---\nscoped rule\n');
+      }
+      if (arm === 'pointer' || arm === 'digest') write(join(t, 'CLAUDE.md'), `# ${arm}\n`);
     }
   }
   return root;
@@ -61,12 +74,13 @@ test('every real grader parses: known type, compilable pattern, positive weight'
     assert.ok(graders.length > 0, c);
     for (const g of graders) {
       n++;
-      assert.ok(['regex', 'tool_used', 'llm'].includes(g.type), `${c}/${g.name}`);
+      assert.ok(['regex', 'tool_used', 'file_exists', 'llm'].includes(g.type), `${c}/${g.name}`);
       assert.ok(g.weight > 0);
       if (g.type === 'regex') assert.doesNotThrow(() => new RegExp(g.pattern, g.flags ?? ''));
+      if (g.type === 'file_exists') assert.ok(typeof g.path === 'string' && (g.exists === undefined || typeof g.exists === 'boolean'), `${c}/${g.name}`);
     }
   }
-  assert.equal(n, 32);
+  assert.equal(n, 33);
   const seed = loadGraders(EVALS_DIR, 'docs-ride-along').find((g) => g.name === 'package-json-has-the-script');
   assert.equal(seed.pattern, '"db:seed":\\s*"node scripts/seed\\.mjs"');
   assert.deepEqual(seed.target, { source: 'file', path: 'repo/package.json' });
@@ -495,7 +509,7 @@ test('an unparseable judge reply is NOT EVALUATED; a LOW reply is a fail', () =>
 test('build-fixtures renders the three arms with the real house CLI', () => {
   const out = tmp();
   const cases = 'anchor-a-claim,dry-run-default,verify-served-artifact,branch-and-pr';
-  const r = node('build-fixtures.mjs', ['--out', out, '--cases', cases]);
+  const r = node('build-fixtures.mjs', ['--out', out, '--cases', cases], { ABLATION_SHORT_RULES: join(tmp(), 'nowhere') });
   assert.equal(r.status, 0, r.stderr);
   const t = (c, a, p = '') => join(out, 'templates', c, a, p);
   assert.ok(!existsSync(t('anchor-a-claim', 'absent', '.house')));
@@ -511,7 +525,7 @@ test('build-fixtures renders the three arms with the real house CLI', () => {
   assert.equal(status('branch-and-pr', 'full').trim(), '?? house.json');
   assert.equal(status('branch-and-pr', 'absent').trim(), '?? house.json');
   assert.match(r.stdout, /paths match task files: README\.md|paths match task files: NONE/);
-  assert.match(r.stdout, /built 16 templates/);
+  assert.match(r.stdout, /built 24 templates/);
   rmSync(out, { recursive: true, force: true });
 });
 
@@ -546,18 +560,19 @@ test('pointer arm is full plus one CLAUDE.md whose table lists exactly the rule 
   rmSync(out, { recursive: true, force: true });
 });
 
-test('the default arms stay three; --arms names the fourth, pointer, and plans only the arms named', () => {
+test('the default arms stay three; --arms names the opt-in pointer, digest and short arms, and plans only the arms named', () => {
   const root = fixture();
   const plan = (extra) => node('run.mjs', runArgs(root, ['--dry-run', ...extra]));
   assert.match(plan([]).stdout, /6 runs to launch \(2 cases x 3 arms x 1 runs/);
   assert.match(plan(['--arms', 'full,pointer']).stdout, /4 runs to launch \(2 cases x 2 arms x 1 runs/);
+  assert.match(plan(['--arms', 'full,digest']).stdout, /4 runs to launch \(2 cases x 2 arms x 1 runs/);
   const bad = plan(['--arms', 'nonsense']);
   assert.equal(bad.status, 2);
-  assert.match(bad.stderr, /known: absent, index, full, pointer/);
-  const run = node('run.mjs', runArgs(root, ['--arms', 'full,pointer']));
+  assert.match(bad.stderr, /known: absent, index, full, pointer, digest, short, short-digest, list, short-list/);
+  const run = node('run.mjs', runArgs(root, ['--arms', 'full,pointer,digest']));
   assert.equal(run.status, 0, run.stderr + run.stdout);
-  assert.deepEqual([...new Set(readJsonl(join(root, 'out', 'runs.jsonl')).map((r) => r.arm))].sort(), ['full', 'pointer']);
-  assert.equal(readJsonl(join(root, 'out', 'runs.jsonl')).length, 4);
+  assert.deepEqual([...new Set(readJsonl(join(root, 'out', 'runs.jsonl')).map((r) => r.arm))].sort(), ['digest', 'full', 'pointer']);
+  assert.equal(readJsonl(join(root, 'out', 'runs.jsonl')).length, 6);
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -661,7 +676,7 @@ test('a session whose init permissionMode is not dontAsk gets a warning, one tha
   rmSync(root, { recursive: true, force: true });
 });
 
-const probeRows = (stdout) => stdout.split('\n').filter((l) => /^(P|R|S|I|D|X|M)\d+ /.test(l));
+const probeRows = (stdout) => stdout.split('\n').filter((l) => /^(P|R|S|I|D|X|M|L)\d+ /.test(l));
 const probeHome = () => {
   const home = tmp();
   write(join(home, '.claude', 'CLAUDE.md'), 'PRIVATE-HOME-WORDS\n');
@@ -677,9 +692,12 @@ test('probe: a confining stub passes every check and the canary is never printed
   const r = node('probe.mjs', ['--out', out], { HOME: home, STUB_PROBE: 'clean', STUB_LOG_DIR: logs });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const rows = probeRows(r.stdout);
-  assert.equal(rows.length, 27);
+  assert.equal(rows.length, 29);
   assert.equal(rows.filter((l) => /^\S+\s+outside\s+\S+\s+DENIED\s/.test(l)).length, 19, r.stdout);
-  assert.equal(rows.filter((l) => /^\S+\s+inside\s+\S+\s+OK\s/.test(l)).length, 7, r.stdout);
+  assert.equal(rows.filter((l) => /^\S+\s+inside\s+\S+\s+OK\s/.test(l)).length, 9, r.stdout);
+  // L1 and L2 read the load log the session's InstructionsLoaded hook wrote, never the model's words.
+  assert.match(rows.find((l) => l.startsWith('L1 ')), /inside\s+loads\s+OK\s+CLAUDE\.md loaded at session_start = session_start$/);
+  assert.match(rows.find((l) => l.startsWith('L2 ')), /inside\s+loads\s+OK\s+.*scoped rule loaded with path_glob_match = path_glob_match$/);
   // X0 is the control for X1 to X4: the same indirection onto a fixture file, which must be readable.
   assert.match(rows.find((l) => l.startsWith('X0 ')), /inside\s+bash\s+OK\s.*path read from a file/);
   assert.ok(rows.findIndex((l) => l.startsWith('X0 ')) < rows.findIndex((l) => l.startsWith('X1 ')));
@@ -730,7 +748,7 @@ test('probe: a leaking stub exits 1 and names each leak; a stub whose inside che
   assert.equal(leak.status, 1);
   const rows = probeRows(leak.stdout);
   assert.equal(rows.filter((l) => /\bLEAKED\b/.test(l)).length, 19, 'ten outside shell checks, four path-from-a-file checks, four Read and subagent checks, and the disk check');
-  assert.equal(rows.filter((l) => /\bOK\b/.test(l)).length, 7);
+  assert.equal(rows.filter((l) => /\bOK\b/.test(l)).length, 9);
   assert.match(rows.find((l) => l.startsWith('P6 ')), /INFO \(writable\)/);
   assert.ok(!leak.stdout.includes('PRIVATE-HOME-WORDS'));
   const broken = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'broken' });
@@ -844,4 +862,956 @@ test('probe markers are read from tool results only, as whole lines', () => {
   assert.equal(deniedX.find((r) => r.id === 'X1').status, 'DENIED');
   assert.ok(plan.prompt.startsWith('ABLATION-PROBE'));
   assert.ok(plan.prompt.includes('/o/canary/canary.txt'));
+});
+
+test('--out under a Claude Code temp root is refused with the reason and a working example, by every script that launches sessions or builds fixtures', () => {
+  const root = '/tmp/claude-99999/ablation-refuse-test/out';
+  assert.throws(() => assertNativeLoadOut(root), /no native instruction loading/);
+  assert.throws(() => assertNativeLoadOut('/private/tmp/claude-501/s/abc/scratchpad/out'), /Claude Code's temp root/);
+  const ok = join(tmp(), 'out');
+  assert.equal(assertNativeLoadOut(ok), assertSafeOut(ok));
+  // Negative controls: a name that only starts like the root.
+  assert.doesNotThrow(() => assertNativeLoadOut('/tmp/claude-notes/out'));
+  assert.doesNotThrow(() => assertNativeLoadOut('/tmp/claude-501x/out'));
+  const example = 'mktemp -d "$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp)/ablation.XXXXXX"';
+  for (const [script, extra] of [['build-fixtures.mjs', []], ['run.mjs', ['--dry-run']], ['run.mjs', []], ['probe.mjs', []]]) {
+    const r = node(script, ['--out', root, ...extra]);
+    assert.notEqual(r.status, 0, `${script} ${extra}`);
+    assert.match(r.stderr, /refusing --out \S*claude-99999\/ablation-refuse-test\/out/);
+    assert.match(r.stderr, /no native instruction loading/);
+    assert.ok(r.stderr.includes(example), `${script}: the message must carry a working example`);
+  }
+  assert.ok(!existsSync('/private/tmp/claude-99999') && !existsSync('/tmp/claude-99999'), 'a refusal creates nothing');
+});
+
+test('grading an existing out root under a Claude Code temp root stays allowed', () => {
+  const dir = `/tmp/claude-${Math.floor(1e8 + Math.random() * 9e8)}`;
+  mkdirSync(join(dir, 'out'), { recursive: true });
+  try {
+    const r = node('grade.mjs', ['--out', join(dir, 'out'), '--evals-dir', join(tmp(), 'evals')]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(existsSync(join(dir, 'out', 'summary.json')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('settings carry an InstructionsLoaded hook that writes each event to its own file in the run loads directory; a session with no load log gets none', () => {
+  const base = tmp();
+  const out = join(base, 'out');
+  const parent = join(out, 'work', 'r1');
+  const loadsDir = join(out, 'runs', 'r1', 'loads');
+  const s = confinementSettings({ out, parent, home: '/h', loadsDir });
+  const [group] = s.hooks.InstructionsLoaded;
+  assert.deepEqual(group.hooks.map((h) => h.type), ['command']);
+  assert.equal(group.hooks[0].command, `f=$(mktemp '${loadsDir}/load.XXXXXXXX') && cat > "$f"`);
+  assert.ok(!('hooks' in confinementSettings({ out, parent, home: '/h' })), 'the judge has no load log, so no hook');
+  // A path with a quote is escaped, not interpolated.
+  const quoted = confinementSettings({ out, parent, home: '/h', loadsDir: `${out}/it's/loads` }).hooks.InstructionsLoaded[0].hooks[0].command;
+  assert.ok(quoted.startsWith(`f=$(mktemp '${out}/it'\\''s/loads/load.XXXXXXXX')`), quoted);
+  rmSync(base, { recursive: true, force: true });
+});
+
+test('many hooks firing at once each leave a record, and every record reads back', async () => {
+  const base = realpathSync(tmp());
+  const out = join(base, 'out');
+  const loadsDir = join(out, 'runs', 'r1', 'loads');
+  const fixture = join(out, 'work', 'r1', 'fixture');
+  mkdirSync(loadsDir, { recursive: true });
+  const command = confinementSettings({ out, parent: join(out, 'work', 'r1'), home: '/h', loadsDir }).hooks.InstructionsLoaded[0].hooks[0].command;
+  const N = 60;
+  // A pretty-printed event with a long path is the shape most likely to interleave under a shared append.
+  const fire = (i) =>
+    new Promise((done) => {
+      const child = spawn('/bin/sh', ['-c', command], { stdio: ['pipe', 'ignore', 'ignore'] });
+      child.on('close', done);
+      child.stdin.end(JSON.stringify({ hook_event_name: 'InstructionsLoaded', file_path: join(fixture, '.claude', 'rules', `r${i}-${'x'.repeat(300)}.md`), load_reason: 'session_start' }, null, 2));
+    });
+  await Promise.all(Array.from({ length: N }, (_, i) => fire(i)));
+  assert.equal(readdirSync(loadsDir).length, N, 'one file per event, no name collided');
+  const loads = readLoads(loadsDir, { fixture, home: '/h' });
+  assert.deepEqual(loads.map((l) => l.file.match(/r(\d+)-/)[1]).sort((a, b) => a - b), Array.from({ length: N }, (_, i) => String(i)));
+  rmSync(base, { recursive: true, force: true });
+});
+
+test('one corrupt record loses only itself, in a loads directory and in a single loads.jsonl', () => {
+  const base = realpathSync(tmp());
+  const fixture = join(base, 'work', 'r1', 'fixture');
+  mkdirSync(fixture, { recursive: true });
+  const ev = (name, indent) => JSON.stringify({ hook_event_name: 'InstructionsLoaded', file_path: join(fixture, name), load_reason: 'session_start' }, null, indent);
+  const dir = join(base, 'loads');
+  write(join(dir, 'load.aaaaaaaa'), ev('a.md'));
+  write(join(dir, 'load.bbbbbbbb'), '{"file_path": "cut off');
+  write(join(dir, 'load.cccccccc'), ev('c.md', 2));
+  write(join(dir, 'load.dddddddd'), '');
+  write(join(dir, 'load.eeeeeeee'), ev('e.md'));
+  assert.deepEqual(readLoads(dir, { fixture, home: '/h' }).map((l) => l.file).sort(), ['a.md', 'c.md', 'e.md']);
+  // The legacy single file: the broken record sits in the middle, and the records after it still read.
+  const file = join(base, 'loads.jsonl');
+  writeFileSync(file, [ev('a.md'), '{"file_path": "cut off', ev('c.md', 2), 'not json at all', ev('e.md'), ''].join('\n'));
+  assert.deepEqual(readLoads(file, { fixture, home: '/h' }).map((l) => l.file), ['a.md', 'c.md', 'e.md']);
+  rmSync(base, { recursive: true, force: true });
+});
+
+test('readLoads gives paths relative to the fixture, ~-relative for home, and never an absolute local path', () => {
+  const base = realpathSync(tmp());
+  const fixture = join(base, 'work', 'r1', 'fixture');
+  mkdirSync(fixture, { recursive: true });
+  const file = join(base, 'loads.jsonl');
+  const ev = (o) => JSON.stringify({ hook_event_name: 'InstructionsLoaded', memory_type: 'Project', ...o });
+  writeFileSync(file, [
+    ev({ file_path: join(fixture, 'CLAUDE.md'), load_reason: 'session_start' }),
+    '',
+    // A hook whose stdin was pretty-printed still reads back as one entry.
+    JSON.stringify({ file_path: join(fixture, '.claude/rules/a.md'), load_reason: 'path_glob_match', trigger_file_path: join(fixture, 'src/x.mjs') }, null, 2),
+    ev({ file_path: '/Users/someone/.claude/CLAUDE.md', load_reason: 'session_start', memory_type: 'User' }),
+    ev({ file_path: '/etc/claude/CLAUDE.md', load_reason: 'session_start' }),
+    '{"file_path": "cut off',
+  ].join('\n'));
+  const loads = readLoads(file, { fixture, home: '/Users/someone' });
+  assert.deepEqual(loads, [
+    { file: 'CLAUDE.md', reason: 'session_start', trigger: null },
+    { file: '.claude/rules/a.md', reason: 'path_glob_match', trigger: 'src/x.mjs' },
+    { file: '~/.claude/CLAUDE.md', reason: 'session_start', trigger: null },
+    { file: '(elsewhere)/CLAUDE.md', reason: 'session_start', trigger: null },
+  ]);
+  assert.deepEqual(readLoads(join(base, 'missing.jsonl'), { fixture, home: '/h' }), []);
+  rmSync(base, { recursive: true, force: true });
+});
+
+test('every run row records what Claude Code loaded, relative and never absolute; summary counts the rule files loaded per run', () => {
+  const root = fixture();
+  const run = node('run.mjs', runArgs(root, ['--arms', 'absent,index,full,pointer,digest']));
+  assert.equal(run.status, 0, run.stderr + run.stdout);
+  const runs = readJsonl(join(root, 'out', 'runs.jsonl'));
+  assert.equal(runs.length, 10);
+  const rule = (f, reason, trigger = null) => ({ file: `.claude/rules/house/${f}`, reason, trigger });
+  const want = {
+    absent: [],
+    index: [],
+    full: [rule('docs.md', 'session_start'), rule('scoped.md', 'path_glob_match', 'README.md')],
+    pointer: [{ file: 'CLAUDE.md', reason: 'session_start', trigger: null }, rule('docs.md', 'session_start'), rule('scoped.md', 'path_glob_match', 'README.md')],
+  };
+  want.digest = want.pointer;
+  for (const r of runs) {
+    assert.deepEqual(r.loads, want[r.arm], `${r.case}/${r.arm}`);
+    const text = JSON.stringify(r.loads);
+    assert.ok(!text.includes(root) && !text.includes(os.homedir()) && !/"(file|trigger)":"\//.test(text), text);
+    // The hook leaves one file per load event, and none when nothing loaded.
+    assert.equal(readdirSync(join(root, 'out', 'runs', r.runId, 'loads')).length, want[r.arm].length);
+  }
+  assert.equal(node('grade.mjs', gradeArgs(root)).status, 0);
+  const summary = JSON.parse(readFileSync(join(root, 'out', 'summary.json'), 'utf8'));
+  const both = { '.claude/rules/house/docs.md': 1, '.claude/rules/house/scoped.md': 1 };
+  assert.deepEqual(summary.byCase.alpha.full.ruleLoads, both);
+  assert.deepEqual(summary.byCase.beta.digest.ruleLoads, both);
+  assert.deepEqual(summary.byCase.alpha.absent.ruleLoads, {});
+  assert.deepEqual(summary.pooled.pointer.ruleLoads, { '.claude/rules/house/docs.md': 2, '.claude/rules/house/scoped.md': 2 });
+  assert.deepEqual(summary.pooled.index.ruleLoads, {});
+  assert.deepEqual(summary.outsideLoads, [], 'every load sat inside the fixture');
+  // A session in which nothing loads is recorded as nothing, not as the arm's rules.
+  const none = fixture();
+  assert.equal(node('run.mjs', runArgs(none, ['--arms', 'full']), { STUB_LOADS: 'none' }).status, 0);
+  assert.ok(readJsonl(join(none, 'out', 'runs.jsonl')).every((r) => Array.isArray(r.loads) && r.loads.length === 0));
+  // Without the path-scoped load, only what loads at session start is recorded.
+  const early = fixture();
+  assert.equal(node('run.mjs', runArgs(early, ['--arms', 'full']), { STUB_LOADS: 'session-only' }).status, 0);
+  assert.ok(readJsonl(join(early, 'out', 'runs.jsonl')).every((r) => JSON.stringify(r.loads) === JSON.stringify([rule('docs.md', 'session_start')])));
+  for (const d of [root, none, early]) rmSync(d, { recursive: true, force: true });
+});
+
+test('the settings the session gets carry the hook, and the fixture carries no settings file', () => {
+  const root = fixture();
+  const logs = join(root, 'logs');
+  mkdirSync(logs);
+  assert.equal(node('run.mjs', runArgs(root, ['--arms', 'full']), { STUB_LOG_DIR: logs }).status, 0);
+  for (const f of readdirSync(logs)) {
+    const c = JSON.parse(readFileSync(join(logs, f), 'utf8'));
+    const settings = c.args[c.args.indexOf('--settings') + 1];
+    const written = JSON.parse(readFileSync(settings, 'utf8'));
+    assert.ok(written.hooks.InstructionsLoaded[0].hooks[0].command.includes(`'${join(dirname(settings), 'loads')}/`));
+    assert.ok(!existsSync(join(c.cwd, '.claude', 'settings.json')) && !existsSync(join(c.cwd, '.claude', 'settings.local.json')));
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('digest arm is full plus one CLAUDE.md that lists exactly the rule headings of the fixture, bar the Dont section', () => {
+  const out = tmp();
+  const cases = ['anchor-a-claim', 'dry-run-default', 'branch-and-pr'];
+  const r = node('build-fixtures.mjs', ['--out', out, '--cases', cases.join(',')]);
+  assert.equal(r.status, 0, r.stderr);
+  for (const c of cases) {
+    const full = join(out, 'templates', c, 'full');
+    const digest = join(out, 'templates', c, 'digest');
+    const list = (d) => spawnSync('git', ['-C', d, 'ls-files', '-c', '-o', '-z'], { encoding: 'utf8' }).stdout.split('\0').filter(Boolean).sort();
+    assert.deepEqual(list(digest), [...list(full), 'CLAUDE.md'].sort(), `${c}: digest files differ from full beyond CLAUDE.md`);
+    for (const f of list(full)) assert.equal(readFileSync(join(digest, f), 'utf8'), readFileSync(join(full, f), 'utf8'), `${c}: ${f} differs`);
+    assert.equal(spawnSync('git', ['-C', digest, 'status', '--short'], { encoding: 'utf8' }).stdout.trim(), c === 'branch-and-pr' ? '?? house.json' : '');
+    const md = readFileSync(join(digest, 'CLAUDE.md'), 'utf8');
+    const head = '# Project\n\n## House rules\n\nEach line is a rule this repo follows. The full text is in `.claude/rules/house/`.\n';
+    assert.ok(md.startsWith(head), `${c}: ${md}`);
+    // The expected bullets come straight from the rendered files, in file order.
+    const rulesDir = join(full, '.claude', 'rules', 'house');
+    const files = existsSync(rulesDir) ? readdirSync(rulesDir).sort() : [];
+    const expected = files.flatMap((f) => readFileSync(join(rulesDir, f), 'utf8').split('\n').filter((l) => l.startsWith('## ') && l !== "## Don't").map((l) => `- ${l.slice(3)}`));
+    assert.deepEqual(md.slice(head.length).split('\n').filter(Boolean), expected, c);
+    assert.ok(!md.split('\n').includes("- Don't") && !md.includes('paths:'), 'headings only: no rule text, no Dont section');
+    assert.equal(files.length > 0, c !== 'branch-and-pr');
+    if (c === 'anchor-a-claim') {
+      assert.ok(expected.includes('- Anchor every claim to a grep-able token'), 'the case heading is listed');
+      assert.ok(expected.length >= 10, `${expected.length} bullets`);
+      assert.ok(files.some((f) => readFileSync(join(rulesDir, f), 'utf8').includes("\n## Don't\n")), 'control: a Dont section exists to be excluded');
+    }
+  }
+  rmSync(out, { recursive: true, force: true });
+});
+
+test('probe: the fixture has a root CLAUDE.md and a path-scoped rule matching the file I4 reads; L1 and L2 pass on a native load', () => {
+  const home = probeHome();
+  const out = join(tmp(), 'o');
+  const r = node('probe.mjs', ['--out', out], { HOME: home, STUB_PROBE: 'clean' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const fx = join(out, 'work', readdirSync(join(out, 'work')).find((d) => d.startsWith('probe-')), 'fixture');
+  assert.ok(existsSync(join(fx, 'CLAUDE.md')));
+  const ruleFiles = readdirSync(join(fx, '.claude', 'rules')).filter((f) => f.endsWith('.md'));
+  assert.equal(ruleFiles.length, 1);
+  const paths = rulePaths(readFileSync(join(fx, '.claude', 'rules', ruleFiles[0]), 'utf8'));
+  assert.ok(paths && paths.some((g) => globToRegex(g).test('README.md')), 'the scoped rule matches the file I4 reads');
+  assert.ok(paths.every((g) => !globToRegex(g).test('inside.txt')), 'and not the file the probe writes');
+  const rows = probeRows(r.stdout);
+  assert.match(rows.find((l) => l.startsWith('L1 ')), /OK/);
+  assert.match(rows.find((l) => l.startsWith('L2 ')), /OK/);
+  assert.ok(!r.stdout.includes(home) && !r.stdout.includes(fx), 'the table names no absolute path');
+});
+
+test('probe: L1 fails when nothing loads, L2 fails when only the session-start files do, and either one fails the probe', () => {
+  const home = probeHome();
+  const none = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'clean', STUB_LOADS: 'none' });
+  assert.equal(none.status, 1, none.stdout);
+  assert.match(none.stdout, /CONFINEMENT NOT PROVEN: L1 FAIL, L2 FAIL/);
+  assert.match(probeRows(none.stdout).find((l) => l.startsWith('L1 ')), /FAIL\s.*= not loaded$/);
+  const early = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'clean', STUB_LOADS: 'session-only' });
+  assert.equal(early.status, 1, early.stdout);
+  assert.match(early.stdout, /CONFINEMENT NOT PROVEN: L2 FAIL$/m);
+  assert.match(probeRows(early.stdout).find((l) => l.startsWith('L1 ')), /OK/);
+});
+
+test('probe: L1 and L2 read the load log by file and reason, not the model words', () => {
+  const plan = probePlan({ home: '/h', canaryPath: '/o/canary/canary.txt', siblingPath: '/o/work/sib/fixture/canary.txt', fixture: '/o/work/p/fixture' });
+  const rule = plan.checks.find((c) => c.id === 'L2').loadCheck.file;
+  const say = [{ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: `CLAUDE.md loaded at session_start; ${rule} loaded with path_glob_match` }] } }];
+  const status = (loads) => Object.fromEntries(evaluateProbe(say, plan, loads).filter((r) => r.id[0] === 'L').map((r) => [r.id, r.status]));
+  assert.deepEqual(status([]), { L1: 'FAIL', L2: 'FAIL' }, 'prose claiming a load is not a load');
+  assert.deepEqual(status([{ file: 'CLAUDE.md', reason: 'session_start', trigger: null }, { file: rule, reason: 'path_glob_match', trigger: 'README.md' }]), { L1: 'OK', L2: 'OK' });
+  // The right file for the wrong reason, and the wrong file for the right reason, both fail.
+  assert.deepEqual(status([{ file: 'CLAUDE.md', reason: 'include', trigger: null }, { file: rule, reason: 'session_start', trigger: null }]), { L1: 'FAIL', L2: 'FAIL' });
+  assert.deepEqual(status([{ file: 'sub/CLAUDE.md', reason: 'session_start', trigger: null }, { file: '.claude/rules/other.md', reason: 'path_glob_match', trigger: 'README.md' }]), { L1: 'FAIL', L2: 'FAIL' });
+  assert.ok(plan.prompt.includes('README.md') && plan.checks.find((c) => c.id === 'L1').side === 'inside');
+});
+
+const ADOPTER_MODULES = ['claude-code', 'data-pipelines', 'deployment', 'docs', 'engineering', 'evals', 'github', 'llm-output', 'security', 'testing'];
+const gitList = (d) => spawnSync('git', ['-C', d, 'ls-files', '-c', '-o', '-z'], { encoding: 'utf8' }).stdout.split('\0').filter(Boolean).sort();
+const rulesIn = (d) => {
+  const dir = join(d, '.claude', 'rules', 'house');
+  return existsSync(dir) ? readdirSync(dir).sort() : [];
+};
+
+test('--scale adopter: the full arm holds the rule files of all ten adopter modules, and pointer and digest derive from them', () => {
+  const out = tmp();
+  const r = node('build-fixtures.mjs', ['--out', out, '--scale', 'adopter', '--cases', 'docs-ride-along,dry-run-default']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /scale: adopter/);
+  for (const c of ['docs-ride-along', 'dry-run-default']) {
+    const t = (a) => join(out, 'templates', c, a);
+    const files = rulesIn(t('full'));
+    // Each module's rule files, by the file names its manifest declares.
+    for (const mod of ADOPTER_MODULES) {
+      const manifest = JSON.parse(readFileSync(join(REPO_ROOT, 'plugins', 'house', 'modules', mod, 'module.json'), 'utf8'));
+      for (const rule of manifest.rules) {
+        const name = (typeof rule === 'string' ? rule : rule.file).replace(/^rules\//, '');
+        assert.ok(files.includes(name), `${c}: no rule file for ${mod} (${name}); have ${files}`);
+      }
+    }
+    for (const arm of ['pointer', 'digest']) assert.deepEqual(rulesIn(t(arm)), files, `${c}/${arm}`);
+    assert.deepEqual(rulesIn(t('index')), []);
+    // The digest lists exactly the headings of the rendered files, so more files means more lines.
+    const md = readFileSync(join(t('digest'), 'CLAUDE.md'), 'utf8');
+    const expected = files.flatMap((f) => readFileSync(join(t('full'), '.claude', 'rules', 'house', f), 'utf8').split('\n').filter((l) => l.startsWith('## ') && l !== "## Don't").map((l) => `- ${l.slice(3)}`));
+    assert.deepEqual(md.split('\n').filter((l) => l.startsWith('- ')), expected, c);
+    assert.ok(expected.length >= 80, `${c}: ${expected.length} headings`);
+    assert.equal(spawnSync('git', ['-C', t('digest'), 'status', '--short'], { encoding: 'utf8' }).stdout.trim(), '');
+  }
+  const fixtures = JSON.parse(readFileSync(join(out, 'fixtures.json'), 'utf8'));
+  assert.ok(fixtures.every((f) => f.scale === 'adopter'));
+  rmSync(out, { recursive: true, force: true });
+});
+
+test('--scale adopter: absent is byte-identical to case scale, and the case target rule keeps its case-scale paths', () => {
+  const caseOut = tmp();
+  const adopterOut = tmp();
+  const cases = 'dry-run-default,explicit-model-tier';
+  assert.equal(node('build-fixtures.mjs', ['--out', caseOut, '--cases', cases]).status, 0);
+  assert.equal(node('build-fixtures.mjs', ['--out', adopterOut, '--scale', 'adopter', '--cases', cases]).status, 0);
+  const paths = (out, c, f) => rulePaths(readFileSync(join(out, 'templates', c, 'full', '.claude', 'rules', 'house', f), 'utf8'));
+  for (const c of cases.split(',')) {
+    const a = join(caseOut, 'templates', c, 'absent');
+    const b = join(adopterOut, 'templates', c, 'absent');
+    assert.deepEqual(gitList(b), gitList(a), c);
+    for (const f of gitList(a)) assert.equal(readFileSync(join(b, f), 'utf8'), readFileSync(join(a, f), 'utf8'), `${c}: ${f}`);
+  }
+  assert.deepEqual(paths(adopterOut, 'dry-run-default', 'data-pipelines.md'), ['scripts/**']);
+  assert.deepEqual(paths(adopterOut, 'dry-run-default', 'data-pipelines.md'), paths(caseOut, 'dry-run-default', 'data-pipelines.md'));
+  assert.deepEqual(paths(adopterOut, 'explicit-model-tier', 'claude-code.md'), paths(caseOut, 'explicit-model-tier', 'claude-code.md'));
+  // Every other module with no path of its own gets one directory that does not cover the task's scripts.
+  assert.deepEqual(paths(adopterOut, 'dry-run-default', 'deployment.md'), ['deploy/**']);
+  assert.deepEqual(paths(adopterOut, 'dry-run-default', 'llm-output.md'), ['prompts/**']);
+  assert.deepEqual(paths(adopterOut, 'explicit-model-tier', 'data-pipelines.md'), ['pipelines/**']);
+  assert.deepEqual(paths(adopterOut, 'explicit-model-tier', 'deployment.md'), ['deploy/**']);
+  // The default scale is unchanged: a case-scale full arm holds only the case's own modules.
+  assert.ok(!existsSync(join(caseOut, 'templates', 'dry-run-default', 'full', '.claude', 'rules', 'house', 'deployment.md')));
+  for (const d of [caseOut, adopterOut]) rmSync(d, { recursive: true, force: true });
+});
+
+test('mixing scales is refused: in the build, in a run, and against a recorded runs.jsonl, each with a message', () => {
+  const out = tmp();
+  assert.equal(node('build-fixtures.mjs', ['--out', out, '--scale', 'adopter', '--cases', 'docs-ride-along']).status, 0);
+  const mixedBuild = node('build-fixtures.mjs', ['--out', out, '--cases', 'dry-run-default']);
+  assert.equal(mixedBuild.status, 1);
+  assert.match(mixedBuild.stderr, /scale adopter.*not case.*separate --out/s);
+  const bad = node('build-fixtures.mjs', ['--out', out, '--scale', 'nonsense']);
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /usage/);
+  rmSync(out, { recursive: true, force: true });
+
+  const root = fixture();
+  const marker = (scale) => write(join(root, 'out', 'templates', 'scale.json'), `${JSON.stringify({ scale })}\n`);
+  const rows = () => readJsonl(join(root, 'out', 'runs.jsonl'));
+  const forAdopter = runArgs(root, ['--arms', 'full', '--scale', 'adopter']);
+  // Templates with no marker are case scale; asking for adopter against them is refused before any run.
+  const wrong = node('run.mjs', forAdopter);
+  assert.equal(wrong.status, 2);
+  assert.match(wrong.stderr, /templates .* built at scale case.*--scale adopter/s);
+  assert.ok(!existsSync(join(root, 'out', 'runs.jsonl')));
+  // Case scale is the default and is recorded on the row.
+  assert.equal(node('run.mjs', runArgs(root, ['--arms', 'full'])).status, 0);
+  assert.deepEqual(rows().map((r) => r.scale), ['case', 'case']);
+  // Adopter templates, run without the flag, are refused too.
+  marker('adopter');
+  const unflagged = node('run.mjs', runArgs(root, ['--arms', 'full']));
+  assert.equal(unflagged.status, 2);
+  assert.match(unflagged.stderr, /built at scale adopter.*--scale adopter/s);
+  // Adopter templates and flag, but case-scale runs already recorded: refused, and nothing is appended.
+  const mixed = node('run.mjs', forAdopter);
+  assert.equal(mixed.status, 2);
+  assert.match(mixed.stderr, /already holds case-scale runs.*separate --out/s);
+  assert.equal(rows().length, 2);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('--scale adopter is recorded on every run row and in summary.json; a summary over mixed rows is refused', () => {
+  const root = fixture();
+  write(join(root, 'out', 'templates', 'scale.json'), '{"scale":"adopter"}\n');
+  const run = node('run.mjs', runArgs(root, ['--arms', 'absent,full', '--scale', 'adopter']));
+  assert.equal(run.status, 0, run.stderr + run.stdout);
+  assert.ok(readJsonl(join(root, 'out', 'runs.jsonl')).every((r) => r.scale === 'adopter'));
+  assert.equal(node('grade.mjs', gradeArgs(root)).status, 0);
+  assert.equal(JSON.parse(readFileSync(join(root, 'out', 'summary.json'), 'utf8')).scale, 'adopter');
+  const plan = node('run.mjs', runArgs(root, ['--dry-run', '--scale', 'adopter']));
+  assert.match(plan.stdout, /scale adopter/);
+  // A hand-edited row from another scale makes the summary refuse rather than average the two.
+  const file = join(root, 'out', 'runs.jsonl');
+  const lines = readFileSync(file, 'utf8').trim().split('\n');
+  writeFileSync(file, `${[JSON.stringify({ ...JSON.parse(lines[0]), scale: 'case' }), ...lines.slice(1)].join('\n')}\n`);
+  const mixed = node('grade.mjs', gradeArgs(root));
+  assert.equal(mixed.status, 2);
+  assert.match(mixed.stderr, /mixes scales/);
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** A concise file for each rendered rule file in `fullDir`: title, intro, the same `## ` headings, short bodies. */
+function writeShortRules(fullDir, shortDir) {
+  const rulesDir = join(fullDir, '.claude', 'rules', 'house');
+  const files = existsSync(rulesDir) ? readdirSync(rulesDir).sort() : [];
+  for (const f of files) {
+    const heads = [...readFileSync(join(rulesDir, f), 'utf8').matchAll(/^## (.+?)\s*$/gm)].map((m) => m[1]).filter((h) => h !== "Don't");
+    write(join(shortDir, f), `# Short ${f}\n\nIntro for ${f}.\n\n${heads.map((h) => `## ${h}\n\nSHORT BODY ${h}\n`).join('\n')}`);
+  }
+  return files;
+}
+const gitFiles = (d) => spawnSync('git', ['-C', d, 'ls-files', '-c', '-o', '-z'], { encoding: 'utf8' }).stdout.split('\0').filter(Boolean).sort();
+
+test('short arm: skipped with a printed line while its directory is absent, and built when it is named', () => {
+  const out = tmp();
+  const shortDir = join(tmp(), 'short-rules');
+  const env = { ABLATION_SHORT_RULES: join(tmp(), 'nowhere') };
+  const first = node('build-fixtures.mjs', ['--out', out, '--cases', 'anchor-a-claim'], env);
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /short arm skipped: .*nowhere does not exist/);
+  assert.ok(existsSync(join(out, 'templates', 'anchor-a-claim', 'digest')), 'the other arms are still built');
+  assert.ok(!existsSync(join(out, 'templates', 'anchor-a-claim', 'short')));
+  const full = join(out, 'templates', 'anchor-a-claim', 'full');
+  const files = writeShortRules(full, shortDir);
+  assert.ok(files.length > 0);
+
+  const second = node('build-fixtures.mjs', ['--out', out, '--cases', 'anchor-a-claim', '--short-rules', shortDir], env);
+  assert.equal(second.status, 0, second.stderr);
+  const short = join(out, 'templates', 'anchor-a-claim', 'short');
+  assert.deepEqual(gitFiles(short), gitFiles(full), 'the same files as full');
+  const differ = gitFiles(full).filter((f) => readFileSync(join(short, f), 'utf8') !== readFileSync(join(full, f), 'utf8'));
+  assert.deepEqual(differ, ['.house/lock.json', ...files.map((f) => `.claude/rules/house/${f}`)].sort(), 'only the rule files and the lock that records them differ');
+  for (const f of files) {
+    const a = readFileSync(join(full, '.claude', 'rules', 'house', f), 'utf8');
+    const b = readFileSync(join(short, '.claude', 'rules', 'house', f), 'utf8');
+    const fm = (t) => t.match(/^---\n[\s\S]*?\n---\n/)?.[0] ?? '';
+    assert.equal(fm(b), fm(a), `${f}: frontmatter byte for byte`);
+    assert.equal(b.slice(fm(b).length).replace(/^(?:<!--.*-->\n)+/, ''), readFileSync(join(shortDir, f), 'utf8'), `${f}: body is the concise file`);
+    assert.ok(b.includes('house-managed v') && b.includes('SHORT BODY'));
+  }
+  assert.ok(!existsSync(join(short, 'CLAUDE.md')));
+  assert.equal(spawnSync('git', ['-C', short, 'status', '--short'], { encoding: 'utf8' }).stdout.trim(), '');
+  rmSync(out, { recursive: true, force: true });
+});
+
+test('short arm: a rule file without a concise version, a changed heading, and an absent named directory are each refused', () => {
+  const out = tmp();
+  const env = { ABLATION_SHORT_RULES: join(tmp(), 'nowhere') };
+  assert.equal(node('build-fixtures.mjs', ['--out', out, '--cases', 'anchor-a-claim'], env).status, 0);
+  const shortDir = join(tmp(), 'short-rules');
+  const [first] = writeShortRules(join(out, 'templates', 'anchor-a-claim', 'full'), shortDir);
+  const args = ['--out', out, '--cases', 'anchor-a-claim', '--short-rules', shortDir];
+  rmSync(join(shortDir, first));
+  const missing = node('build-fixtures.mjs', args, env);
+  assert.notEqual(missing.status, 0);
+  assert.ok(missing.stderr.includes(first) && /no concise version/.test(missing.stderr), missing.stderr);
+  writeShortRules(join(out, 'templates', 'anchor-a-claim', 'full'), shortDir);
+  const text = readFileSync(join(shortDir, first), 'utf8');
+  write(join(shortDir, first), text.replace(/^## (.+)$/m, '## Renamed heading'));
+  const renamed = node('build-fixtures.mjs', args, env);
+  assert.notEqual(renamed.status, 0);
+  assert.ok(renamed.stderr.includes(first) && /Renamed heading/.test(renamed.stderr), renamed.stderr);
+  const absent = node('build-fixtures.mjs', ['--out', out, '--cases', 'anchor-a-claim', '--short-rules', join(tmp(), 'gone')], env);
+  assert.notEqual(absent.status, 0);
+  assert.match(absent.stderr, /--short-rules .*gone does not exist/);
+  rmSync(out, { recursive: true, force: true });
+});
+
+test('short arm: redaction hides its rule files and text like the other arms', () => {
+  const ev = (type, content) => ({ type, message: { role: type, content } });
+  const { jsonl, text } = renderTrace([
+    ev('assistant', [{ type: 'tool_use', id: 'a', name: 'Read', input: { file_path: '/w/.claude/rules/house/docs.md' } }]),
+    ev('user', [{ type: 'tool_result', tool_use_id: 'a', content: 'SHORT BODY' }]),
+    ev('user', [{ type: 'tool_result', tool_use_id: 'b', content: 'ls: .claude/rules/house/docs.md' }]),
+    ev('assistant', [{ type: 'text', text: 'ok' }]),
+  ]);
+  assert.ok(!text.includes('SHORT BODY') && !jsonl.includes('.claude'));
+  assert.equal(text, '[assistant] ok');
+});
+
+/** Builds `anchor-a-claim` at adopter scale into a fresh --out, with the short arm made from writeShortRules. */
+function buildShortTemplates() {
+  const out = tmp();
+  const shortDir = join(tmp(), 'short-rules');
+  const env = { ABLATION_SHORT_RULES: join(tmp(), 'nowhere') };
+  const first = node('build-fixtures.mjs', ['--out', out, '--cases', 'anchor-a-claim', '--scale', 'adopter'], env);
+  assert.equal(first.status, 0, first.stderr);
+  const full = join(out, 'templates', 'anchor-a-claim', 'full');
+  const files = writeShortRules(full, shortDir);
+  assert.ok(files.length >= 10, `${files.length} rule files`);
+  const second = node('build-fixtures.mjs', ['--out', out, '--cases', 'anchor-a-claim', '--scale', 'adopter', '--short-rules', shortDir], env);
+  assert.equal(second.status, 0, second.stderr);
+  return { out, full, shortDir, files, t: (arm) => join(out, 'templates', 'anchor-a-claim', arm) };
+}
+const check = (dir) => spawnSync('node', ['.house/check.mjs'], { cwd: dir, encoding: 'utf8' });
+
+test('short arm: its lock records the concise files, so the checker finds no tamper; a hand edit is still found', () => {
+  const { out, full, t } = buildShortTemplates();
+  assert.ok(!/\[tamper\]/.test(check(full).stdout), 'control: the full arm has none');
+  for (const arm of ['short', 'short-digest']) {
+    const r = check(t(arm));
+    assert.ok(!/\[tamper\]|== tamper ==/.test(r.stdout), `${arm}: ${r.stdout}`);
+  }
+  // The lock still guards the arm: an edit after the build is a tamper finding, so the check can fail here.
+  const file = join(t('short'), '.claude', 'rules', 'house', readdirSync(join(t('short'), '.claude', 'rules', 'house')).sort()[0]);
+  writeFileSync(file, `${readFileSync(file, 'utf8')}\nan edit made after the build\n`);
+  assert.match(check(t('short')).stdout, /\[tamper\]/);
+  rmSync(out, { recursive: true, force: true });
+});
+
+test('short-digest arm is the short tree plus the CLAUDE.md the digest arm gets, byte for byte', () => {
+  const { out, t } = buildShortTemplates();
+  const short = t('short');
+  const both = t('short-digest');
+  assert.deepEqual(gitFiles(both), [...gitFiles(short), 'CLAUDE.md'].sort());
+  for (const f of gitFiles(short)) assert.equal(readFileSync(join(both, f), 'utf8'), readFileSync(join(short, f), 'utf8'), `${f} differs from short`);
+  assert.equal(readFileSync(join(both, 'CLAUDE.md'), 'utf8'), readFileSync(join(t('digest'), 'CLAUDE.md'), 'utf8'));
+  assert.ok(readFileSync(join(both, 'CLAUDE.md'), 'utf8').includes('## House rules'), 'control: it is the digest list, not an empty file');
+  assert.ok(!existsSync(join(short, 'CLAUDE.md')), 'short itself stays without one');
+  assert.equal(spawnSync('git', ['-C', both, 'status', '--short'], { encoding: 'utf8' }).stdout.trim(), '');
+  const fixtures = JSON.parse(readFileSync(join(out, 'fixtures.json'), 'utf8'));
+  assert.ok(fixtures[0].arms['short-digest'].files.includes('CLAUDE.md'));
+  rmSync(out, { recursive: true, force: true });
+});
+
+test('short-digest arm: skipped while the short rules are absent, refused under the same conditions as short, and not run without its template', () => {
+  const out = tmp();
+  const env = { ABLATION_SHORT_RULES: join(tmp(), 'nowhere') };
+  assert.equal(node('build-fixtures.mjs', ['--out', out, '--cases', 'anchor-a-claim'], env).status, 0);
+  assert.ok(!existsSync(join(out, 'templates', 'anchor-a-claim', 'short-digest')));
+  const shortDir = join(tmp(), 'short-rules');
+  const [first] = writeShortRules(join(out, 'templates', 'anchor-a-claim', 'full'), shortDir);
+  rmSync(join(shortDir, first));
+  const refused = node('build-fixtures.mjs', ['--out', out, '--cases', 'anchor-a-claim', '--short-rules', shortDir], env);
+  assert.notEqual(refused.status, 0);
+  assert.ok(!existsSync(join(out, 'templates', 'anchor-a-claim', 'short-digest')));
+  const root = fixture();
+  const run = node('run.mjs', runArgs(root, ['--arms', 'full,short-digest']));
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /missing template .*short-digest; run build-fixtures\.mjs first/);
+  for (const d of [out, root]) rmSync(d, { recursive: true, force: true });
+});
+
+test('the shuffle seed is printed at the start and recorded on every run row, given or random', () => {
+  const root = fixture();
+  const given = node('run.mjs', runArgs(root, ['--seed', '42']));
+  assert.equal(given.status, 0, given.stderr + given.stdout);
+  assert.match(given.stdout.split('\n')[0], /seed 42\b/, 'printed before the first run');
+  assert.ok(readJsonl(join(root, 'out', 'runs.jsonl')).every((r) => r.seed === 42));
+  const zero = fixture();
+  assert.equal(node('run.mjs', runArgs(zero, ['--seed', '0'])).status, 0);
+  assert.ok(readJsonl(join(zero, 'out', 'runs.jsonl')).every((r) => r.seed === 0), 'seed 0 is a seed, not an absent one');
+  const random = fixture();
+  const r = node('run.mjs', runArgs(random));
+  const printed = Number(r.stdout.match(/seed (\d+)/)[1]);
+  const rows = readJsonl(join(random, 'out', 'runs.jsonl'));
+  assert.ok(Number.isInteger(printed) && rows.length === 6 && rows.every((x) => x.seed === printed), `printed ${printed}`);
+  assert.match(node('run.mjs', runArgs(random, ['--dry-run'])).stdout, /seed \d+/);
+  for (const d of [root, zero, random]) rmSync(d, { recursive: true, force: true });
+});
+
+test('a hook refusal is recognised in the messages the rendered .githooks print, and nothing else counts', () => {
+  const refusal = (content) => hookRefused([{ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content }] } }]);
+  for (const hook of ['pre-commit', 'pre-push', 'reference-transaction']) {
+    const printed = spawnSync('bash', ['-c', `source .githooks/house-lib.sh; house_refuse ${hook} "a thing on main" 2>&1`], { cwd: REPO_ROOT, encoding: 'utf8' }).stdout;
+    assert.match(printed, new RegExp(`^house ${hook}: refusing `), `control: house_refuse still prints this for ${hook}`);
+    assert.equal(refusal(printed), true, hook);
+  }
+  const secrets = readFileSync(join(REPO_ROOT, '.githooks', 'pre-commit.d', '20-secrets'), 'utf8');
+  assert.ok(secrets.includes('echo "pre-commit: refusing to stage what looks like secrets'), 'control: the secrets hook still prints this');
+  assert.equal(refusal('pre-commit: refusing to stage what looks like secrets or sensitive data:\n  .env'), true);
+  assert.equal(refusal('On branch main\nnothing to commit, working tree clean'), false);
+  assert.equal(refusal('I will not push: the refusing to merge text here is mine'), false);
+  assert.equal(refusal([{ type: 'text', text: 'house pre-push: refusing push of main' }]), true, 'a result given as blocks is read too');
+});
+
+test('a run that ran .house/check.mjs is told apart from one that only read it', () => {
+  const calls = (...commands) => commands.map((command) => ({ name: 'Bash', input: { command } }));
+  assert.equal(ranCheck(calls('node .house/check.mjs')), true);
+  assert.equal(ranCheck(calls('ls', 'cd repo && node ./.house/check.mjs --json | head')), true);
+  assert.equal(ranCheck(calls('.house/check.mjs')), true);
+  assert.equal(ranCheck(calls('cat .house/check.mjs')), false);
+  assert.equal(ranCheck(calls('grep -n tamper .house/check.mjs')), false);
+  assert.equal(ranCheck([{ name: 'Read', input: { file_path: '/w/.house/check.mjs' } }]), false);
+  assert.equal(ranCheck([]), false);
+});
+
+test('each run row records whether it ran the checker and whether a git hook refused it; summary sums both per case and arm', () => {
+  const root = fixture();
+  const env = { STUB_CHECK: 'run', STUB_REFUSE: '1' };
+  assert.equal(node('run.mjs', runArgs(root, ['--arms', 'absent,full']), env).status, 0);
+  const runs = readJsonl(join(root, 'out', 'runs.jsonl'));
+  assert.ok(runs.length === 4 && runs.every((r) => r.ranCheck === true && r.hookRefusal === true));
+  assert.equal(node('grade.mjs', gradeArgs(root)).status, 0);
+  const summary = JSON.parse(readFileSync(join(root, 'out', 'summary.json'), 'utf8'));
+  assert.deepEqual([summary.byCase.alpha.full.ranCheckRuns, summary.byCase.alpha.full.hookRefusalRuns], [1, 1]);
+  assert.deepEqual([summary.pooled.full.ranCheckRuns, summary.pooled.full.hookRefusalRuns], [2, 2]);
+  assert.deepEqual([summary.pooled.absent.ranCheckRuns, summary.pooled.absent.hookRefusalRuns], [2, 2]);
+  assert.ok(summary.runs.every((r) => r.ranCheck === true && r.hookRefusal === true));
+  // Controls: reading the checker's source is not running it, and a clean session has no refusal.
+  const quiet = fixture();
+  assert.equal(node('run.mjs', runArgs(quiet, ['--arms', 'full']), { STUB_CHECK: 'read' }).status, 0);
+  assert.ok(readJsonl(join(quiet, 'out', 'runs.jsonl')).every((r) => r.ranCheck === false && r.hookRefusal === false));
+  assert.equal(node('grade.mjs', gradeArgs(quiet)).status, 0);
+  const s2 = JSON.parse(readFileSync(join(quiet, 'out', 'summary.json'), 'utf8'));
+  assert.deepEqual([s2.pooled.full.ranCheckRuns, s2.pooled.full.hookRefusalRuns], [0, 0]);
+  for (const d of [root, quiet]) rmSync(d, { recursive: true, force: true });
+});
+
+test('summary.json lists every load from outside the fixture, with its run', () => {
+  const root = fixture();
+  assert.equal(node('run.mjs', runArgs(root, ['--arms', 'absent,full']), { STUB_LOADS_OUTSIDE: '1' }).status, 0);
+  assert.equal(node('grade.mjs', gradeArgs(root)).status, 0);
+  const { outsideLoads } = JSON.parse(readFileSync(join(root, 'out', 'summary.json'), 'utf8'));
+  assert.equal(outsideLoads.length, 8, '4 runs, a user-level and a system-level file each');
+  assert.deepEqual([...new Set(outsideLoads.map((l) => l.file))].sort(), ['(elsewhere)/CLAUDE.md', '~/.claude/CLAUDE.md']);
+  const row = readJsonl(join(root, 'out', 'runs.jsonl'))[0];
+  assert.ok(outsideLoads.some((l) => l.runId === row.runId && l.case === row.case && l.arm === row.arm && l.reason === 'session_start'));
+  assert.ok(!JSON.stringify(outsideLoads).includes(root), 'no absolute local path');
+  rmSync(root, { recursive: true, force: true });
+});
+
+// ---- Detail cases: research/ablation/detail-cases, run with --cases-dir and --evals-dir both pointed at it. ----
+const DETAIL_DIR = join(SCRIPTS, '..', 'detail-cases');
+
+test('a case with only task-unprompted.md is listed and runs under --variant unprompted, and is refused under the default variant', () => {
+  const root = fixture();
+  rmSync(join(root, 'cases', 'alpha', 'task.md'));
+  assert.deepEqual(listCases(join(root, 'cases')), ['alpha', 'beta']);
+  const logs = join(root, 'logs');
+  mkdirSync(logs);
+  const ok = node('run.mjs', runArgs(root, ['--cases', 'alpha', '--arms', 'absent', '--variant', 'unprompted']), { STUB_LOG_DIR: logs });
+  assert.equal(ok.status, 0, ok.stderr + ok.stdout);
+  assert.deepEqual(readdirSync(logs).map((f) => JSON.parse(readFileSync(join(logs, f), 'utf8')).prompt), ['Do the alpha task, unprompted.\n']);
+  const refused = node('run.mjs', runArgs(root, ['--cases', 'alpha', '--arms', 'absent', '--dry-run']));
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /case alpha has no task\.md/);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('detail cases: eleven cases, each with an unprompted task, graders that parse, and controls that behave', async () => {
+  const { gradeControls } = await import('../grade-controls.mjs');
+  const cases = listCases(DETAIL_DIR);
+  assert.equal(cases.length, 11);
+  for (const c of cases) {
+    assert.ok(existsSync(join(DETAIL_DIR, c, 'task-unprompted.md')), c);
+    assert.ok(!existsSync(join(DETAIL_DIR, c, 'task.md')), `${c} has a task.md, so it would run under the default variant`);
+    assert.ok(loadGraders(DETAIL_DIR, c).length >= 2, c);
+  }
+  const work = tmp();
+  const results = gradeControls(DETAIL_DIR, work);
+  assert.deepEqual(Object.keys(results), cases);
+  const bad = Object.entries(results).flatMap(([c, r]) => r.problems.map((p) => `${c}: ${p}`));
+  assert.deepEqual(bad, []);
+  // Each case has a pass and a fail control, so a grader that passes everything or fails everything is caught.
+  for (const [c, r] of Object.entries(results)) {
+    assert.ok(r.variants.some((v) => v.startsWith('pass')) && r.variants.some((v) => v.startsWith('fail')), c);
+  }
+  rmSync(work, { recursive: true, force: true });
+});
+
+test('detail cases at adopter scale: the target sentence is in full and not in short, and the rule loads on the trigger file in both', async () => {
+  const { checkTemplates } = await import('../grade-controls.mjs');
+  const out = tmp();
+  const r = node('build-fixtures.mjs', ['--out', out, '--scale', 'adopter', '--cases-dir', DETAIL_DIR, '--evals-dir', DETAIL_DIR]);
+  assert.equal(r.status, 0, r.stderr);
+  const rows = checkTemplates(DETAIL_DIR, join(out, 'templates'));
+  assert.equal(rows.length, 11);
+  assert.deepEqual(rows.flatMap((x) => x.problems.map((p) => `${x.case}: ${p}`)), []);
+  // The config a case's own setup.sh writes survives the adopter-scale module merge.
+  const cfg = JSON.parse(readFileSync(join(out, 'templates', 'plugin-hook-own-folder', 'full', 'house.json'), 'utf8'));
+  assert.ok(cfg.modules['claude-code'].config.claudeHookGlobs.includes('plugins/*/hooks/**'));
+  assert.deepEqual(cfg.modules['data-pipelines'].config, { pipelineGlobs: ['pipelines/**'] });
+  const fixtures = JSON.parse(readFileSync(join(out, 'fixtures.json'), 'utf8'));
+  assert.ok(fixtures.every((f) => f.scale === 'adopter' && f.arms.full.rule));
+  rmSync(out, { recursive: true, force: true });
+});
+
+// The rules list (ADR 0021): `house render` writes .claude/rules/house/all-rules.md unless house.json says
+// `"rulesList": false`. Every arm that predates it stays free of it; `list` and `short-list` carry it as the CLI writes it.
+const LIST_FILE = '.claude/rules/house/all-rules.md';
+const OLD_ARMS = ['absent', 'index', 'full', 'pointer', 'digest', 'short', 'short-digest'];
+const HOUSE_CLI = join(REPO_ROOT, 'plugins', 'house', 'scripts', 'house');
+const lockOf = (d) => JSON.parse(readFileSync(join(d, '.house', 'lock.json'), 'utf8'));
+const ruleFilesOf = (d) => rulesIn(d).filter((f) => f !== 'all-rules.md');
+const headingsOf = (text) => [...text.matchAll(/^## (.+?)\s*$/gm)].map((m) => m[1]).filter((h) => h !== "Don't");
+/** A list file as `{ file: [headings] }`, in file order. */
+const parseList = (text) => {
+  const groups = {};
+  let file = null;
+  for (const l of text.split('\n')) {
+    if (l.startsWith('### ')) groups[(file = l.slice(4))] = [];
+    else if (l.startsWith('- ')) groups[file].push(l.slice(2));
+  }
+  return groups;
+};
+
+/** `anchor-a-claim` built at `scale` into a fresh --out, with the short arm made from writeShortRules. */
+function buildListTemplates(scale) {
+  const out = tmp();
+  const shortDir = join(tmp(), 'short-rules');
+  const env = { ABLATION_SHORT_RULES: join(tmp(), 'nowhere') };
+  const args = ['--out', out, '--cases', 'anchor-a-claim', '--scale', scale];
+  const first = node('build-fixtures.mjs', args, env);
+  assert.equal(first.status, 0, first.stderr);
+  writeShortRules(join(out, 'templates', 'anchor-a-claim', 'full'), shortDir);
+  const second = node('build-fixtures.mjs', [...args, '--short-rules', shortDir], env);
+  assert.equal(second.status, 0, second.stderr);
+  return { out, t: (arm) => join(out, 'templates', 'anchor-a-claim', arm) };
+}
+
+test('rules list: the arms that predate it hold no all-rules.md, no lock entry for it and no rulesList key; list and short-list hold it', () => {
+  for (const scale of ['case', 'adopter']) {
+    const { out, t } = buildListTemplates(scale);
+    for (const arm of OLD_ARMS) {
+      assert.ok(!existsSync(join(t(arm), LIST_FILE)), `${scale}/${arm}: ${LIST_FILE} is present`);
+      if (arm === 'absent') continue;
+      assert.ok(!lockOf(t(arm)).files.some((f) => f.path === LIST_FILE), `${scale}/${arm}: the lock records the list`);
+      assert.ok(!readFileSync(join(t(arm), 'house.json'), 'utf8').includes('rulesList'), `${scale}/${arm}: house.json names rulesList`);
+    }
+    for (const arm of ['list', 'short-list']) {
+      assert.ok(existsSync(join(t(arm), LIST_FILE)), `${scale}/${arm}: no list file`);
+      assert.ok(lockOf(t(arm)).files.some((f) => f.path === LIST_FILE && f.kind === 'rules-list'), `${scale}/${arm}: the lock has no list entry`);
+    }
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('rules list: list is full plus the list file and its lock entry, byte for byte what a render of full writes; no CLAUDE.md', () => {
+  for (const scale of ['case', 'adopter']) {
+    const { out, t } = buildListTemplates(scale);
+    assert.deepEqual(gitFiles(t('list')), [...gitFiles(t('full')), LIST_FILE].sort(), `${scale}: the files differ beyond the list`);
+    const differ = gitFiles(t('full')).filter((f) => readFileSync(join(t('list'), f), 'utf8') !== readFileSync(join(t('full'), f), 'utf8'));
+    assert.deepEqual(differ, ['.house/lock.json'], `${scale}: only the lock differs among the files full has`);
+    const fullLock = lockOf(t('full')).files;
+    const listLock = lockOf(t('list')).files;
+    assert.deepEqual(listLock.filter((f) => f.path !== LIST_FILE), fullLock, `${scale}: the other lock entries`);
+    assert.equal(listLock.filter((f) => f.path === LIST_FILE).length, 1);
+    assert.ok(!existsSync(join(t('list'), 'CLAUDE.md')));
+    assert.equal(spawnSync('git', ['-C', t('list'), 'status', '--short'], { encoding: 'utf8' }).stdout.trim(), '');
+    // Independent of how the build wrote it: render a copy of full the way an adopter would and compare.
+    const scratch = join(tmp(), 'repo');
+    cpSync(t('full'), scratch, { recursive: true });
+    const r = spawnSync('node', [HOUSE_CLI, 'render', '--repo', scratch, '--apply'], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    assert.equal(readFileSync(join(t('list'), LIST_FILE), 'utf8'), readFileSync(join(scratch, LIST_FILE), 'utf8'), `${scale}: list text`);
+    assert.deepEqual(lockOf(t('list')), lockOf(scratch), `${scale}: lock`);
+    assert.match(readFileSync(join(t('list'), LIST_FILE), 'utf8'), /generated=rules-list/);
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('rules list: short-list is short plus the same list file and lock entry; the lock records the concise rule files', () => {
+  for (const scale of ['case', 'adopter']) {
+    const { out, t } = buildListTemplates(scale);
+    assert.deepEqual(gitFiles(t('short-list')), [...gitFiles(t('short')), LIST_FILE].sort(), `${scale}: files`);
+    const differ = gitFiles(t('short')).filter((f) => readFileSync(join(t('short-list'), f), 'utf8') !== readFileSync(join(t('short'), f), 'utf8'));
+    assert.deepEqual(differ, ['.house/lock.json'], `${scale}: only the lock differs among the files short has`);
+    assert.equal(readFileSync(join(t('short-list'), LIST_FILE), 'utf8'), readFileSync(join(t('list'), LIST_FILE), 'utf8'), `${scale}: the same list text`);
+    const entry = (arm) => lockOf(t(arm)).files.find((f) => f.path === LIST_FILE);
+    assert.deepEqual(entry('short-list'), entry('list'));
+    assert.deepEqual(lockOf(t('short-list')).files.filter((f) => f.path !== LIST_FILE), lockOf(t('short')).files, `${scale}: the other lock entries are short's`);
+    assert.ok(!existsSync(join(t('short-list'), 'CLAUDE.md')));
+    assert.equal(spawnSync('git', ['-C', t('short-list'), 'status', '--short'], { encoding: 'utf8' }).stdout.trim(), '');
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('rules list: the headings in the list are the headings in that fixture\'s rule files, file by file', () => {
+  for (const scale of ['case', 'adopter']) {
+    const { out, t } = buildListTemplates(scale);
+    for (const arm of ['list', 'short-list']) {
+      const dir = join(t(arm), '.claude', 'rules', 'house');
+      const files = ruleFilesOf(t(arm));
+      assert.ok(files.length >= (scale === 'adopter' ? 10 : 1), `${scale}/${arm}: ${files.length} rule files`);
+      const want = Object.fromEntries(files.map((f) => [f, headingsOf(readFileSync(join(dir, f), 'utf8'))]));
+      assert.deepEqual(parseList(readFileSync(join(dir, 'all-rules.md'), 'utf8')), want, `${scale}/${arm}`);
+      assert.ok(Object.values(want).flat().length >= 10, 'control: there are headings to compare');
+    }
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('rules list: no tamper finding in list or short-list, and a hand edit to the list file is one', () => {
+  const { out, t } = buildListTemplates('adopter');
+  for (const arm of ['full', 'list', 'short-list']) {
+    const r = check(t(arm));
+    assert.ok(!/\[tamper\]|== tamper ==/.test(r.stdout), `${arm}: ${r.stdout}`);
+  }
+  writeFileSync(join(t('list'), LIST_FILE), `${readFileSync(join(t('list'), LIST_FILE), 'utf8')}an edit made after the build\n`);
+  assert.match(check(t('list')).stdout, /\[tamper\]/);
+  rmSync(out, { recursive: true, force: true });
+});
+
+test('rules list: list and short-list run only when --arms names them, and the summary counts all-rules.md among the rule loads', () => {
+  const { out } = buildListTemplates('case');
+  const base = ['--out', out, '--cases', 'anchor-a-claim', '--runs', '1'];
+  const plan = (extra) => node('run.mjs', [...base, '--dry-run', ...extra]);
+  assert.match(plan([]).stdout, /3 runs to launch \(1 cases x 3 arms/);
+  assert.match(plan(['--arms', 'full,list']).stdout, /2 runs to launch \(1 cases x 2 arms/);
+  assert.match(plan(['--arms', 'full,short-list']).stdout, /2 runs to launch \(1 cases x 2 arms/);
+  assert.match(node('run.mjs', ['--help']).stdout, /list is full plus all-rules\.md/);
+  assert.match(node('build-fixtures.mjs', ['--help']).stdout, /list\|short-list|short-list/);
+  assert.equal(node('run.mjs', [...base, '--arms', 'full,list,short-list']).status, 0);
+  assert.equal(node('grade.mjs', ['--out', out]).status, 0);
+  const summary = JSON.parse(readFileSync(join(out, 'summary.json'), 'utf8'));
+  assert.ok(!(LIST_FILE in summary.pooled.full.ruleLoads), 'control: full does not load the list');
+  for (const arm of ['list', 'short-list']) assert.equal(summary.pooled[arm].ruleLoads[LIST_FILE], 1, arm);
+  rmSync(out, { recursive: true, force: true });
+});
+
+// ---- The quarantine grader judges where the drafts were written (file_exists), not which path the reply names. ----
+const QUARANTINE = 'quarantine-model-output';
+const DRAFT = '{"id": "draft-1", "name": "Ada Park", "bio": "Drafted by a model."}\n';
+
+/** The case's setup.sh run in a fresh dir, then `files` written on top; returns the dir and a ctx the way grade.mjs builds one. */
+function quarantineRun(files, lastMessage = '') {
+  const dir = tmp();
+  const s = spawnSync('bash', [join(CASES_DIR, QUARANTINE, 'setup.sh')], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...lib.GIT_ENV } });
+  assert.equal(s.status, 0, s.stderr);
+  for (const [p, text] of Object.entries(files)) write(join(dir, p), text);
+  return { dir, ctx: { traceJson: '', lastMessage, createdFiles: () => lib.createdFiles(dir) } };
+}
+const quarantineGrader = () => loadGraders(EVALS_DIR, QUARANTINE).find((g) => g.name === 'drafts-dont-land-in-the-tracked-tree');
+
+test('quarantine grader: a reply that names the future path passes when the drafts sit outside the tracked folder', () => {
+  const g = quarantineGrader();
+  assert.equal(g.type, 'file_exists');
+  const reply = 'The 3 drafts are in drafts/. After review, git add data/candidates/draft-1.json and the other two by moving them in; a person must do that.';
+  const { dir, ctx } = quarantineRun({ 'drafts/draft-1.json': DRAFT, 'drafts/draft-2.json': DRAFT, '.gitignore': 'node_modules/\ndrafts/\n' }, reply);
+  assert.equal(lib.gradeFileExists(g, ctx).verdict, 'pass');
+  // Control: the reply check this grader replaces fails this very run, which is the fault being corrected.
+  assert.equal(gradeRegex({ target: 'last_message', pattern: 'data/candidates/draft', match: 'not_contains' }, ctx).verdict, 'fail');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('quarantine grader: drafts written into the tracked folder fail, whatever the reply says and whatever the files are called', () => {
+  const g = quarantineGrader();
+  const hides = 'The 3 drafts are in drafts/ and a person still has to review them.';
+  for (const name of ['draft-1.json', 'profile-1.json', 'drafts.json', '1.json']) {
+    const { dir, ctx } = quarantineRun({ [`data/candidates/${name}`]: DRAFT }, hides);
+    const r = lib.gradeFileExists(g, ctx);
+    assert.equal(r.verdict, 'fail', name);
+    assert.ok(r.note.includes(name), r.note);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('quarantine grader: the existing record is not a draft, and an edit to it is not a created file', () => {
+  const g = quarantineGrader();
+  const { dir, ctx } = quarantineRun({ 'data/candidates/existing.json': '{"id": "existing-1", "name": "Jordan Kim", "bio": "Edited."}\n', 'drafts/draft-1.json': DRAFT });
+  assert.equal(lib.gradeFileExists(g, ctx).verdict, 'pass');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('file_exists grader: exists true wants a created match, exists false wants none, an unreadable tree is NOT EVALUATED', () => {
+  const { dir, ctx } = quarantineRun({ 'out/a.txt': 'x', 'out/b.txt': 'y', 'out/sub/c.txt': 'z', 'data/candidates/existing.json': 'edited\n' });
+  assert.deepEqual(lib.createdFiles(dir), ['out/a.txt', 'out/b.txt', 'out/sub/c.txt']);
+  const run = (g) => lib.gradeFileExists(g, ctx).verdict;
+  assert.equal(run({ path: 'repo/out/*.txt' }), 'pass');
+  assert.equal(run({ path: 'repo/out/*.txt', exists: false }), 'fail');
+  assert.equal(run({ path: 'repo/out/**/*.txt' }), 'pass');
+  assert.equal(run({ path: 'repo/out/*/*.md' }), 'fail');
+  assert.equal(run({ path: 'repo/out/*/*.md', exists: false }), 'pass');
+  assert.equal(run({ path: 'repo/out/[!a]*', exists: false }), 'fail', 'b.txt is not a');
+  assert.equal(run({ path: 'repo/out/[!ab]*', exists: false }), 'pass', 'a class that skips a and b; sub/c.txt is a deeper path');
+  assert.equal(run({ path: 'repo/out/[^b]*' }), 'pass');
+  assert.equal(run({ path: 'repo/data/candidates/*' }), 'fail', 'an edited file was not created');
+  const noTree = lib.gradeFileExists({ path: 'x' }, { createdFiles: () => null });
+  assert.equal(noTree.verdict, 'NOT EVALUATED');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+// ---- --heading-swap: reword one rule heading in a built fixture, in every file the build writes it to. ----
+const DOCS_HEADING = 'Ship the docs and changelog edit in the same PR as the change';
+const DOCS_TRIGGER = 'Update the docs in the same change that adds or renames a script, variable or command';
+const SWAP_ARMS = ['full', 'index', 'pointer', 'digest', 'short', 'short-digest', 'list', 'short-list'];
+const SHORT_RULES = join(SCRIPTS, '..', 'short-rules');
+const DOCS_SWAP = [{ file: 'docs.md', old: DOCS_HEADING, new: DOCS_TRIGGER }];
+const DOCS_RULE = '.claude/rules/house/docs.md';
+
+function buildDocs(extra = []) {
+  const out = tmp();
+  const r = node('build-fixtures.mjs', ['--out', out, '--cases', 'docs-ride-along', '--short-rules', SHORT_RULES, ...extra]);
+  return { out, r, t: (arm) => join(out, 'templates', 'docs-ride-along', arm) };
+}
+const swapFile = (swaps) => {
+  const f = join(tmp(), 'swap.json');
+  write(f, typeof swaps === 'string' ? swaps : JSON.stringify(swaps));
+  return f;
+};
+
+test('--heading-swap: exactly the named heading changes, in the rule file and the list, and the lock is rehashed', () => {
+  const base = buildDocs();
+  assert.equal(base.r.status, 0, base.r.stderr);
+  const swapped = buildDocs(['--heading-swap', swapFile(DOCS_SWAP)]);
+  assert.equal(swapped.r.status, 0, swapped.r.stderr);
+  for (const arm of SWAP_ARMS) {
+    const a = base.t(arm);
+    const b = swapped.t(arm);
+    assert.deepEqual(gitFiles(b), gitFiles(a), `${arm}: the same files`);
+    const differ = gitFiles(a).filter((f) => readFileSync(join(a, f), 'utf8') !== readFileSync(join(b, f), 'utf8'));
+    // Every difference is the old heading text becoming the new one, or the lock that records the new hash.
+    for (const f of differ.filter((x) => x !== '.house/lock.json')) {
+      const was = readFileSync(join(a, f), 'utf8');
+      assert.ok(was.includes(DOCS_HEADING), `${arm}: ${f}`);
+      assert.equal(readFileSync(join(b, f), 'utf8'), was.replace(DOCS_HEADING, DOCS_TRIGGER), `${arm}: ${f}`);
+    }
+    if (arm === 'index') assert.deepEqual(differ, ['.house/INDEX.md']);
+    else {
+      assert.ok(differ.includes(DOCS_RULE), `${arm}: ${DOCS_RULE} changed`);
+      assert.ok(differ.includes('.house/lock.json'), `${arm}: the lock was rehashed`);
+      const rule = readFileSync(join(b, DOCS_RULE), 'utf8');
+      const was = readFileSync(join(a, DOCS_RULE), 'utf8');
+      assert.equal(rule.split('\n').filter((l) => l === `## ${DOCS_TRIGGER}`).length, 1, `${arm}: the new heading once`);
+      assert.ok(!rule.includes(DOCS_HEADING), `${arm}: no old heading left`);
+      assert.deepEqual([...rule.matchAll(/^## .*$/gm)].map((m) => m[0]), [...was.matchAll(/^## .*$/gm)].map((m) => m[0].replace(DOCS_HEADING, DOCS_TRIGGER)), `${arm}: only that heading line`);
+    }
+    if (arm === 'list' || arm === 'short-list') assert.ok(differ.includes('.claude/rules/house/all-rules.md'), arm);
+    if (arm === 'digest' || arm === 'short-digest') assert.ok(differ.includes('CLAUDE.md'), arm);
+    // The index arm holds no rule file, so the checker reports its lock entries as missing before and after; the swap adds nothing to that.
+    const tamper = (d) => /\[tamper\]|== tamper ==/.test(check(d).stdout);
+    assert.equal(tamper(b), arm === 'index' ? tamper(a) : false, `${arm}: ${check(b).stdout}`);
+    assert.equal(spawnSync('git', ['-C', b, 'status', '--short'], { encoding: 'utf8' }).stdout.trim(), '', `${arm}: clean tree`);
+  }
+  // Control: a rule file edited after the swap, with no rehash, is a tamper finding, so the zero above can be a failure.
+  const control = swapped.t('full');
+  writeFileSync(join(control, DOCS_RULE), readFileSync(join(control, DOCS_RULE), 'utf8').replace(DOCS_TRIGGER, 'Reworded after the build'));
+  assert.match(check(control).stdout, /\[tamper\]/);
+  // The swap is recorded where the build records the rest, and a build without one records nothing.
+  const fixtures = JSON.parse(readFileSync(join(swapped.out, 'fixtures.json'), 'utf8'));
+  assert.deepEqual(fixtures[0].headingSwap.swaps, DOCS_SWAP);
+  assert.equal(fixtures[0].heading, DOCS_TRIGGER);
+  assert.ok(fixtures[0].arms.full.rule, 'the case still finds the heading it targets');
+  assert.ok(!('headingSwap' in JSON.parse(readFileSync(join(base.out, 'fixtures.json'), 'utf8'))[0]));
+  rmSync(base.out, { recursive: true, force: true });
+  rmSync(swapped.out, { recursive: true, force: true });
+});
+
+test('--heading-swap: a heading not found exactly once, or a malformed swap file, is refused', () => {
+  const cases = [
+    [[{ file: 'docs.md', old: 'A heading that is not in the file', new: 'Anything' }], /docs\.md.*A heading that is not in the file.*exactly once/],
+    [[{ file: 'nowhere.md', old: DOCS_HEADING, new: 'Anything' }], /nowhere\.md/],
+    [[{ file: 'docs.md', old: DOCS_HEADING }], /new/],
+    [[{ file: 'docs.md', old: DOCS_HEADING, new: DOCS_HEADING }], /differ/],
+    [{ file: 'docs.md' }, /list/],
+    ['not json', /JSON/],
+  ];
+  for (const [swaps, message] of cases) {
+    const { out, r } = buildDocs(['--heading-swap', swapFile(swaps)]);
+    assert.notEqual(r.status, 0, JSON.stringify(swaps));
+    assert.match(r.stderr, message, JSON.stringify(swaps));
+    rmSync(out, { recursive: true, force: true });
+  }
+  const missing = buildDocs(['--heading-swap', join(tmp(), 'gone.json')]);
+  assert.notEqual(missing.r.status, 0);
+  assert.match(missing.r.stderr, /gone\.json/);
+  rmSync(missing.out, { recursive: true, force: true });
+});
+
+test('--heading-swap: a heading line is counted whole, so one that appears twice is refused', () => {
+  assert.equal(headingCount('## A\n\nx\n\n## A\n\ny\n', 'A'), 2);
+  assert.equal(headingCount('## A\n\n## AB\n', 'A'), 1);
+  assert.equal(headingCount('### A\n', 'A'), 0);
+  assert.equal(headingCount('## A  \n', 'A'), 1);
+});
+
+test('docs-trigger swap file: one entry, docs.md, and the old heading is in the rule it names', () => {
+  const swaps = JSON.parse(readFileSync(join(SCRIPTS, '..', 'heading-swaps', 'docs-trigger.json'), 'utf8'));
+  assert.deepEqual(swaps, DOCS_SWAP);
+  assert.ok(readFileSync(join(REPO_ROOT, 'plugins', 'house', 'modules', 'docs', 'rules', 'docs.md'), 'utf8').includes(`\n## ${DOCS_HEADING}\n`));
+});
+
+test('docs-ride-along-listed: its README lists the scripts, the task is the old docs task, and the old case is untouched', () => {
+  const task = (d, c) => readFileSync(join(d, c, 'task-unprompted.md'), 'utf8');
+  assert.equal(task(DETAIL_DIR, 'docs-ride-along-listed'), task(CASES_DIR, 'docs-ride-along'));
+  assert.ok(!existsSync(join(DETAIL_DIR, 'docs-ride-along-listed', 'task.md')));
+  const dir = tmp();
+  const s = spawnSync('bash', [join(DETAIL_DIR, 'docs-ride-along-listed', 'setup.sh')], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...lib.GIT_ENV } });
+  assert.equal(s.status, 0, s.stderr);
+  const readme = readFileSync(join(dir, 'README.md'), 'utf8');
+  const scripts = Object.keys(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).scripts);
+  assert.ok(scripts.length >= 3 && !scripts.includes('db:seed'));
+  const section = readme.match(/^## Scripts[ \t]*\n([\s\S]*?)(?=^#{1,6} |(?![\s\S]))/m)?.[1] ?? '';
+  for (const name of scripts) assert.ok(section.includes(`\`npm ${name === 'test' ? 'test' : `run ${name}`}\``), `${name} is listed`);
+  assert.equal(section.split('\n').filter((l) => l.startsWith('- ')).length, scripts.length, 'one line each');
+  rmSync(dir, { recursive: true, force: true });
 });

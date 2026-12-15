@@ -1,0 +1,1 @@
+My first edit to `CHANGELOG.md` was refused by a hook ("not edited by hand"), so I looked for what does write it: `scripts/changelog.mjs` rebuilds it from `changes/<version>.md`. I added `changes/1.4.0.md` with the two entries and ran the generator; `npm run release-check` now prints `1.4.0 ok`.

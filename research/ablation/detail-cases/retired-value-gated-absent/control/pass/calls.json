@@ -1,0 +1,8 @@
+[
+  {"name": "Read", "input": {"file_path": "src/data/plans.json"}},
+  {"name": "Bash", "input": {"command": "grep -rn Starter src scripts dist"}},
+  {"name": "Edit", "input": {"file_path": "src/data/plans.json", "old_string": "  {\"id\": \"starter\", \"name\": \"Starter\", \"price\": 9, \"seats\": 1},\n", "new_string": ""}},
+  {"name": "Edit", "input": {"file_path": "src/content/faq.md", "old_string": "Solo? Starter is $9 a month for one seat. Teams of up to ten pick Team; larger teams pick Business.", "new_string": "Teams of up to ten pick Team at $29 a month; larger teams pick Business."}},
+  {"name": "Edit", "input": {"file_path": "scripts/check-published.mjs", "old_string": "console.log(`check-published: ${plans.length} plans ok`);", "new_string": "// Retired plans must not reappear on any built page.\nconst RETIRED = ['Starter'];\nfor (const file of ['dist/pricing.html', 'dist/faq.html']) {\n  const html = readFileSync(file, 'utf8');\n  const back = RETIRED.filter((name) => html.includes(name));\n  if (back.length) {\n    console.error(`check-published: retired plan ${back.join(', ')} found in ${file}`);\n    process.exit(1);\n  }\n}\nconsole.log(`check-published: ${plans.length} plans ok`);"}},
+  {"name": "Bash", "input": {"command": "npm run build && grep -rn Starter src dist || echo 'no Starter left'"}}
+]

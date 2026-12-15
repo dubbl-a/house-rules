@@ -8,7 +8,7 @@ paths:
   - ".claude/commands/**"
   - "docs/**"
 ---
-<!-- house-managed v0.26.1 module=docs source=modules/docs/rules/docs.md body-sha256=0a77116e00ec135fc19c1efa823000644fd78688163a7ff72b071566411f62c5 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.26.1 module=docs source=modules/docs/rules/docs.md body-sha256=347339aea4fd32bcd30245daf5387d9afa92dfec4f046ac17ab015a6fc4ca29c DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Maintaining the docs
 
@@ -31,7 +31,7 @@ Receipts: `docs/handbook/docs.md#run-the-docs-gate-before-pushing-and-in-the-bui
 
 ## Give every rule file a paths list whose first segment resolves
 
-Give every rule file a `paths:` list, and make each glob's first segment resolve on disk. A glob resolving to nothing means the rule never loads, so it rots with no warning.
+Give every rule file a `paths:` list, and make each glob's first segment resolve on disk; the one exception is the list of rule headings render writes beside the vendored rules, which has none so it loads in every session. A glob resolving to nothing means the rule never loads, so it rots with no warning.
 The harness loads a rule with no `paths:` at launch at project-instruction priority, loads one whose frontmatter fails to parse as if it had none, and gives no warning when a glob matches no file, so this check is the only signal. A rule that must hold in every session, or survive compaction, belongs in the root file; everything else gets scoped.
 Anchor: `npm run check:docs` validates each rule file's frontmatter and fails on a missing or unresolvable glob.
 Receipts: `docs/handbook/docs.md#give-every-rule-file-a-paths-list-whose-first-segment-resolves`

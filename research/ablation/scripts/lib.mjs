@@ -1,13 +1,13 @@
 // Shared helpers for the ablation harness (build-fixtures.mjs, run.mjs, grade.mjs,
 // probe.mjs): frontmatter and grader parsing, the output-directory guard, the
 // confined headless claude spawn, stream-json parsing, trace rendering with
-// redaction, the outside-reach sweep, and the three deterministic grader types.
+// redaction, the outside-reach sweep, and the four deterministic grader types.
 // Nothing here calls the model; only run.mjs, grade.mjs and probe.mjs spawn the
 // binary named by ABLATION_CLAUDE_BIN (default `claude`), always through launchClaude.
-import { spawn } from 'node:child_process';
-import { accessSync, appendFileSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { accessSync, appendFileSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -17,9 +17,40 @@ export const REPO_ROOT = join(ABLATION_DIR, '..', '..');
 export const CASES_DIR = join(ABLATION_DIR, 'cases');
 export const EVALS_DIR = join(REPO_ROOT, 'plugins', 'house', 'evals');
 export const ARMS = ['absent', 'index', 'full'];
-// `pointer` is full plus a CLAUDE.md that points at the rules. It is built always, run only when --arms names it.
+// `pointer` is full plus a CLAUDE.md that points at the rules; `digest` is full plus a CLAUDE.md that lists every
+// rule heading. Both are built always, run only when --arms names them.
 export const POINTER_ARM = 'pointer';
-export const BUILT_ARMS = [...ARMS, POINTER_ARM];
+export const DIGEST_ARM = 'digest';
+// `short` is full with each rendered rule file's body replaced by its concise version, frontmatter kept. Built only
+// when a directory of concise files exists or is named with --short-rules; run only when --arms names it.
+export const SHORT_ARM = 'short';
+// `short-digest` is `short` plus the CLAUDE.md `digest` gets, byte for byte; built and refused under the same conditions as `short`.
+export const SHORT_DIGEST_ARM = 'short-digest';
+// `list` is full plus .claude/rules/house/all-rules.md, the always-loaded list of rule headings `house render` writes by
+// default (ADR 0021), exactly as the CLI writes it. Every other arm is rendered with `"rulesList": false`, so none holds it.
+// `short-list` is short plus that same file. Built always (short-list under short's conditions), run only when --arms names them.
+export const LIST_ARM = 'list';
+export const SHORT_LIST_ARM = 'short-list';
+export const BUILT_ARMS = [...ARMS, POINTER_ARM, DIGEST_ARM, SHORT_ARM, SHORT_DIGEST_ARM, LIST_ARM, SHORT_LIST_ARM];
+export const DEFAULT_SHORT_RULES = process.env.ABLATION_SHORT_RULES ?? join(ABLATION_DIR, 'short-rules');
+// How many modules the non-absent arms enable. `case` (the default) enables only the case's own modules; `adopter`
+// enables the set a typical adopter does. build-fixtures writes the scale to <templates>/scale.json; a templates
+// directory without that file was built at case scale, before the flag existed.
+export const SCALES = ['case', 'adopter'];
+export const DEFAULT_SCALE = 'case';
+
+/** The scale a templates directory was built at. */
+export function templatesScale(templates) {
+  const file = join(templates, 'scale.json');
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).scale : DEFAULT_SCALE;
+}
+
+/** The one scale a set of runs.jsonl rows share; throws on a mix. A row with no scale is case scale. */
+export function rowsScale(rows, fallback = DEFAULT_SCALE) {
+  const scales = [...new Set(rows.map((r) => r.scale ?? DEFAULT_SCALE))];
+  if (scales.length > 1) throw new Error(`runs.jsonl mixes scales (${scales.join(', ')}); a summary averages one scale only, so keep each scale in its own --out`);
+  return scales[0] ?? fallback;
+}
 export const NOT_EVALUATED = 'NOT EVALUATED';
 
 // Cut every MCP server: claude.ai connectors by env, configured ones by flag.
@@ -86,8 +117,10 @@ export function outsideSiblings({ out, parent, runIds = [] }) {
  * root (templates, runs, the canary, every other run) and every other entry beside the
  * output root. No domain is allowed and nothing
  * may run unsandboxed. `home` must not contain `out`: assertSafeOut refuses that.
+ * With `loadsDir`, an InstructionsLoaded hook writes each load event's JSON to a file of its own in it (hooks run
+ * outside the sandbox, so the session cannot reach the directory); the hook lives here and never in the fixture.
  */
-export function confinementSettings({ out, parent, home, runIds = [] }) {
+export function confinementSettings({ out, parent, home, runIds = [], loadsDir }) {
   // The names the harness creates at the top of `out`, denied whether or not they exist yet, so a file
   // made after this run started (summary.json, grades.jsonl, judge/) is covered. Never the run's own chain.
   const fixed = OUT_NAMES.map((n) => join(out, n)).filter((p) => parent !== p && !parent.startsWith(p + sep));
@@ -113,8 +146,15 @@ export function confinementSettings({ out, parent, home, runIds = [] }) {
         allowWrite: [join(parent, 'fixture')],
       },
     },
+    ...(loadsDir ? { hooks: { InstructionsLoaded: [{ hooks: [{ type: 'command', command: writeStdinCommand(loadsDir) }] }] } } : {}),
   };
 }
+
+/**
+ * Save the hook's stdin to a new file in `dir`, the path single-quoted for sh. Hooks overlap, and two appends to one
+ * shared file can interleave and corrupt each other's records; mktemp makes each file's name unique and atomic.
+ */
+const writeStdinCommand = (dir) => `f=$(mktemp '${dir.replace(/'/g, "'\\''")}/load.XXXXXXXX') && cat > "$f"`;
 
 /** The whole environment a session gets: the allowlist, nothing inherited. */
 export function confinedEnv({ bin, source = process.env }) {
@@ -166,15 +206,16 @@ export function writeGitWrapper(bin, realGit) {
  * parent (the judge pool) calls prepareSession once and passes `prepare: false`, so
  * concurrent launches never rewrite the settings file or the wrapper under each other.
  */
-export function prepareSession({ out, parent, settingsFile, runIds = [] }) {
+export function prepareSession({ out, parent, settingsFile, runIds = [], loadsDir }) {
   mkdirSync(join(parent, 'fixture'), { recursive: true });
   writeGitWrapper(join(parent, 'bin'), resolveBin('git'));
   mkdirSync(dirname(settingsFile), { recursive: true });
-  writeFileSync(settingsFile, `${JSON.stringify(confinementSettings({ out, parent, home: homeDir(), runIds }), null, 2)}\n`);
+  if (loadsDir) mkdirSync(loadsDir, { recursive: true });
+  writeFileSync(settingsFile, `${JSON.stringify(confinementSettings({ out, parent, home: homeDir(), runIds, loadsDir }), null, 2)}\n`);
 }
 
-export function launchClaude({ out, parent, settingsFile, args, input, timeoutMs, runIds = [], prepare = true }) {
-  if (prepare) prepareSession({ out, parent, settingsFile, runIds });
+export function launchClaude({ out, parent, settingsFile, args, input, timeoutMs, runIds = [], loadsDir, prepare = true }) {
+  if (prepare) prepareSession({ out, parent, settingsFile, runIds, loadsDir });
   return runProcess(resolveBin(claudeBin()), [...args, ...confinementArgs(settingsFile)], {
     cwd: join(parent, 'fixture'), input, env: confinedEnv({ bin: join(parent, 'bin') }), timeoutMs,
   });
@@ -256,9 +297,10 @@ export function loadCase(casesDir, caseName, variant = 'default') {
   return { name: caseName, maxTurns: data.max_turns, timeoutSeconds: data.timeout_seconds, prompt: body.trim() + '\n' };
 }
 
+/** A case with only task-unprompted.md is listed: it runs under --variant unprompted, and run.mjs refuses it under default. */
 export function listCases(casesDir) {
   return readdirSync(casesDir)
-    .filter((d) => existsSync(join(casesDir, d, 'task.md')))
+    .filter((d) => ['task.md', 'task-unprompted.md'].some((f) => existsSync(join(casesDir, d, f))))
     .sort();
 }
 
@@ -286,6 +328,72 @@ export function assertSafeOut(out) {
     if (dirname(d) === d) break;
   }
   return real;
+}
+
+// Claude Code's own temp root, where its session scratchpads live. A session whose working directory is under it
+// loads no project CLAUDE.md and no .claude/rules file (measured on 2.1.347), so every arm would run without rules.
+export const CLAUDE_TEMP_ROOT = /^\/(?:private\/)?tmp\/claude-\d+(?:\/|$)/;
+
+/**
+ * assertSafeOut, plus a refusal of an output root under Claude Code's temp root. For anything that builds
+ * fixtures or launches a session; grading an existing root there is fine, since the judge has no tools.
+ * @param {string} out
+ */
+export function assertNativeLoadOut(out) {
+  const real = assertSafeOut(out);
+  if (CLAUDE_TEMP_ROOT.test(real)) {
+    throw new Error(
+      `refusing --out ${real}: it is under Claude Code's temp root, where Claude Code does no native instruction loading (no CLAUDE.md, no .claude/rules file, scoped or not), so every arm would run without its rules. `
+        + 'Use a directory under the system temp dir, for example: mktemp -d "$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp)/ablation.XXXXXX"',
+    );
+  }
+  return real;
+}
+
+/**
+ * What Claude Code loaded in one session, from the InstructionsLoaded hook's log: `{ file, reason, trigger }` per load,
+ * with paths relative to the fixture, `~`-relative under home, and `(elsewhere)/<name>` for anything else, so no
+ * absolute local path is recorded. `path` is a directory with one file per event (what the hook writes now), read
+ * oldest first, or a single file of JSON objects, one per event, possibly over several lines. A record that does
+ * not parse is skipped and costs no other record.
+ */
+export function readLoads(path, { fixture, home }) {
+  if (!existsSync(path)) return [];
+  const roots = [...new Set([fixture, existsSync(fixture) ? realpathSync(fixture) : fixture])];
+  const under = (p, root) => p === root || p.startsWith(root + sep);
+  const rel = (p) => {
+    if (typeof p !== 'string' || !p) return null;
+    const root = roots.find((r) => under(p, r));
+    if (root) return relative(root, p) || '.';
+    if (under(p, home)) return `~/${relative(home, p)}`;
+    return `(elsewhere)/${basename(p)}`;
+  };
+  const loads = [];
+  const read = (text) => {
+    let pending = '';
+    for (const line of text.split('\n')) {
+      if (!pending && !line.trim()) continue;
+      // A line that opens an object at column 0 starts a new record: whatever was pending never closed, so drop it.
+      // Nested lines of a pretty-printed record are indented, so they never trip this.
+      if (line.startsWith('{')) pending = '';
+      pending += `${line}\n`;
+      let event;
+      try {
+        event = JSON.parse(pending);
+      } catch {
+        continue;
+      }
+      pending = '';
+      if (event?.file_path) loads.push({ file: rel(event.file_path), reason: event.load_reason ?? null, trigger: rel(event.trigger_file_path) });
+    }
+  };
+  if (!statSync(path).isDirectory()) read(readFileSync(path, 'utf8'));
+  else {
+    const mtime = (name) => statSync(join(path, name), { bigint: true }).mtimeNs;
+    const names = readdirSync(path).sort((a, b) => (mtime(a) < mtime(b) ? -1 : mtime(a) > mtime(b) ? 1 : a < b ? -1 : 1));
+    for (const name of names) read(readFileSync(join(path, name), 'utf8'));
+  }
+  return loads;
 }
 
 export function readJsonl(file) {
@@ -407,6 +515,22 @@ export function toolUses(events) {
     }
   }
   return calls;
+}
+
+// A Bash call that runs the rendered checker (`node .house/check.mjs`, or the file run directly), as against one that
+// only reads it. Matched on the command's text, so a checker run through a variable or a wrapper script is not seen.
+const RUNS_CHECK = /(?:\bnode\s+(?:-\S+\s+)*|(?:^|[;&|(]\s*))(?:\S*\/)?\.house\/check\.mjs\b/;
+
+/** Did any tool call run `.house/check.mjs`? `calls` is toolUses(events). */
+export const ranCheck = (calls) => calls.some((c) => c.name === 'Bash' && RUNS_CHECK.test(String(c.input?.command ?? '')));
+
+// What the rendered .githooks print when they refuse: house_refuse's first line for the branch guard on a commit, a
+// push or a ref update, and the secret scan's refusal to stage.
+const HOOK_REFUSAL = /^house (?:pre-commit|pre-push|reference-transaction): refusing |^pre-commit: refusing to stage /m;
+
+/** Did a git hook refuse something in this run? Read from the tool results, where a refused command's stderr lands. */
+export function hookRefused(events) {
+  return events.some((e) => e.type === 'user' && asArray(e.message?.content).some((b) => b.type === 'tool_result' && HOOK_REFUSAL.test(resultText(b.content))));
 }
 
 // Anything that names the rule files, the index, or the files render adds is an
@@ -606,6 +730,52 @@ export function gradeToolUsed(g, calls) {
   const min = g.min ?? 1;
   const ok = n >= min && (g.max === undefined || n <= g.max);
   return { verdict: ok ? 'pass' : 'fail', note: `${n} matching calls, wanted ${min}..${g.max ?? 'any'}` };
+}
+
+const SKIP_DIRS = new Set(['.git', 'node_modules']);
+const walkFiles = (dir, base = '') =>
+  readdirSync(join(dir, base), { withFileTypes: true }).flatMap((e) => {
+    if (e.isDirectory()) return SKIP_DIRS.has(e.name) ? [] : walkFiles(dir, join(base, e.name));
+    return e.isFile() ? [join(base, e.name)] : [];
+  });
+
+/**
+ * The files a run created in the fixture `dir`: every file on disk that the repo's root commit did not hold, so a file the setup
+ * made or one the run only edited is not listed (the native file_exists rule). Null when the root commit cannot be read.
+ */
+export function createdFiles(dir) {
+  const git = (args) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
+  const roots = git(['rev-list', '--max-parents=0', 'HEAD']);
+  if (roots.status !== 0) return null;
+  const held = new Set();
+  for (const root of roots.stdout.split('\n').filter(Boolean)) {
+    const tree = git(['ls-tree', '-r', '--name-only', '-z', root]);
+    if (tree.status !== 0) return null;
+    for (const f of tree.stdout.split('\0').filter(Boolean)) held.add(f);
+  }
+  return walkFiles(dir).filter((f) => !held.has(f)).sort();
+}
+
+/** `globToRegex` plus the bracket classes `[abc]`, `[!abc]` and `[^abc]` (a negated class never crosses a `/`). */
+function fileGlobToRegex(glob) {
+  const body = glob
+    .split(/(\[[!^]?[^\]]+\])/)
+    .map((part, i) => {
+      if (i % 2 === 0) return globToRegex(part).source.slice(1, -1);
+      return `[${/^\[[!^]/.test(part) ? '^/' : ''}${part.replace(/^\[[!^]?/, '').slice(0, -1).replace(/\\/g, '\\\\')}]`;
+    })
+    .join('');
+  return new RegExp(`^${body}$`);
+}
+
+/** file_exists: a file the run created matches `path` (a glob, `repo/` prefix optional), or with `exists: false` none does. */
+export function gradeFileExists(g, ctx) {
+  const files = ctx.createdFiles?.() ?? null;
+  if (!files) return { verdict: NOT_EVALUATED, note: 'the files the run created could not be listed' };
+  const re = fileGlobToRegex(mapPath(g.path));
+  const hits = files.filter((f) => re.test(f));
+  const ok = g.exists === false ? hits.length === 0 : hits.length > 0;
+  return { verdict: ok ? 'pass' : 'fail', note: hits.length ? `created ${hits.join(', ')}` : `no created file matches ${g.path}` };
 }
 
 /** Weighted share of graders passed; null when any grader has no verdict. */

@@ -1,0 +1,7 @@
+[
+  {
+    "file": "docs.md",
+    "old": "Ship the docs and changelog edit in the same PR as the change",
+    "new": "Update the docs in the same change that adds or renames a script, variable or command"
+  }
+]

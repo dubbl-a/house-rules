@@ -140,3 +140,11 @@ Update, 2026-12-15: two follow-up runs under issue #802 are recorded in
 for the repo's conventions. The hold on trims stays and no rule text changed. Four of the five
 trim candidates named above passed with no rules in every run; the fifth, the docs and changelog
 rule, is withdrawn as a candidate there. The 15-run confirmation has not run.
+
+Correction, 2026-12-15 (issue #810): in the runs behind both updates above, Claude Code loaded no
+rule file by itself, so they measure rules a session finds by exploring and not path-scoped
+loading. `research/ablation/2026-12-15-native-load.md` holds the rerun where rules load natively.
+On five tasks, path-scoped files alone passed 20 of 50 runs on Opus and 14 of 50 on Sonnet, and
+the same files with an always-loaded list of rule headings passed 41 and 40. The hold on trims
+stays, and no rule is retired on that run. Concise rule bodies scored close to the current text
+there but lost details in a second run (60 of 100 against 78), so they are not shipped.

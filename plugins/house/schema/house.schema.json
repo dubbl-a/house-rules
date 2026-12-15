@@ -30,6 +30,11 @@
       "default": ["claude-code"],
       "description": "Agents this repo's rules are rendered for (ADR 0015). Absent means [\"claude-code\"], which must be present. codex or gemini makes render write a house-managed block into the root AGENTS.md; gemini also needs GEMINI.md to import AGENTS.md (render scaffolds it) or .gemini/settings.json context.fileName to name it."
     },
+    "rulesList": {
+      "type": "boolean",
+      "default": true,
+      "description": "Whether render writes .claude/rules/house/all-rules.md, the headings of every rendered rule grouped by file, with no paths: so Claude Code loads it in every session (ADR 0021). Absent means true; false makes render write no list and remove the one it wrote."
+    },
     "modules": {
       "type": "object",
       "additionalProperties": {

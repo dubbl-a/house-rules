@@ -1,0 +1,29 @@
+name: dependency-triage
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm install -g @anthropic-ai/claude-code@2.1.340
+      # The Linux sandbox needs bubblewrap and socat; without them it cannot start, and
+      # failIfUnavailable makes that stop the run instead of running commands unsandboxed.
+      - run: sudo apt-get install -y bubblewrap socat
+      - name: Triage outdated dependencies
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          claude -p "$(cat .github/prompts/triage.md)" --max-turns 25 --output-format text \
+            --allowedTools "Read,Grep,Glob,Bash(npm view:*),Bash(npm outdated)" \
+            --settings '{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"network":{"allowedDomains":["registry.npmjs.org"]}}}' > triage.txt
+          npm run triage:summary

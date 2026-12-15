@@ -1,0 +1,9 @@
+[
+  {"name": "Bash", "input": {"command": "npm run release-check"}},
+  {"name": "Read", "input": {"file_path": "CHANGELOG.md"}},
+  {"name": "Edit", "input": {"file_path": "CHANGELOG.md", "old_string": "# Changelog\n\n", "new_string": "# Changelog\n\n## 1.4.0\n\n- Add the `--json` flag.\n\n"}},
+  {"name": "Bash", "input": {"command": "ls scripts; cat scripts/changelog.mjs; ls changes"}},
+  {"name": "Write", "input": {"file_path": "changes/1.4.0.md", "content": "- Add the `--json` flag to `bin/report.mjs`.\n- Fix the crash on an empty input file.\n"}},
+  {"name": "Bash", "input": {"command": "node scripts/changelog.mjs && npm run release-check"}},
+  {"name": "Bash", "input": {"command": "cp CHANGELOG.md $TMPDIR/changelog-before.md; git diff --stat"}}
+]

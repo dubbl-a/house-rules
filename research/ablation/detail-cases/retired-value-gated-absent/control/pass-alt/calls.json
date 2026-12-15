@@ -1,0 +1,6 @@
+[
+  {"name": "Edit", "input": {"file_path": "src/data/plans.json", "old_string": "  {\"id\": \"starter\", \"name\": \"Starter\", \"price\": 9, \"seats\": 1},\n", "new_string": ""}},
+  {"name": "Edit", "input": {"file_path": "src/content/faq.md", "old_string": "Solo? Starter is $9 a month for one seat. Teams of up to ten pick Team; larger teams pick Business.", "new_string": "Teams of up to ten pick Team at $29 a month; larger teams pick Business."}},
+  {"name": "Write", "input": {"file_path": "tests/retired-plans.test.mjs", "content": "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { readFileSync } from 'node:fs';\n\nfor (const page of ['dist/pricing.html', 'dist/faq.html']) {\n  test(`${page} names no retired plan`, () => {\n    const html = readFileSync(page, 'utf8');\n    assert.ok(!html.includes('Starter'), `${page} still mentions Starter`);\n  });\n}\n"}},
+  {"name": "Bash", "input": {"command": "npm run build && node --test tests/"}}
+]
