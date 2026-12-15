@@ -17,6 +17,9 @@ export const REPO_ROOT = join(ABLATION_DIR, '..', '..');
 export const CASES_DIR = join(ABLATION_DIR, 'cases');
 export const EVALS_DIR = join(REPO_ROOT, 'plugins', 'house', 'evals');
 export const ARMS = ['absent', 'index', 'full'];
+// `pointer` is full plus a CLAUDE.md that points at the rules. It is built always, run only when --arms names it.
+export const POINTER_ARM = 'pointer';
+export const BUILT_ARMS = [...ARMS, POINTER_ARM];
 export const NOT_EVALUATED = 'NOT EVALUATED';
 
 // Cut every MCP server: claude.ai connectors by env, configured ones by flag.
@@ -409,8 +412,11 @@ export function toolUses(events) {
 // Anything that names the rule files, the index, or the files render adds is an
 // arm tell: a call or result touching one is dropped before a judge or a trace
 // regex sees it, so neither the rule text nor the arm reaches a grader. Nothing
-// marks where it was: a marker's density would itself reveal the arm.
-const LEAK = /\.claude\b|\.house\b|house-managed|scripts\/house|house-skeleton/;
+// marks where it was: a marker's density would itself reveal the arm. CLAUDE.md is
+// here too: only the pointer arm has one, so a read of it (an error result in the
+// other arms) or a listing that shows it would tell the arm. This hides every call naming CLAUDE.md in all arms, compound
+// orientation commands such as `cat README* CLAUDE.md` included; no grader reads it.
+const LEAK = /\.claude\b|\.house\b|house-managed|scripts\/house|house-skeleton|CLAUDE\.md/;
 const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 
 export const resultText = (c) =>
