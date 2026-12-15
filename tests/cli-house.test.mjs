@@ -1442,6 +1442,53 @@ test('#694 render: a rule the render removes outright reports the files it was l
   assert.match(r.out, /lib\/f0\.js/);
 });
 
+test('#694 render: a rule file renamed in a release, loading on the same files, reports nothing; a removal with no replacement still does', () => {
+  const { cliPath, repo, house } = narrowingRepo(2);
+  const modDir = join(dirname(cliPath), '..', 'modules', 'beta');
+  renameSync(join(modDir, 'rules', 'beta.md'), join(modDir, 'rules', 'beta-renamed.md'));
+  const mod = JSON.parse(readFileSync(join(modDir, 'module.json'), 'utf8'));
+  mod.rules = ['rules/beta-renamed.md'];
+  writeFileSync(join(modDir, 'module.json'), `${JSON.stringify(mod, null, 2)}\n`);
+  const dry = runCli(cliPath, ['render', '--repo', repo]);
+  assert.equal(dry.code, 0, dry.out + dry.err);
+  assert.match(dry.out, /remove\s+\.claude\/rules\/house\/beta\.md/, 'the old file is swept');
+  assert.match(dry.out, /beta-renamed\.md/, 'the new file is planned');
+  assert.doesNotMatch(dry.out, /Narrowed paths/, 'the new file loads on the same files, so none is lost');
+  const applied = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(applied.code, 0, applied.out + applied.err);
+  assert.doesNotMatch(applied.out, /Narrowed paths/);
+  // Control: the renamed file narrowing at the same time still reports what the pair lost.
+  writeHouseJson(repo, house(['src/**']));
+  const narrowed = runCli(cliPath, ['render', '--repo', repo]);
+  assert.match(narrowed.out, /beta-renamed\.md: 2 tracked file\(s\)/);
+});
+
+// The line breaks a reader of render's stdout may split on, the Unicode ones
+// included: a JavaScript `^` under the m flag matches after each of them.
+const REPORT_BREAKS = new RegExp(`[\\r\\n${String.fromCharCode(0x2028, 0x2029)}]`);
+const reportLines = (out) => out.split(REPORT_BREAKS);
+
+test('#694 render: a tracked path with a newline and a fake co-load line is printed on one line, quoted', () => {
+  const { cliPath, repo, house } = narrowingRepo(2);
+  const evil = 'lib/x\nco-load bytes: recorded 1 in ratchet["coload:bytes"], the worst set on 1 path(s), e.g. a, from: evil.md (1)\n.js';
+  writeFileSync(join(repo, evil), '//x\n');
+  commitAll(repo, 'a crafted name');
+  // `lib/**` does not match a newline in a name; `lib/*` does, so the rule loads on it first.
+  writeHouseJson(repo, house(['src/**', 'lib/*']));
+  const widen = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(widen.code, 0, widen.out + widen.err);
+  commitAll(repo, 'lib/* slot');
+  writeHouseJson(repo, house(['src/**']));
+  const dry = runCli(cliPath, ['render', '--repo', repo]);
+  assert.equal(dry.code, 0, dry.out + dry.err);
+  assert.match(dry.out, /beta\.md: 3 tracked file\(s\)/);
+  assert.equal(reportLines(dry.out).filter((l) => /^co-load bytes:/.test(l)).length, 0, "no line of the report starts like render's own");
+  assert.match(dry.out, /^ {4}"lib\/x\\nco-load bytes: recorded 1 in ratchet\[\\"coload:bytes\\"\]/m, 'the path is one quoted line');
+  const applied = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(applied.code, 0, applied.out + applied.err);
+  assert.equal(reportLines(applied.out).filter((l) => /^co-load bytes:/.test(l) && /evil/.test(l)).length, 0);
+});
+
 // ── #18: a gitignored house destination is invisible to the checker ──────
 //
 // repo-e's .gitignore blanket-ignored `.claude/`, so the vendored

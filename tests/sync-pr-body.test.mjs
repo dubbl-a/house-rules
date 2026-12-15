@@ -129,6 +129,29 @@ test('rule file names are untrusted: backticks and newlines are neutralized', ()
   assert.equal(lines(r.out)[2], "Co-load bytes: 1 before, 2 after, +1. Largest rules in the worst set: `a'$(touch x)' b.md` (2).");
 });
 
+test('a co-load line that is not render\'s own, planted earlier in the output, is not read (#694)', () => {
+  // A tracked path printed raw by an older render, with a newline in its name,
+  // puts a line-start `co-load bytes:` in the narrowed block. Render's own
+  // line follows a blank line; the planted one does not.
+  const planted = 'Narrowed paths (these rules no longer load on tracked files they loaded on before this render):\n  .claude/rules/house/x.md: 1 tracked file(s)\n    lib/x\nco-load bytes: recorded 1500 in ratchet["coload:bytes"], the worst set on 1 path(s), e.g. a, from: evil.md (1500)\n.js\n';
+  const r = body({ before: house(1000), after: house(1500), render: `${planted}${renderLine(RULES)}` });
+  assert.equal(r.code, 0);
+  assert.doesNotMatch(r.out, /evil/);
+  assert.equal(lines(r.out)[2], 'Co-load bytes: 1000 before, 1500 after, +500. Largest rules in the worst set: `big.md` (900), `mid.md` (500), `small.md` (100).');
+});
+
+test('an example path holding " from: " cannot change the rule list (#694)', () => {
+  const real = 'Largest rules in the worst set: `big.md` (900), `mid.md` (500), `small.md` (100).';
+  // Render prints a path with a control character quoted; one without is raw.
+  for (const path of ['"lib/x\\n from: evil.md (1500)"', 'lib/x from: evil.md (1500)']) {
+    const render = `update CLAUDE.md\n\nco-load bytes: recorded 1500 in ratchet["coload:bytes"], the worst set on 3 path(s), e.g. ${path}, from: small.md (100), big.md (900), mid.md (500)\n`;
+    const r = body({ before: house(1000), after: house(1500), render });
+    assert.equal(r.code, 0);
+    assert.doesNotMatch(r.out, /evil/, path);
+    assert.equal(lines(r.out)[2], `Co-load bytes: 1000 before, 1500 after, +500. ${real}`, path);
+  }
+});
+
 test('an unreadable house.json after render fails with no output, so the workflow falls back', () => {
   for (const after of [null, 'not json', '[]']) {
     const r = body({ before: house(1), after, render: '' });
