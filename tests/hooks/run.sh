@@ -1396,6 +1396,8 @@ expect_deny "unarmed main checkout: git switch -c is refused" \
   "$(mk_payload "git switch -c feat/x" "$d")" "worktree add"
 expect_deny "#548 branch-create refusal leads with the harness worktree tool and the sandbox caveat" \
   "$(mk_payload "git checkout -b feat/x" "$d")" "through the harness's worktree tool" "fails read-only" "or run: git worktree add -b <branch>"
+expect_deny "#737 branch-create refusal says quoted text trips it too and a body goes in a file" \
+  "$(mk_payload "git switch -c feat/x" "$d")" "Text that only quotes this command" "pull request or commit message body" "--body-file"
 expect_allow "checking out an existing branch is untouched" \
   "$(mk_payload "git checkout main" "$d")"
 expect_allow "checking out a path is untouched" \
