@@ -18,7 +18,7 @@ const HANDBOOK = readFileSync(join(HERE, '..', 'docs', 'handbook', 'github.md'),
 test('the Handoff: CURRENT.md setting writes the whole handoff to the live file', () => {
   assert.match(SKILL, /`Handoff: CURRENT\.md`/);
   assert.match(SKILL, /no tracker comment and no PR `## Handoff` section/);
-  assert.match(SKILL, /SessionStart handoff pointer[^.]*finds nothing/);
+  assert.match(SKILL, /SessionStart handoff pointer names a non-empty gitignored\s+`CURRENT\.md`/);
 });
 
 test('the Merge: explicit setting never offers a merge and ignores relayed merge words', () => {
