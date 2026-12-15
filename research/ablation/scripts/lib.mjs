@@ -49,6 +49,9 @@ export const CONFINE_TOOLS = ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', '
 // PATH is system directories plus the running node's directory, so an installed `house` CLI is not on it.
 export const SYSTEM_PATH = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
 export const HARNESS_ENV = /^(ABLATION|STUB)_/;
+// Every top-level name run.mjs, grade.mjs, build-fixtures.mjs and probe.mjs create under --out, apart from
+// `work` (the parent of every run). A script that writes a new top-level name must add it here.
+export const OUT_NAMES = ['canary', 'fixtures.json', 'grades.jsonl', 'judge', 'judge-settings.json', 'runs', 'runs.jsonl', 'summary.json', 'templates'];
 // The home git config is unreadable under the sandbox and should not steer a run anyway.
 export const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 export const homeDir = () => realpathSync(process.env.HOME || os.homedir());
@@ -78,7 +81,10 @@ export function outsideSiblings({ out, parent, runIds = [] }) {
  * may run unsandboxed. `home` must not contain `out`: assertSafeOut refuses that.
  */
 export function confinementSettings({ out, parent, home, runIds = [] }) {
-  const denied = [home, ...outsideSiblings({ out, parent, runIds })];
+  // The names the harness creates at the top of `out`, denied whether or not they exist yet, so a file
+  // made after this run started (summary.json, grades.jsonl, judge/) is covered. Never the run's own chain.
+  const fixed = OUT_NAMES.map((n) => join(out, n)).filter((p) => parent !== p && !parent.startsWith(p + sep));
+  const denied = [...new Set([home, ...outsideSiblings({ out, parent, runIds }), ...fixed])];
   return {
     // The spawn env does not reach the Bash tool's subprocesses; the settings env does.
     env: { ...GIT_ENV },

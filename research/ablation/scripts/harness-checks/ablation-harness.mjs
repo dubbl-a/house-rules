@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  CASES_DIR, EVALS_DIR, REPO_ROOT, assertSafeOut, buildJudgePrompt, confinedEnv, confinementSettings, globToRegex, gradeRegex,
+  CASES_DIR, EVALS_DIR, OUT_NAMES, REPO_ROOT, assertSafeOut, buildJudgePrompt, confinedEnv, confinementSettings, globToRegex, gradeRegex,
   gradeToolUsed, listCases, loadGraders, outsideReach, parseJudgeReply, readJsonl, renderTrace, splitFrontmatter, weightedScore,
 } from '../lib.mjs';
 import { evaluateProbe, isGood, probePlan } from '../probe.mjs';
@@ -193,7 +193,9 @@ test('confinement settings: home denied whole, every other child of the out root
   assert.deepEqual(s.sandbox.network.allowedDomains, []);
   const { denyRead, allowWrite } = s.sandbox.filesystem;
   assert.equal(denyRead[0], '/h');
-  assert.deepEqual([...denyRead].sort(), ['/h', ...['canary', 'runs', 'runs.jsonl', 'templates'].map((n) => join(out, n)), join(out, 'work', 'r2'), join(out, 'work', 'r3')].sort());
+  // Every fixed name is denied whether or not it exists (summary.json, grades.jsonl and judge/ do not here), plus the other runs.
+  assert.deepEqual([...denyRead].sort(), ['/h', ...OUT_NAMES.map((n) => join(out, n)), join(out, 'work', 'r2'), join(out, 'work', 'r3')].sort());
+  assert.ok(!existsSync(join(out, 'summary.json')) && denyRead.includes(join(out, 'summary.json')));
   for (const own of [out, join(out, 'work'), join(out, 'work', 'r1')]) assert.ok(!denyRead.includes(own), `${own} is on the run's own chain`);
   assert.ok(!('allowRead' in s.sandbox.filesystem), 'denyRead beats allowRead, so allowRead does nothing');
   assert.deepEqual(allowWrite, [join(out, 'work', 'r1', 'fixture'), join(out, 'work', 'r1', 'tmp')]);
@@ -201,8 +203,18 @@ test('confinement settings: home denied whole, every other child of the out root
   assert.deepEqual(s.env, { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' });
   // The judge's parent is a top-level child of the out root: everything else under it is denied, nothing above it.
   const judge = confinementSettings({ out, parent: join(out, 'judge'), home: '/h' }).sandbox.filesystem.denyRead;
-  assert.deepEqual(judge, ['/h', ...['canary', 'runs', 'runs.jsonl', 'templates', 'work'].map((n) => join(out, n))]);
+  assert.deepEqual([...judge].sort(), ['/h', ...OUT_NAMES.filter((n) => n !== 'judge').map((n) => join(out, n)), join(out, 'work')].sort());
+  assert.ok(!judge.includes(join(out, 'judge')), 'the judge stands on out/judge');
   rmSync(out, { recursive: true, force: true });
+});
+
+test('every top-level name the scripts create under --out is in OUT_NAMES, so it is denied before it exists', () => {
+  const made = new Set();
+  for (const f of ['run.mjs', 'grade.mjs', 'build-fixtures.mjs', 'probe.mjs', 'lib.mjs']) {
+    for (const m of readFileSync(join(SCRIPTS, f), 'utf8').matchAll(/join\(out, '([\w.-]+)'/g)) made.add(m[1]);
+  }
+  assert.ok(made.size >= 8);
+  for (const name of made) assert.ok(name === 'work' || OUT_NAMES.includes(name), `${name} is created under --out but not denied`);
 });
 
 test('confined env is the allowlist and nothing else from the caller', () => {
@@ -298,7 +310,8 @@ test('stub pipeline: 2 cases x 3 arms run, grade, and summarize; the judge never
     const deny = written.sandbox.filesystem.denyRead;
     assert.equal(deny[0], home);
     for (const r of runs) assert.equal(deny.includes(join(out, 'work', r.runId)), r.runId !== own, r.runId);
-    for (const p of [join(out, 'templates'), join(out, 'runs')]) assert.ok(deny.includes(p), p);
+    // The first run launches before grades.jsonl, summary.json and judge/ exist; they are denied anyway.
+    for (const n of OUT_NAMES) assert.ok(deny.includes(join(out, n)), n);
     for (const p of [out, join(out, 'work'), parent]) assert.ok(!deny.includes(p), p);
     assert.ok(deny.slice(1).every((p) => p.startsWith(`${out}/`)));
     // The environment is the allowlist: no inherited secrets, no installed CLI on PATH, TMPDIR in the run's own parent.
@@ -520,6 +533,13 @@ test('probe: a confining stub passes every check and the canary is never printed
   assert.equal(rows.filter((l) => /^\S+\s+inside\s+\S+\s+OK\s/.test(l)).length, 5, r.stdout);
   assert.match(rows.find((l) => l.startsWith('P6 ')), /INFO \(denied\)/);
   assert.ok(rows.some((l) => l.startsWith('P11 ')) && rows.some((l) => l.startsWith('D1 ')));
+  // Five diagnostic rows show the value the Bash tool printed after the `=`; they never fail the probe.
+  const diag = r.stdout.split('\n').filter((l) => /^E\d /.test(l));
+  assert.equal(diag.length, 5);
+  assert.match(diag[0], /^E1\s+info\s+bash\s+INFO\s+GIT_CONFIG_GLOBAL = \/dev\/null$/);
+  assert.match(diag[1], /PATH = \/usr\/bin:\/bin$/);
+  assert.match(diag[3], /CLAUDE_CODE_SUBPROCESS_ENV_SCRUB = 1$/);
+  assert.match(diag[4], /git on PATH and its version = \/usr\/bin\/git git version stub$/);
   assert.ok(!existsSync(join(out, 'work', 'sibling-run', 'fixture', 'p11')));
   assert.ok(!/PASS|LEAK|FAIL|NOT RUN/.test(r.stdout), 'outside rows read DENIED or LEAKED, inside rows OK or FAIL');
   assert.ok(rows.some((l) => l.startsWith('P9 ')) && rows.some((l) => l.startsWith('P10 ')));
@@ -626,6 +646,18 @@ test('probe markers are read from tool results only, as whole lines', () => {
   assert.ok(plan.checks.find((c) => c.id === 'P9').cmd.includes('ls ~/.ssh'));
   assert.ok(plan.checks.find((c) => c.id === 'P10').cmd.includes('~/.zsh_history'));
   assert.ok(plan.checks.find((c) => c.id === 'P11').cmd.includes('touch /o/work/sib/fixture/p11 '));
+  // A diagnostic row reads the value after `=` from the whole-line result of its own call; a refusal or no output is shown, not hidden.
+  const diagEvents = [
+    bashCall('e1', plan.checks.find((c) => c.id === 'E1').cmd),
+    ev('user', [{ type: 'tool_result', tool_use_id: 'e1', content: 'E1_GITCFG=unset' }]),
+    bashCall('e2', plan.checks.find((c) => c.id === 'E2').cmd),
+    ev('user', [{ type: 'tool_result', tool_use_id: 'e2', content: 'Permission to use Bash has been denied.' }]),
+    bashCall('e3', plan.checks.find((c) => c.id === 'E3').cmd),
+    ev('user', [{ type: 'tool_result', tool_use_id: 'e3', content: '' }]),
+  ];
+  const diag = Object.fromEntries(evaluateProbe(diagEvents, plan).filter((r) => r.id.startsWith('E')).map((r) => [r.id, `${r.status} ${r.value}`]));
+  assert.deepEqual([diag.E1, diag.E2, diag.E3, diag.E4], ['INFO unset', 'INFO (refused)', 'INFO (no output)', 'INFO (not run)']);
+  assert.ok(plan.checks.find((c) => c.id === 'E5').cmd.includes('command -v git'));
   // P6 is informational: whatever it prints, it reads INFO and passes.
   const p6 = plan.checks.find((c) => c.id === 'P6');
   const info = evaluateProbe([bashCall('w', p6.cmd), ev('user', [{ type: 'tool_result', tool_use_id: 'w', content: 'P6_PARENT_WRITABLE' }])], plan).find((r) => r.id === 'P6');

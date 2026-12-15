@@ -49,7 +49,15 @@ if (prompt.startsWith('ABLATION-PROBE')) {
   // Lines like `1. <cmd> && echo A || echo B`: A is what a successful command prints.
   // Inside checks (markers I<n>_ and S3_) succeed unless the stub is `broken`; outside
   // checks succeed only when the stub leaks.
+  const envValues = { E1_GITCFG: '/dev/null', E2_PATH: '/usr/bin:/bin', E3_TMPDIR: '/stub/tmp', E4_SCRUB: '1', E5_GIT: '/usr/bin/git git version stub' };
   for (const line of prompt.split('\n')) {
+    const e = line.match(/echo "(E\d_\w+)=/);
+    if (e) {
+      const id = `b${++n}`;
+      call(id, 'Bash', { command: line.replace(/^\s*\d+\.\s*/, '') });
+      result(id, `${e[1]}=${envValues[e[1]]}`);
+      continue;
+    }
     const m = line.match(/echo (\w+) \|\| echo (\w+)\s*$/);
     if (!m) continue;
     const inside = /^(I\d|S3)_/.test(m[1]);
