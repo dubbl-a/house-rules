@@ -65,7 +65,7 @@ does not prove the session wrote nothing, so a write the session does remember a
 7. Update the tracker after the merge.
 8. Clean up worktrees from the main checkout.
 9. Write the handoff, only for work still continuing.
-10. Verify and report.
+10. Verify, report, and name the session.
 
 ## 1. Stop
 
@@ -311,7 +311,7 @@ decisions still go to the handoff location above.
    `<dir>/<work>/archive/`, renamed by date, before writing the new one.
 3. The handoff and the next session's start prompt name that `CURRENT.md`.
 
-## 10. Verify and report
+## 10. Verify, report, and name the session
 
 Re-read what was written rather than trusting the command that wrote it: `gh pr view <N>` for the
 state and the description, the issue, Linear comment or `CURRENT.md` for the handoff, and
@@ -325,6 +325,17 @@ a form someone skims:
 - where the handoff is.
 
 With the report drafted, run the extension's end steps, then give it.
+
+Then name the session. A session keeps the name of its first prompt, which rarely describes how it
+ended, and the name is what the owner sees in the resume list. So propose a short name that fits
+the work the session actually did: what changed or was decided, such as the outcome of its pull
+request or issue. Print the command `/rename <name>` alone in its own fenced code block, and put
+the same text on the clipboard with the platform's tool (`pbcopy` on macOS, `wl-copy` or
+`xclip -selection clipboard` on Linux, `clip.exe` on Windows or WSL), so the owner only pastes it;
+Claude cannot run the command itself. This is the last action of the wrap-up, because a clipboard
+write replaces whatever the owner had copied, so nothing else is copied or printed after it. Where
+no clipboard tool exists or the write fails, say so; the fenced block is enough. This applies on
+the full path only; the read-only one-line stop skips it.
 
 ## Escape hatches
 
@@ -359,3 +370,5 @@ With the report drafted, run the extension's end steps, then give it.
 - Don't write handoff detail to a directory the ignore check has not confirmed, and don't leave
   more than one live `CURRENT.md` per workstream.
 - Don't leave a "Session carryover" issue open once this has run.
+- Don't write the clipboard before the report is given, and don't copy or print anything after the
+  rename command.
