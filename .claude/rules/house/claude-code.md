@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.26.1 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=cd8ec2908122909a05eb4d9daf90beb237565192e8cae6bc2dcab9c878cbd65a DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=3a6b08c68231ef03e0dafc6d558a9805a87225be72315a91075cc8d6333f1be4 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code: authoring
 
@@ -20,7 +20,7 @@ Receipts: `docs/handbook/claude-code.md#put-only-what-claude-would-get-wrong-wit
 
 ## Keep the auto-memory index to hooks, and hold it under its cap
 
-Write one line per memory as the cue to open the file, not the fact itself, since the index loads every session while the topic file loads only on demand.
+Write one line per memory as the cue to open the file, not the fact itself, since the index loads every session while the topic file loads only on demand. Put an instruction Claude must follow in a `CLAUDE.md` or a rule file, not the index: from Claude Code 2.1.348 the index no longer reaches Claude as instructions to follow exactly.
 Move any fact the index is the only copy of into its topic file before shortening the line; a trim that loses the fact is worse than the long line it replaced.
 The harness reminds Claude to shorten the index after a write that nears its load ceiling and returns an error on one that passes it; treat that as the floor and add what it cannot see.
 Keep the newer cue when a later memory supersedes an earlier one, and let the older topic file record the hand-off so the index never carries two answers.

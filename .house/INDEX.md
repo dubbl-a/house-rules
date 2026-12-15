@@ -6,7 +6,7 @@
 - Put only what Claude would get wrong without it in the root file
   Ask of every line whether removing it would cause a mistake, and cut the line when the answer is no.
 - Keep the auto-memory index to hooks, and hold it under its cap
-  Write one line per memory as the cue to open the file, not the fact itself, since the index loads every session while the topic file loads only on demand.
+  Write one line per memory as the cue to open the file, not the fact itself, since the index loads every session while the topic file loads only on demand. Put an instruction Claude must follow in a `CLAUDE.md` or a rule file, not the index: from Claude Code 2.1.348 the index no longer reaches Claude as instructions to follow exactly.
 - Give a domain rule a paths list, and never leave a rule file unscoped
   Scope every domain rule with `paths:` so a session that never touches the domain never pays for it.
 - Make a procedure a skill, not a rule
