@@ -6,6 +6,14 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-15
+
+A patch release under ADR 0012: one sentence of rule prose, adapting to Claude Code 2.1.347, with no heading renamed and nothing the branch guard denies changed. Upgrading from 0.26.0: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`.
+
+### Added
+
+- **The sessions rule says to test a root `REVIEW.md` change with `/eval-builder` before merging it (Claude Code 2.1.347).** The substance moved by one sentence on an existing line of "Run adversarial review in a fresh subagent with a named lens", so the rule file's line count is unchanged. Claude Code 2.1.347 added `/eval-builder`, a public beta that runs `/code-review` on past pull requests that brought in a bug you later fixed and shows which bugs the review catches; it needs a Claude subscription and telemetry left on. The handbook's Claude Code chapter quotes the changelog line and the command's page, and `docs/handbook/sources/harness-survey.md` records the 2.1.347 triage. Run `house render --apply` to take the vendored copy.
+
 ## [0.26.0] - 2026-12-14
 
 A minor release under ADR 0012, because three changes are in the breaking class (ADR 0011): `antigravity` is removed from the `targets` values the schema accepts, so a `house.json` that lists it now fails; two headings leave the `claude-code-sessions` rule (#752); and the drift family reports a `paths:` list that expands past Claude Code's pattern budget or holds an unclosed `[` (#729). No adopter in the preflight set lists the removed target or holds such a glob. It also carries the rule trims that bring adopters' co-load sets down (#752, #754, #771), the recommended-packages catalogue and its `house doctor` lines (#711), the handoff pointer's `CURRENT.md` and issue-comment locations (#720), render's `Narrowed paths` report (#694), the co-load headroom line in the adopter preflight summary (#696), the testing rule's sentence on extending a covering test (#710), the round-robin fetch deal in the deep-research fork (#716), brace and bracket globs read the way Claude Code reads them (#729), and the fixes and repo-only test work below. Nothing the branch guard denies changes. Upgrading from 0.25.7: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`.

@@ -1061,6 +1061,19 @@ a cloud session until then, and the rule names 2.1.341 as the floor there. The l
 whether that covers a folder's file as well as the root one, so the rule says only "a repository's
 `REVIEW.md`".
 
+Claude Code 2.1.347 "Added `/eval-builder` (beta on paid Claude plans) to test `/code-review` on
+your past pull requests and see if a `REVIEW.md` change helps" (changelog, fetched 2026-12-15),
+so the rule tells a reader to measure a root `REVIEW.md` change before merging it, the same
+evaluate-before-prose posture "Make a procedure a skill, not a rule" asks of a skill. The command's
+page (https://code.claude.com/docs/en/eval-builder, fetched 2026-12-15) says it "builds an eval
+that runs `/code-review` on old pull requests from your Git history, to see if the review would
+have caught their bugs", lists "You're changing your root `REVIEW.md`: check that the change helps
+before you merge it" among its uses, and requires "A Claude subscription. API keys aren't
+supported" and "Telemetry left on". The same page names "Claude Code v2.1.346 or later"; the
+changelog dates the command to 2.1.347, so the rule names 2.1.347. The local review page
+(https://code.claude.com/docs/en/code-review-local, fetched 2026-12-15) now links it: "to test a
+`REVIEW.md` change before you merge it, run `/eval-builder`".
+
 Claude Code 2.1.333 also "Added the ability for Claude to stop one running agent of a workflow
 while the others continue" (changelog, fetched 2026-12-01). The orchestration defaults do not
 teach it: the workflows page says a stalled agent "starts over from the same prompt" and "The
