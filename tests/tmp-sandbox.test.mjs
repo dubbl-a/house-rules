@@ -2,15 +2,18 @@
 // behind, so a test file that forgets to remove its mkdtemp directories cannot
 // pile them up in the OS temp folder (#708). Each case runs a probe script that
 // leaves a directory in its TMPDIR, ends one way, and asserts the private root
-// it was given is empty afterwards. The last two cases check the npm `test`
-// script still preloads the sandbox and that this process is inside one.
+// it was given is empty afterwards. Then every test file must import the sandbox
+// first, so a hand-run `node --test <file>` is covered too (#739), with a control
+// that a file without the import is reported. The last two cases check the npm
+// `test` script still preloads the sandbox and that this process is inside one.
 
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -82,12 +85,44 @@ for (const f of shellSuites) {
   });
 }
 
+// A test file run by hand with `node --test <file>` gets the sandbox only from
+// its own first import (#739): ES modules evaluate in source order, so a file's
+// top-level mkdtemp and the helpers it imports see it only if it comes first.
+// Leading comments and blank lines may sit above it.
+function leadsWithSandbox(file, src) {
+  const spec = relative(dirname(file), SANDBOX).split(sep).join('/');
+  const body = src.replace(/^(?:\s|\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/, '');
+  return body.startsWith(`import '${spec.startsWith('.') ? spec : `./${spec}`}';`);
+}
+
+const testFiles = readdirSync(join(ROOT, 'tests'), { recursive: true })
+  .filter((f) => f.endsWith('.test.mjs'))
+  .map((f) => join(ROOT, 'tests', f));
+
+test('the test files are found', () => {
+  assert.ok(testFiles.length >= 40, `found ${testFiles.length}`);
+});
+
+test('every test file imports the sandbox as its first import', () => {
+  const lacking = testFiles.filter((f) => !leadsWithSandbox(f, readFileSync(f, 'utf8')));
+  assert.deepEqual(lacking.map((f) => relative(ROOT, f)), [], 'add `import \'./tmp-sandbox.mjs\';` (`../` under tests/check) above every other import');
+});
+
+test('the first-import check reports a file that lacks the sandbox import or puts it second', () => {
+  const file = join(ROOT, 'tests', 'check', 'x.test.mjs');
+  const lead = "// header\n\n/* block */\n";
+  assert.equal(leadsWithSandbox(file, `${lead}import '../tmp-sandbox.mjs';\nimport { test } from 'node:test';\n`), true);
+  assert.equal(leadsWithSandbox(file, `${lead}import { test } from 'node:test';\n`), false);
+  assert.equal(leadsWithSandbox(file, `${lead}import { test } from 'node:test';\nimport '../tmp-sandbox.mjs';\n`), false);
+  assert.equal(leadsWithSandbox(file, `${lead}import './tmp-sandbox.mjs';\n`), false, 'wrong relative path for a file under tests/check');
+});
+
 test('the npm test script preloads the sandbox into every test process', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
   assert.match(pkg.scripts.test, /--import \.\/tests\/tmp-sandbox\.mjs /);
 });
 
-test('this test process runs inside a sandbox under npm test', { skip: !process.env.HOUSE_TEST_TMP && 'run by hand without the preload; use npm test' }, () => {
+test('this test process runs inside a sandbox, however it was started', () => {
   assert.equal(process.env.TMPDIR, process.env.HOUSE_TEST_TMP);
   assert.equal(tmpdir(), process.env.HOUSE_TEST_TMP);
 });

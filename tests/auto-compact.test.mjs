@@ -2,6 +2,7 @@
 // report. The reader (plugins/house/scripts/auto-compact.mjs) is tested on its
 // own for precedence; doctor is driven as the real CLI over a temp
 // CLAUDE_CONFIG_DIR and a scrubbed environment, so no run reads this machine.
+import './tmp-sandbox.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';

@@ -1,6 +1,7 @@
 // The orchestration port: a pinned roster in plugins/house/agents/, the
 // session-start text in plugins/house/orchestration/, the hook that injects
 // it, and the checker that watches the upstream kit it was ported from.
+import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
