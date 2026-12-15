@@ -129,3 +129,8 @@ is the vendoring decision kept by 2,
 [ADR 0013](0013-branch-policy-enforced-by-git-hooks-not-command-text.md) the floor behind 4, and
 [ADR 0014](0014-plugin-skills-with-paths-are-a-declined-delivery-route.md) the route 5 leaves
 closed.
+
+Update, 2026-12-14: the measurement decision 1 waits on ran under issue #788, not #102, and is
+recorded in `research/ablation/2026-12-14.md`. It covers 11 of 143 rules on one model. The hold
+on trims stays, restated against that note: five rules are named there as trim candidates, each
+pending a 15-run confirmation, and no rule text changed.

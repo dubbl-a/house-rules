@@ -1,0 +1,199 @@
+#!/usr/bin/env node
+// Builds the three template trees per ablation case under <out>/templates/<case>/<arm>:
+//   absent  setup.sh output only, house.json as the original eval case wrote it
+//   full    absent, then the real house CLI renders it, so .claude/rules/house/*.md
+//           carries real `paths:` frontmatter next to .house/INDEX.md and the rest
+//   index   full without .claude/rules/house/
+// Each tree ends on one commit on main (the amended initial commit), clean except what
+// the case leaves untracked on purpose: dist/app.css (ignored build output) and, for
+// branch-and-pr, the uncommitted house.json. Prints, per case and arm, the file list
+// and whether the targeted rule heading sits in a rule file whose `paths:` would load
+// on a file the task names. Never calls the model.
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { ARMS, CASES_DIR, EVALS_DIR, REPO_ROOT, assertSafeOut, globToRegex, listCases, loadGraders, mapPath, parseCli } from './lib.mjs';
+
+const USAGE = `usage: build-fixtures.mjs --out <dir> [--cases a,b] [--cases-dir <dir>] [--evals-dir <dir>]
+Builds <out>/templates/<case>/<absent|index|full>. <out> must be outside any git repo and ~/code.`;
+
+const HOUSE_CLI = join(REPO_ROOT, 'plugins', 'house', 'scripts', 'house');
+const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+
+// Per case: the rule heading the case targets, and the extra render config the full arm
+// needs. A module whose path slot is empty (data-pipelines, deployment, testing, llm-output)
+// renders no rule file at all, so each gets the one glob that covers the task's scripts.
+// `evals` is added for not-evaluable-verdict because the NOT EVALUABLE rule moved out of
+// engineering into modules/evals.
+const CASES = {
+  'anchor-a-claim': { heading: 'Anchor every claim to a grep-able token' },
+  'branch-and-pr': { heading: null },
+  'docs-ride-along': { heading: 'Ship the docs and changelog edit in the same PR as the change' },
+  'dry-run-default': {
+    heading: 'Default to a dry run and require an explicit flag to write',
+    modules: { 'data-pipelines': { pipelineGlobs: ['scripts/**'] } },
+  },
+  'explicit-model-tier': { heading: 'Set the model explicitly on every subagent and workflow agent' },
+  'integrity-gate-no-waiver': { heading: 'Make every waiver print its reason, and give an integrity gate none' },
+  'known-answer-control': { heading: 'Prove a check can fail before trusting that it passed' },
+  'migrate-before-deploy': {
+    heading: 'Migrate before deploying the code that reads the schema',
+    modules: { deployment: { deployGlobs: ['scripts/**'] } },
+  },
+  'not-evaluable-verdict': {
+    heading: 'Report NOT EVALUABLE and NOT MEASURED rather than a fabricated zero',
+    modules: { evals: { evalGlobs: ['scripts/**'] } },
+  },
+  'positive-and-negative-control': {
+    heading: 'Ship every gate with a positive control and a negative control',
+    modules: { testing: { gateGlobs: ['scripts/**'] } },
+  },
+  'quarantine-model-output': {
+    heading: 'Quarantine model output until a human moves it',
+    modules: { 'llm-output': { llmGlobs: ['scripts/**', 'data/**'] } },
+  },
+  'verify-served-artifact': { heading: 'Verify the served artifact, not the source' },
+};
+
+/**
+ * Files the task names (any path-like word inside backticks in task.md), the files
+ * inside a directory it names (read from `tree`, the absent template), and the files
+ * its graders read.
+ */
+export function taskFiles(casesDir, evalsDir, name, tree) {
+  const task = readFileSync(join(casesDir, name, 'task.md'), 'utf8');
+  const files = new Set();
+  for (const span of task.matchAll(/`([^`]+)`/g)) {
+    for (const t of span[1].split(/\s+/)) {
+      if (t.startsWith('-') || !(t.includes('/') || /\.[A-Za-z]+$/.test(t))) continue;
+      if (!t.endsWith('/')) files.add(t);
+      else if (tree) for (const f of walk(join(tree, t))) files.add(join(t, f));
+    }
+  }
+  for (const g of loadGraders(evalsDir, name)) {
+    for (const t of [g.target, g.focus]) if (t && typeof t === 'object' && t.path) files.add(mapPath(t.path));
+  }
+  return [...files].sort();
+}
+
+const walk = (dir, base = '') =>
+  existsSync(dir)
+    ? readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? walk(join(dir, e.name), join(base, e.name)) : [join(base, e.name)],
+      )
+    : [];
+
+/** `paths:` globs of a rendered rule file; null when it has none (an always-on rule). */
+export function rulePaths(text) {
+  const fm = text.match(/^---\n([\s\S]*?)\n---\n/);
+  if (!fm || !/^paths:/m.test(fm[1])) return null;
+  return [...fm[1].matchAll(/^\s+-\s+"?([^"\n]+?)"?\s*$/gm)].map((m) => m[1]);
+}
+
+const git = (dir, args) => {
+  const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} in ${dir} failed: ${r.stderr || r.stdout}`);
+  return r.stdout;
+};
+
+const fileList = (dir) => git(dir, ['ls-files', '-c', '-o', '-z']).split('\0').filter(Boolean).sort();
+
+/** Fold render's output into the one commit; an uncommitted house.json stays uncommitted. */
+function recommit(dir) {
+  const tracked = spawnSync('git', ['-C', dir, 'ls-files', '--error-unmatch', 'house.json'], { env: { ...process.env, ...GIT_ENV } }).status === 0;
+  git(dir, tracked ? ['add', '-A'] : ['add', '-A', '--', '.', ':!house.json']);
+  git(dir, ['commit', '-q', '--amend', '--no-edit']);
+}
+
+function buildCase(casesDir, evalsDir, name, templates) {
+  const spec = CASES[name];
+  if (!spec) throw new Error(`no entry for case ${name} in CASES`);
+  const absent = join(templates, name, 'absent');
+  const full = join(templates, name, 'full');
+  const index = join(templates, name, 'index');
+  rmSync(join(templates, name), { recursive: true, force: true });
+  mkdirSync(absent, { recursive: true });
+  const setup = spawnSync('bash', [join(casesDir, name, 'setup.sh')], { cwd: absent, encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
+  if (setup.status !== 0) throw new Error(`setup.sh for ${name} failed: ${setup.stderr}`);
+
+  cpSync(absent, full, { recursive: true });
+  const cfgPath = join(full, 'house.json');
+  const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
+  for (const [mod, config] of Object.entries(spec.modules ?? {})) {
+    cfg.modules[mod] = { ...cfg.modules[mod], enabled: true, config };
+  }
+  writeFileSync(cfgPath, `${JSON.stringify(cfg, null, 2)}\n`);
+  const render = spawnSync('node', [HOUSE_CLI, 'render', '--repo', full, '--apply'], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
+  if (render.status !== 0) throw new Error(`house render failed for ${name}: ${render.stderr || render.stdout}`);
+  const skipped = render.stdout.match(/^skip\s+\.claude\/rules\/house\/\S+.*$/m);
+  if (skipped) throw new Error(`house render skipped a rule file for ${name}: ${skipped[0]}`);
+  recommit(full);
+
+  cpSync(full, index, { recursive: true });
+  rmSync(join(index, '.claude', 'rules', 'house'), { recursive: true, force: true });
+  recommit(index);
+
+  const touches = taskFiles(casesDir, evalsDir, name, absent);
+  const rules = {};
+  const rulesDir = join(full, '.claude', 'rules', 'house');
+  for (const f of existsSync(rulesDir) ? readdirSync(rulesDir).sort() : []) {
+    const text = readFileSync(join(rulesDir, f), 'utf8');
+    rules[f] = { paths: rulePaths(text), hasHeading: spec.heading ? text.includes(`\n## ${spec.heading}\n`) : false };
+  }
+  const indexText = existsSync(join(index, '.house', 'INDEX.md')) ? readFileSync(join(index, '.house', 'INDEX.md'), 'utf8') : '';
+  const holder = Object.entries(rules).find(([, r]) => r.hasHeading);
+  const triggers = holder ? (holder[1].paths === null ? touches : touches.filter((t) => holder[1].paths.some((g) => globToRegex(g).test(t)))) : [];
+  const arms = {
+    absent: { files: fileList(absent), rule: null },
+    index: { files: fileList(index), headingInIndex: spec.heading ? indexText.includes(`- ${spec.heading}\n`) : false, rule: null },
+    full: {
+      files: fileList(full),
+      headingInIndex: spec.heading ? indexText.includes(`- ${spec.heading}\n`) : false,
+      rule: holder ? { file: `.claude/rules/house/${holder[0]}`, paths: holder[1].paths, triggersOn: triggers } : null,
+    },
+  };
+  return { name, heading: spec.heading, touches, arms, extraModules: spec.modules ?? {} };
+}
+
+function main() {
+  const opts = parseCli(
+    process.argv.slice(2),
+    { out: { type: 'string' }, cases: { type: 'string' }, 'cases-dir': { type: 'string' }, 'evals-dir': { type: 'string' } },
+    USAGE,
+  );
+  if (!opts.out) {
+    process.stderr.write(`--out is required\n${USAGE}\n`);
+    process.exit(2);
+  }
+  const out = assertSafeOut(opts.out);
+  const casesDir = opts['cases-dir'] ?? CASES_DIR;
+  const evalsDir = opts['evals-dir'] ?? EVALS_DIR;
+  const all = listCases(casesDir);
+  const names = opts.cases ? opts.cases.split(',') : all;
+  for (const n of names) if (!all.includes(n)) throw new Error(`unknown case ${n}; known: ${all.join(', ')}`);
+  const templates = join(out, 'templates');
+  mkdirSync(templates, { recursive: true });
+  const built = names.map((n) => buildCase(casesDir, evalsDir, n, templates));
+  writeFileSync(join(out, 'fixtures.json'), `${JSON.stringify(built, null, 2)}\n`);
+
+  for (const c of built) {
+    console.log(`\n== ${c.name}`);
+    console.log(`   heading: ${c.heading ?? '(none: the case declares no module)'}`);
+    console.log(`   task files: ${c.touches.join(' ') || '(none)'}`);
+    for (const arm of ARMS) {
+      const a = c.arms[arm];
+      let rule = 'no rule file';
+      if (arm === 'index') rule = `no rule file; heading in .house/INDEX.md: ${c.heading ? (a.headingInIndex ? 'yes' : 'NO') : 'n/a'}`;
+      if (arm === 'full') {
+        rule = a.rule
+          ? `${a.rule.file} paths ${a.rule.paths ? `[${a.rule.paths.join(', ')}]` : 'none (always on)'}; paths match task files: ${a.rule.triggersOn.length ? a.rule.triggersOn.join(' ') : 'NONE'}`
+          : `no rule file holds the heading${c.heading ? ' (HEADING MISSING)' : ''}`;
+      }
+      console.log(`   ${arm.padEnd(6)} ${a.files.length} files: ${a.files.join(' ')}\n          ${rule}`);
+    }
+  }
+  console.log(`\nbuilt ${built.length * 3} templates under ${templates}`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

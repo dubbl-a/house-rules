@@ -39,7 +39,7 @@ A repo may also have `.claude/wrap-up.md`, read if present. Its steps run at thr
 before the merge decision (step 5), after the tracker update (step 7), and at the end, after the
 step 10 report is drafted. They add to the house steps and never override them: where one conflicts
 with a house safety step (a merge without the owner's word, a red or stuck check, the release
-question, `--force`, `--allow-unmerged`, the delete-branch rule), the house step wins and the report says so. A setting
+question, `--force`, `--allow-unmerged`, `--delete-ignored`, the delete-branch rule), the house step wins and the report says so. A setting
 stays a CLAUDE.md line, not a line in that file.
 
 ## Default path
@@ -225,7 +225,12 @@ remove):
   up to origin (so the current copy of the script runs), then removes the worktree, the local
   branch, and the remote branch, then prunes the deleted remote ref. Exit 3 means it refused and
   left the worktree and branches untouched: report its reasons from stderr and leave the
-  worktree. It refuses before it removes, so a dry run adds a step and no safety.
+  worktree. It refuses before it removes, so a dry run adds a step and no safety. It also
+  refuses (exit 3) on an ignored file or directory that exists nowhere else, such as a
+  `RESUME.md` or a drafts folder, and lists each one; rebuildable output (`node_modules/`,
+  `dist/`) and a copy byte-identical to the main checkout's file (`.env`) do not count. Ask the
+  owner before passing `--delete-ignored`, which deletes what it lists, the same as for
+  `--allow-unmerged`.
   `git worktree remove` checks only for dirtiness, and a squash merge leaves the branch looking
   unmerged to git, so the script's check against the PR's state is what makes removal safe.
 - **Merged, but the owner keeps it for continued work.** When the owner says to keep it, or the
@@ -361,7 +366,8 @@ the full path only; the read-only one-line stop skips it.
 - Don't use `git add -A` blindly, and don't leave a stash as the only copy of the work.
 - Don't put a closing keyword beside an ID meant to stay open, and don't set link words after the
   merge that needed them.
-- Don't use `--force` to remove a worktree, and don't pass `--allow-unmerged` without asking.
+- Don't use `--force` to remove a worktree, and don't pass `--allow-unmerged` or
+  `--delete-ignored` without asking.
 - Don't copy a gate verdict or a counts table into the handoff; they re-run, and a reader trusts
   the re-run, not the copy.
 - Don't open an issue for a next-cycle item without checking for one that already covers it, and

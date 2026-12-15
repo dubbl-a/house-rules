@@ -1,7 +1,8 @@
 import '../tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sandbox, run, houseJson, writeUntracked } from './helpers.mjs';
 
@@ -388,4 +389,30 @@ test('coload #773: --coload-for refuses a missing argument and a path outside th
   const abs = run(dir, ['--coload-for', join(dir, 'src/a.ts')]);
   assert.equal(abs.code, 0, abs.out);
   assert.match(abs.out, /300 lines/);
+});
+
+// #773 edges: a trailing slash names the file all the same, a directory is
+// refused (the family matches files, so a directory would read as zero), and
+// an absolute path through a symlinked parent is the repo's own file.
+test('coload #773: --coload-for ignores a trailing slash and refuses a directory', () => {
+  const dir = twoSets();
+  const slash = run(dir, ['--coload-for=src/a.ts/', '--json']);
+  assert.equal(slash.code, 0, slash.out);
+  assert.equal(slash.json.coloadFor.path, 'src/a.ts');
+  assert.equal(slash.json.coloadFor.sum, 300);
+  for (const arg of ['src/', 'src', '.', './']) {
+    const r = run(dir, [`--coload-for=${arg}`]);
+    assert.equal(r.code, 2, `${arg}: ${r.out}`);
+    assert.match(r.out, /is a directory/);
+  }
+});
+
+test('coload #773: --coload-for resolves an absolute path given through a symlinked parent', () => {
+  const dir = twoSets();
+  const links = mkdtempSync(join(tmpdir(), 'house-link-'));
+  symlinkSync(dir, join(links, 'repo'));
+  const r = run(dir, ['--coload-for', join(links, 'repo', 'src/a.ts'), '--json']);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(r.json.coloadFor.path, 'src/a.ts');
+  assert.equal(r.json.coloadFor.sum, 300);
 });

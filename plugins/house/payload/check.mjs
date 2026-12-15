@@ -2384,9 +2384,16 @@ function checkCoload(ctx) {
 // #773: the rules that load on one repo-relative path, and their summed lines.
 // A path outside the repo has no rules to name, so it is an error, not zero.
 function coloadFor(ctx, arg) {
-  const rel = isAbsolute(arg) ? relative(ctx.repoRoot, arg) : normalize(arg);
-  const path = rel.split(sep).join('/');
+  // An absolute path goes through realpath on both sides, since the repo root
+  // is a resolved path and a symlinked parent (/tmp for /private/tmp) would
+  // otherwise read as outside the repo.
+  const real = (p) => { try { return realpathSync(p); } catch { return p; } };
+  const rel = isAbsolute(arg) ? relative(real(ctx.repoRoot), real(arg)) : normalize(arg);
+  // A trailing slash names the same entry; a bare `.` is the repo root.
+  const path = rel.split(sep).join('/').replace(/\/+$/, '') || '.';
   if (path === '..' || path.startsWith('../') || isAbsolute(rel)) return { error: `${arg} is outside the repo ${ctx.repoRoot}` };
+  // The family matches files only, so a directory would read as zero lines.
+  if (path === '.' || (existsSync(join(ctx.repoRoot, path)) && statSync(join(ctx.repoRoot, path)).isDirectory())) return { error: `${arg} is a directory; co-load is per file, so name a file in it` };
   const cfg = moduleConfig(ctx.house, 'docs');
   const ceiling = Number.isFinite(cfg.maxCoLoadLines) ? cfg.maxCoLoadLines : DEFAULT_MAX_COLOAD_LINES;
   const matched = rulesLoadingOn(coloadRules(ctx).rules, path);
