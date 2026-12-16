@@ -12,7 +12,7 @@ For #821 and [ADR 0022](../../docs/decisions/0022-trim-rule-text-in-small-review
 
 ## What was measured
 
-**Growth.** Words in `plugins/house/modules/*/rules/*.md` at each tag, and the word diff of each commit between them. About 2,900 of the 11,500 words came with commits that adapted the package to a Claude Code release (23 commits, picked by title, so a rough split), because the harness-update skill told each run to cite what Claude Code does inside the rule. The change that adds this note moves that to the handbook. The other three quarters came with new rules (115 to 143) and additions to old ones, and nothing holds that back: the length limits count lines, and most rule text sits on very long lines.
+**Growth.** Words in `plugins/house/modules/*/rules/*.md` at each tag, and the word diff of each commit between them. About 2,900 of the 11,500 words came with commits that adapted the package to a Claude Code release (23 commits, picked by title, so a rough split), because the harness-update skill told each run to cite what Claude Code does inside the rule. The change that adds this note moves that to the handbook. The other three quarters came with new rules (115 to 143) and additions to old ones, and the existing limits do not hold that back: the length limits count lines while most rule text sits on very long lines, and the byte record for rules that load together (`coload:bytes` in `house.json`) is rewritten to the current size on every `house render --apply`.
 
 **What sessions load.** The InstructionsLoaded log on the maintainer's machine, 2026-11-15 to 2026-12-16, 92 sessions pooled over the six adopter repos. Sessions that loaded each rule file at least once:
 
@@ -65,7 +65,7 @@ A reason or a fact about a tool can move to the handbook under ADR 0022. An inst
 | docs: Give every rule file a paths list, into claude-code: Give a domain rule a paths list | 1 | 1 and 2, both load on rule files |
 | github: Classify a merged branch by its PR state; Never delete the branch from the worktree being merged | 1 | 2, same file |
 
-Every instruction is kept; only what the merged rules say twice goes. Five of the seven rules saved, and most of the words, are in `docs.md`, the file sessions load most.
+Every instruction is kept; only what the merged rules say twice goes. Six of the seven rules removed leave `docs.md`, the file sessions load most.
 
 **The name matters most.** The name is what reaches nearly every session, so a merged name has to carry the cue of each rule it replaces: "grep-able" in the first, what loads together in the third.
 
@@ -77,7 +77,7 @@ Every instruction is kept; only what the merged rules say twice goes. Five of th
 
 ## Holding the size down
 
-A trim lasts only if growth has to argue for itself. The gate here could record the total words of the shipped rules, lower the figure whenever a change shortens them, and fail a change that raises it unless the change records a reason. That is how the file length limits already work, counted in words. It would run in this repo only. Not built; it is a proposal.
+A trim lasts only if growth has to argue for itself. The gate here could record the total words of the shipped rules, lower the figure whenever a change shortens them, and fail a change that raises it unless the change records a reason. That is how the file length limits already work, but counted in words over the whole set, and never reset by a render. It would run in this repo only. Not built; it is a proposal.
 
 ## After the merges
 
