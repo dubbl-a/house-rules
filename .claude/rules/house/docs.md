@@ -8,7 +8,7 @@ paths:
   - ".claude/commands/**"
   - "docs/**"
 ---
-<!-- house-managed v0.27.0 module=docs source=modules/docs/rules/docs.md body-sha256=a20836a0274e645e103ebf7fc1d16e52ba9121f1e778c60f0575dec700312bd9 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=docs source=modules/docs/rules/docs.md body-sha256=843b729d162de2d591f40abb85f44b909848ca3fe4285d59fc3837ea855f5a6a DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Maintaining the docs
 
@@ -16,7 +16,7 @@ These rules govern the repo's own documents: the root file, the rule files, the 
 
 ## Anchor every claim to a grep-able token
 
-Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable. When a claim cannot be anchored, generalize it to stay true after the next refactor.
+Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable, because free-form prose drifts silently when the thing is renamed. When a claim cannot be anchored, generalize it to stay true after the next refactor.
 Anchor: `npm run check:docs`, which resolves every backticked token in a scanned doc; an env variable, constant, or class prefix resolves only against the code under `modules.docs.config.haystackDirs`, so an empty list fails them.
 Receipts: `docs/handbook/docs.md#anchor-every-claim-to-a-grep-able-token`
 

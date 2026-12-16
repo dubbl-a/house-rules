@@ -5,7 +5,7 @@ These rules govern the repo's own documents: the root file, the rule files, the 
 
 ## Anchor every claim to a grep-able token
 
-Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable. When a claim cannot be anchored, generalize it to stay true after the next refactor.
+Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable, because free-form prose drifts silently when the thing is renamed. When a claim cannot be anchored, generalize it to stay true after the next refactor.
 Anchor: `npm run check:docs`, which resolves every backticked token in a scanned doc; an env variable, constant, or class prefix resolves only against the code under `modules.docs.config.haystackDirs`, so an empty list fails them.
 Receipts: `docs/handbook/docs.md#anchor-every-claim-to-a-grep-able-token`
 

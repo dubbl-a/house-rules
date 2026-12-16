@@ -5,7 +5,7 @@ paths:
   - "tests/**"
   - ".github/workflows/**"
 ---
-<!-- house-managed v0.27.0 module=testing source=modules/testing/rules/testing.md body-sha256=fcb760b27f581ba07706dba1e0016c24b46d2677911a14ab01d2d8a244273e90 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=testing source=modules/testing/rules/testing.md body-sha256=fb6f640932520eb8c35d2b6060b0d17209a0ae6921c6f32ad9867c5f6fc84ab9 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Testing
 
@@ -115,7 +115,7 @@ Name each test file after the module it mirrors and keep the tree flat enough to
 Keep each fixture beside the test that consumes it, and let a test build its own throwaway workspace instead of sharing one and remove it when the test ends, so a case cannot inherit state from the case before it and runs do not pile up in the temp folder.
 Share setup only where the shared values do not hide what a test depends on, because a little duplication that lets a test read whole beats a helper that hides its inputs.
 Regenerate a sampled fixture from its source under a seed rather than curating it by hand, and commit a hand-authored fixture with a header saying how its cases were chosen and from what sources; the rule for making a measuring instrument reproducible lives in evals.md.
-Anchor: `tests/` mirroring the checker one file per family, with the shared sandbox helper beside them and every case building its own throwaway repo.
+Anchor: the test tree itself, read in review; nothing checks that it mirrors the modules.
 Receipts: `docs/handbook/testing.md#mirror-the-module-layout-in-the-test-tree-and-keep-each-fixture-beside-its-test`
 
 ## Explain a test-runner config quirk in the config, with the incident that produced it

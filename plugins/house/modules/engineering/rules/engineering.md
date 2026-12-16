@@ -47,7 +47,7 @@ Receipts: `docs/handbook/engineering.md#assert-an-invariant-where-its-state-is-c
 
 ## Make every waiver print its reason, and give an integrity gate none
 
-Require a reason on every waiver written into a config file, print it, and scope it to one run; a one-off typed override such as the deploy guard's `DEPLOY_FROM=any` prints a notice that the check was skipped and may omit the reason.
+Require a reason on every waiver written into a config file, print it, and scope it to one run, since a silent override quietly becomes normal; a one-off typed override such as the deploy guard's `DEPLOY_FROM=any` prints a notice that the check was skipped and may omit the reason.
 Give a gate that protects an integrity claim no waiver at all, and short-circuit it before the waiver is even read.
 Anchor: none (because this is a convention each gate's own code carries, and nothing checks it across gates).
 Receipts: `docs/handbook/engineering.md#make-every-waiver-print-its-reason-and-give-an-integrity-gate-none`

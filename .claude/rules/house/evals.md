@@ -2,7 +2,7 @@
 paths:
   - "plugins/house/evals/**"
 ---
-<!-- house-managed v0.27.0 module=evals source=modules/evals/rules/evals.md body-sha256=adcc3ad0cb4b6090c2948863ae967d148e0641f40da787e1b3d0a706bc8b8c75 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=evals source=modules/evals/rules/evals.md body-sha256=51fbecdcbb875279c16de42b3b4c0790b68f7a74c614627dfce5b991a58d80e9 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Evals
 
@@ -29,7 +29,7 @@ Keep the answer key independent of the thing graded, because labels from the too
 Never hand-edit generated data to make its gate pass, pre-register a tuning sweep in the tool's own header first, audit the corpus assembly since a corpus missing its positives scores every candidate perfectly, treat a clean validation as the moment to check the key, and give no label source deference.
 Score a task taken from real use mechanically, by grounding and attribution checks with no hand-written key, and record whose words the question is, since a key minted for a real question is the gate grading its own guess.
 List in an answer key every passage that states each fact (alternates), merge overlapping items, and re-check for alternates when the corpus grows, since a one-source key scores a correct answer citing another source as a miss; only the key's human author accepts an alternate, and the scorer normalizes equivalent location forms.
-Anchor: every fixture row carries its label source, and the gate refuses a key written by the tool it grades (`node --test tests/`); the harness hides case definitions but never checks label provenance, so an independently sourced key is this repo's addition
+Anchor: every fixture row carries its label source, and the gate refuses a key written by the tool it grades; the harness hides case definitions but never checks label provenance, so an independently sourced key is this repo's addition
 Receipts: `docs/handbook/evals.md#never-let-a-gate-mint-the-answer-key-it-grades-against`
 
 ## Report NOT EVALUABLE and NOT MEASURED rather than a fabricated zero
@@ -45,7 +45,7 @@ Publish a rate as a ratio with its sample size and its estimand attached, becaus
 Never average disagreeing estimands or quote one conditional against another, filter before publishing a count, print the true total under any capped list, label a dataset a floor when amendments will move it, keep the caveat attached, prefer a measured floor and ceiling to a modelled point, and measure recall rather than assume it.
 Report an agent-driven eval as passes over runs, per model, from more than one run of each question, since a question that passes once and fails the next is an example, not a measurement.
 Score a case read to write a fix as a fit check, reported apart from the held-out cases, since its pass shows the fix fits the case it was written from, not that it generalises; judge the change on the cases nobody read.
-Anchor: the measurement harness prints n beside every rate and refuses to combine two estimands (`node --test tests/`); the harness's eval runner repeats each case and prints its run count beside a mean score, but names no estimand, so attaching the estimand to every rate is this repo's requirement
+Anchor: the measurement harness prints n beside every rate and refuses to combine two estimands; the harness's eval runner repeats each case and prints its run count beside a mean score, but names no estimand, so attaching the estimand to every rate is this repo's requirement
 Receipts: `docs/handbook/evals.md#show-the-ratio-and-the-sample-because-one-number-is-never-the-accuracy`
 
 ## Make a measuring instrument reproducible

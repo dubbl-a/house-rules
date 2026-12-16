@@ -4,7 +4,7 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.27.0 module=engineering source=modules/engineering/rules/engineering.md body-sha256=622d296199592cc8335eaad9e3d795b330de672b0a18a0ee2f730869bc7e1bcf DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=engineering source=modules/engineering/rules/engineering.md body-sha256=42eb76a463172d88cdb73d1e468bee5e53d906d33ea55d9860a2256296166412 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Engineering
 
@@ -54,7 +54,7 @@ Receipts: `docs/handbook/engineering.md#assert-an-invariant-where-its-state-is-c
 
 ## Make every waiver print its reason, and give an integrity gate none
 
-Require a reason on every waiver written into a config file, print it, and scope it to one run; a one-off typed override such as the deploy guard's `DEPLOY_FROM=any` prints a notice that the check was skipped and may omit the reason.
+Require a reason on every waiver written into a config file, print it, and scope it to one run, since a silent override quietly becomes normal; a one-off typed override such as the deploy guard's `DEPLOY_FROM=any` prints a notice that the check was skipped and may omit the reason.
 Give a gate that protects an integrity claim no waiver at all, and short-circuit it before the waiver is even read.
 Anchor: none (because this is a convention each gate's own code carries, and nothing checks it across gates).
 Receipts: `docs/handbook/engineering.md#make-every-waiver-print-its-reason-and-give-an-integrity-gate-none`

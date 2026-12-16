@@ -67,4 +67,4 @@ Receipts: `docs/handbook/database.md#never-let-a-write-script-pick-its-target-fr
 
 Don't edit a migration the ledger has already recorded.
 
-Anchor: the migration runner skips a filename the ledger already holds, so such an edit never runs there.
+Anchor: none (because the runner skips a filename the ledger already holds, so the edit reaches only a fresh database and nothing reports the difference).
