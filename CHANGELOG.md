@@ -6,6 +6,14 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **Six rules are shorter, and two closing lists are cut to the one line each that added something.** The substance changed: some secondary instructions are removed, and no rule is removed or renamed (ADR 0022). The six are Anchor every claim to a grep-able token, Prove a check can fail before trusting that it passed, Verify the served artifact, Make every waiver print its reason, Migrate before deploying, and Ship every gate with a positive control and a negative control. In earlier tests Opus 5.5 and Sonnet 5.5 passed one task for each with no rules loaded, 15 runs of 15 (two of the six after their graders were corrected). Fable was not tested. The `## Don't` lists of `deployment.md` and `database.md` repeated the rules above them.
+
+### Fixed
+
+- **Rules no longer name test files, evals and scripts that only this package or one repo has.** The `Anchor:` lines concerned now describe the check each repo supplies, or say that nothing checks the rule.
+
 ## [0.27.0] - 2026-12-15
 
 A minor release under ADR 0012, because render now refuses a repo it accepted before: one that keeps its own file at `.claude/rules/house/all-rules.md`, which counts as the breaking class (ADR 0011) the way a newly failing check did in 0.24.0. The refusal names `"rulesList": false` as the way out, and no adopter in the preflight set has such a file. The release carries two changes to adopters: the always-loaded list of rule headings (ADR 0021), and where a strict instruction belongs, adapting two lines of the claude-code rule to Claude Code 2.1.348. No heading is renamed and nothing the branch guard denies changes. Upgrading from 0.26.1: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`; a session already open loads the list only once it restarts.

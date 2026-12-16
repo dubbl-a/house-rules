@@ -31,7 +31,7 @@ Test the hook, the gate, and the guard script that protect the workflow, because
 The harness makes a hook the thing that actually blocks, and the eval runner will load a plugin's own hooks inside an isolated run, yet the only native test runner covers a mod's hooks module, so for a command hook or guard script the guard's own test is the only standing proof that it still fires.
 Run the guard's own test as its own named step rather than folding it into the main suite, so a guard failure reads as a guard failure and not as an unrelated red; the gate's step list is github.md's.
 Ship a guard with its own test in the change that introduces it, and build the guard's literal trigger tokens inside the test instead of writing them out, so the test cannot trip the guard it is exercising.
-Anchor: `tests/hooks/run.sh`, this package's guard test, run as its own step beside the suite; it and the main-module guard's test run only in this package, so an adopter writes the equivalent for their own guard, and the pr-checks template runs a hooks test as its own step only if the adopter defines one.
+Anchor: the repo's own guard test, run as its own step beside the suite; the pr-checks template runs a hooks test as its own step only if the repo defines one.
 Receipts: `docs/handbook/testing.md#test-the-guard-itself-as-its-own-ci-step`
 
 ## Feed a real payload through the real wiring, and never re-implement the logic under test
@@ -39,22 +39,21 @@ Receipts: `docs/handbook/testing.md#test-the-guard-itself-as-its-own-ci-step`
 Drive the test through the real entry point with a real payload, never through a helper that restates the rule, because two copies of one rule pass together whenever both are wrong.
 Assert on the contract the harness itself reads: the documented event payload on stdin, the exit code whose blocking meaning the hooks reference fixes per event, and stdout that decides only when it parses as JSON passing the hook output schema, since a malformed decision is a non-blocking error that lets the action through. A test that reaches past the entry point proves only that the internals agree with themselves.
 Never assert against a value the test computed the way the code computes it, and run a shipped script as a subprocess rather than importing its internals when the shipped script is what you mean to test. Authoring the hook this drives, and failing it closed, are claude-code-hooks.md's.
-Anchor: `tests/hooks/run.sh`, which pipes a real event payload into this package's real hook script and asserts its stdout and exit code without restating any of its matching logic; it runs only in this package, so an adopter writes the equivalent for their own hook.
+Anchor: the repo's own hook test, which pipes a real event payload into the real hook script and asserts its stdout and exit code without restating any of its matching logic.
 Receipts: `docs/handbook/testing.md#feed-a-real-payload-through-the-real-wiring-and-never-re-implement-the-logic-under-test`
 
 ## Test behavior through the public interface, so a test changes only when a requirement changes
 
 Assert on the state or result a call produces, never on the calls made to get there, because a test that breaks on a refactor that changed no behavior is a defect in the test, and that brittleness is a main maintenance cost of a suite. Before adding a test, look for one that already takes the same branch of the code and add the new input to it as a case, and write a new test only for a branch or requirement no test reaches, because agents add tests far more often than they remove them and a test that repeats a covered branch adds reading and run time and catches nothing new.
 Prefer a real collaborator when it is fast and deterministic, because a test coupled to how the code works breaks when the code is reworked; a double is right for an awkward or non-deterministic collaborator such as a remote service, and some behavior has no observable state (whether a cache was hit), so an interaction assertion is the right check there. Feeding a hook a real payload, the rule above, is the same obligation for one kind of entry point.
-Anchor: `tests/cli-house.test.mjs`, whose header has every test drive the real CLI as a subprocess against a throwaway repo and assert on what it prints and exits with, never on its internals; whether a test reaches past the interface is an editorial call no checker can look up, so an adopter holds this by review.
+Anchor: review of the diff; whether a test reaches past the interface is an editorial call no checker can look up.
 Receipts: `docs/handbook/testing.md#test-behavior-through-the-public-interface-so-a-test-changes-only-when-a-requirement-changes`
 
 ## Ship every gate with a positive control and a negative control
 
 Commit the case the gate must fail beside the case it must pass, and run both in the same job, because a suite of passing cases cannot tell a working check from one that always passes.
-Plant the violation the gate is meant to catch instead of describing it, and have the run clean up after itself, so the proof lives in the suite rather than in a memory of having once tried it.
-Proving a check can fail before trusting that it passed is the general form, and it lives in engineering.md; this rule is the suite-level obligation to carry both controls as committed cases.
-Anchor: in this package, `tests/check/` gives every checker family a well-formed case and a planted-violation case, agent-config's among the workflows tests, and the eval case `positive-and-negative-control` covers the rule; neither runs in an adopter, who commits the paired cases for their own gates. The canary self-test github.md names for the secret scanner is the one control that ships.
+Plant the violation the gate is meant to catch instead of describing it.
+Anchor: the paired cases the repo commits for its own gates; the canary self-test github.md names for the secret scanner is the one control that ships.
 Receipts: `docs/handbook/testing.md#ship-every-gate-with-a-positive-control-and-a-negative-control`
 
 ## Read the snapshot diff before accepting it, because a snapshot is a drift gate
@@ -108,14 +107,14 @@ Name each test file after the module it mirrors and keep the tree flat enough to
 Keep each fixture beside the test that consumes it, and let a test build its own throwaway workspace instead of sharing one and remove it when the test ends, so a case cannot inherit state from the case before it and runs do not pile up in the temp folder.
 Share setup only where the shared values do not hide what a test depends on, because a little duplication that lets a test read whole beats a helper that hides its inputs.
 Regenerate a sampled fixture from its source under a seed rather than curating it by hand, and commit a hand-authored fixture with a header saying how its cases were chosen and from what sources; the rule for making a measuring instrument reproducible lives in evals.md.
-Anchor: `tests/` mirroring the checker one file per family, with the shared sandbox helper beside them and every case building its own throwaway repo.
+Anchor: the test tree itself, read in review; nothing checks that it mirrors the modules.
 Receipts: `docs/handbook/testing.md#mirror-the-module-layout-in-the-test-tree-and-keep-each-fixture-beside-its-test`
 
 ## Explain a test-runner config quirk in the config, with the incident that produced it
 
 Write the reason for a non-obvious test-runner setting into the config file beside the setting, naming the failure that produced it, because an unexplained value reads as noise and the next reader deletes it.
 Say what breaks without it in concrete terms, so the comment is falsifiable rather than decorative. Pinning a framework default with its reason beside it is the general rule, and it lives in engineering.md.
-Anchor: `tests/check/helpers.mjs`, whose header records why the shipped checker runs as a subprocess instead of being imported, which is exactly the choice a later reader would otherwise simplify away.
+Anchor: the comment beside the setting in the test-runner config, read in review; nothing checks that one is there.
 Receipts: `docs/handbook/testing.md#explain-a-test-runner-config-quirk-in-the-config-with-the-incident-that-produced-it`
 
 ## Keep a demoted check running, reported, and counted

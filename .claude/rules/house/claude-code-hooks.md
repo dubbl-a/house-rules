@@ -2,7 +2,7 @@
 paths:
   - ".claude/settings*.json"
 ---
-<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code-hooks.md body-sha256=ff24ac4dbe8e227144900ff22694b839e3333c38fb472c4fa0292ab6b0a0609a DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code-hooks.md body-sha256=2577198ac9716abde942d2cecaec17765e21a1efa8f305700ecb7df083e6a369 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code: hooks and settings
 
@@ -19,7 +19,7 @@ Keep the decision in the script rather than a hook's fine-grained filter, which 
 Name Monitor beside Bash in a command guard's matcher: Monitor runs a shell command under Bash's permission rules, and a CLI before 2.1.314 runs no Bash-matched hook for it.
 Escalate as autonomy rises, from a prompt, to a check the agent runs before you walk away, to a hook, to a verification subagent.
 Read a permission block as evidence of a wrong step earlier, not as an obstacle to route around.
-Anchor: `bash tests/hooks/run.sh` pipes real payloads straight into this package's own hook script, with a denied case, an allowed case, and a planted internal failure.
+Anchor: the repo's own hook test, which pipes real payloads straight into the hook script, with a denied case, an allowed case, and a planted internal failure.
 Receipts: `docs/handbook/claude-code.md#make-a-must-hold-rule-a-hook-fail-it-closed-and-test-it-with-real-payloads`
 
 ## Keep the committed settings narrow and the local settings local

@@ -19,18 +19,16 @@ Receipts: `docs/handbook/engineering.md#keep-one-implementation-per-computation-
 
 ## Prove a check can fail before trusting that it passed
 
-Run a positive control with a known-independent answer before trusting a clean result, and a yardstick set you keep before trusting a batch, asking what a totally broken version would have printed, because zero findings is also what a broken check prints.
-Turn a review finding into a mechanical check, make a real surfaced case the acceptance test, and paste the command with its output instead of asserting the result; a guard sharing the blind spot cannot falsify it.
-Zero false positives is necessary but never sufficient: graduate a check only once it has caught a real case, and return a null rather than a false when it cannot evaluate.
-Anchor: `node --test tests/`, requiring a positive and negative control per check, eval case `known-answer-control`; the harness's baseline arm only compares runs, never proving the check can fail, so the paired control is this repo's requirement.
+Run a positive control with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints.
+Return a null rather than a false when a check cannot evaluate.
+Anchor: a positive and a negative control for each check, in the repo's own tests.
 Receipts: `docs/handbook/engineering.md#prove-a-check-can-fail-before-trusting-that-it-passed`
 
 ## Verify the served artifact, not the source
 
 Read the bytes that ship, because source and render diverge, and an option's name is never the evidence.
-Grep the built output for the literal after any value sweep, check an emitted asset's real format and shrink, prove no-visual-change with a computed-style diff across pages and widths, query the upstream rather than your cache, and test on the real client when a preview cannot reproduce the rendering.
-Assert the new content present and the prior content absent, whitespace normalized on both sides, because a page count is not a render check.
-Anchor: a `postbuild` check reading the emitted bytes, eval case `verify-served-artifact`; /verify runs the app on request, or before a commit once a project verify skill is recorded, but neither reads the emitted bytes on every build, so the byte check is this repo's requirement
+Assert the new content present and the prior content absent, whitespace normalized on both sides.
+Anchor: a check that reads the emitted bytes after the build, where the repo has a build.
 Receipts: `docs/handbook/engineering.md#verify-the-served-artifact-not-the-source`
 
 ## Validate the body before writing it, because a status code is not a content check
@@ -44,14 +42,14 @@ Receipts: `docs/handbook/engineering.md#validate-the-body-before-writing-it-beca
 
 Write each invariant as key, severity, title, why, remedy, and check, and assert it where the state is created, since a violation never announces itself there.
 Treat a cost constraint as an invariant too, not a habit, so a spend limit fails the run instead of relying on someone noticing.
-Anchor: `npm run retro`, which refuses a check missing its why or remedy and exits non-zero on a hard violation; written guidance is context, not enforcement, so asserting the invariant in code where the state is created is this repo's requirement
+Anchor: the data-pipelines module's `retro.mjs`, where that module is enabled, refuses an invariant missing its why or remedy and reports a hard violation as a failing exit code; elsewhere nothing checks this.
 Receipts: `docs/handbook/engineering.md#assert-an-invariant-where-its-state-is-created-with-a-why-and-a-remedy`
 
 ## Make every waiver print its reason, and give an integrity gate none
 
-Require a reason on every waiver written into a config file, print it, scope it to one run, and keep it deliberately awkward, since a silent override quietly becomes normal; a one-off typed override such as the deploy guard's `DEPLOY_FROM=any` prints a notice that the check was skipped and may omit the reason.
+Require a reason on every waiver written into a config file, print it, and scope it to one run, since a silent override quietly becomes normal; a one-off typed override such as the deploy guard's `DEPLOY_FROM=any` prints a notice that the check was skipped and may omit the reason.
 Give a gate that protects an integrity claim no waiver at all, and short-circuit it before the waiver is even read.
-Anchor: a config-file waiver carries its reason and a typed one-off override prints a skip notice, as a repo-wide convention, eval case `integrity-gate-no-waiver`; a PreToolUse denial holds even in bypass mode but demands no reason, so the printed reason or notice and the one-run scope are this repo's addition.
+Anchor: none (because this is a convention each gate's own code carries, and nothing checks it across gates).
 Receipts: `docs/handbook/engineering.md#make-every-waiver-print-its-reason-and-give-an-integrity-gate-none`
 
 ## Read a missing field as missing, because absence is not confidence
