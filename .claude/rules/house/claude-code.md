@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=33b2ae8f90986475c76fad2fc630972919d32529515a965b0421ed26a3932ad7 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=f81264042e584d6cc66de51688c3df3aa9725092e85c579336ee9e3a4b3312e3 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code: authoring
 
@@ -56,6 +56,5 @@ Anchor: none (because frontmatter cannot tell which effects are side effects; sk
 
 ## Don't
 
-Don't leave a rule file without a `paths:` list, other than the list of rule headings render writes beside the vendored rules, or put a multi-step procedure in a rule where a skill would hold it.
 Don't let a skill with side effects stay open to model invocation.
 Anchor: each prohibition above is the negative of a rule in this file; that rule names the enforcement.

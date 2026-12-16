@@ -112,7 +112,5 @@ Anchor: the checker's run summary counts findings and warnings separately, so it
 ## Don't
 
 - Don't hand a change back for review with no command the reviewer can run.
-- Don't reach past the entry point and call the result an integration test.
-- Don't delete a check that has been wrong; demote it and count it.
 
 Anchor: each prohibition is the negative of a rule above and inherits that rule's enforcement.

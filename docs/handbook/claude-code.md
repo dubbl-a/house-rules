@@ -578,6 +578,12 @@ branch moves, with `--diff` for the stat of the ported paths, so re-porting stay
 rather than a re-fork. The same commit is the kit's entry in `scripts/upstream-pins.json`, which
 `npm run check:upstreams` walks for every REUSE and BORROW row in `docs/handbook/upstreams.md`.
 
+What may be cut from the session-start text, 2026-12-16: only what the same session loads from
+somewhere else, such as an agent's own description, or what the text says twice. A repeat of a
+path-scoped rule stays. In the load logs since 2026-11-28, 61 of 80 sessions in the adopting repos
+loaded no rule body (the logs are trimmed as they grow, so read it as a strong hint), so for most
+sessions the session-start text is the only copy of its model, worktree and review instructions.
+
 The Briefs section tells CURRENT STATE to quote or point to existing research rather than
 paraphrase it because one session's briefs turned a note's "hard to verify" into "cannot be
 verified", stated a claim the research had refuted as fact, and misquoted; only a refuter that
