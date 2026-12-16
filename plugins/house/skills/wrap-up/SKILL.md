@@ -187,8 +187,8 @@ Only on a yes or "wrap up and merge". The risk is merging unproven work.
   bypass the check, or merge past it.
 - Merge with the repo's method (house squash-merges), and never pass a delete-branch flag from the
   worktree holding the branch: the branch is pinned there, and the flag fails noisily. The rules
-  "Never delete the branch from the worktree being merged" and "Close an issue only on purpose, and
-  only on claims you checked" in the github rule file govern this step.
+  "Classify a merged branch by its PR state, and never delete it from its own worktree" and "Close an
+  issue only on purpose, and only on claims you checked" in the github rule file govern this step.
 - Confirm the pull request's state is merged (`gh pr view <N> --json state`) before treating it as
   done. If the merge looked to fail locally, check the state before retrying, since it may have
   landed.

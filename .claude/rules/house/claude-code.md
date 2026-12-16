@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=6301c134f275f69f743585388c0a554ee01a450fbab12e033fa183f0a59af94c DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=b53514633616a49c57a389dc4c14c7d48ff5527931d5b6f17033e3647928036b DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code: authoring
 
@@ -26,13 +26,13 @@ Run `house-rules:trim-memory` when the harness's shorten reminder or the checker
 Treat the documented load ceiling as a cliff rather than a budget, because everything past it is dropped on the next load and no session says so.
 Anchor: `node .house/check.mjs --only=lengths` warns, and never fails, when the index nears either load ceiling or carries a line too long to be a cue, and stays silent where no memory index exists.
 
-## Give a domain rule a paths list, and never leave a rule file unscoped
+## Give a domain rule a paths list that resolves, and never leave a rule file unscoped
 
-Scope every domain rule with `paths:` so a session that never touches the domain never pays for it.
+Scope every domain rule with `paths:` so a session that never touches the domain never pays for it, and make each glob's first segment resolve on disk: a rule whose glob matches nothing never loads, and the harness gives no warning.
 A rule file with no `paths:` is not unscoped, it is always-on at root-file priority, so if it belongs in every session move it into the root file instead; the one exception is the list of rule headings render writes beside the vendored rules, left without `paths:` so every session knows which rules exist.
 Confirm the scoping defers loading before you count on it, by reading `/context all` yourself and checking that it does not list the rule at launch, since frontmatter that does not parse loads the rule as if it had no `paths:`; tell the reader to grep the rules directory when no matching file is open.
 Remember a scoped rule is summarized away at compaction and returns only when a matching file is read, written, or edited again, so a rule that must survive compaction belongs in the root file.
-Anchor: check.mjs `drift` validates every rule file's `paths:` first segment against the tree, and `coload` caps the summed budget of the rules that match any one path.
+Anchor: check.mjs `drift` fails a rule file with no `paths:` list or a glob whose first segment is not in the tree, and `coload` caps the summed budget of the rules that match any one path.
 
 ## Make a procedure a skill, not a rule
 
