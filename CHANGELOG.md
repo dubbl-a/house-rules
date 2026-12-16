@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **Wrap-up sorts a session's lessons by a bar for new rule text and asks nothing about them (ADR 0025).** The substance changed: lessons no longer wait for the owner's yes, ask whether to hold a merge, or wait again for revise-docs to show the edit. A correction, or an entry an on-demand doc already covering the topic needs, is committed in the session's pull request and merges with it. A new or changed instruction in a rule, a skill or the root file is written only when it clears the new "Earn the text first" bar in `/house-rules:revise-docs` (seen going wrong in this session, likely to recur, said nowhere already, and with no cheaper home such as a check or an on-demand doc), folded into the rule that covers it, and filed as an issue instead when the text is a vendored house rule or ships to other repos. The rest is skipped and named in one line of the report. revise-docs uses the same bar, routes a learning nothing covers to the archive rather than a new rule file unless the owner asks, and counts a wrap-up as told to just make the edit. Update the plugin to take both skills.
+
 ## [0.28.0] - 2026-12-16
 
 A minor release under ADR 0012, because seven rule names are gone and five changed, which counts as the breaking class (ADR 0011); no adopter in the preflight set quotes an old name. The rule text is about a fifth shorter than in 0.27.0, 30,046 words to 24,456, and 143 rules are now 136. Claude Code setup detail and the `/deep-research` procedure moved out of the rules into two skills, so they load only when needed. Nothing the branch guard denies changes, and no check is added or loosened. Upgrading from 0.27.0: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`; a session already open keeps the old text until it restarts.

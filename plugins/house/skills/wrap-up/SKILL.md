@@ -58,7 +58,7 @@ does not prove the session wrote nothing, so a write the session does remember a
 
 1. Wait for whatever is still writing (stop it only on the owner's yes).
 2. Save and push every worktree of this repo.
-3. Finish the docs inside the pull request, and name the session's lessons.
+3. Finish the docs inside the pull request, and sort the session's lessons.
 4. Set the tracker links before any merge.
 5. Decide whether to merge.
 6. On yes, mark ready, wait for green, merge.
@@ -107,7 +107,7 @@ any other dirty worktree by path and leave it untouched.
 - If the branch has no pull request, open a draft one with `gh pr create --draft`, so the work has
   a page the handoff and the tracker can point to.
 
-## 3. Docs
+## 3. Docs and lessons
 
 Finish these inside the pull request, before any merge: a docs edit opened afterwards drifts, and
 a merged pull request cannot take it. Where behaviour changed, the README, handbook, CHANGELOG, or
@@ -117,12 +117,28 @@ a change goes through `/house-rules:revise-docs`. Run the repo's own check comma
 or package scripts name it) and read its result; do not copy a verdict from earlier in the
 session, because the tree has moved since.
 
-Lessons come before any merge. Run any end-of-session review a skill used in this session defines,
-then name the session's lessons, each with its evidence (the `file:line`, command or message that
-showed it). Route a lesson through `/house-rules:revise-docs`, or a tracker issue, only on the
-owner's yes. When the owner also said merge and a lesson's edit belongs in this same pull request,
-ask once whether to hold the merge for it: a merge before the lessons forces a second pull request.
-For a release, put that in the release question rather than asking twice.
+Lessons come before any merge too, so their edits ride the same pull request (a merge before the
+lessons forces a second pull request), and none of them asks the owner anything: approving a list
+of lessons costs the owner a round of replies, and a rule set that grows each session is followed
+less well. Run any end-of-session review a skill used in this session defines, then name the
+session's lessons, each with its evidence (the `file:line`, command or message that showed it),
+and sort each by the bar in `/house-rules:revise-docs` ("Earn the text first"):
+
+- **A doc update**, a correction or an entry in a doc read on demand that the bar admits: commit
+  it in the pull request.
+- **Guidance that clears the bar**: fold it into the rule or skill that covers it, in the pull
+  request, with no confirmation step. Guidance for text another repo owns (a vendored house rule)
+  or that this repo ships to others (in the house-rules repo, anything under `plugins/house/`)
+  becomes one issue in the owning repo instead, after searching for one that covers it, since the
+  change reaches every repo that takes it.
+- **Not a lesson**: a defect in code or tooling is a next-cycle item (step 4), a personal working
+  preference is auto memory's, and live state, deadlines and results belong to the handoff
+  (step 9).
+- **Everything else is skipped**, guidance that fails the bar included.
+
+The merge decision covers these commits like any other; a lesson never holds a merge or asks its
+own question. The report names each doc update and guidance edit, each issue filed, and the
+skipped lessons in one line.
 
 ## 4. Tracker, before the merge
 
@@ -364,6 +380,8 @@ the full path only; the read-only one-line stop skips it.
   being merged.
 - Don't hand off a tree something is still writing.
 - Don't use `git add -A` blindly, and don't leave a stash as the only copy of the work.
+- Don't ask the owner to approve a lesson, and don't write rule text for one that has not cleared
+  the bar in `/house-rules:revise-docs`.
 - Don't put a closing keyword beside an ID meant to stay open, and don't set link words after the
   merge that needed them.
 - Don't use `--force` to remove a worktree, and don't pass `--allow-unmerged` or

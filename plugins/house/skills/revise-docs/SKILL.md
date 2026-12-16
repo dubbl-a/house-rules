@@ -16,6 +16,34 @@ already capture what a session learned and skip what the instruction files alrea
 skill routes the shareable, checked-in half instead: a rule to the rule file whose paths cover the
 surface it touches, an incident to the repo archive.
 
+## Earn the text first
+
+A rule, a skill, the root file and session-start text load into later sessions that never needed
+what a line says, and a longer rule set is followed less well, so most learnings earn no text
+there. A new or changed instruction in one of them earns text only when all four hold:
+
+1. **A session got it wrong without it**, seen in this session: a mistake, a failed command, a
+   builder's failure, or an owner correction. A risk foreseen but not seen fails.
+2. **It will recur**: it was seen earlier in this session, an open issue or a memory note names
+   it, or something in how the work is built makes it come up again. One incident with none of
+   these fails.
+3. **Nothing already says it.** No line in a rule, a skill, the root file or the auto-memory
+   index would have prevented the mistake if followed, and Claude would not do it unprompted. A
+   nearby rule on a related topic does not count; a line that says it and was not followed does,
+   since a second copy will not help it. A memory note that says it is updated, and nothing else.
+4. **It has no cheaper home.** A check or hook that enforces it (filed as an issue), a comment at
+   the site, or a doc read on demand comes first.
+
+What clears the bar folds into the rule or skill that already covers its surface, with a line
+traded out where one can go. When none covers it, it goes to the nearest doc read on demand, not
+to a new rule file or heading made for it. The owner's explicit request to keep a learning as a
+rule overrides the bar.
+
+The bar is for instructions. A correction to wrong or stale text is made wherever the text sits;
+one observed failure of what the text says is enough to show it wrong. An entry in a doc read on
+demand (handbook, runbook, decision record, archive) goes in only when that doc already covers its
+topic and a later reader would otherwise repeat the mistake or lose a measured result.
+
 ## Default path
 
 1. Name the thing this session produced that is worth keeping: a correction, a decided
@@ -25,18 +53,20 @@ surface it touches, an incident to the repo archive.
      true after the next refactor.
    - An incident happened once, on a date, with a name or a measured number attached. It is
      evidence for why a rule exists, not the rule itself.
-3. Route a rule to its matching rule file.
+3. Route a rule that clears "Earn the text first" to its matching rule file.
    - Search existing rule files by scope and heading, not by filename alone. Open the one whose
      `paths:` already covers the surface the learning touches.
-   - If one covers it, add a new heading or fold the point into an existing one. Follow the rule
+   - If one covers it, fold the point into the heading that covers it, trading a line out where
+     one can go. Follow the rule
      shape: an imperative heading that is itself the rule, one clause of why, an `Anchor:` line
      naming what enforces it, a `Receipts:` line pointing at the archive entry, and keep the file
      ending in `## Don't`.
    - Verify before writing. Check that every token in the `Anchor:` line, every path, every
      script name, actually resolves in the repo right now. This is the audit habit borrowed from
      the plugin above: never write a claim you have not checked.
-   - If nothing covers it, say so and propose a new rule file or a wider scope for an existing
-     one. Do not drop the point into the nearest file just because it is close.
+   - If nothing covers it, route it to the archive (step 4) rather than a new rule file, unless
+     the owner asks for one. Do not drop the point into the nearest rule file just because it is
+     close.
 4. Route an incident to the repo's archive tier.
    - The archive is whatever the repo calls its dated-evidence doc: a handbook chapter, a
      design-history file, a postmortem log. Write the date, the name, the measured number there,
@@ -51,7 +81,7 @@ surface it touches, an incident to the repo archive.
    Say that plainly and stop.
 6. Show the edit before saving it. Print the heading and paragraph you propose, or a diff
    against the existing file, and wait for confirmation unless you were told plainly to just make
-   the change.
+   the change; a wrap-up counts as told.
 
 ## When the match is a managed house rule
 
@@ -80,6 +110,7 @@ managed file. Either path keeps the managed file in sync; editing it in place do
 
 ## Don't
 
+- Don't write rule text for a learning that has not cleared "Earn the text first".
 - Don't append to the root instruction file. That is the exact behavior the official
   instruction-file plugin's revise command performs, and the reason this skill exists instead.
 - Don't write a rule sentence whose anchor you have not checked against the codebase.

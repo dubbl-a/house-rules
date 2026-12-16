@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 // Line breaks in the prose are not part of the claim, so collapse them.
 const SKILL = readFileSync(join(HERE, '..', 'plugins', 'house', 'skills', 'wrap-up', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
-const HANDBOOK = readFileSync(join(HERE, '..', 'docs', 'handbook', 'github.md'), 'utf8').replace(/\s+/g, ' ');
+const REVISE = readFileSync(join(HERE, '..', 'plugins', 'house', 'skills', 'revise-docs', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+const HANDBOOK =readFileSync(join(HERE, '..', 'docs', 'handbook', 'github.md'), 'utf8').replace(/\s+/g, ' ');
 
 test('the Handoff: CURRENT.md setting writes the whole handoff to the live file', () => {
   assert.match(SKILL, /`Handoff: CURRENT\.md`/);
@@ -36,11 +37,25 @@ test('a read-only session says so and stops, at the start of the default path', 
   assert.match(path, /wrote nothing/);
 });
 
-test('lessons run before the merge and ask whether to hold it', () => {
-  assert.match(SKILL, /lessons/i);
-  assert.match(SKILL, /hold the merge/);
-  assert.match(SKILL, /second pull request/);
-  assert.doesNotMatch(SKILL, /at most \d+ lessons/i);
+test('wrap-up sorts lessons by the bar before the merge and asks the owner nothing about them', () => {
+  assert.match(SKILL, /Lessons come before any merge/, 'lessons are sorted before the merge');
+  assert.match(SKILL, /none of them asks the owner anything/, 'no lesson asks the owner a question');
+  assert.match(SKILL, /sort each by the bar in `\/house-rules:revise-docs` \("Earn the text first"\)/, 'wrap-up uses the one bar in revise-docs');
+  assert.match(SKILL, /a lesson never holds a merge or asks its own question/, 'a lesson never holds a merge');
+  assert.match(SKILL, /becomes one issue in the owning repo/, 'vendored or shipped text becomes an issue');
+  assert.match(SKILL, /skipped lessons in one line/, 'skipped lessons are named in one line of the report');
+  assert.doesNotMatch(SKILL, /lesson[^.]*only on the owner's yes/, 'no lesson waits for a yes');
+  assert.doesNotMatch(SKILL, /hold the merge for/, 'no lesson asks whether to hold the merge');
+  assert.doesNotMatch(SKILL, /at most \d+ lessons/i, 'no cap on lessons');
+});
+
+test('revise-docs holds the bar a lesson must clear before it becomes rule text', () => {
+  assert.match(REVISE, /## Earn the text first/, 'the bar section exists');
+  for (const lead of ['A session got it wrong without it', 'It will recur', 'Nothing already says it', 'It has no cheaper home']) {
+    assert.ok(REVISE.includes(lead), `the bar names the criterion: ${lead}`);
+  }
+  assert.match(REVISE, /not to a new rule file or heading made for it/, 'no new rule file for a lesson nothing covers');
+  assert.match(REVISE, /a wrap-up counts as told/, 'a wrap-up lets revise-docs edit without showing first');
 });
 
 test('the repo extension file runs at three fixed points and never overrides house steps', () => {
