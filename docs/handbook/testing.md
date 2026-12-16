@@ -43,6 +43,8 @@ repo-c's `scripts/test-no-direct-master.sh` is the source incident: a dedicated 
 
 Native floor, as of 2026-09-02: hook debugging, which offers after-the-fact inspection only, the transcript view and a debug log, and proves nothing about whether a guard still fires (https://code.claude.com/docs/en/hooks-guide.md). The CLI's `claude plugin test` runs a mod's own tests "in an environment like the one the mod's hooks run in" (`claude plugin test --help`, Claude Code 2.1.306), which covers a mod's hooks module, not a command hook.
 
+Moved from the rule text, 2026-12-16: The harness makes a hook the thing that actually blocks, and the eval runner will load a plugin's own hooks inside an isolated run, yet the only native test runner covers a mod's hooks module, so for a command hook or guard script the guard's own test is the only standing proof that it still fires.
+
 ## Feed a real payload through the real wiring, and never re-implement the logic under test
 
 repo-a's own `scripts/test-no-direct-master.sh` (`npm run test:hook`) is the incident: it replicates the hook's quote-strip and refspec-matching logic in isolation, requires both a true-positive case (must block) and a false-positive case (must allow), and deliberately constructs the literal tokens `git push` and `git commit` via `printf`, so the test file's own contents do not trip the installed hook it is exercising (TW-196). External guidance backs the same discipline from the mocking side, outside the fleet: never assert against a value the test computed the same way the code under test computes it, because that only proves two copies agree with each other, not that either one is right (EXT-078).

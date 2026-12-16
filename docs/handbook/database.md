@@ -19,7 +19,7 @@ Incident, repo-a: a migration number collided across worktrees. A number that ap
 
 Two parallel aaron-gtm subagents each added the next numbered migration and both chose `002_*.sql`; each test exercised only its own file and an ordered runner applied both, so no gate caught it, and the orchestrating session renumbered during the rebase before the PR opened (#282). Separately, a migration in aaron-gtm PR #488 dropped a table that older checkouts still read, which would have silently lost a search lane with exit 0; four refuter rounds ended at expand then contract plus a writer that refuses a database whose ledger holds a file the checkout lacks (#278).
 
-Moved from the rule text, 2026-12-16: That isolation keeps writes off the main checkout but coordinates nothing about a shared database, so the ledger plus a sweep of sibling checkouts is the control.
+Moved from the rule text, 2026-12-16: The harness can run worktree sessions, isolated subagents and background sessions in their own checkouts, by default under the repo's worktree directory and elsewhere when a worktree-create hook or a manual worktree add places them, so a number claimed there appears in no commit this checkout can see. That isolation keeps writes off the main checkout but coordinates nothing about a shared database, so the ledger plus a sweep of sibling checkouts is the control.
 
 ## Back up before a destructive migration, and diff after it
 
@@ -29,7 +29,7 @@ repo-b gives the same reasoning a sharper, concrete form. `docs/runbooks/recover
 
 Native floor, as of 2026-09-02: checkpointing, which does not track files modified by bash commands and is documented as session-level recovery rather than a replacement for version control (https://code.claude.com/docs/en/checkpointing).
 
-As fetched on 2026-10-26, the checkpointing page is narrower: once Claude has edited a file with its file editing tools, `/rewind` undoes changes that Bash commands make to that file afterward, while "a file that only Bash commands changed isn't tracked and stays as it is" (https://code.claude.com/docs/en/checkpointing, fetched 2026-10-26). Claude Code 2.1.311 fixed "the /rewind warning that wrongly said manual and Bash edits are never affected by a code restore" (changelog: https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md, fetched 2026-10-26), so the rule's Anchor now says checkpoints track only files and leave a Bash-only file as it is. A migration changes the database, which no checkpoint holds, so the control stays the runbook step and the diff.
+As fetched on 2026-10-26, the checkpointing page is narrower: once Claude has edited a file with its file editing tools, `/rewind` undoes changes that Bash commands make to that file afterward, while "a file that only Bash commands changed isn't tracked and stays as it is" (https://code.claude.com/docs/en/checkpointing, fetched 2026-10-26). Claude Code 2.1.311 fixed "the /rewind warning that wrongly said manual and Bash edits are never affected by a code restore" (changelog: https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md, fetched 2026-10-26), so checkpoints track only files and leave a Bash-only file as it is. The rule's Anchor says only that they cannot restore a database. A migration changes the database, which no checkpoint holds, so the control stays the runbook step and the diff.
 
 ## Treat provenance columns as behavior
 

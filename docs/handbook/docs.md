@@ -256,6 +256,8 @@ Native floor, as of 2026-09-02: the checkup's trim proposal and the memory page'
 review instructions periodically, neither of which sets a cadence or stops a trimmed file
 growing back (https://code.claude.com/docs/en/memory).
 
+Moved from the rule text, 2026-12-16: A pass that finds no candidate cuts nothing, since the harness's own audit holds that an empty diff beats a manufactured one, and the prompt to look is what does the work.
+
 ## Split a file only when splitting narrows what loads
 
 "Two files that always load together are strictly worse than one: identical context, plus a
