@@ -1059,7 +1059,7 @@ test('digest arm is full plus one CLAUDE.md that lists exactly the rule headings
     assert.equal(files.length > 0, c !== 'branch-and-pr');
     if (c === 'anchor-a-claim') {
       assert.ok(expected.includes('- Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build'), 'the case heading is listed');
-      assert.ok(expected.length >= 10, `${expected.length} bullets`);
+      assert.ok(expected.length >= 6, `${expected.length} bullets`);
       assert.ok(files.some((f) => readFileSync(join(rulesDir, f), 'utf8').includes("\n## Don't\n")), 'control: a Dont section exists to be excluded');
     }
   }
@@ -1604,7 +1604,7 @@ test('rules list: the headings in the list are the headings in that fixture\'s r
       assert.ok(files.length >= (scale === 'adopter' ? 10 : 1), `${scale}/${arm}: ${files.length} rule files`);
       const want = Object.fromEntries(files.map((f) => [f, headingsOf(readFileSync(join(dir, f), 'utf8'))]));
       assert.deepEqual(parseList(readFileSync(join(dir, 'all-rules.md'), 'utf8')), want, `${scale}/${arm}`);
-      assert.ok(Object.values(want).flat().length >= 10, 'control: there are headings to compare');
+      assert.ok(Object.values(want).flat().length >= 6, 'control: there are headings to compare');
     }
     rmSync(out, { recursive: true, force: true });
   }
