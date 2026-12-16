@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-16
+
+A minor release under ADR 0012, because seven rule names are gone and five changed, which counts as the breaking class (ADR 0011); no adopter in the preflight set quotes an old name. The rule text is about a fifth shorter than in 0.27.0, 30,046 words to 24,456, and 143 rules are now 136. Claude Code setup detail and the `/deep-research` procedure moved out of the rules into two skills, so they load only when needed. Nothing the branch guard denies changes, and no check is added or loosened. Upgrading from 0.27.0: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`; a session already open keeps the old text until it restarts.
+
 ### Added
 
 - **A skill, `house-rules:configure-claude-code`, holds the traps in Claude Code's own setup (ADR 0024).** It is about 500 words and holds only what fails without a message or what the official docs leave out: hooks, permissions, MCP servers, model and effort variables, resuming a killed workflow, and which skills Claude may start by itself. The rules say when to load it, and bootstrap loads it before a checklist step that changes Claude Code settings and offers the starter permission settings at the end of setup.
