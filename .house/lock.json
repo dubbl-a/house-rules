@@ -28,7 +28,7 @@
       "path": ".claude/rules/house/docs.md",
       "module": "docs",
       "source": "modules/docs/rules/docs.md",
-      "bodySha256": "7a6f6932032214d5bf851885a2ec684cebb817150028a55440699d07977eed47"
+      "bodySha256": "12af5680d0b747019c925829e060eeef537db521c3bcf5a087f34cc83713cf10"
     },
     {
       "path": ".claude/rules/house/engineering.md",

@@ -163,7 +163,7 @@ sibling gate for in-page anchors states it plainly: "a missing fragment does not
 surfaces a dead in-page link without a script that resolves it against the real heading set,
 which is exactly the mechanism this chapter is written to satisfy for its own `Receipts:` lines.
 
-Changed 2026-12-16 (ADR 0022): the package's rule files no longer carry a `Receipts:` line under
+Changed 2026-12-16 (ADR 0022 allows cutting a citation the reader's repo lacks): the package's rule files no longer carry a `Receipts:` line under
 every rule. Each line only repeated its rule's heading, and it linked to a handbook no adopter has.
 Each file now names its chapter once, and `tests/rule-receipts.test.mjs` fails when a rule has no
 section under its own heading in that chapter.

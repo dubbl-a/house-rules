@@ -30,8 +30,8 @@ surface it touches, an incident to the repo archive.
      `paths:` already covers the surface the learning touches.
    - If one covers it, add a new heading or fold the point into an existing one. Follow the rule
      shape: an imperative heading that is itself the rule, one clause of why, an `Anchor:` line
-     naming what enforces it, and keep the file ending in `## Don't`. Put the evidence in the
-     archive under the same heading, and name that archive file once in the rule file's introduction.
+     naming what enforces it, a `Receipts:` line pointing at the archive entry, and keep the file
+     ending in `## Don't`.
    - Verify before writing. Check that every token in the `Anchor:` line, every path, every
      script name, actually resolves in the repo right now. This is the audit habit borrowed from
      the plugin above: never write a claim you have not checked.

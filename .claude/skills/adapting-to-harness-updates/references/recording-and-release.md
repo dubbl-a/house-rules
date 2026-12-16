@@ -11,7 +11,7 @@
      still open.
 2. **The handbook chapter a fact belongs to.** Model and tier facts go in
    `docs/handbook/claude-code.md` as a dated paragraph with a URL per fact. Any other rule's
-   reasoning goes in the chapter its `Receipts:` line names.
+   reasoning goes in the chapter its rule file's introduction names, under the rule's own heading.
 3. **The research bank.** This applies only to a full run. Save facts, classifications,
    verifications, the report, the critic, an `INDEX.tsv`, and a copy of the scripts as run, in a
    dated directory beside the previous run. The bank is outside the repo. Name its path in the
