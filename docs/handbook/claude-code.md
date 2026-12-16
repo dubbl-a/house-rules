@@ -12,6 +12,13 @@ inherits the wrong tier, a peer session's work getting yanked out from under it.
 drawn from five production repos (repo-a, repo-b, repo-c, repo-d, repo-e)
 plus Anthropic's own published guidance.
 
+**Setup detail lives in a skill since 2026-12-16** (ADR 0024). What a session needs only while it
+configures Claude Code left the three rule files for
+`plugins/house/skills/configure-claude-code/SKILL.md`, and what the official docs state plainly was
+dropped. `research/rule-organization/2026-12-16-claude-code-setup.md` says where each line went. The
+receipts stay here, under the rule each fact came from; where a dated note below says the rule holds
+one of these facts, read it as the skill.
+
 ## Put only what Claude would get wrong without it in the root file
 
 repo-a's own `data-story` skill opens with a "read these first instead of assuming" list

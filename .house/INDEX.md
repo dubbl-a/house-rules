@@ -6,35 +6,35 @@
 - Put only what Claude would get wrong without it in the root file
   Ask of every line whether removing it would cause a mistake, and cut the line when the answer is no.
 - Keep the auto-memory index to hooks, and hold it under its cap
-  Write one line per memory as the cue to open the file, not the fact itself, since the index loads every session while the topic file loads only on demand. Put an instruction Claude must follow in a `CLAUDE.md` or a rule file, not the index: from Claude Code 2.1.348 the index no longer reaches Claude as instructions to follow exactly.
+  Write one line per memory as the cue to open the file, not the fact itself, since the index loads every session while the topic file loads only on demand. Put an instruction Claude must follow in a `CLAUDE.md` or a rule file, not the index, which Claude does not treat as instructions to follow exactly.
 - Give a domain rule a paths list that resolves, and never leave a rule file unscoped
   Scope every domain rule with `paths:` so a session that never touches the domain never pays for it, and make each glob's first segment resolve on disk: a rule whose glob matches nothing never loads, and the harness gives no warning.
 - Make a procedure a skill, not a rule
-  Move a multi-step procedure and its reference material into a skill, where only the description costs context every session.
+  Move a multi-step procedure and its reference material into a skill, where only the description costs context every session, and disclose the rest on demand: references read when needed, scripts whose output alone enters context.
 - Keep a skill body short, its references one level deep, and its name equal to its directory
-  Hold the body under 500 lines, the length Claude Code's docs recommend, or a lower cap you configure, and move detail into references rather than appending, and keep references exactly one level deep; a nested file gets partially read.
+  Hold the body under 500 lines, or a lower cap you configure, by moving detail into references one level deep; a nested file gets partially read. Open a long reference with a table of contents.
 - Disable model invocation on a skill with side effects
-  Set `disable-model-invocation: true` on any skill that writes, deploys, or spends, or `user-invocable-only` in `skillOverrides` for one whose file you do not edit (a plugin skill ignores that setting); the harness then blocks a model-initiated call but cannot decide which effects count, and a print-mode run still expands a named skill, so the caller who wrote the string is the gate. Either one also drops a skill named verify or simplify from the run before each commit.
+  Set `disable-model-invocation: true` on any skill that writes, deploys, or spends; the harness then blocks a model-initiated call but cannot decide which effects count. For a skill whose file you do not edit, or one named `verify` or `simplify`, load the `house-rules:configure-claude-code` skill first (at `plugins/house/skills/configure-claude-code/SKILL.md` in the public `dubbl-a/house-rules` repo where the plugin is not installed).
 - Don't
   Don't leave a rule file without a `paths:` list, other than the list of rule headings render writes beside the vendored rules, or put a multi-step procedure in a rule where a skill would hold it.
 
 ## .claude/rules/house/claude-code-hooks.md
 - Make a must-hold rule a hook, fail it closed, and test it with real payloads
-  Turn a rule that must hold every time into a hook; a rule file is advisory context, and only a pre-tool hook stops the action.
+  Turn a rule that must hold every time into a hook; a rule file is advisory context, and only a pre-tool hook stops the action. Some sessions load no project hooks, so anything that must survive those needs a deny rule in managed settings too.
 - Keep the committed settings narrow and the local settings local
   Commit an allowlist covering the repo's own script surface and read-side platform commands, nothing broader, and authorize deploy and egress verbs through a skill instead.
 - Don't
-  Don't lean on a hook's fine-grained filter for a hard allow or deny; match broadly and keep the decision in the script.
+  Don't enumerate safe invocations where a deny on the escape hatch would do, and don't ship a deny pattern you have not run.
 
 ## .claude/rules/house/claude-code-sessions.md
 - Set the model explicitly on every subagent and workflow agent
-  Name the model on every agent call, because the harness resolves an omitted one through the subagent model variable and then to the session's model, so a wide fan-out otherwise runs at whatever tier you happened to be in.
+  Name the model on every agent call, because an omitted one can run a wide fan-out on the session's own model, and name the effort on a call outside the plugin's roster too.
 - Run adversarial review in a fresh subagent with a named lens
-  The harness ships a review that already runs in its own subagent over the branch diff and, on most models, reports only bugs and CLAUDE.md violations; start there and add what it lacks: a per-task named lens, and, on every model, a reviewer told to flag only correctness and requirement gaps. Send any other reviewer as an ordinary subagent, never a fork, since a fork inherits the whole conversation the reviewer is meant not to see.
+  Start from the harness's own review of the branch diff, and add what it lacks: a lens named for the task, and a reviewer told to flag only correctness and requirement gaps. Send any other reviewer as an ordinary subagent, never a fork, since a fork inherits the whole conversation the reviewer is meant not to see.
 - Plan when the approach is uncertain, and clear the context after two failed corrections
   Plan first when the approach is uncertain or the change spans files, and skip it when you could describe the diff in one sentence, since planning has real overhead.
 - Keep a session to one task, and start fresh rather than resume a large idle one
-  Claude Code resends the whole conversation on every request, so a long session pays for its history on each turn, and the first message after an idle gap longer than the cache lifetime rewrites the whole context into the cache at the write price.
+  Keep a session to one task and `/clear` between unrelated tasks: the whole conversation is resent on every request, and the first message after a long idle gap pays to cache all of it again.
 - Treat git state as shared across sessions
   Assume another checkout, or a cloud session such as auto-fix on the pull request, can move your branch mid-run and strand uncommitted work; ask before switching and commit early.
 - Hand off through the repo, not a standing issue

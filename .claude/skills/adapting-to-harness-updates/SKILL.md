@@ -72,10 +72,11 @@ every fact in it still holds. This skill finds all four and fixes them, and find
    it (`--help`, a hook with a real payload, the checker), run.
 8. **Act on the disposition.** Resolve a conflict in the rule or hook. Retire a duplicate, or keep
    it as a declared duplicate whose handbook section names the native floor. Record a complement's
-   floor in its handbook section, and reword the rule only where a session should now act
-   differently or the rule claims what the harness does not do (ADR 0022). Record a unique and
-   leave it. For an opportunity, size it. A small adoption (a rule clause, an Anchor or receipt
-   update, a template or settings line, a constant in the checker's lists) is applied in the same
+   floor in its handbook section. **A release adds nothing to a rule by default** (ADR 0024):
+   follow "Where a new fact goes" in [references/dispositions.md](references/dispositions.md).
+   Record a unique and leave it. For an opportunity, size it. A small adoption (a line in the
+   `configure-claude-code` skill, an Anchor or receipt update, a template or settings line, a
+   constant in the checker's lists) is applied in the same
    PR, sent to a refuter, and carries the release prep (version bump per ADR 0011 and 0012 and a
    CHANGELOG section) so it reaches adopters. A larger adoption (a new hook or hook event, a change
    to the guard, the agents, the workflow fork, or a new checker family) is built in the same PR

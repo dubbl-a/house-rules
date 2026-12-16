@@ -101,7 +101,9 @@ export function checkTemplates(casesDir, templates) {
       const text = readFileSync(file, 'utf8');
       const paths = rulePaths(text);
       row[arm] = { sentence: text.includes(t.sentence), paths };
-      if (arm === 'full' && !row.full.sentence) row.problems.push(`full: ${t.rule} lacks the target sentence`);
+      // `movedTo: <path>` marks an obligation that left the rules for another shipped file (ADR 0024): no rule arm carries it, that file does.
+      if (arm === 'full' && t.movedTo && (row.full.sentence || !readFileSync(join(ABLATION_DIR, '..', '..', t.movedTo), 'utf8').includes(t.sentence))) row.problems.push(`full: the target sentence should be in ${t.movedTo} and not in ${t.rule}`);
+      if (arm === 'full' && !t.movedTo && !row.full.sentence) row.problems.push(`full: ${t.rule} lacks the target sentence`);
       // `inShort: true` marks a case whose rule the concise text keeps (a trigger or wording case, not a dropped obligation).
       if (arm === 'short' && t.inShort && !row.short.sentence) row.problems.push(`short: ${t.rule} lacks the target sentence it should keep`);
       if (arm === 'short' && !t.inShort && row.short.sentence) row.problems.push(`short: ${t.rule} still carries the target sentence`);

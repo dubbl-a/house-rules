@@ -4,19 +4,19 @@
       "path": ".claude/rules/house/claude-code.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code.md",
-      "bodySha256": "9707e95e5e1dda255a0e826eeb2250f728e7297d3e94526cf3ee11feef3d1702"
+      "bodySha256": "3de839ba651fd02a4f7770e21c5b7c47576b03b4860765c602b1e42fbbc15b80"
     },
     {
       "path": ".claude/rules/house/claude-code-hooks.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code-hooks.md",
-      "bodySha256": "ab9fd0096b31daa38c2ca4aa68f2b42aadbcbd60c13218ee422cd1d8cd105e06"
+      "bodySha256": "cd63ffe99c559fa3bc220f1f4af0934285a19fc57de44d6bfbb91fa715c9b983"
     },
     {
       "path": ".claude/rules/house/claude-code-sessions.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code-sessions.md",
-      "bodySha256": "0c513b5562326a1549bd57ca3cba431a609cbbdcad3fa765599bb18ba0a61e9c"
+      "bodySha256": "144a610f6be8adbf202e4a3ab88b32053c49fac5c11ef7ac7f738384e5999cd4"
     },
     {
       "path": "scripts/house/check-deep-research-upstream.mjs",
@@ -222,7 +222,12 @@
       "default": "on",
       "rules": 3,
       "config": {
-        "claudeWorkflowGlobs": []
+        "claudeWorkflowGlobs": [],
+        "claudeHookGlobs": [
+          ".claude/settings*.json",
+          ".claude/hooks/**",
+          "plugins/*/hooks/**"
+        ]
       },
       "pathSlots": [
         "claudeGlobs",
@@ -233,7 +238,8 @@
         ".claude/**",
         "CLAUDE.md",
         ".claude/settings*.json",
-        ".claude/hooks/**"
+        ".claude/hooks/**",
+        "plugins/*/hooks/**"
       ]
     },
     "data-pipelines": {
