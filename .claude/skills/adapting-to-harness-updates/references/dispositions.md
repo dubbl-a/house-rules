@@ -29,8 +29,8 @@ downgrade to that skeptic's `downgradeTo`, or to COMPLEMENT when the skeptics di
 These fall outside the five classes. They grade the wording of a rule against the current model,
 not the rule's relation to the harness. Treat each one as a candidate reword with three checks:
 - the rule's claim stays the same;
-- the checker's rule shape still holds (imperative heading, `Anchor:`, `Receipts:`, a closing
-  `## Don't`);
+- the checker's rule shape still holds (imperative heading, `Anchor:`, a closing `## Don't`), and a
+  reworded heading keeps its handbook section under the same words;
 - a length ceiling is not raised to fit.
 
 When a flag lands on the shape itself, raise it with the user as a package decision.

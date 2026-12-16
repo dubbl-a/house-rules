@@ -3,6 +3,7 @@
 
 These rules cover any path where a model writes text or records that a person, a page, or a downstream system acts on.
 Output that reads as finished is not output that has been checked.
+Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/llm-output.md`.
 
 ## Quarantine model output until a human moves it
 
@@ -11,7 +12,6 @@ The machine may not vouch for its own guess: a queued row stays pending until a 
 Surface the real records for a person to direct, then execute the write and carry it through every downstream stage yourself: the decision is theirs, the bookkeeping is yours.
 This governs an artifact heading for the tracked tree or published output, content a user or future session reads as finished; a status-tagged row scoped for auto-approval is a different surface below.
 Anchor: hook. The pre-commit hook refuses to stage the gitignored drafts directory, so promotion happens only by a human's move.
-Receipts: `docs/handbook/llm-output.md#quarantine-model-output-until-a-human-moves-it`
 
 ## Keep a deterministic backbone and let the model fill the slots
 
@@ -20,7 +20,6 @@ Prefer a fixed code path whenever steps are knowable in advance, and reserve the
 Anchor a printed run or a workflow agent on a supplied output schema where one applies, since a printed run with an output schema returns its answer in a structured result field and refuses a schema that is not valid JSON Schema, and the harness validates a workflow agent's output against its schema, retries, and fails the call when the output cannot conform; a schema fixes shape, not footing, and not every keyword either: a printed run and an Agent SDK run both pass a format annotation unenforced, and a run of either kind that ends with no structured result, as when the model declines, is a failure to handle, not an answer.
 Label which output parts were computed and which were judged, and carry review context inline with the row so a review step never has to resolve a path to know what it sees.
 Anchor: test. The deterministic half carries unit tests under `npm test`; an untested figure is a judgment call and must say so in the output.
-Receipts: `docs/handbook/llm-output.md#keep-a-deterministic-backbone-and-let-the-model-fill-the-slots`
 
 ## Report no finding rather than manufacture one
 
@@ -28,7 +27,6 @@ Hold a high bar for a finding: review surfaces treat a run reporting nothing as 
 Report an unmet requirement in a gap report instead of papering over it with the nearest substitute; that is the shape fabrication takes when a slot has to be filled.
 Close every report with a limitations section naming what was not checked, so a thin pass never reads thorough.
 Anchor: schema. The report schema accepts an empty findings list and rejects a missing limitations section: silence validates, a hollow finding does not; never require a non-empty findings list, since the harness re-prompts a schema-bound run up to its retry limit and would press a finding out of nothing.
-Receipts: `docs/handbook/llm-output.md#report-no-finding-rather-than-manufacture-one`
 
 ## Refute with named lenses, drop by default, and log the drops
 
@@ -36,7 +34,6 @@ Run every draft claim past named lenses, one per failure class, so a reviewer na
 Tier the number of passes by stakes, drop anything a lens refutes, and log each drop with its reason so the loss stays visible, not silent.
 Before attributing an oddity to a known failure mode, ask whether both readings could be true; a familiar bug is the cheapest wrong answer.
 Anchor: validator. The validation step refuses to exit clean while a surviving claim lacks a lens verdict or a drop lacks a logged reason.
-Receipts: `docs/handbook/llm-output.md#refute-with-named-lenses-drop-by-default-and-log-the-drops`
 
 ## Cite or stay silent
 
@@ -46,7 +43,6 @@ Respect an explicit authoring marker: an entry its source flags as unconfirmed n
 Being the only candidate is not evidence: corroborate before treating a match as settled, round confidence down, let a weak match cap or forbid output classes, and turn a near miss into a question, not an insertion, unless mechanically checkable.
 Repoint a dead source rather than delete it, and confirm the replacement carries the cited claim, not merely responds; verify an outcome before calling it a track record, and change a published number only against the primary filing.
 Anchor: validator. The evidence gate rejects a claim with an empty evidence list, the quote checker string-matches every quotation against its source, and not in the corpus is an allowed answer.
-Receipts: `docs/handbook/llm-output.md#cite-or-stay-silent`
 
 ## Gate output on status tags
 
@@ -56,14 +52,12 @@ Label each claim verified, inferred, or unknown throughout the body, and keep op
 Auto-approve only the safe confidence band and action set, carry the rest forward instead of pausing for a click, and surface borderline rejections for a cheap override.
 This governs a suggestion queue a human still adjudicates downstream, a row already scoped into a band and action set marked auto-approvable; that designation is the human's, made once, not per row. It never licenses waving through content headed for the tracked tree or published output, which stays quarantined above regardless of confidence.
 Anchor: validator. A mechanical validation, including a sensitive-data scan, must exit clean before anything syncs, and fails on an untagged or flagged claim.
-Receipts: `docs/handbook/llm-output.md#gate-output-on-status-tags`
 
 ## Reword a locked claim, never strengthen it
 
 Rewording a claim to mirror the reader's vocabulary is allowed; changing the claim, metric, scope, or verb strength is not, and a number never rounds up, in every output style and every agent.
 Freeze drafts by number, treat authored spans as immutable unless you show an itemized before and after, and check the decision ledger before publishing so a settled question stays settled.
 Anchor: test. A diff check fails the run when a locked span changes without a matching ledger entry.
-Receipts: `docs/handbook/llm-output.md#reword-a-locked-claim-never-strengthen-it`
 
 ## Treat silence as not approval
 
@@ -71,7 +65,6 @@ Outside a write the harness gates, show the diff and wait for an explicit yes be
 An unanswered question stays unanswered even where the question tool's optional timeout closes it and the session proceeds on its own judgment, and an output style that tells Claude to start work and assume routine decisions does not waive the wait: a timed-out question is a no, and a style is an instruction, not a person's yes.
 Plan mode holds edits until approved, but the hold ends there, does not bind where bypass permissions apply, covers edits rather than every write, and a teammate's plan is approved in the lead's session unread.
 Anchor: none (because a script-grantable approval is not an approval; the gate is the person).
-Receipts: `docs/handbook/llm-output.md#treat-silence-as-not-approval`
 
 ## Read agreement with a shown suggestion as anchored, not accurate
 
@@ -80,7 +73,6 @@ When a reviewer sees the model's suggestion beside the evidence, their agreement
 Enforce blinding in the file on disk, not the reviewer's instructions, since an instruction is not a control, and audit every field a review packet prints for provenance: a field the tested process wrote is not evidence about it.
 Read unanimity as a reason to audit the instrument, and score a proposal by whether it would have killed something a person approved, not by its hit rate on the rejections.
 Anchor: test. The packet builder strips model-authored fields before writing, and a test asserts a blinded packet on disk carries no verdict field.
-Receipts: `docs/handbook/llm-output.md#read-agreement-with-a-shown-suggestion-as-anchored-not-accurate`
 
 ## Don't
 

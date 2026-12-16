@@ -2,6 +2,7 @@
 # Claude Code: sessions
 
 How to run a session: the model on each agent, review, planning, how long a session lives, shared git state, and handoff. It loads with claude-code.md.
+Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/claude-code.md`.
 
 ## Set the model explicitly on every subagent and workflow agent
 
@@ -17,7 +18,6 @@ When a bundled workflow exposes no model input, as `/deep-research` does, run a 
 Give that fork a depth that fits the question: the bundled workflow runs a fixed, large fan-out regardless of what is asked, while the fork scales it, light for a lookup or a single procedure, standard by default, deep for a contested or multi-domain question a decision rides on, with `args.budget` for a field the presets get wrong.
 Before launching a fork run, ask the user the verify setting with the depth, each option with its agent count: all claims (`budget.maxVerifyClaims: 500`, which lifts the ceiling) or a stated cap, and launch only on the answer; afterwards `unverified` must be empty and `stats.claimsExtracted` equal `stats.claimsVerified` (on an early return with `stats.claims` above 0, `stats.claims` equal `stats.verified`; zero claims has nothing to verify). A cap fills with central claims first; a run that still drops claims returns a `verifyNote`; extending it (`resumeFromRunId`, the original args unchanged plus the note's `budget.maxVerifyClaims`) replays finished agents only in the same session or one resumed with `claude --resume`, and an older CLI than 2.1.305 re-runs finished `pipeline()` and `parallel()` items, and one older than 2.1.318 re-runs finished agents in a run resumed after a usage limit, each spending nearly the whole run again, so extend only with the user's approval. Raising `budget.maxFetch` on a resume reruns every verify agent and each fetch from the first added one on, since the added fetches start ahead of those agents, so price it as a new run. Fetch slots are dealt one result per angle in turn, so an angle with `0` in `stats.fetchedPerAngle` had no source fetched for it and is not answered in the negative, and a question that needs every result read sets `budget.maxFetch` at launch, quoted in the agent count. Keep the machine awake through an unattended run, since an agent in flight when it sleeps fails and its claims return unverified.
 Anchor: none (because nothing refuses a call that names no model; read the call before it runs).
-Receipts: `docs/handbook/claude-code.md#set-the-model-explicitly-on-every-subagent-and-workflow-agent`
 
 ## Run adversarial review in a fresh subagent with a named lens
 
@@ -34,7 +34,6 @@ Let the reviewer apply mechanical fixes in its own commit, and land judgment-lev
 Remember that a background review applies its fixes outside the session's checkpoints, so `/rewind` restores only the files the session had already edited and git is the only way back for the rest.
 After an interrupt, work inline; a killed workflow relaunched with the same script in the same or a resumed session may return its finished agents' saved results. A script whose agents start in a fixed order reruns its unfinished agents plus every agent started after a failed one (stopping one agent alone counts as failing): price those. For a script whose start order depends on completion, such as a `pipeline()` with no barrier, or when unsure, give the user the cost of a full rerun before resuming (one such resume served 22 of 348). Price a resume with `p` in `/workflows` (Claude Code 2.1.345) by the order rule above: its changelog says finished agents do not run again, the workflows page says agents started after a failed one rerun, and no run has settled which holds. Recover a killed fan-out of plain agent calls from its transcripts rather than re-running it.
 Anchor: none (because a lens is prose, not a flag; the review report is the only artifact).
-Receipts: `docs/handbook/claude-code.md#run-adversarial-review-in-a-fresh-subagent-with-a-named-lens`
 
 ## Plan when the approach is uncertain, and clear the context after two failed corrections
 
@@ -44,7 +43,6 @@ Choose Restore code and conversation, stop or wait for any background review the
 Clear the context after two failed corrections on the same issue, counting a rewound re-prompt that fails as one; a context full of failed approaches loses to a clean session with a better prompt.
 Re-read the source of a ruling immediately before you act on it, not once at session start, since a ruling can land mid-session.
 Anchor: none (because the harness cannot see that a correction failed; the second failed correction is the signal).
-Receipts: `docs/handbook/claude-code.md#plan-when-the-approach-is-uncertain-and-clear-the-context-after-two-failed-corrections`
 
 ## Keep a session to one task, and start fresh rather than resume a large idle one
 
@@ -55,7 +53,6 @@ Compact at a natural break while the cache is warm, never right after an idle ga
 Watch `/context` or the status line for size, and the prompt-cache line in `/usage` for misses.
 Keep auto-compact on, compacting below the full model window, as the backstop for a session nobody wrapped up: as Claude Code 2.1.334 rolls out, the default `auto` window does that near 400K on most current 1M models, so where `/autocompact` shows the full window, run `/autocompact <size>` for that model, which saves per model, since a top-level `autoCompactWindow` loses to a per-model entry in the same file and replaces `auto` on every model without one.
 Anchor: `house doctor` prints an `auto-compact:` line saying whether it is on and where its window comes from, information only, and never a failure; Claude Code's native resume dialog is the floor, but it appears only on Pro, Max and Ultra plans; the `plugins/house/hooks/resume-cost.mjs` SessionStart hook states the rewrite cost in dollars on resume and also covers API-key and cloud-provider billing, where the dialog does not appear, the `plugins/house/hooks/idle-cache-hold.mjs` UserPromptSubmit hook holds the first prompt after an idle gap once, and the `plugins/house/hooks/pre-compact.mjs` PreCompact hook asks the compaction summary to keep a handoff's exact values and say a compaction happened.
-Receipts: `docs/handbook/claude-code.md#keep-a-session-to-one-task-and-start-fresh-rather-than-resume-a-large-idle-one`
 
 ## Treat git state as shared across sessions
 
@@ -67,7 +64,6 @@ Leave the main checkout on the default branch for reading, merging, and cleanup.
 Read the current branch immediately before every commit and push, not what it was at session start.
 Squash-merge another session's branch, not rebase it, and never force-clean a checkout you do not own.
 Anchor: the pre-tool branch guard at `plugins/house/hooks/no-direct-master.sh`, which re-reads the branch on every git command it sees and refuses a `checkout -b` or `switch -c` in a main checkout. If the worktree feels costly, the levers are a `.worktreeinclude` file, `worktree.baseRef`, and a `WorktreeCreate` hook recipe, in the receipt. A cloud session installs no plugin that repo or local settings declare, so the guard runs there only for an account that added the plugin on claude.ai (its copy can lag a release); the github module's committed `SessionStart` entry arms the git-hook floor in a single-repo session without it, with branch protection or rulesets on the host above it.
-Receipts: `docs/handbook/claude-code.md#treat-git-state-as-shared-across-sessions`
 
 ## Hand off through the repo, not a standing issue
 
@@ -79,7 +75,6 @@ Before ending, save every worktree (commit, push, confirm nothing ahead of upstr
 Treat a checkpoint file the harness writes, with its session id, snapshot ref, and resume command, as a record of where a session stopped, not a handoff: it holds no state anyone can diff and is stale the moment the tree moves.
 State measurements in a hand-off with their sample and run count, label estimates, put your own interpretations in a section marked unverified, and link the prior research, so the next session tests the mechanism an issue names against saved evidence before building from it.
 Anchor: the `/house-rules:wrap-up` skill, whose steps are that shape, and the `plugins/house/hooks/handoff-pointer.mjs` SessionStart hook, which names to a new session a user's open pull requests and issue comments carrying a `## Handoff` heading, and live `CURRENT.md` files.
-Receipts: `docs/handbook/claude-code.md#hand-off-through-the-repo-not-a-standing-issue`
 
 ## Check for a peer session before driving shared external state
 
@@ -91,7 +86,6 @@ Launch every headless worker with `--name` and a prefix that marks it as this se
 Name in the root file the rule that governs each external system a session changes, and read it before changing that system through any tool (an MCP connector, a browser, or a step handed to the user), since path-scoped rules load only when a matching file is read or written and those tools touch no file.
 When two sources disagree about the state of a live system, ask the user which is current rather than picking one, and with no one to ask, change nothing and report both, since acting on the wrong one changes a system you cannot see.
 Anchor: the guard chain in `scripts/house/deploy-guards.mjs`, whose main-at-origin check aborts when the main checkout is not where the deploy assumed.
-Receipts: `docs/handbook/claude-code.md#check-for-a-peer-session-before-driving-shared-external-state`
 
 ## Don't
 

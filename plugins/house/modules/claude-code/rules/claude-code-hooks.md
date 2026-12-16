@@ -2,6 +2,7 @@
 # Claude Code: hooks and settings
 
 What has to be a hook, and what the committed settings may hold. It loads on the settings files and the hooks folder; what belongs in the root file, a rule, or a skill is in claude-code.md.
+Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/claude-code.md`.
 
 ## Make a must-hold rule a hook, fail it closed, and test it with real payloads
 
@@ -15,7 +16,6 @@ Name Monitor beside Bash in a command guard's matcher: Monitor runs a shell comm
 Escalate as autonomy rises, from a prompt, to a check the agent runs before you walk away, to a hook, to a verification subagent.
 Read a permission block as evidence of a wrong step earlier, not as an obstacle to route around.
 Anchor: the repo's own hook test, which pipes real payloads straight into the hook script, with a denied case, an allowed case, and a planted internal failure.
-Receipts: `docs/handbook/claude-code.md#make-a-must-hold-rule-a-hook-fail-it-closed-and-test-it-with-real-payloads`
 
 ## Keep the committed settings narrow and the local settings local
 
@@ -32,7 +32,6 @@ Leave the allow half to the operator; an agent can tighten a settings file but c
 Expect a path deny to miss a search that names no path, and a search tool the client treats as read-only to run with no allow naming it; keep a path out of a built-in search with a hook and out of a shell search with a sandbox read deny, and read tool results for it as the fallback.
 A tested reference allowlist with a deny list of each tool's escape flags lives at `plugins/house/templates/settings.json`; render never writes it, so copy it by hand rather than writing the deny list from scratch.
 Anchor: `node .house/check.mjs --only=agent-config` fails on a committed API base URL override, approval of every project server, a bypass permission mode, or `sandbox.autoAllowBashIfSandboxed: true`.
-Receipts: `docs/handbook/claude-code.md#keep-the-committed-settings-narrow-and-the-local-settings-local`
 
 ## Don't
 

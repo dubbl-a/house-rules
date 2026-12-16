@@ -78,8 +78,9 @@ A rule that breaks one of these fails `npm run verify`:
 ## The rule-file prose shape
 
 Every rule, in its module source and in the rendered copy, follows one shape: an imperative
-heading that is itself the rule, a one-clause why, an `Anchor:` line naming what enforces it, and
-a `Receipts:` pointer to the handbook chapter that earned it. Every rule file ends with a
+heading that is itself the rule, a one-clause why, and an `Anchor:` line naming what enforces it.
+The rule's evidence goes in the handbook chapter, under the same heading, and the rule file names
+that chapter once in its introduction (`tests/rule-receipts.test.mjs`). Every rule file ends with a
 `## Don't` section. Rule and body prose carries no em dash, and `modules.docs.config.emDash`
 names the surfaces that ban covers rather than leaving each exception to memory. The slot
 defaults to `README.md`, `CHANGELOG.md`, and `docs/**/*.md`; this repo sets its `mode` to `all`,
