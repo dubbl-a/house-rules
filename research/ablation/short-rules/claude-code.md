@@ -10,9 +10,10 @@ Cut any root-file line whose removal would cause no mistake: keep non-guessable 
 
 Write each memory index line as a cue to open its topic file, not the fact itself, and move any fact only the index holds into its topic file before shortening the line. When a later memory supersedes an earlier one, keep only the newer cue. Run `house-rules:trim-memory` when the harness says the index is near its cap, since everything past the cap is dropped silently.
 
-## Give a domain rule a paths list, and never leave a rule file unscoped
+## Give a domain rule a paths list that resolves, and never leave a rule file unscoped
 
 Give every domain rule file a `paths:` list; a rule that belongs in every session goes in the root file instead. Check that `/context all` does not list the rule at launch, since frontmatter that fails to parse loads it every session. A rule that must survive compaction belongs in the root file.
+Give every rule file a `paths:` list whose globs each start with a segment that exists on disk, since a glob matching nothing means the rule silently never loads. A rule that must hold in every session or survive compaction belongs in the root file.
 
 ## Make a procedure a skill, not a rule
 
