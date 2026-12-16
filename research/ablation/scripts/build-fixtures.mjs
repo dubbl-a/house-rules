@@ -100,7 +100,6 @@ const CASES = {
   'scheduled-agent-issue-grant': { heading: 'Open an issue instead of failing a scheduled run, and comment out a cron with its reason' },
   'spend-cap-headroom': { heading: "Bound an agent's loops, spend, and reach from outside it, and keep a record it cannot rewrite" },
   'status-checks-do-not-force-prs': { heading: 'Chain the deploy guards before building anything, and give them one named escape hatch' },
-  'write-answered-200': { heading: 'Validate the body before writing it, because a status code is not a content check' },
 };
 
 // The modules a typical adopter enables, for --scale adopter. Of these, data-pipelines, deployment and llm-output

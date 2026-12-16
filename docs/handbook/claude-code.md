@@ -114,8 +114,15 @@ at https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md, f
 2026-10-07); the memory page (https://code.claude.com/docs/en/memory, fetched 2026-10-07) still
 names only the Read, Write, and Edit tools, so the changelog is the source for that trigger.
 
-Narrowing the glob is a trade, not a free saving (#530). A path-scoped rule loads on any read or
-write of a matching file, and there is no trigger for writes alone. A hook's `additionalContext`
+That trigger is narrow (#817, 22 command shapes run once each on two models, Claude Code 2.1.348,
+2026-12-15). A rule loaded only when every part of the command was a plain view of one file, with
+`echo` allowed between views. A pipe, two files in one `cat`, a redirect, or another command chained
+on loaded nothing, and no shell write did: not a heredoc, an append, `sed -i`, or a script. So a
+session that works through the shell may have to open the rule file itself, and the always-loaded
+list of headings is what tells it the file exists.
+
+Narrowing the glob is a trade, not a free saving (#530). A path-scoped rule loads on any tool read
+or write of a matching file, and there is no trigger for writes alone. A hook's `additionalContext`
 is no substitute, since it arrives with the tool result, after the edit it was meant to guide
 (code.claude.com/docs/en/hooks, PreToolUse decision control). So a glob that stops matching a
 governed file saves that file's reads and also drops the rule's guidance when the file is
