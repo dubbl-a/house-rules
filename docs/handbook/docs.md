@@ -172,6 +172,8 @@ No incident recorded for a rule shipped without its why and later worked around;
 reasoning about what a disagreeing reader needs in front of them before they route around the
 rule instead of revising it.
 
+Cut from the rule on 2026-12-16, kept here as a note on tool behaviour: the why and the Anchor line are what the harness's prompt audit looks for when it judges a prohibition by its provenance and an instruction by whether anything enforces it.
+
 ## Move dates, names, and measured numbers out of rule prose
 
 "A rule that needs a date, a person's name, or a measured number to state itself is history

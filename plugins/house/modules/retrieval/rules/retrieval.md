@@ -7,7 +7,7 @@ Each rule's background and evidence is under the same heading in the house-rules
 
 ## Diagnose a failed answer by stage before fixing anything
 
-Check the stages in order: was the answer in the corpus, was it surfaced, was it read, and only then did the model misuse it, because a fix aimed at the wrong stage changes nothing and the order of work planned before measuring can be the reverse of where failures sit.
+Check the stages in order: was the answer in the corpus, was it surfaced, was it read, and only then did the model misuse it, because a fix aimed at the wrong stage changes nothing.
 Count failures per stage before choosing what to build, and build for the stage the count points at.
 Anchor: a failure report that groups failed runs by stage, in that order, before any fix is proposed; this package ships no failure report, so the ordered diagnosis is this repo's addition.
 

@@ -12,7 +12,6 @@ Anchor: `npm run check:docs`, which resolves every backticked token in a scanned
 ## Run the docs gate before pushing and in the build
 
 Run the docs gate locally before pushing any branch that touches documents, and wire it into the build and the pull-request check: local is the loop, the build and the check are the net.
-A gate you only meet through a red badge after review costs a round trip per typo, and that round trip is what makes people stop running it.
 Anchor: `npm run check:docs`, which the adopter wires into the build's pre-build step; the github module's pr-checks scaffold runs the full checker, drift included, and `house render --apply` offers it once, where the file is absent (`--scaffold` offers it again). Nothing checks that either still runs the gate.
 
 ## Give every rule file a paths list whose first segment resolves
@@ -34,7 +33,7 @@ Anchor: none (because routing is a judgment call: a gate can measure a file's le
 Write each rule as an imperative heading that is itself the rule, then a one-clause why, then the line naming what enforces it, then a pointer to its receipt. A reader who disagrees needs the why and the evidence in front of them, or the rule gets worked around, not revised.
 Cite a receipt by its quoted heading so the pointer survives a reorder, and title each archive entry as a one-line lesson so it reads as a claim, not a filename. Where one archive file holds the evidence for every rule in the file under that rule's own heading, name it once in the introduction instead.
 Pitch each rule at the right altitude: specific enough to act on, general enough to leave judgment open. End every rule file with a `## Don't` section, and keep em dashes out of prose. The README always gets the scan, and any website or knowledge base people read, public or internal to a team, is detected by default; `modules.docs.config.emDash.paths` adds more, `exclude` removes a file with its reason, and `detect: false` turns detection off. Agent-facing files and verbatim records stay out.
-The why and the Anchor line are what the harness's prompt audit looks for when it judges a prohibition by its provenance and an instruction by whether anything enforces it; keep each `## Don't` line the negative of a rule above, so it inherits that rule's reason instead of reading as a bare ban.
+Keep each `## Don't` line the negative of a rule above, so it inherits that rule's reason instead of reading as a bare ban.
 Anchor: `npm run check:house` (shape) requires an imperative heading, an `Anchor:` line per rule, a `## Don't` section, and no em dash in any file `modules.docs.config.emDash` puts in scope.
 
 ## Move dates, names, and measured numbers out of rule prose
@@ -48,7 +47,6 @@ Anchor: `npm run check:house` (shape) fails a date-like or percent-like token in
 
 Hold every document to its own ceiling: root file, rule files, README, skill bodies, handbook chapters. The Claude Code docs say a file over 200 lines "may reduce adherence", and every loaded line costs context on each read.
 Give a doc that a rule tells sessions to read at start a `lengthLimits` entry with `bytes` as well as lines, and give a paragraph rewritten every session a stated size, since line counts miss long lines and "short" alone does not hold.
-The ceiling tightens on its own whenever a file shrinks, so the budget ratchets down with the work, not renegotiated.
 Raising a ceiling takes an entry naming the path, the old and new limit (the old must be the file's ratchet entry, or its configured limit when it has none, so a raise is spent once the file tightens), the reason, and the date decided, so it argues for itself in the diff, not as a quiet edit; it takes effect on its own, with no flag to run.
 Anchor: `npm run check:house` (lengths and ratchet), with each raise validated against the manifest schema, and `lengthLimits` accepts `{lines, bytes}`; lengths also warns, without failing, on a path-scoped rule or nested `CLAUDE.md` past the smallest on-demand limit (`ON_DEMAND_INSTRUCTION_MAX_CHARS` in `.house/check.mjs`).
 

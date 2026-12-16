@@ -6,14 +6,14 @@ Each rule's background and evidence is under the same heading in the house-rules
 
 ## Split deterministic tests from model-behavior evals, and give each its own budget and cadence
 
-Keep the free, deterministic tests in the merge gate and run the paid, nondeterministic eval tier nightly or on demand under the runner's own cost ceiling and score threshold, on a cadence a person can pause, because a paid tier that can block a merge gets switched off the first week it is wrong; account-wide CI minutes are github.md's.
+Keep the free, deterministic tests in the merge gate and run the paid, nondeterministic eval tier nightly or on demand under the runner's own cost ceiling and score threshold, on a cadence a person can pause, because a paid tier that can block a merge gets switched off the first week it is wrong.
 Anchor: the repo's eval suite, run on demand under its own ceiling, apart from the tests the gate runs on every pull request.
 
 ## Prove an eval can fail, then grade it with the cheapest grader that can
 
 The runner already stands up the with and without arms and repeats each case, so the rule is not to arrange the comparison but to read the delta as the measurement and refuse the number when the arms do not diverge.
-Write the cases from failures you actually watched happen, before the prose, then write only enough rule text to pass them; building a few evaluations before documenting a procedure is claude-code.md's rule.
-Climb the grader ladder from the runner's deterministic grader types and reach for a model judge only for what none of them can settle, because a judge is noisiest on exactly the long artifacts you most want graded, and llm-output.md's deterministic backbone is the same rule one level up.
+Write the cases from failures you actually watched happen, before the prose, then write only enough rule text to pass them.
+Climb the grader ladder from the runner's deterministic grader types and reach for a model judge only for what none of them can settle, because a judge is noisiest on exactly the long artifacts you most want graded.
 Grade the grader too: have it flag an assertion too easy to satisfy, and read the transcripts before you trust the number, because an assertion nobody has read is not evidence that the eval can discriminate at all.
 Anchor: the repo's eval cases, which carry their own graders and thresholds and compare arms that differ in one thing only.
 
@@ -44,7 +44,7 @@ Anchor: the measurement harness prints n beside every rate and refuses to combin
 Seed the sampling so two initializing runs are byte-identical, since an unreproducible baseline fingerprint means nothing.
 Compute and validate everything a spending instrument will record (counts, fingerprints, config, output paths) before its first paid call, since a failure after the spend loses the run.
 Regenerate a sampled fixture from its source under a seed instead of curating it, and commit a hand-authored case set with a header saying how its cases were chosen and from what sources, since nothing in it is sampled and a generated key would grade the system against itself; treat a holdout as spent once validated against, require a byte-identical parity diff when a formula changes, log every assumption behind a modelled number with its re-pull command, move the baseline in the change that moves the numbers with the why in the PR, and read growth in reviewer-corrected labels as decay of the key rather than improvement.
-When the instrument drives an agent, pin the bare non-interactive invocation that skips ambient discovery, which is the harness's recommended mode for scripted calls, or where bare mode cannot authenticate the leanest invocation the login allows (the strict server-config flag, project-only setting sources, auto memory turned off since setting sources do not exclude it, an explicit tool list, and the deny-by-default permission mode with an allowlist), pin a turn cap and a spend cap, since print mode sets no turn limit by default, and record the pricing basis beside any reported cost, since a pricing table, rate, or residency multiplier can move that figure without moving the bill and a resumed run's reported cost includes its earlier runs.
+When the instrument drives an agent, pin the bare non-interactive invocation that skips ambient discovery, or where bare mode cannot authenticate the leanest invocation the login allows (the strict server-config flag, project-only setting sources, auto memory turned off since setting sources do not exclude it, an explicit tool list, and the deny-by-default permission mode with an allowlist), pin a turn cap and a spend cap, since print mode sets no turn limit by default, and record the pricing basis beside any reported cost, since a pricing table, rate, or residency multiplier can move that figure without moving the bill and a resumed run's reported cost includes its earlier runs.
 Anchor: seeded regeneration asserted byte-identical in `tests/`.
 
 ## Evaluate the path a session actually takes

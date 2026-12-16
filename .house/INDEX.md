@@ -114,7 +114,7 @@
 
 ## .claude/rules/house/evals.md
 - Split deterministic tests from model-behavior evals, and give each its own budget and cadence
-  Keep the free, deterministic tests in the merge gate and run the paid, nondeterministic eval tier nightly or on demand under the runner's own cost ceiling and score threshold, on a cadence a person can pause, because a paid tier that can block a merge gets switched off the first week it is wrong; account-wide CI minutes are github.md's.
+  Keep the free, deterministic tests in the merge gate and run the paid, nondeterministic eval tier nightly or on demand under the runner's own cost ceiling and score threshold, on a cadence a person can pause, because a paid tier that can block a merge gets switched off the first week it is wrong.
 - Prove an eval can fail, then grade it with the cheapest grader that can
   The runner already stands up the with and without arms and repeats each case, so the rule is not to arrange the comparison but to read the delta as the measurement and refuse the number when the arms do not diverge.
 - Never let a gate mint the answer key it grades against
@@ -174,7 +174,7 @@
 - Label a non-secret as a non-secret
   Say beside a deliberately public value that it is public and why, so nobody redacts it by reflex or reads the redaction as proof of sensitivity.
 - Ship the community files the platform looks for, and keep issue intake as forms
-  Ship a code of conduct, a security policy naming a private reporting route and a response time, and a contributing guide: the platform's community-profile check reads a missing one as a gap, and a newcomer reads neglect.
+  Ship a code of conduct, a security policy naming a private reporting route and a response time, and a contributing guide: the platform's community-profile check reads a missing one as a gap.
 - Enforce the branch policy where git resolves the ref, and let the text scan catch only the ways to disable it
   Enforce a protected-branch policy inside `.githooks/pre-commit` and `.githooks/pre-push`, where git has already resolved the real repository, HEAD, and ref, not by reading a command's text.
 - Don't
@@ -216,7 +216,7 @@
 
 ## .claude/rules/house/testing.md
 - Give the agent a check it can run before you walk away
-  Ship one command that answers "did this work" with nobody watching, exiting non-zero on failure and chaining the suite, the guard tests, and the repo checker, and name it in the root file so an agent finds it without being told; when the repo ships it as a project skill, name the skill `verify`, since the harness then tells Claude to run it before each commit, docs-only and tests-only commits excepted, and a `verify` skill a plugin supplies does not trigger this, so keep it in the repo's own skills directory; making it enforced rather than advised is claude-code-hooks.md's hook ladder.
+  Ship one command that answers "did this work" with nobody watching, exiting non-zero on failure and chaining the suite, the guard tests, and the repo checker, and name it in the root file so an agent finds it without being told; when the repo ships it as a project skill, name the skill `verify`, since the harness then tells Claude to run it before each commit, docs-only and tests-only commits excepted, and a `verify` skill a plugin supplies does not trigger this, so keep it in the repo's own skills directory.
 - Scale the pyramid to the repo you have, and route what the PR gate cannot afford
   Keep many fast unit tests, fewer integration tests, and very few end-to-end tests, because the slow tier is where a suite quietly stops being run at all.
 - Size the local gate for several sessions on one machine, and queue overlapping runs
@@ -226,7 +226,7 @@
 - Feed a real payload through the real wiring, and never re-implement the logic under test
   Drive the test through the real entry point with a real payload, never through a helper that restates the rule, because two copies of one rule pass together whenever both are wrong.
 - Test behavior through the public interface, so a test changes only when a requirement changes
-  Assert on the state or result a call produces, never on the calls made to get there, because a test that breaks on a refactor that changed no behavior is a defect in the test, and that brittleness is a main maintenance cost of a suite. Before adding a test, look for one that already takes the same branch of the code and add the new input to it as a case, and write a new test only for a branch or requirement no test reaches, because agents add tests far more often than they remove them and a test that repeats a covered branch adds reading and run time and catches nothing new.
+  Assert on the state or result a call produces, never on the calls made to get there, because a test that breaks on a refactor that changed no behavior is a defect in the test. Before adding a test, look for one that already takes the same branch of the code and add the new input to it as a case, and write a new test only for a branch or requirement no test reaches, because agents add tests far more often than they remove them and a test that repeats a covered branch adds reading and run time and catches nothing new.
 - Ship every gate with a positive control and a negative control
   Commit the case the gate must fail beside the case it must pass, and run both in the same job, because a suite of passing cases cannot tell a working check from one that always passes.
 - Read the snapshot diff before accepting it, because a snapshot is a drift gate

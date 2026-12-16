@@ -68,7 +68,7 @@ Anchor: none (because a script-grantable approval is not an approval; the gate i
 
 ## Read agreement with a shown suggestion as anchored, not accurate
 
-The skill-creator plugin's version comparison already runs a blind A/B between two versions of a skill; extend that blinding to every human review, since a person's agreement mark on a finding shown to them is an anchored measure, not a quality one.
+The skill-creator plugin's version comparison already runs a blind A/B between two versions of a skill; extend that blinding to every human review.
 When a reviewer sees the model's suggestion beside the evidence, their agreement measures anchoring, not accuracy, so that rate is never quotable as a quality number.
 Enforce blinding in the file on disk, not the reviewer's instructions, since an instruction is not a control, and audit every field a review packet prints for provenance: a field the tested process wrote is not evidence about it.
 Read unanimity as a reason to audit the instrument, and score a proposal by whether it would have killed something a person approved, not by its hit rate on the rejections.

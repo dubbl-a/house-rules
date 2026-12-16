@@ -6,7 +6,7 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.27.0 module=security source=modules/security/rules/security.md body-sha256=ae6d2444549a6cfd0f6125c05fe415bfab48ca296d1f41d8200a5ae972d2d21a DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=security source=modules/security/rules/security.md body-sha256=94c2a89123993584473e08a21f5810053368c4ec2b4de786a967be73c8ec576f DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Security: agents and the supply chain
 
@@ -39,7 +39,7 @@ Anchor: `/house-rules:sync` prints its plan and writes only after approval, `npm
 ## Bound an agent's loops, spend, and reach from outside it, and keep a record it cannot rewrite
 
 Set the turn limit, the cost ceiling, and the timeout where the agent cannot raise them, and keep the run log, the transcript, and the audit row where it has no write access, because a cap or a record the agent holds is a suggestion.
-Anchor: the runner's own ceiling flags (the print-mode turn limit, off unless set, and the print-mode budget cap, an estimate a run can pass, so leave headroom), a subagent's turn limit, and the workflow's job timeout, set in a file the agent cannot edit; an interactive session has no turn cap, and an admin's spend limit is not per run. evals.md's budget rule and github.md's minutes rule carry the same cap for their tiers. The record is telemetry exported to a store the agent cannot reach, with the exporter locked in managed settings, since only file permissions and the sandbox protect a transcript on the same machine.
+Anchor: the runner's own ceiling flags (the print-mode turn limit, off unless set, and the print-mode budget cap, an estimate a run can pass, so leave headroom), a subagent's turn limit, and the workflow's job timeout, set in a file the agent cannot edit; an interactive session has no turn cap of its own, and an admin's spend limit is not per run. evals.md's budget rule and github.md's minutes rule carry the same cap for their tiers. The record is telemetry exported to a store the agent cannot reach, with the exporter locked in managed settings, since only file permissions and the sandbox protect a transcript on the same machine.
 
 ## Install only what was reviewed, and let a new release age first
 
