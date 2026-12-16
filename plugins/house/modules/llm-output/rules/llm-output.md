@@ -32,7 +32,7 @@ Receipts: `docs/handbook/llm-output.md#report-no-finding-rather-than-manufacture
 
 ## Refute with named lenses, drop by default, and log the drops
 
-The hosted reviewer, where it runs, already runs several finder agents in parallel and a verification step that filters false positives before reporting; run every draft claim past named lenses, one per failure class, so a reviewer names which lens caught what, not a general impression.
+Run every draft claim past named lenses, one per failure class, so a reviewer names which lens caught what, not a general impression.
 Tier the number of passes by stakes, drop anything a lens refutes, and log each drop with its reason so the loss stays visible, not silent.
 Before attributing an oddity to a known failure mode, ask whether both readings could be true; a familiar bug is the cheapest wrong answer.
 Anchor: validator. The validation step refuses to exit clean while a surviving claim lacks a lens verdict or a drop lacks a logged reason.
@@ -53,7 +53,7 @@ Receipts: `docs/handbook/llm-output.md#cite-or-stay-silent`
 Tag every fact with its status and let the tag decide what ships: verified is free to use, unverified needs one explicit confirmation, flagged is blocked until resolved.
 Promote a fact by editing the source and recording the basis when confirmation arrives, so the next run starts from the new status.
 Label each claim verified, inferred, or unknown throughout the body, and keep opinion under its own marked heading, so a reader sees a sentence's footing.
-The harness decides which tool calls proceed through its own allow rules and classifier, neither seeing a row's confidence; auto-approve only the safe confidence band and action set, carry the rest forward instead of pausing for a click, and surface borderline rejections for a cheap override.
+Auto-approve only the safe confidence band and action set, carry the rest forward instead of pausing for a click, and surface borderline rejections for a cheap override.
 This governs a suggestion queue a human still adjudicates downstream, a row already scoped into a band and action set marked auto-approvable; that designation is the human's, made once, not per row. It never licenses waving through content headed for the tracked tree or published output, which stays quarantined above regardless of confidence.
 Anchor: validator. A mechanical validation, including a sensitive-data scan, must exit clean before anything syncs, and fails on an untagged or flagged claim.
 Receipts: `docs/handbook/llm-output.md#gate-output-on-status-tags`

@@ -4,7 +4,7 @@
       "path": ".claude/rules/house/claude-code.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code.md",
-      "bodySha256": "97b9412e2ef0b273d0a2df6dd7172676e9de9401a64f356b1ba76ca1d4a57b9a"
+      "bodySha256": "ac9996ce1545a67f084b5baa05d1532cb9ba0c780673232a512ca88bc0a29671"
     },
     {
       "path": ".claude/rules/house/claude-code-hooks.md",
@@ -28,13 +28,13 @@
       "path": ".claude/rules/house/docs.md",
       "module": "docs",
       "source": "modules/docs/rules/docs.md",
-      "bodySha256": "f349b8d00f73a0f41b6d4351f69400c22f1af905fa6de422255263bf55a5b842"
+      "bodySha256": "2e5884399593c9e44d4281ec2ba0bd49245d0c194ffa508c3f57a3e442edb89c"
     },
     {
       "path": ".claude/rules/house/engineering.md",
       "module": "engineering",
       "source": "modules/engineering/rules/engineering.md",
-      "bodySha256": "24246d1d71f8be7bfe6827ec764d161495bb6f4fb4f16057eadf21676adbf250"
+      "bodySha256": "f672cacbb2425ffa06f0fa3ce369e6746b2f6418effa585685d45ae22681f5e7"
     },
     {
       "path": "scripts/house/is-main.mjs",
@@ -46,13 +46,13 @@
       "path": ".claude/rules/house/evals.md",
       "module": "evals",
       "source": "modules/evals/rules/evals.md",
-      "bodySha256": "eb320d460625c63d9a480356b96746199066afa6a95dfad8a05f3d5e608b8964"
+      "bodySha256": "dfab1d0057bbe1cf51524f8761c35b5745b20bd22e86cddf4b4013f7cc91a6f6"
     },
     {
       "path": ".claude/rules/house/github.md",
       "module": "github",
       "source": "modules/github/rules/github.md",
-      "bodySha256": "3b2f5eabb42b1500c12c008ee3dc4ca7f20830b3e74a302c3333e0e2e2ef86cc"
+      "bodySha256": "3ef288f16c8deaf12cd46c287bbdaab0f0b084102f8517bdf2dc2408a16565ba"
     },
     {
       "path": "scripts/house/scan-dist-secrets.mjs",
@@ -124,13 +124,13 @@
       "path": ".claude/rules/house/security-server.md",
       "module": "security",
       "source": "modules/security/rules/security-server.md",
-      "bodySha256": "367eb2beed6d604145fe6fef2ea362c5983fc8cdef62e4b4680668df99ff6a1d"
+      "bodySha256": "c871ff603197b1902431b3c835c9e682cc2d939ef612cb8cb184bec5a569d0bb"
     },
     {
       "path": ".claude/rules/house/testing.md",
       "module": "testing",
       "source": "modules/testing/rules/testing.md",
-      "bodySha256": "5b0269572c96997cd33258f8348e769cc7aeac33f45078e893a489e03b5ac72c"
+      "bodySha256": "ba813d325083884253ec6dd1b63e6e5999d210d844bc6199b27be881f85e05bd"
     },
     {
       "path": "scripts/house/gate-slot.mjs",

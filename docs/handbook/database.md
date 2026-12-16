@@ -19,6 +19,8 @@ Incident, repo-a: a migration number collided across worktrees. A number that ap
 
 Two parallel aaron-gtm subagents each added the next numbered migration and both chose `002_*.sql`; each test exercised only its own file and an ordered runner applied both, so no gate caught it, and the orchestrating session renumbered during the rebase before the PR opened (#282). Separately, a migration in aaron-gtm PR #488 dropped a table that older checkouts still read, which would have silently lost a search lane with exit 0; four refuter rounds ended at expand then contract plus a writer that refuses a database whose ledger holds a file the checkout lacks (#278).
 
+Moved from the rule text, 2026-12-16: That isolation keeps writes off the main checkout but coordinates nothing about a shared database, so the ledger plus a sweep of sibling checkouts is the control.
+
 ## Back up before a destructive migration, and diff after it
 
 No incident recorded across the module's four repos for this rule; it entered on reasoning alone, carried by external, widely-held guidance. Take a full backup immediately before any migration that drops or rewrites data, and keep a rollback path that has actually been executed, "because a rollback plan you haven't run is a hypothesis." Then run a post-migration schema and row-count diff rather than trusting a zero exit code, because "mismatches and missing rows do not raise errors." A clean exit code is a claim about the process, not about the data.

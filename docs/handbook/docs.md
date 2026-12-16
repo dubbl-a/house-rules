@@ -62,6 +62,8 @@ delivered as context rather than enforced configuration
 (https://code.claude.com/docs/en/memory), so a hook or a build step is what makes a
 run-it-before-pushing instruction hold (https://code.claude.com/docs/en/hooks).
 
+Moved from the rule text, 2026-12-16: The harness's pre-commit verify skill skips docs-only changes, so nothing native runs this gate, and a PreToolUse hook is the harness's own way to make the local run hold.
+
 ## Give every rule file a paths list whose first segment resolves
 
 The mechanical gate validates every rule file's `paths:` frontmatter: "every glob's first
@@ -184,6 +186,8 @@ file that is self-explanatory. Both are defensible; the module picked one.
 
 The incident that motivated the house rule over the repo-d alternative: rule files must
 never become incident logs, "that is how `entity-resolution.md` once reached 1,512 lines."
+
+Moved from the rule text, 2026-12-16: The harness's prompt audit flags volatile specifics and a one-session lesson written as a permanent rule, but only when run and only as a proposal; the shape check makes the same test a gate on every commit.
 
 ## Keep files under budget, and raise a ceiling only with a written reason
 
@@ -446,6 +450,8 @@ request, walk each documented command against the repo's script list and its hoo
 fix any contradiction in the same pull request rather than filing it as a follow-up. A
 deliberately archival command gets marked inline with its reason, so a later reader reads it as
 history rather than as drift the gate should have caught.
+
+Moved from the rule text, 2026-12-16: The harness's prompt audit flags a command or file that does not exist in instruction files when someone runs it; the gate carries that check to the README, the changelog, and every scanned doc, on every commit.
 
 ## Ship the docs and changelog edit in the same PR as the change
 

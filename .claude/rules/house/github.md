@@ -4,7 +4,7 @@ paths:
   - ".githooks/**"
   - ".env.example"
 ---
-<!-- house-managed v0.27.0 module=github source=modules/github/rules/github.md body-sha256=01e10a1e89789dcfcfb26a2df8693f268b8e27197e6ed88f3db70cffcae59ce6 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=github source=modules/github/rules/github.md body-sha256=105e2a7c217bc7170b8be099ea5868acafa029938090f3aa447e3f54475ca8bb DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 
 # GitHub, CI, and credentials
@@ -17,7 +17,7 @@ Each rule names what enforces it, or says plainly that nothing does.
 Gate on file-only checks, so the gate runs with no database, network, or secret to leak. Push stateful checks to a retro or a local pre-deploy step.
 Name what is deliberately not gated, and why, inside the workflow that gates: an unstated gap reads as coverage.
 Run the same set locally before opening the PR, and fail loudly on a missing secret before any lane starts.
-Anchor: `.github/workflows/pr-checks.yml`, a scaffold with a wall-time target, concurrency, and a header naming what is not gated, which `house render --apply` writes only where it is absent, and either not offered before or run with --scaffold; `node .house/check.mjs --only=workflows` then reports what it reads there, failing on unpinned actions or missing permissions and warning (`pr-credential`) when a pull-request workflow reads a secret other than `GITHUB_TOKEN` or grants a write permission, and `npm run check:house` runs its checker step locally. A hosted agent review posts a neutral, non-blocking check, and `/code-review`, local or ultra, posts only comments: name each a gap, not a gate.
+Anchor: `.github/workflows/pr-checks.yml`, a scaffold with a wall-time target, concurrency, and a header naming what is not gated, which `house render --apply` offers once, where the file is absent (`--scaffold` offers it again); `node .house/check.mjs --only=workflows` then reports what it reads there, failing on unpinned actions or missing permissions and warning (`pr-credential`) when a pull-request workflow reads a secret other than `GITHUB_TOKEN` or grants a write permission, and `npm run check:house` runs its checker step locally. A hosted agent review posts a neutral, non-blocking check, and `/code-review`, local or ultra, posts only comments: name each a gap, not a gate.
 Receipts: `docs/handbook/github.md#gate-every-pr-on-checks-that-need-no-credential-and-name-what-is-not-gated`
 
 ## Give a workflow read-only permissions and pin every action by SHA
@@ -68,7 +68,7 @@ Receipts: `docs/handbook/github.md#protect-the-default-branch-at-the-remote-and-
 ## Make the PR template force a docs-check answer
 
 Ask every PR for a summary, a test plan, and a binary docs check: either the docs edit is in this PR, or the PR says why none is needed.
-Anchor: the rendered `.github/PULL_REQUEST_TEMPLATE.md`. A hosted review flags stale docs only as a non-blocking nit where it runs, so the template makes the answer mandatory.
+Anchor: the rendered `.github/PULL_REQUEST_TEMPLATE.md`.
 Receipts: `docs/handbook/github.md#make-the-pr-template-force-a-docs-check-answer`
 
 ## Close an issue only on purpose, and only on claims you checked
@@ -100,14 +100,14 @@ Ask the platform whether the branch's PR merged: merge-detection flags lie under
 Cross-check a branch's unique commits by squash-title references on the protected branch.
 Read a closed-but-unmerged PR's closing comment before calling the branch dead or salvageable. When a merge looks failed locally, verify the PR state before retrying, since it may have landed.
 Expect an agent-side remote-branch delete to be refused, by auto mode's classifier and, in a cloud session, always by the GitHub proxy, a bulk one above all; hand the user the exact command instead of retrying it another way, and treat automatic head-branch deletion (the settings rule above) as what stops merged branches accumulating in the first place.
-Anchor: `scripts/house/cleanup-worktree.sh` classifies from PR state through the platform CLI before deleting anything, prints the manual command when the remote delete fails, and reports when head-branch deletion is off. The harness's worktree sweep reads only local state, so it can't confirm or refute a squash merge.
+Anchor: `scripts/house/cleanup-worktree.sh` classifies from PR state through the platform CLI before deleting anything, prints the manual command when the remote delete fails, and reports when head-branch deletion is off.
 Receipts: `docs/handbook/github.md#classify-a-merged-branch-by-its-pr-state-not-by-merge-detection`
 
 ## Never delete the branch from the worktree being merged
 
 Don't pass a delete-branch flag from the checkout with the branch open, since it's pinned there and the flag fails noisily.
 Remove the worktree first, then the local branch, then the remote through the API.
-Anchor: `scripts/house/cleanup-worktree.sh`, run from the main checkout after the PR merges. The harness clears a clean worktree and branch only at session exit, so an earlier deletion is yours to sequence.
+Anchor: `scripts/house/cleanup-worktree.sh`, run from the main checkout after the PR merges.
 Receipts: `docs/handbook/github.md#never-delete-the-branch-from-the-worktree-being-merged`
 
 ## Keep credentials out of the repo, the commit, and the chat

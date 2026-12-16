@@ -9,6 +9,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 ### Changed
 
 - **Six rules are shorter, and two closing lists are cut to the one line each that added something.** The substance changed: some secondary instructions are removed, and no rule is removed or renamed (ADR 0022). The six are Anchor every claim to a grep-able token, Prove a check can fail before trusting that it passed, Verify the served artifact, Make every waiver print its reason, Migrate before deploying, and Ship every gate with a positive control and a negative control. In earlier tests Opus 5.5 and Sonnet 5.5 passed one task for each with no rules loaded, 15 runs of 15 (two of the six after their graders were corrected). Fable was not tested. The `## Don't` lists of `deployment.md` and `database.md` repeated the rules above them.
+- **Rules no longer explain what Claude Code or a hosted reviewer already does, where a session would act the same without it.** The instructions did not change. About 30 such notes left nine rule files, and any the handbook did not already hold is now in the rule's handbook section, word for word.
 
 ### Fixed
 
