@@ -71,21 +71,22 @@ every fact in it still holds. This skill finds all four and fixes them, and find
    session then reads the cited line and the rule text itself. Anything you can settle by running
    it (`--help`, a hook with a real payload, the checker), run.
 8. **Act on the disposition.** Resolve a conflict in the rule or hook. Retire a duplicate, or keep
-   it as a declared duplicate that names the native floor. Reword a complement only where the rule
-   claims or implies a floor, and cite the fact. Record a unique and leave it. For an
-   opportunity, size it. A small adoption (a rule clause, an Anchor or receipt update, a template
-   or settings line, a constant in the checker's lists) is applied in the same PR, sent to a
-   refuter, and carries the release prep (version bump per ADR 0011 and 0012 and a CHANGELOG
-   section) so it reaches adopters. A larger adoption (a new hook or hook event, a change to the
-   guard, the agents, the workflow fork, or a new checker family) is built in the same PR too, with
-   its tests, refuted until clean, and named as larger in the PR body; a change to what the guard
-   denies is the breaking class under ADR 0011. A change that would weaken a guard, loosen a deny,
-   or edit `.github/workflows/` is written only as a proposal in the PR body, never applied. When a
-   release offers nothing to change beyond the survey record, open no PR: comment the triage on the
-   open issue titled `Survey pending: Claude Code updates checked, nothing to adopt yet` (open it
-   if none exists), and let the next PR record those versions and close it. A prompt-audit
-   finding changes wording, never a rule's claim, and it has to fit the rule shape the checker
-   enforces. Before accepting an agent's deviation, a reviewer's "non-blocking" note, or a
+   it as a declared duplicate whose handbook section names the native floor. Record a complement's
+   floor in its handbook section, and reword the rule only where a session should now act
+   differently or the rule claims what the harness does not do (ADR 0022). Record a unique and
+   leave it. For an opportunity, size it. A small adoption (a rule clause, an Anchor or receipt
+   update, a template or settings line, a constant in the checker's lists) is applied in the same
+   PR, sent to a refuter, and carries the release prep (version bump per ADR 0011 and 0012 and a
+   CHANGELOG section) so it reaches adopters. A larger adoption (a new hook or hook event, a change
+   to the guard, the agents, the workflow fork, or a new checker family) is built in the same PR
+   too, with its tests, refuted until clean, and named as larger in the PR body; a change to what
+   the guard denies is the breaking class under ADR 0011. A change that would weaken a guard,
+   loosen a deny, or edit `.github/workflows/` is written only as a proposal in the PR body, never
+   applied. When a release offers nothing to change beyond the survey record, open no PR: comment
+   the triage on the open issue titled `Survey pending: Claude Code updates checked, nothing to
+   adopt yet` (open it if none exists), and let the next PR record those versions and close it. A
+   prompt-audit finding changes wording, never a rule's claim, and it has to fit the rule shape the
+   checker enforces. Before accepting an agent's deviation, a reviewer's "non-blocking" note, or a
    "known limit", name the house rule or doc recommendation that governs it and take the
    recommended option unless you can say why not.
 9. **Run the model path when the delta calls for it.** When the delta adds a model, changes a
