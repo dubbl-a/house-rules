@@ -37,7 +37,7 @@ Plan, validate, execute: emit a machine-verifiable diff, check it, then write, a
 Roll out in tiers, small push before full, and head a script whose dry run would itself surface regressions with a do-not-run note, since the dry half isn't always the safe half.
 Review a rule that deletes text by reading what it removes on a full copy of real data, behind structural guards (headings removed only where the rule declares it, code fences still paired, answer-key passages still present, a second run removing nothing), since a rule written from positive examples passes its tests while removing neighbouring content.
 
-Anchor: a unit test per write script asserting a default run issues no write call, plus this package's dry-run-default eval.
+Anchor: a unit test per write script asserting a default run issues no write call.
 Receipts: `docs/handbook/data-pipelines.md#default-to-a-dry-run-and-require-an-explicit-flag-to-write`
 
 ## Brake a prune at a share of the table, and unit-test the brake

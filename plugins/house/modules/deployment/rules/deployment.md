@@ -25,10 +25,9 @@ Receipts: `docs/handbook/deployment.md#chain-the-deploy-guards-before-building-a
 
 ## Migrate before deploying the code that reads the schema
 
-Land the schema change first, because code deployed ahead of its migration reads tables and columns that do not exist yet, and it fails in front of users instead of in front of you.
+Land the schema change first, because code deployed ahead of its migration reads tables and columns that do not exist yet.
 Write the test for the app-only fast path rather than leaving it to judgment: no migration files in the diff, no pipeline or scoring change, and when any doubt remains take the full ordered ship.
-In a scheduled run, apply migrations before the lanes that read them, and let independent lanes still run when an earlier unrelated lane fails.
-Anchor: the ordered ship script (`npm run ship`), which runs the migration step before the deploy step and exits at the first failure by name, because auto mode holds a production migration for review but has no notion of which step must come first, and a headless run that has one command blocked or denied carries on to the next instead of stopping.
+Anchor: the repo's ordered ship script, which runs the migration step before the deploy step and exits at the first failure by name.
 Receipts: `docs/handbook/deployment.md#migrate-before-deploying-the-code-that-reads-the-schema`
 
 ## Invoke a deploy only through its named script
@@ -61,23 +60,11 @@ Receipts: `docs/handbook/deployment.md#repoint-and-deploy-the-consumer-before-dr
 
 A backup nobody has restored is a hypothesis, so document the restore procedure and run it on a stated cadence, not for the first time during an incident.
 Encrypt the backup at rest and prune by count on the client, so a stretch offline expires nothing and a leaked bucket yields nothing readable.
-Anchor: `restore-test.sh`, run at setup and on the cadence the backup doc states, which records the last passing restore.
+Anchor: the repo's own restore test, run at setup and on the cadence the backup doc states, which records the last passing restore.
 Receipts: `docs/handbook/deployment.md#restore-a-backup-before-calling-it-a-backup`
 
 ## Don't
 
-Anchor: `scripts/house/deploy-guards.mjs` and the ordered ship script, which are what refuse these in practice, backed by the committed settings deny rule on the raw platform CLI, which matches the command text rather than the program.
-
-Don't report a change as live because its pull request merged.
-Don't build before the guards have run; a refusal after the build is a build you paid for and threw away.
-Don't read an empty list of CI check runs as a pass.
-Don't deploy without asking what else has written to the shared state the build reads.
-Don't add a second escape hatch; the one named environment variable is the whole exemption surface.
-Don't deploy code ahead of the migration it depends on, and don't take the app-only fast path without running its written test.
-Don't call the platform CLI directly, from the repo root or anywhere else.
-Don't trust a single live fetch, and don't trust a query-string buster on its own.
-Don't trust the committed file when a platform setting can override it at the edge.
-Don't drop a producer's column while any consumer still reads it in production.
 Don't hardcode a staging or preview URL in a canonical tag or a meta tag; the full rule on reading config from the environment lives in engineering.md.
-Don't count a backup stream that has never been restored.
-Don't use time-based retention that can delete your last backup while you are offline.
+
+Anchor: a grep of the built file for the preview host, run with the deployed-URL check above.

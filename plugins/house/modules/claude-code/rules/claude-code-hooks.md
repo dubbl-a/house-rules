@@ -14,7 +14,7 @@ Keep the decision in the script rather than a hook's fine-grained filter, which 
 Name Monitor beside Bash in a command guard's matcher: Monitor runs a shell command under Bash's permission rules, and a CLI before 2.1.314 runs no Bash-matched hook for it.
 Escalate as autonomy rises, from a prompt, to a check the agent runs before you walk away, to a hook, to a verification subagent.
 Read a permission block as evidence of a wrong step earlier, not as an obstacle to route around.
-Anchor: `bash tests/hooks/run.sh` pipes real payloads straight into this package's own hook script, with a denied case, an allowed case, and a planted internal failure.
+Anchor: the repo's own hook test, which pipes real payloads straight into the hook script, with a denied case, an allowed case, and a planted internal failure.
 Receipts: `docs/handbook/claude-code.md#make-a-must-hold-rule-a-hook-fail-it-closed-and-test-it-with-real-payloads`
 
 ## Keep the committed settings narrow and the local settings local

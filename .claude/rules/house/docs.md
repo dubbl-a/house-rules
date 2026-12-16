@@ -8,7 +8,7 @@ paths:
   - ".claude/commands/**"
   - "docs/**"
 ---
-<!-- house-managed v0.27.0 module=docs source=modules/docs/rules/docs.md body-sha256=347339aea4fd32bcd30245daf5387d9afa92dfec4f046ac17ab015a6fc4ca29c DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=docs source=modules/docs/rules/docs.md body-sha256=a20836a0274e645e103ebf7fc1d16e52ba9121f1e778c60f0575dec700312bd9 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Maintaining the docs
 
@@ -16,9 +16,7 @@ These rules govern the repo's own documents: the root file, the rule files, the 
 
 ## Anchor every claim to a grep-able token
 
-Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable. Free-form prose drifts silently when renamed; an anchored claim fails the gate on that commit.
-Name the page by the file that renders it and the section by its id, not what a reader would see. When a claim cannot be anchored (editorial intent, future tense, an external resource), generalize it to stay true after the next refactor.
-Verify a claimed technology change against the code before writing the rule that describes it; a rule can be wrong on the day it is written.
+Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable. When a claim cannot be anchored, generalize it to stay true after the next refactor.
 Anchor: `npm run check:docs`, which resolves every backticked token in a scanned doc; an env variable, constant, or class prefix resolves only against the code under `modules.docs.config.haystackDirs`, so an empty list fails them.
 Receipts: `docs/handbook/docs.md#anchor-every-claim-to-a-grep-able-token`
 

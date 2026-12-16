@@ -10,13 +10,13 @@
       "path": ".claude/rules/house/claude-code-hooks.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code-hooks.md",
-      "bodySha256": "db859041e107cd5fac19721748e22dbf01d9c24448d29bcae78690cccb33a811"
+      "bodySha256": "ad5f558b9b056825dc090edee76afb64d53f062333ad78a49e5764ab09dd6d21"
     },
     {
       "path": ".claude/rules/house/claude-code-sessions.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code-sessions.md",
-      "bodySha256": "b65dd7cd5a324d1845a04f1959120ab53182255bb1cf8ff2cd52e5537787c9be"
+      "bodySha256": "d13cd1009e772c16c962e2b76083d6c82bcf92e09776cc9540d19bbd79f746c3"
     },
     {
       "path": "scripts/house/check-deep-research-upstream.mjs",
@@ -28,13 +28,13 @@
       "path": ".claude/rules/house/docs.md",
       "module": "docs",
       "source": "modules/docs/rules/docs.md",
-      "bodySha256": "7af12bd4e2f6d2e87580cb1c72de59a85113197a9cd656ae200e370296a2628f"
+      "bodySha256": "cfe874da99e2bbdc3714e9f3ca0f4a644cd42fa2f6ef7b106737361cd06ffe30"
     },
     {
       "path": ".claude/rules/house/engineering.md",
       "module": "engineering",
       "source": "modules/engineering/rules/engineering.md",
-      "bodySha256": "5b070309697302faddf123dc5cd6d4d8155e3ef2571f42abd9c54a0f0d9df036"
+      "bodySha256": "ae81bd369a5da18429fc37feae7c96825eb6b6f2f63a003ee666c6c59d86f842"
     },
     {
       "path": "scripts/house/is-main.mjs",
@@ -46,7 +46,7 @@
       "path": ".claude/rules/house/evals.md",
       "module": "evals",
       "source": "modules/evals/rules/evals.md",
-      "bodySha256": "3ca00ff96b0e1d216c6ed3f88615be5013810ca7eb6e7564f32ad5f2710312a7"
+      "bodySha256": "722c5037e5617f4c559fa6eb74c2ae05f64c9d395c8b1b1af9161f16c547a2b9"
     },
     {
       "path": ".claude/rules/house/github.md",
@@ -130,7 +130,7 @@
       "path": ".claude/rules/house/testing.md",
       "module": "testing",
       "source": "modules/testing/rules/testing.md",
-      "bodySha256": "6190a844a4e8ea3d419060ea3638b03c6f0d3755496ac6aaf46f4d3e1e6f3de1"
+      "bodySha256": "a9d30780bd14149f07b1e851fdc70cfaf7527c491347c06ba184b783142af400"
     },
     {
       "path": "scripts/house/gate-slot.mjs",

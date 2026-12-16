@@ -65,22 +65,6 @@ Receipts: `docs/handbook/database.md#never-let-a-write-script-pick-its-target-fr
 
 ## Don't
 
-Don't write a down-migration; write the next migration instead.
 Don't edit a migration the ledger has already recorded.
-Don't number a new migration from the files on disk alone.
-Don't regenerate a baseline schema dump from a checkout that is behind the protected branch.
-Don't call a migration successful because it exited zero.
-Don't run a destructive migration without a backup you could restore.
-Don't overwrite a human-asserted provenance from a sync.
-Don't infer a link you could have stored.
-Don't collapse two roles that differ in the real world.
-Don't give machine output its own table merely because a machine writes it.
-Don't roll a scoped table forward with a truncate or a migration.
-Don't store money in a floating-point column.
-Don't compute a fee by arithmetic when the provider records it.
-Don't point one initiative's script at another initiative's env file.
-Don't rely on a grant alone when the process already holds a privileged role.
-Don't generalize a grant rule from one schema to its opposite number.
-Don't let a write script read its target database out of a dotfile.
 
-Anchor: every prohibition here is the inverse of a rule above and inherits that rule's enforcement, which for the two backup prohibitions is no anchor at all: their rule names none, and leaves the runbook step and the pasted post-migration diff as the control.
+Anchor: the migration runner skips a filename the ledger already holds, so such an edit never runs there.
