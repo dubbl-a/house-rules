@@ -1,3 +1,7 @@
 # house
 
 This repo IS the conventions package; it dogfoods itself. `house.json` and `.claude/rules/house/` are self-adopted: the vendored rule files under `.claude/rules/house/` are the source of truth for working in this repo, not `plugins/house/modules/` directly. Run `npm run check:house` before pushing; `npm run verify` chains the full local gate. When render refuses vendored files whose source changed after merging `main`, `node plugins/house/scripts/house render --from-source --apply --repo .` re-renders every managed file from source (it works only from this checkout's own CLI, and sweeps no orphans). No em dashes in prose. Branch + PR for every change. A brief for a change to a shipped default or to vendored rule text names the adopters in `.github/workflows/adopter-preflight.yml` as what the builder measures, synced copies outside the originals, since this repo alone is not the population the change ships to.
+
+- Never merge a PR that bumps `plugins/house/.claude-plugin/plugin.json` without the owner's yes to that release by name. Merging it publishes a release; a general "merge" does not cover it.
+- This repo is public. Keep adopters' private script and command names, and what each adopter is for, out of commits, issues and PRs. Search the whole branch diff and its commit messages before pushing.
+- File an issue right away for any finding this session will not fix, in the repo it belongs to, after searching for an existing one.
