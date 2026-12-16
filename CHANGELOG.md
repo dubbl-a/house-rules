@@ -16,7 +16,7 @@ A minor release under ADR 0012, because seven rule names are gone and five chang
 
 ### Changed
 
-- **The three `claude-code` rule files say how to work and no longer how Claude Code is set up (ADR 0024).** The substance moved: setup detail went to the new skill, and what the official docs already say is gone. They are a third shorter, 5,516 words to 3,838. No rule is removed or renamed. A repo without the plugin reads the skill on GitHub, at the path the rules give.
+- **The three `claude-code` rule files say how to work and no longer how Claude Code is set up (ADR 0024).** The substance moved: setup detail went to the new skill, and what the official docs already say is gone. With the other trims in this release they go from 6,252 words to 3,805. No rule is removed or renamed. A repo without the plugin reads the skill on GitHub, at the path the rules give.
 
 - **Breaking (ADR 0011): five merges take the rule set from 143 rules to 136 (ADR 0023).** Every instruction stays; what the merged rules said twice is gone. Seven rule names are gone and five changed. A repo of yours that quotes an old name should use the new one:
   - docs, "Anchor every claim to a grep-able token", "Run the docs gate before pushing and in the build" and "Don't document a command that does not exist" are now "Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build".
