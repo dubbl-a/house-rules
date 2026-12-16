@@ -1119,6 +1119,15 @@
       "notes": "Model-invocable. Frontmatter name must equal the directory. Never rewords an index line: adds missing lines and moves whole lines for closed topics into an overflow index, with a backup, a self-check, and no review step."
     },
     {
+      "path": "plugins/house/skills/run-deep-research/SKILL.md",
+      "kind": "skill",
+      "module": "core",
+      "budgetLines": 500,
+      "owns": [],
+      "crossRefs": [],
+      "notes": "Model-invocable, because the session-start text sends a session here before any /deep-research launch; it asks the user the depth and verify setting before it spends. Frontmatter name must equal the directory."
+    },
+    {
       "path": "plugins/house/skills/doctor/SKILL.md",
       "kind": "skill",
       "module": "core",

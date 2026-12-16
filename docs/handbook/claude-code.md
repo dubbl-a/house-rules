@@ -499,6 +499,13 @@ topic per run concentrates the cap. The fork's `whenToUse` tells the session to 
 before launch, with no number or threshold, as a judgment about the question. The advice lives
 there and here, not in the injected orchestration defaults.
 
+The procedure moved to a skill, 2026-12-16: the fork checker's verdicts, the depth, the verify
+setting, the after-run checks and the rules for extending a run left the sessions rule and the
+session-start text for `plugins/house/skills/run-deep-research/SKILL.md`. The rule loaded them in
+every session that touched `.claude/**` or `CLAUDE.md`, and the session-start text in every
+session, while only a session running deep research needs them. Both keep the two points that
+guard spend, never run the bundled name and launch only on the user's answer, plus the pointer.
+
 The scope agent ran the searches itself, 2026-10-07 (#230): a `standard` run sat in Scope for 20
 minutes and was stopped by hand (run `wf_7669cf26-64a`). The scope agent, on Opus and inheriting
 the session's `max` effort, loaded WebSearch through ToolSearch and ran 15 searches in three

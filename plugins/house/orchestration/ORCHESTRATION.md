@@ -52,14 +52,9 @@ Loop: orchestrate, builder, refuter (when sent), orchestrate.
   edge cases are likely (a bug fix) or work is harder or longer, and Opus (explicit `model`) for complex
   agentic coding (big refactor, multi-hour build); the house adds Opus for cross-module invariants or a
   Sonnet attempt that failed on reasoning. No design: plan first. Debugger on Opus; no root cause, offer Fable.
-- On `/deep-research`, never `Workflow({name: "deep-research"})`, which pins no model. Copy
-  `<home>/.claude/workflows/deep-research-tiered.js` into the session scratchpad and run
-  `Workflow({scriptPath: <that copy>, args: {question, depth}})`, stating the depth (light,
-  standard, deep; `args.efforts` overrides the per-stage effort); Workflow runs only a script
-  the session can already read. If the fork is missing or drifted, first run `check-deep-research-upstream.mjs
-  --install` (`scripts/house/`, else the plugin's claude-code module files). Before launch, ask the verify
-  setting with the depth, each with its agent count and the estimate from `house cost --workflow-estimate <agents>`, which never changes the depth or verify recommendation: all claims (`budget.maxVerifyClaims: 500`) or a cap.
-  After, `unverified` is empty and `stats.claimsExtracted` = `claimsVerified` (early return with `claims` above 0: `claims` = `verified`).
+- On `/deep-research`, never `Workflow({name: "deep-research"})`, which pins no model. Load the
+  `house-rules:run-deep-research` skill first and follow it: it runs the house fork, and it asks the
+  user the depth and the verify setting (all claims or a cap) with the cost of each before launch.
 - Subagents report back and never spawn subagents. Roster agents cannot; any other, forks and
   built-in general-purpose included, can by default, so its brief forbids it under DO NOT.
 
