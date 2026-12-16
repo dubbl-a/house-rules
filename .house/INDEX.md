@@ -7,8 +7,8 @@
   Ask of every line whether removing it would cause a mistake, and cut the line when the answer is no.
 - Keep the auto-memory index to hooks, and hold it under its cap
   Write one line per memory as the cue to open the file, not the fact itself, since the index loads every session while the topic file loads only on demand. Put an instruction Claude must follow in a `CLAUDE.md` or a rule file, not the index: from Claude Code 2.1.348 the index no longer reaches Claude as instructions to follow exactly.
-- Give a domain rule a paths list, and never leave a rule file unscoped
-  Scope every domain rule with `paths:` so a session that never touches the domain never pays for it.
+- Give a domain rule a paths list that resolves, and never leave a rule file unscoped
+  Scope every domain rule with `paths:` so a session that never touches the domain never pays for it, and make each glob's first segment resolve on disk: a rule whose glob matches nothing never loads, and the harness gives no warning.
 - Make a procedure a skill, not a rule
   Move a multi-step procedure and its reference material into a skill, where only the description costs context every session.
 - Keep a skill body short, its references one level deep, and its name equal to its directory
@@ -45,28 +45,16 @@
   Don't create a branch in the main checkout, or ship from a main checkout another session occupies.
 
 ## .claude/rules/house/docs.md
-- Anchor every claim to a grep-able token
+- Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing
   Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable, because free-form prose drifts silently when the thing is renamed. When a claim cannot be anchored, generalize it to stay true after the next refactor.
-- Run the docs gate before pushing and in the build
-  Run the docs gate locally before pushing any branch that touches documents, and wire it into the build and the pull-request check: local is the loop, the build and the check are the net.
-- Give every rule file a paths list whose first segment resolves
-  Give every rule file a `paths:` list, and make each glob's first segment resolve on disk; the one exception is the list of rule headings render writes beside the vendored rules, which has none so it loads in every session. A glob resolving to nothing means the rule never loads, so it rots with no warning.
 - Put a fact where its litmus test says it belongs
   Give working rules, a runbook, strategy, the changelog, reference, and orientation each their own document (the README for a landing human, the archive for a dated observation), restating neither the code nor the manifest, and index a reference set with a start-here pointer; say outright when a method doc is meant to be copied, and keep its worked examples: moves transfer, tables do not.
-- State a rule as imperative, why, anchor, receipts
+- State a rule as imperative, why, anchor, receipts, and keep dates, names, and measured numbers out of it
   Write each rule as an imperative heading that is itself the rule, then a one-clause why, then the line naming what enforces it, then a pointer to its receipt. A reader who disagrees needs the why and the evidence in front of them, or the rule gets worked around, not revised.
-- Move dates, names, and measured numbers out of rule prose
-  A rule that needs a date, a name, or a measured number to state itself is history wearing a rule's clothes. Move the evidence to the archive; leave the rule, the part that must survive the next change.
-- Keep files under budget, and raise a ceiling only with a written reason
+- Keep files under budget: cut instead of appending, split only to narrow what loads, and raise a ceiling only with a written reason
   Hold every document to its own ceiling: root file, rule files, README, skill bodies, handbook chapters. The Claude Code docs say a file over 200 lines "may reduce adherence", and every loaded line costs context on each read.
-- Cut, don't append, and trim on a fixed cadence
-  When you add to a document, trade something out; a file that only grows is one nobody reads to the end. Cut any paragraph that records something happened rather than changes what the next session does.
-- Split a file only when splitting narrows what loads
-  Split a topic only when the split makes a session load less. Two files that always load together are worse than one: identical context, plus a second place a rule can hide.
 - Opt a point-in-time doc out with a file-level reason
   Scan the archive tier by default: a repo's docs are checked for drift unless it says otherwise. Opt a point-in-time document out at file level with its reason in the marker: a day-captured survey, a superseded design doc, a spec with deliberate forward references. Stale names there are a record, not a bug; never fix one.
-- Don't document a command that does not exist
-  Never write a command, script, path, or environment variable into a document before it exists. A README telling you to run a missing command is worse than a short one; the reader spends trust before time.
 - Ship the docs and changelog edit in the same PR as the change
   When a change adds or renames a script, an env variable, an endpoint behavior, or a maintenance step, its docs edit ships in the same pull request; one opened afterward drifts. Say in the body that you checked when no edit was needed, and ship every artifact produced, including ones the script's own instructions forget.
 - Don't
@@ -159,10 +147,8 @@
   Ship a multi-phase change as commits on one PR with one reviewer, since a PR per step buys review nobody performs.
 - Stage explicit paths, never everything at once
   Stage by path, since staging everything sweeps in untracked local-only files never meant to leave the machine.
-- Classify a merged branch by its PR state, not by merge detection
+- Classify a merged branch by its PR state, and never delete it from its own worktree
   Ask the platform whether the branch's PR merged: merge-detection flags lie under squash merging, and refusal to delete isn't evidence deleting is unsafe.
-- Never delete the branch from the worktree being merged
-  Don't pass a delete-branch flag from the checkout with the branch open, since it's pinned there and the flag fails noisily.
 - Keep credentials out of the repo, the commit, and the chat
   Keep env files, account ids, and API keys out of the repo, and set every secret through the platform's secret command, not a config file.
 - Scan the built output after scrubbing the build, and plant a canary to prove the scanner fires

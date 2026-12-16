@@ -8,6 +8,12 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Changed
 
+- **Breaking (ADR 0011): five merges take the rule set from 143 rules to 136 (ADR 0023).** Every instruction stays; what the merged rules said twice is gone. Seven rule names are gone and five changed. A repo of yours that quotes an old name should use the new one:
+  - docs, "Anchor every claim to a grep-able token", "Run the docs gate before pushing and in the build" and "Don't document a command that does not exist" are now "Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing".
+  - docs, "State a rule as imperative, why, anchor, receipts" and "Move dates, names, and measured numbers out of rule prose" are now "State a rule as imperative, why, anchor, receipts, and keep dates, names, and measured numbers out of it".
+  - docs, "Keep files under budget, and raise a ceiling only with a written reason", "Cut, don't append, and trim on a fixed cadence" and "Split a file only when splitting narrows what loads" are now "Keep files under budget: cut instead of appending, split only to narrow what loads, and raise a ceiling only with a written reason".
+  - docs "Give every rule file a paths list whose first segment resolves" moved into claude-code, as "Give a domain rule a paths list that resolves, and never leave a rule file unscoped".
+  - github, "Classify a merged branch by its PR state, not by merge detection" and "Never delete the branch from the worktree being merged" are now "Classify a merged branch by its PR state, and never delete it from its own worktree".
 - **Six rules are shorter, and two closing lists are cut to the one line each that added something.** The substance changed: some secondary instructions are removed, and no rule is removed or renamed (ADR 0022). The six are Anchor every claim to a grep-able token, Prove a check can fail before trusting that it passed, Verify the served artifact, Make every waiver print its reason, Migrate before deploying, and Ship every gate with a positive control and a negative control. In earlier tests Opus 5.5 and Sonnet 5.5 passed one task for each with no rules loaded, 15 runs of 15 (two of the six after their graders were corrected). Fable was not tested. The `## Don't` lists of `deployment.md` and `database.md` repeated the rules above them.
 - **Rules no longer explain what Claude Code or a hosted reviewer already does, where a session would act the same without it.** The instructions did not change. About 40 such notes left nine rule files, and any the handbook did not already hold is now in the rule's handbook section.
 - **Each rule file names its handbook chapter once, and the `Receipts:` line under every rule is gone.** One instruction gained an option: the docs rule on how to write a rule still says to cite each receipt by its quoted heading, and now allows naming the archive file once when it holds the evidence for every rule under that rule's own heading. The 143 lines removed were about 8% of the rule text, and each only repeated its rule's heading. A repo's own rules can keep their `Receipts:` lines, and the drift check still resolves the links in them.
@@ -18,6 +24,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Fixed
 
+- **The docs rule on writing a rule says its shape check covers only the house rule files (#832).** It read as if the check also covered rule files a repo writes itself, which nothing but review does.
 - **Rules no longer name test files, evals and scripts that only this package or one repo has.** The `Anchor:` lines concerned now describe the check each repo supplies, or say that nothing checks the rule.
 
 ## [0.27.0] - 2026-12-15

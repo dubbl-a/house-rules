@@ -37,7 +37,7 @@ body:
     attributes:
       label: Proposed imperative heading
       description: The rule stated as its own heading, the way an existing rule file states one.
-      placeholder: "Run the docs gate before pushing and in the build"
+      placeholder: "Ship the docs and changelog edit in the same PR as the change"
     validations:
       required: true
 

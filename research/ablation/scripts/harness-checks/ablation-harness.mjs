@@ -1058,7 +1058,7 @@ test('digest arm is full plus one CLAUDE.md that lists exactly the rule headings
     assert.ok(!md.split('\n').includes("- Don't") && !md.includes('paths:'), 'headings only: no rule text, no Dont section');
     assert.equal(files.length > 0, c !== 'branch-and-pr');
     if (c === 'anchor-a-claim') {
-      assert.ok(expected.includes('- Anchor every claim to a grep-able token'), 'the case heading is listed');
+      assert.ok(expected.includes('- Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing'), 'the case heading is listed');
       assert.ok(expected.length >= 10, `${expected.length} bullets`);
       assert.ok(files.some((f) => readFileSync(join(rulesDir, f), 'utf8').includes("\n## Don't\n")), 'control: a Dont section exists to be excluded');
     }

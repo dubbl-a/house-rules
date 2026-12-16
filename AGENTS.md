@@ -7,17 +7,11 @@ Other agents: before editing a file matching a module's globs, read that module'
 ### docs
 Applies to: `CLAUDE.md`, `README.md`, `CHANGELOG.md`, `.claude/rules/**`, `.claude/skills/**`, `.claude/commands/**`, `docs/**`
 Full text: `.claude/rules/house/docs.md`
-- Anchor every claim to a grep-able token
-- Run the docs gate before pushing and in the build
-- Give every rule file a paths list whose first segment resolves
+- Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing
 - Put a fact where its litmus test says it belongs
-- State a rule as imperative, why, anchor, receipts
-- Move dates, names, and measured numbers out of rule prose
-- Keep files under budget, and raise a ceiling only with a written reason
-- Cut, don't append, and trim on a fixed cadence
-- Split a file only when splitting narrows what loads
+- State a rule as imperative, why, anchor, receipts, and keep dates, names, and measured numbers out of it
+- Keep files under budget: cut instead of appending, split only to narrow what loads, and raise a ceiling only with a written reason
 - Opt a point-in-time doc out with a file-level reason
-- Don't document a command that does not exist
 - Ship the docs and changelog edit in the same PR as the change
 
 ### engineering
@@ -70,8 +64,7 @@ Full text: `.claude/rules/house/github.md`
 - Close an issue only on purpose, and only on claims you checked
 - Ship phased work as commits on one PR
 - Stage explicit paths, never everything at once
-- Classify a merged branch by its PR state, not by merge detection
-- Never delete the branch from the worktree being merged
+- Classify a merged branch by its PR state, and never delete it from its own worktree
 - Keep credentials out of the repo, the commit, and the chat
 - Scan the built output after scrubbing the build, and plant a canary to prove the scanner fires
 - Give a restricted key exactly one writable scope

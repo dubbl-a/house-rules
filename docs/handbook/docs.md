@@ -12,7 +12,7 @@ this handbook itself: report limits without performing contrition, and teach eve
 first use or cut it, rules `.claude/rules/build-record.md` states for the build-record narrative
 and this chapter follows for its own prose.
 
-## Anchor every claim to a grep-able token
+## Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing
 
 repo-a's `.claude/rules/maintaining-docs.md` states the rule this section is built from:
 prose describing UI, CLI, or code must anchor to something a reader can grep, a section id, a
@@ -44,7 +44,7 @@ knowing on any repo running this gate, not only the one that first wrote it down
 No incident recorded for a false anchor slipping through; the rule came in on reasoning about
 how UI prose drifts, corroborated by a second repo restating it independently.
 
-## Run the docs gate before pushing and in the build
+### Merged in: Run the docs gate before pushing and in the build
 
 `.claude/rules/maintaining-docs.md` states the gate must run locally before pushing any branch
 that touches documents, with the build wiring as the safety net rather than the loop anyone
@@ -64,23 +64,21 @@ run-it-before-pushing instruction hold (https://code.claude.com/docs/en/hooks).
 
 Moved from the rule text, 2026-12-16: The harness's pre-commit verify skill skips docs-only changes, so nothing native runs this gate, and a PreToolUse hook is the harness's own way to make the local run hold.
 
-## Give every rule file a paths list whose first segment resolves
+### Merged in: Don't document a command that does not exist
 
-The mechanical gate validates every rule file's `paths:` frontmatter: "every glob's first
-non-glob segment must resolve, otherwise the rule silently never loads and the file rots without
-warning." A rule file with no `paths:` at all is not unscoped, it is always-on at root-file
-priority, so if it truly belongs in every session it belongs in the root file, and if it does
-not, it needs a scope.
+"A README that tells you to run a command that doesn't exist is worse than a short one, because
+the reader spends their trust before they spend their time," repo-c's `README.md` states,
+independently of repo-a's own version of the rule. The check that catches it resolves
+each documented `npm run <name>` and each bare script token against the repo's actual script
+list.
 
-No incident recorded; the failure mode (a rule that silently never loads) is a reasoned
-prediction from how the frontmatter is consumed, not an observed break.
+The habit that keeps the gate from being the last line of defense: before opening a docs pull
+request, walk each documented command against the repo's script list and its hooks by hand, and
+fix any contradiction in the same pull request rather than filing it as a follow-up. A
+deliberately archival command gets marked inline with its reason, so a later reader reads it as
+history rather than as drift the gate should have caught.
 
-The one exception is generated, not written: `house render` puts a list of every rendered rule's
-headings at `.claude/rules/house/all-rules.md` with no `paths:`, so it loads at launch and a
-session knows which rules exist before it reads a matching file (ADR 0021, issue #810). The
-checker exempts it only where `.house/lock.json` records it as `kind: "rules-list"`; the same file
-written by hand, or any other rule with no `paths:`, still fails. `"rulesList": false` in
-`house.json` turns it off.
+Moved from the rule text, 2026-12-16: The harness's prompt audit flags a command or file that does not exist in instruction files when someone runs it; the gate carries that check to the README, the changelog, and every scanned doc, on every commit.
 
 ## Put a fact where its litmus test says it belongs
 
@@ -128,7 +126,7 @@ checkup's proposed trim of what is derivable from the code (https://code.claude.
 
 Added 2026-11-11 (#535): one incident, not reproduced, where a live customer-facing system was recorded OFF in one document and ON in another. The litmus rule routes a fact to one document and the claude-code handoff rule keeps uncommitted state in one `CURRENT.md` per workstream, but neither says a work stream's state has one home that the others link to. State goes stale faster than facts, which is why it gets its own clause. Session judgment, not tested against transcripts.
 
-## State a rule as imperative, why, anchor, receipts
+## State a rule as imperative, why, anchor, receipts, and keep dates, names, and measured numbers out of it
 
 The canonical rule shape: an imperative heading that is itself the rule, a one-clause why, the
 enforcement anchor, and a `Receipts:` pointer to the design-history entry by quoted heading, "so
@@ -174,7 +172,7 @@ rule instead of revising it.
 
 Cut from the rule on 2026-12-16, kept here as a note on tool behaviour: the why and the Anchor line are what the harness's prompt audit looks for when it judges a prohibition by its provenance and an instruction by whether anything enforces it.
 
-## Move dates, names, and measured numbers out of rule prose
+### Merged in: Move dates, names, and measured numbers out of rule prose
 
 "A rule that needs a date, a person's name, or a measured number to state itself is history
 wearing a rule's clothes." The remedy is to move the evidence to the archive and leave the rule,
@@ -196,7 +194,7 @@ never become incident logs, "that is how `entity-resolution.md` once reached 1,5
 
 Moved from the rule text, 2026-12-16: The harness's prompt audit flags volatile specifics and a one-session lesson written as a permanent rule, but only when run and only as a proposal; the shape check makes the same test a gate on every commit.
 
-## Keep files under budget, and raise a ceiling only with a written reason
+## Keep files under budget: cut instead of appending, split only to narrow what loads, and raise a ceiling only with a written reason
 
 Decision record: [ADR 0003](../decisions/0003-ratchet-never-trim.md).
 
@@ -236,7 +234,7 @@ on a path-scoped rule or nested CLAUDE.md past its smallest value.
 
 Added 2026-11-11 (#531): a consumer session read ranges of a 91 KB status doc, up to about 60 KB in one ranged read at the first prompt, so the cost was large ranged reads of an oversized doc, not whole-file reads; the byte size is what made any ranged read expensive. Validation of 2026-11-11 found part of the premise wrong: the checker already warns when root `README.md`, `CLAUDE.md`, `.claude/rules/house/*.md` and `SKILL.md` bodies have no limit (`plugins/house/payload/check.mjs:2063`, `:2067`, `:1933`), and `lengthLimits` accepts `{lines, bytes}` (`:61`) with a shipped default of `{}` (`plugins/house/scripts/house:494`). The gap is a doc outside those, such as a status page under `docs/`. Glob and exact-path entries share the same enforcement code (`plugins/house/payload/check.mjs:2089-2092`), so `bytes` holds for both.
 
-## Cut, don't append, and trim on a fixed cadence
+### Merged in: Cut, don't append, and trim on a fixed cadence
 
 "Files should not grow monotonically." repo-a names a trim cadence, quarterly or at each
 major release, and treats finding no candidate as a valid outcome, because the prompt to look is
@@ -265,7 +263,7 @@ growing back (https://code.claude.com/docs/en/memory).
 
 Moved from the rule text, 2026-12-16: A pass that finds no candidate cuts nothing, since the harness's own audit holds that an empty diff beats a manufactured one, and the prompt to look is what does the work.
 
-## Split a file only when splitting narrows what loads
+### Merged in: Split a file only when splitting narrows what loads
 
 "Two files that always load together are strictly worse than one: identical context, plus a
 second place a rule can hide." repo-b's independent statement of the same principle: never
@@ -447,22 +445,6 @@ states the honest baseline for a repo with none of this yet: its archive tier is
 domain earns one, and that absence is stated plainly rather than stubbed out.
 
 The rule text until 2026-12-16, before its notes on tool behaviour were cut: Anchor: `npm run check:docs` honors the `scanArchive` flag and the file-level and per-line ignore markers, reads a marker's reason after the colon, fails on a file-level opt-out with no reason, and warns, without failing, on an excluded doc that never opted out; a marker's reason runs to its closing `-->`, so an angle bracket inside the reason is part of the reason, and a marker with no closing `-->` opts nothing out.
-
-## Don't document a command that does not exist
-
-"A README that tells you to run a command that doesn't exist is worse than a short one, because
-the reader spends their trust before they spend their time," repo-c's `README.md` states,
-independently of repo-a's own version of the rule. The check that catches it resolves
-each documented `npm run <name>` and each bare script token against the repo's actual script
-list.
-
-The habit that keeps the gate from being the last line of defense: before opening a docs pull
-request, walk each documented command against the repo's script list and its hooks by hand, and
-fix any contradiction in the same pull request rather than filing it as a follow-up. A
-deliberately archival command gets marked inline with its reason, so a later reader reads it as
-history rather than as drift the gate should have caught.
-
-Moved from the rule text, 2026-12-16: The harness's prompt audit flags a command or file that does not exist in instruction files when someone runs it; the gate carries that check to the README, the changelog, and every scanned doc, on every commit.
 
 ## Ship the docs and changelog edit in the same PR as the change
 

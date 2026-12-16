@@ -96,7 +96,7 @@ page, fetched the same day, says Claude treats both stores "as context" and neit
 a rule that must always hold still needs a hook. Nothing here measured how much the change lowers
 compliance with a memory.
 
-## Give a domain rule a paths list, and never leave a rule file unscoped
+## Give a domain rule a paths list that resolves, and never leave a rule file unscoped
 
 Decision record: [ADR 0007](../decisions/0007-path-scoped-rules-load-on-read.md).
 
@@ -251,6 +251,24 @@ What is not settled, and what to rely on instead:
 - Whether `${CLAUDE_PLUGIN_ROOT}` is set for skill bodies on Codex is unverified. The skills tell a Codex host to run `node <dir holding skills/>/scripts/house <args>`.
 - The PreToolUse branch guard and the orchestration, idle-cache, resume-cost, and instructions-loaded
   hooks are Claude Code only and are not ported, so there is no tool-call guard on Codex.
+
+### Merged in: Give every rule file a paths list whose first segment resolves
+
+The mechanical gate validates every rule file's `paths:` frontmatter: "every glob's first
+non-glob segment must resolve, otherwise the rule silently never loads and the file rots without
+warning." A rule file with no `paths:` at all is not unscoped, it is always-on at root-file
+priority, so if it truly belongs in every session it belongs in the root file, and if it does
+not, it needs a scope.
+
+No incident recorded; the failure mode (a rule that silently never loads) is a reasoned
+prediction from how the frontmatter is consumed, not an observed break.
+
+The one exception is generated, not written: `house render` puts a list of every rendered rule's
+headings at `.claude/rules/house/all-rules.md` with no `paths:`, so it loads at launch and a
+session knows which rules exist before it reads a matching file (ADR 0021, issue #810). The
+checker exempts it only where `.house/lock.json` records it as `kind: "rules-list"`; the same file
+written by hand, or any other rule with no `paths:`, still fails. `"rulesList": false` in
+`house.json` turns it off.
 
 ## Make a procedure a skill, not a rule
 

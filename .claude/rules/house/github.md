@@ -4,7 +4,7 @@ paths:
   - ".githooks/**"
   - ".env.example"
 ---
-<!-- house-managed v0.27.0 module=github source=modules/github/rules/github.md body-sha256=a0c3b1de52c4a8197103424753dc2ff4178eb0410125e54ba173f5b3a31a6041 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=github source=modules/github/rules/github.md body-sha256=108500da98b69a6621d62190999e1ca9d3a5c133674522a1acc6c0797bba1ea4 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 
 # GitHub, CI, and credentials
@@ -85,19 +85,15 @@ Anchor: none (because PR granularity is a judgment call; base-retarget confirmat
 Stage by path, since staging everything sweeps in untracked local-only files never meant to leave the machine.
 Anchor: the `pre-commit` template refuses a staged secret, and auto mode's classifier blocks a secret-bearing commit by default; both backstop a wide add without licensing one, and neither catches a local-only file that holds no secret. A deny or ask rule on the sweep forms stops the invocation Claude usually writes in every mode, though the harness documents text-matched rules as no boundary; a staging-broad permission rule allows sweep-everything too, so the prompt filters nothing.
 
-## Classify a merged branch by its PR state, not by merge detection
+## Classify a merged branch by its PR state, and never delete it from its own worktree
 
 Ask the platform whether the branch's PR merged: merge-detection flags lie under squash merging, and refusal to delete isn't evidence deleting is unsafe.
 Cross-check a branch's unique commits by squash-title references on the protected branch.
 Read a closed-but-unmerged PR's closing comment before calling the branch dead or salvageable. When a merge looks failed locally, verify the PR state before retrying, since it may have landed.
 Expect an agent-side remote-branch delete to be refused, by auto mode's classifier and, in a cloud session, always by the GitHub proxy, a bulk one above all; hand the user the exact command instead of retrying it another way, and treat automatic head-branch deletion (the settings rule above) as what stops merged branches accumulating in the first place.
-Anchor: `scripts/house/cleanup-worktree.sh` classifies from PR state through the platform CLI before deleting anything, prints the manual command when the remote delete fails, and reports when head-branch deletion is off.
-
-## Never delete the branch from the worktree being merged
-
-Don't pass a delete-branch flag from the checkout with the branch open, since it's pinned there and the flag fails noisily.
+When merging, don't pass a delete-branch flag from the checkout with the branch open, since it's pinned there and the flag fails noisily.
 Remove the worktree first, then the local branch, then the remote through the API.
-Anchor: `scripts/house/cleanup-worktree.sh`, run from the main checkout after the PR merges.
+Anchor: `scripts/house/cleanup-worktree.sh`, run from the main checkout after the PR merges, classifies from PR state through the platform CLI before deleting anything, prints the manual command when the remote delete fails, and reports when head-branch deletion is off.
 
 ## Keep credentials out of the repo, the commit, and the chat
 
