@@ -11,7 +11,7 @@ duplicate or conflict with it unless that is declared on purpose, with the nativ
 release is also a chance to use, teach, or retire something for a native capability, so the package
 updates as the harness does and does not only log it. A harness release can break the test three ways. It can ship natively what a rule or mechanism does, so the rule becomes
 a duplicate. It can change behavior a rule describes, so the rule becomes a conflict. Or it can add
-a floor a rule should cite. A new model can also make a rule's prompting style dated even when
+a floor the handbook should record. A new model can also make a rule's prompting style dated even when
 every fact in it still holds. This skill finds all four and fixes them, and finds what is worth adopting.
 
 ## Default path
