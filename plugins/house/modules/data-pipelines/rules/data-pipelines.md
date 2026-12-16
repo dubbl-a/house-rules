@@ -3,6 +3,7 @@
 # Data pipelines
 
 These rules govern any script that acquires, transforms, or publishes data on a schedule or on demand. Each exists because a pipeline failed quietly and the failure surfaced elsewhere.
+Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/data-pipelines.md`.
 
 ## End every pipeline run with a retro of invariants, deltas, and proposals
 
@@ -11,7 +12,6 @@ Ship a written report and a terminal digest carrying the fix line, since nobody 
 Trust an invariant line and read a delta sceptically when parallel sessions share one store: a mid-chain comparison of stored against live reads like data loss, and an absent key isn't one that fell to zero. Where retro and pipeline compute the same thing, keep one implementation; full rule in engineering.md.
 
 Anchor: the retro runner this module ships, wired as a package script that exits non-zero on a hard invariant, so bad state can't reach a publish or deploy.
-Receipts: `docs/handbook/data-pipelines.md#end-every-pipeline-run-with-a-retro-of-invariants-deltas-and-proposals`
 
 ## Make a pipeline idempotent and resumable, and log the idempotency rather than assume it
 
@@ -20,7 +20,6 @@ Name the contract per lane: delta-only, append-only with a client-supplied key, 
 Ask what actually changed before re-running a chain: a finished edit at the end usually needs only the publish step. Check a stale pending backlog for already-applied duplicates before treating it as work, and suppress durably through the status the queue builder skips on, since the intuitive status re-surfaces on refresh.
 
 Anchor: the run log or ledger table, plus a retro invariant asserting every run has its row and every applied row its marker.
-Receipts: `docs/handbook/data-pipelines.md#make-a-pipeline-idempotent-and-resumable-and-log-the-idempotency-rather-than-assume-it`
 
 ## Write nothing when a record is unchanged
 
@@ -28,7 +27,6 @@ Compare before writing and stamp a timestamp only on substantive change: a no-op
 When a scoped hand write is unavoidable, mirror the pipeline's exact output fields, so the next full run is a no-op, not a fight between hand and script.
 
 Anchor: a unit test running the writer twice over unchanged input, asserting the second run reports zero writes.
-Receipts: `docs/handbook/data-pipelines.md#write-nothing-when-a-record-is-unchanged`
 
 ## Default to a dry run and require an explicit flag to write
 
@@ -38,7 +36,6 @@ Roll out in tiers, small push before full, and head a script whose dry run would
 Review a rule that deletes text by reading what it removes on a full copy of real data, behind structural guards (headings removed only where the rule declares it, code fences still paired, answer-key passages still present, a second run removing nothing), since a rule written from positive examples passes its tests while removing neighbouring content.
 
 Anchor: a unit test per write script asserting a default run issues no write call.
-Receipts: `docs/handbook/data-pipelines.md#default-to-a-dry-run-and-require-an-explicit-flag-to-write`
 
 ## Brake a prune at a share of the table, and unit-test the brake
 
@@ -46,7 +43,6 @@ Refuse to delete more than a set share of a table per run and require explicit `
 Unit-test the brake rule at both sides of the share; a brake nobody has watched trip is a comment.
 
 Anchor: a unit test of the brake predicate just under and just over the share, run in CI.
-Receipts: `docs/handbook/data-pipelines.md#brake-a-prune-at-a-share-of-the-table-and-unit-test-the-brake`
 
 ## Drive writes from a policy registry that fails closed on an unknown policy
 
@@ -54,7 +50,6 @@ Keep one config as the only writable field set, give each field a named policy, 
 Never edit a policy value to describe what the code does: the string is the instruction, not a comment on it, and a typo stops a lane silently while every other keeps running.
 
 Anchor: a schema test rejecting an unknown policy string, and a write planner refusing any unlisted field.
-Receipts: `docs/handbook/data-pipelines.md#drive-writes-from-a-policy-registry-that-fails-closed-on-an-unknown-policy`
 
 ## Make unmapped input loud
 
@@ -63,7 +58,6 @@ Parse an external tabular source by header, never position, so an inserted or re
 Review a parser or extraction change against a census of the live input, not only fixtures from the expected markup, account for every transformed element (present equals kept plus recorded removed), and test the output through the next stage that consumes it. A new path producing content an old path already produces inherits the old path's cleanup rules: check for rules scoped to the old path only, and count known boilerplate before and after a large re-extraction.
 
 Anchor: a build gate counting unbucketed input and failing above the threshold, plus a header-contract assertion at parse time.
-Receipts: `docs/handbook/data-pipelines.md#make-unmapped-input-loud`
 
 ## Archive first, parse second, and write the ledger row in the same transaction
 
@@ -72,7 +66,6 @@ Content-address the artifact, key it on the source URL, never the basename, and 
 Break the circuit after a few consecutive refusals for one kind, so a wrong URL costs a handful of requests, not a whole run.
 
 Anchor: the archive write and ledger insert share one transaction, plus a retro invariant checking both directions: no archived file without a row, no row without its file.
-Receipts: `docs/handbook/data-pipelines.md#archive-first-parse-second-and-write-the-ledger-row-in-the-same-transaction`
 
 ## Reconcile a vendor's success response against an independent count
 
@@ -80,7 +73,6 @@ Never treat a vendor's success response as proof past a plan cap: the API can an
 Reconcile after every push by paginating what the vendor actually holds, compare that count against what you sent, and fail on a mismatch.
 
 Anchor: a reconcile pass listing the vendor's own records after each push, exiting non-zero when the counts disagree.
-Receipts: `docs/handbook/data-pipelines.md#reconcile-a-vendors-success-response-against-an-independent-count`
 
 ## Name, don't act, on ambiguous data
 
@@ -89,7 +81,6 @@ A population statistic orders a worklist and never decides a row, either directi
 Derive every edge in the pipeline rather than by hand, leave a type extensible instead of shipping a low-precision matcher, and test a clean-looking mechanical rule against the first real row that stresses it.
 
 Anchor: a review-queue status for held rows, plus a matcher test asserting an ambiguous fixture links and mints nothing.
-Receipts: `docs/handbook/data-pipelines.md#name-dont-act-on-ambiguous-data`
 
 ## Key a projection on its source's whole grain, and prove that grain with a constraint
 
@@ -100,7 +91,6 @@ Assert each projection's write key against that constraint as a run invariant: t
 The constraint and its migration are database.md's.
 
 Anchor: a retro invariant comparing every projection's write key against its source table's unique constraint, run by this module's retro runner before any publish.
-Receipts: `docs/handbook/data-pipelines.md#key-a-projection-on-its-sources-whole-grain-and-prove-that-grain-with-a-constraint`
 
 ## Don't
 

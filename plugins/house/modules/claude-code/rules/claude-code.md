@@ -2,6 +2,7 @@
 # Claude Code: authoring
 
 What belongs in the root file, what belongs in a scoped rule, and what belongs in a skill. What has to be a hook is in claude-code-hooks.md, and how a session is run is in claude-code-sessions.md.
+Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/claude-code.md`.
 
 ## Put only what Claude would get wrong without it in the root file
 
@@ -9,7 +10,6 @@ Ask of every line whether removing it would cause a mistake, and cut the line wh
 A file layout, a dependency list, or generic craft advice is derivable from the code; a non-guessable command, a differing convention, and an environment quirk are not.
 Open the file by naming what to read first and which file wins a conflict, and send personal working preferences and collaboration feedback that is not a strict rule to auto memory, but an operational fact (credential and scope, schedule, ID, decision, process, system behaviour) to its repo home by PR unless it cannot be committed (see the handoff section in claude-code-sessions.md), so the file holds rules only.
 Anchor: `node .house/check.mjs --only=lengths` warns, without failing, when the root file passes the line count in its own `CLAUDE.md` entry in `lengthLimits` or has no such entry.
-Receipts: `docs/handbook/claude-code.md#put-only-what-claude-would-get-wrong-without-it-in-the-root-file`
 
 ## Keep the auto-memory index to hooks, and hold it under its cap
 
@@ -19,7 +19,6 @@ Keep the newer cue when a later memory supersedes an earlier one, and let the ol
 Run `house-rules:trim-memory` when the harness's shorten reminder or the checker warning appears.
 Treat the documented load ceiling as a cliff rather than a budget, because everything past it is dropped on the next load and no session says so.
 Anchor: `node .house/check.mjs --only=lengths` warns, and never fails, when the index nears either load ceiling or carries a line too long to be a cue, and stays silent where no memory index exists.
-Receipts: `docs/handbook/claude-code.md#keep-the-auto-memory-index-to-hooks-and-hold-it-under-its-cap`
 
 ## Give a domain rule a paths list, and never leave a rule file unscoped
 
@@ -28,7 +27,6 @@ A rule file with no `paths:` is not unscoped, it is always-on at root-file prior
 Confirm the scoping defers loading before you count on it, by reading `/context all` yourself and checking that it does not list the rule at launch, since frontmatter that does not parse loads the rule as if it had no `paths:`; tell the reader to grep the rules directory when no matching file is open.
 Remember a scoped rule is summarized away at compaction and returns only when a matching file is read, written, or edited again, so a rule that must survive compaction belongs in the root file.
 Anchor: check.mjs `drift` validates every rule file's `paths:` first segment against the tree, and `coload` caps the summed budget of the rules that match any one path.
-Receipts: `docs/handbook/claude-code.md#give-a-domain-rule-a-paths-list-and-never-leave-a-rule-file-unscoped`
 
 ## Make a procedure a skill, not a rule
 
@@ -39,7 +37,6 @@ Give the skill a hazards section naming what has gone wrong, and say when an edi
 Put a hazard that guards an action (a write, a live edit, a send) where the action is taken too, a hook if it must hold, otherwise the path-scoped rule for the files involved, and cite it from the skill, since a skill body loads only when invoked and the action is often taken without it.
 Keep personal rules in a separate instruction file so the mechanics stay portable, and write a few evaluations before the prose, with the native plugin eval runner or skill-creator's evals, to fix real gaps, not imagined ones.
 Anchor: `node .house/check.mjs --only=lengths` caps a rule file far below what a procedure needs, so a procedure that grows has nowhere to hide.
-Receipts: `docs/handbook/claude-code.md#make-a-procedure-a-skill-not-a-rule`
 
 ## Keep a skill body short, its references one level deep, and its name equal to its directory
 
@@ -50,14 +47,12 @@ Write the description in third person, saying what the skill does and when to us
 Keep time-sensitive facts out of the method; the full rule on that lives in docs.md.
 In a personal or project skill the harness takes the command from `name` and lets the directory name invoke it too, while a plugin skill's name replaces the last segment of its namespaced command; a legal mismatch is an error in both here.
 Anchor: check.mjs `lengths` warns on a skill body over 500 lines and on a description plus `when_to_use` over 1,536 characters, and `shape` fails any skill whose name differs from its directory, including a plugin skill.
-Receipts: `docs/handbook/claude-code.md#keep-a-skill-body-short-its-references-one-level-deep-and-its-name-equal-to-its-directory`
 
 ## Disable model invocation on a skill with side effects
 
 Set `disable-model-invocation: true` on any skill that writes, deploys, or spends, or `user-invocable-only` in `skillOverrides` for one whose file you do not edit (a plugin skill ignores that setting); the harness then blocks a model-initiated call but cannot decide which effects count, and a print-mode run still expands a named skill, so the caller who wrote the string is the gate. Either one also drops a skill named verify or simplify from the run before each commit.
 Make the later phases of a procedure explicit opt-in gates rather than an automatic continuation, and set `background: false` on a skill that waits for the person at such a gate: from Claude Code 2.1.337 Desktop, cloud and Remote Control sessions offer "Run in background" for a running skill, and that flag keeps it in the conversation.
 Anchor: none (because frontmatter cannot tell which effects are side effects; skill review is the check).
-Receipts: `docs/handbook/claude-code.md#disable-model-invocation-on-a-skill-with-side-effects`
 
 ## Don't
 

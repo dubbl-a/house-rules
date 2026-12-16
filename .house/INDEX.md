@@ -54,7 +54,7 @@
 - Put a fact where its litmus test says it belongs
   Give working rules, a runbook, strategy, the changelog, reference, and orientation each their own document (the README for a landing human, the archive for a dated observation), restating neither the code nor the manifest, and index a reference set with a start-here pointer; say outright when a method doc is meant to be copied, and keep its worked examples: moves transfer, tables do not.
 - State a rule as imperative, why, anchor, receipts
-  Write each rule as an imperative heading that is itself the rule, then a one-clause why, then the line naming what enforces it, then a pointer to its receipt. A reader who disagrees needs the why and the evidence in front of them, or the rule gets worked around, not revised.
+  Write each rule as an imperative heading that is itself the rule, then a one-clause why, then the line naming what enforces it. A reader who disagrees needs the why in front of them and the evidence within reach, or the rule gets worked around, not revised.
 - Move dates, names, and measured numbers out of rule prose
   A rule that needs a date, a name, or a measured number to state itself is history wearing a rule's clothes. Move the evidence to the archive; leave the rule, the part that must survive the next change.
 - Keep files under budget, and raise a ceiling only with a written reason

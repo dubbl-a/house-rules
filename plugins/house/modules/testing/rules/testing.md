@@ -2,12 +2,12 @@
 # Testing
 
 These rules cover the checks a repo runs on itself: the suite, the gates that guard the workflow, the snapshots that catch drift, and the controls that prove any of it still works. Each rule names what enforces it, or says plainly that nothing does. The evals that measure a rule's effect, and the measurement rules they share, live in evals.md.
+Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/testing.md`.
 
 ## Give the agent a check it can run before you walk away
 
 Ship one command that answers "did this work" with nobody watching, exiting non-zero on failure and chaining the suite, the guard tests, and the repo checker, and name it in the root file so an agent finds it without being told; when the repo ships it as a project skill, name the skill `verify`, since the harness then tells Claude to run it before each commit, docs-only and tests-only commits excepted, and a `verify` skill a plugin supplies does not trigger this, so keep it in the repo's own skills directory; making it enforced rather than advised is claude-code-hooks.md's hook ladder.
 Anchor: a single `verify` script that runs the suite, the hook harness, and the checker in one pass, so one command covers the tree.
-Receipts: `docs/handbook/testing.md#give-the-agent-a-check-it-can-run-before-you-walk-away`
 
 ## Scale the pyramid to the repo you have, and route what the PR gate cannot afford
 
@@ -16,14 +16,12 @@ Route what the gate cannot afford, the tests wanting a database, a network, or a
 Keep the pre-commit hook faster still and push everything else to CI, because a slow hook gets bypassed and then disabled.
 Shard a CPU-bound gated suite across jobs before raising its timeout, after measuring it as the next rule says, and state the minutes trade-off. Where database tests sit in the gate by deviation, build the migrated schema once per run or per process, never per test.
 Anchor: the pr-checks template at `plugins/house/templates/pr-checks.yml`, whose steps need no credential and whose header names what is deliberately left ungated; `house render --apply` offers it once, where the file is absent (`--scaffold` offers it again), and nothing checks the tiering or the routing afterwards.
-Receipts: `docs/handbook/testing.md#scale-the-pyramid-to-the-repo-you-have-and-route-what-the-pr-gate-cannot-afford`
 
 ## Size the local gate for several sessions on one machine, and queue overlapping runs
 
 Several agent sessions run the local gate on one machine at once and a per-run cap cannot bound overlapping runs, so run local tests on a share of the cores with an override, leaving CI's own default alone, and once overlapping runs load the machine put `scripts/house/gate-slot.mjs` in front of the gate so a further run waits for a slot.
 Measure before capping or speeding up a suite: run it at two concurrency levels and compare wall time with summed test time, since a cap costs wall time only where the extra workers were shortening the run.
 Anchor: `scripts/house/gate-slot.mjs`, which the testing module ships and this package's own `verify` runs its suites behind; nothing checks that an adopter wires it or caps its local workers.
-Receipts: `docs/handbook/testing.md#size-the-local-gate-for-several-sessions-on-one-machine-and-queue-overlapping-runs`
 
 ## Test the guard itself, as its own CI step
 
@@ -31,7 +29,6 @@ Test the hook, the gate, and the guard script that protect the workflow, because
 Run the guard's own test as its own named step rather than folding it into the main suite, so a guard failure reads as a guard failure and not as an unrelated red; the gate's step list is github.md's.
 Ship a guard with its own test in the change that introduces it, and build the guard's literal trigger tokens inside the test instead of writing them out, so the test cannot trip the guard it is exercising.
 Anchor: the repo's own guard test, run as its own step beside the suite; the pr-checks template runs a hooks test as its own step only if the repo defines one.
-Receipts: `docs/handbook/testing.md#test-the-guard-itself-as-its-own-ci-step`
 
 ## Feed a real payload through the real wiring, and never re-implement the logic under test
 
@@ -39,21 +36,18 @@ Drive the test through the real entry point with a real payload, never through a
 Assert on the contract the harness itself reads: the documented event payload on stdin, the exit code whose blocking meaning the hooks reference fixes per event, and stdout that decides only when it parses as JSON passing the hook output schema, since a malformed decision is a non-blocking error that lets the action through. A test that reaches past the entry point proves only that the internals agree with themselves.
 Never assert against a value the test computed the way the code computes it, and run a shipped script as a subprocess rather than importing its internals when the shipped script is what you mean to test. Authoring the hook this drives, and failing it closed, are claude-code-hooks.md's.
 Anchor: the repo's own hook test, which pipes a real event payload into the real hook script and asserts its stdout and exit code without restating any of its matching logic.
-Receipts: `docs/handbook/testing.md#feed-a-real-payload-through-the-real-wiring-and-never-re-implement-the-logic-under-test`
 
 ## Test behavior through the public interface, so a test changes only when a requirement changes
 
 Assert on the state or result a call produces, never on the calls made to get there, because a test that breaks on a refactor that changed no behavior is a defect in the test, and that brittleness is a main maintenance cost of a suite. Before adding a test, look for one that already takes the same branch of the code and add the new input to it as a case, and write a new test only for a branch or requirement no test reaches, because agents add tests far more often than they remove them and a test that repeats a covered branch adds reading and run time and catches nothing new.
 Prefer a real collaborator when it is fast and deterministic, because a test coupled to how the code works breaks when the code is reworked; a double is right for an awkward or non-deterministic collaborator such as a remote service, and some behavior has no observable state (whether a cache was hit), so an interaction assertion is the right check there. Feeding a hook a real payload, the rule above, is the same obligation for one kind of entry point.
 Anchor: review of the diff; whether a test reaches past the interface is an editorial call no checker can look up.
-Receipts: `docs/handbook/testing.md#test-behavior-through-the-public-interface-so-a-test-changes-only-when-a-requirement-changes`
 
 ## Ship every gate with a positive control and a negative control
 
 Commit the case the gate must fail beside the case it must pass, and run both in the same job, because a suite of passing cases cannot tell a working check from one that always passes.
 Plant the violation the gate is meant to catch instead of describing it.
 Anchor: the paired cases the repo commits for its own gates; the canary self-test github.md names for the secret scanner is the one control that ships.
-Receipts: `docs/handbook/testing.md#ship-every-gate-with-a-positive-control-and-a-negative-control`
 
 ## Read the snapshot diff before accepting it, because a snapshot is a drift gate
 
@@ -62,7 +56,6 @@ Keep each snapshot small enough that a reader can hold its diff in mind, since a
 Take both captures from the same checkout, confirm the working tree actually changed between them, suppress only provably identical deltas, and key a snapshot on a stable identity rather than on a generated class name that moves every build.
 Commit the rendered artifact and let the gate re-render and diff it, so drift fails in the pull request instead of on whichever machine happened to run the generator.
 Anchor: a re-render-and-diff step in the pr-checks template at `plugins/house/templates/pr-checks.yml`, run against the rendered artifact committed in the repo.
-Receipts: `docs/handbook/testing.md#read-the-snapshot-diff-before-accepting-it-because-a-snapshot-is-a-drift-gate`
 
 ## Quarantine a flaky test loudly, and never retry it into silence
 
@@ -73,7 +66,6 @@ A test skipped when a database, a tool, or a build is missing says so in the run
 Pin a check that depends on a live upstream to a recorded fixture inside the gate and run the live version on its own cadence, because a red that turns on someone else's uptime teaches the reader to ignore red; what a scheduled run does when it fails is github.md's.
 Review the quarantine list on a cadence as a standing control and not a backlog to burn down, because a quarantined test nobody reviews gets forgotten.
 Anchor: none (because quarantine membership and its removal condition are editorial calls no checker can look up; the list printed by the run is the control)
-Receipts: `docs/handbook/testing.md#quarantine-a-flaky-test-loudly-and-never-retry-it-into-silence`
 
 ## Delete a test with the code it covered, and prove a test redundant before removing it as a duplicate
 
@@ -82,7 +74,6 @@ Before removing a test as a duplicate, name the test that still covers its behav
 Do not shrink a suite by coverage, since reduction by coverage loses real fault detection even when the coverage loss looks small; when the goal is speed, move or remove a few long-running tests rather than many cheap ones.
 Never remove one of a positive and negative control pair without the other; the controls rule above says why the pair is the unit.
 Anchor: the review diff, where a deleted test sits beside the deleted code or beside the named covering test; nothing checks that a redundancy claim holds, so the planted-fault run shown in the change is the control.
-Receipts: `docs/handbook/testing.md#delete-a-test-with-the-code-it-covered-and-prove-a-test-redundant-before-removing-it-as-a-duplicate`
 
 ## Fix the test smells that hide what broke, not the ones a detector counts
 
@@ -90,7 +81,6 @@ Fix a test that checks several behaviors at once and a test that asserts many th
 Review a test's smells in the change that adds it, since smells usually arrive when a test is first written, tend to stay for a long time, and are rarely spotted by the developers who live with them.
 Treat a smell detector's output as unreliable triage input, neither a backlog nor a severity ranking, since its vocabulary of smells drifts from what developers find costly and clearing its count can spend effort on the wrong tests.
 Anchor: none (because which smell is worth fixing is an editorial call a detector's count cannot make; a red whose output names its cause is the control)
-Receipts: `docs/handbook/testing.md#fix-the-test-smells-that-hide-what-broke-not-the-ones-a-detector-counts`
 
 ## Treat coverage as a search-light, never as a target
 
@@ -98,7 +88,6 @@ Use coverage to find code that nothing exercises, and never set it as a target, 
 Read the uncovered branches rather than the summary figure, and take a coverage threshold back out of the gate once it starts producing assertion-free tests.
 Read coverage on the change under review, what the diff adds that nothing runs, and remember a covered line is not a tested line, since code can be deleted with every test still passing; check a path that matters with a planted fault or a mutation, as mutation testing on the changed code in review does.
 Anchor: none (because coverage here is read as a report and not gated; the control is the uncovered-branch list plus the absence of any threshold in the gate config)
-Receipts: `docs/handbook/testing.md#treat-coverage-as-a-search-light-never-as-a-target`
 
 ## Mirror the module layout in the test tree, and keep each fixture beside its test
 
@@ -107,14 +96,12 @@ Keep each fixture beside the test that consumes it, and let a test build its own
 Share setup only where the shared values do not hide what a test depends on, because a little duplication that lets a test read whole beats a helper that hides its inputs.
 Regenerate a sampled fixture from its source under a seed rather than curating it by hand, and commit a hand-authored fixture with a header saying how its cases were chosen and from what sources; the rule for making a measuring instrument reproducible lives in evals.md.
 Anchor: the test tree itself, read in review; nothing checks that it mirrors the modules.
-Receipts: `docs/handbook/testing.md#mirror-the-module-layout-in-the-test-tree-and-keep-each-fixture-beside-its-test`
 
 ## Explain a test-runner config quirk in the config, with the incident that produced it
 
 Write the reason for a non-obvious test-runner setting into the config file beside the setting, naming the failure that produced it, because an unexplained value reads as noise and the next reader deletes it.
 Say what breaks without it in concrete terms, so the comment is falsifiable rather than decorative. Pinning a framework default with its reason beside it is the general rule, and it lives in engineering.md.
 Anchor: the comment beside the setting in the test-runner config, read in review; nothing checks that one is there.
-Receipts: `docs/handbook/testing.md#explain-a-test-runner-config-quirk-in-the-config-with-the-incident-that-produced-it`
 
 ## Keep a demoted check running, reported, and counted
 
@@ -122,7 +109,6 @@ Keep a check that has been demoted inside the suite rather than deleting it, and
 Count advisory results separately from failures in the run summary, so a growing advisory tier stays visible instead of quietly ignored.
 When a check earns demotion, how a checker carries its own tally, and why the gate and the report must read one implementation of it are all engineering.md's; this rule is only the obligation to keep the demoted check running and counted.
 Anchor: the checker's run summary counts findings and warnings separately, so its own advisory checks still print and still count without failing the run; nothing checks that an adopter's suite keeps a demoted check or prints its tally.
-Receipts: `docs/handbook/testing.md#keep-a-demoted-check-running-reported-and-counted`
 
 ## Don't
 

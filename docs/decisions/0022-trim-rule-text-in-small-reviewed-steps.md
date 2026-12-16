@@ -35,6 +35,8 @@ A step may cut:
 
 A step keeps every other instruction, and every fact needed to carry one out that a session could not guess. It never drops a rule or its name. Dropping a rule is proposed to the owner separately, and only when every model in use follows it without the text. One model passing is never enough.
 
+The per-rule `Receipts:` lines go the same way. Each one only repeated its rule's heading as a link into this repo's handbook, which no adopter has, so each rule file names its chapter once instead.
+
 Each step gets a reviewer who did not write it and who compares it with the original text.
 
 ### Consequences
@@ -46,7 +48,7 @@ Each step gets a reviewer who did not write it and who compares it with the orig
 
 ### Confirmation
 
-Each step's pull request says what kind of text it cut and what its reviewer found. `npm run check:house` still requires an `Anchor:` line for every rule.
+Each step's pull request says what kind of text it cut and what its reviewer found. `npm run check:house` still requires an `Anchor:` line for every rule, and `tests/rule-receipts.test.mjs` requires a handbook section under every rule's heading.
 
 ## Pros and cons of the options
 
