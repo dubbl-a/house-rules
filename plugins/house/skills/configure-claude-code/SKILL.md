@@ -14,11 +14,13 @@ only what that page leaves out, or what fails without a message.
   sources leave out the project. A cloud session does not run a plugin the repo's settings merely
   declare. What must hold there goes in a deny rule in managed settings.
 - A crash or a timeout lets the call through unless `onFailure` is `block`.
-- The pre-tool event blocks the call on a failing exit. The
+- The pre-tool event blocks the call on exit code 2 and on no other code by default. The
   permission-request event ignores it and runs on, so a guard there denies through its decision
   object.
-- Keep every path a plugin hook reads inside the plugin's folder. An install copies only that folder.
-- Name Monitor beside Bash in a command guard's matcher, since it runs shell commands too.
+- Keep every path a plugin hook reads inside the plugin's folder. An install copies only that folder,
+  and a cloud session fails a hook that reaches above it with `../`, which can block shell commands.
+- Name Monitor beside Bash in a command guard's matcher. It runs shell commands too, and an
+  older CLI runs no Bash-matched hook for it.
 - A mod that handles `tool.check` can approve a call that a deny rule refused or a hook blocked.
 
 ## Permissions and servers
@@ -27,7 +29,6 @@ only what that page leaves out, or what fails without a message.
   command it must block and an innocent one.
 - A path deny misses a search that names no path. Use a hook for built-in search and a sandbox read
   deny for shell search.
-- A rule on an MCP tool's parameters is dropped from settings. Pass it with `--disallowedTools`.
 - A `claude -p` run connects the project's MCP servers without asking. Give it `--strict-mcp-config`.
 - A tested starter allowlist is at `plugins/house/templates/settings.json` in the house-rules repo.
 

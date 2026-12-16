@@ -8,11 +8,11 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Added
 
-- **A skill, `house-rules:configure-claude-code`, holds the traps in Claude Code's own setup (ADR 0024).** It is under 500 words and holds only what fails without a message or what the official docs leave out: hooks, permissions, MCP servers, model and effort variables, resuming a killed workflow, and which skills Claude may start by itself. The rules say when to load it, and bootstrap loads it before a checklist step that changes Claude Code settings and offers the starter permission settings at the end of setup.
+- **A skill, `house-rules:configure-claude-code`, holds the traps in Claude Code's own setup (ADR 0024).** It is about 500 words and holds only what fails without a message or what the official docs leave out: hooks, permissions, MCP servers, model and effort variables, resuming a killed workflow, and which skills Claude may start by itself. The rules say when to load it, and bootstrap loads it before a checklist step that changes Claude Code settings and offers the starter permission settings at the end of setup.
 
 ### Changed
 
-- **The three `claude-code` rule files say how to work and no longer how Claude Code is set up (ADR 0024).** The substance moved: setup detail went to the new skill, and what the official docs already say is gone. They are a third shorter, 5,516 words to 3,777. No rule is removed or renamed. A repo without the plugin reads the skill on GitHub, at the path the rules give.
+- **The three `claude-code` rule files say how to work and no longer how Claude Code is set up (ADR 0024).** The substance moved: setup detail went to the new skill, and what the official docs already say is gone. They are a third shorter, 5,516 words to 3,838. No rule is removed or renamed. A repo without the plugin reads the skill on GitHub, at the path the rules give.
 
 - **Breaking (ADR 0011): five merges take the rule set from 143 rules to 136 (ADR 0023).** Every instruction stays; what the merged rules said twice is gone. Seven rule names are gone and five changed. A repo of yours that quotes an old name should use the new one:
   - docs, "Anchor every claim to a grep-able token", "Run the docs gate before pushing and in the build" and "Don't document a command that does not exist" are now "Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build".

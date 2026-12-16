@@ -10,7 +10,7 @@
       "path": ".claude/rules/house/claude-code-hooks.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code-hooks.md",
-      "bodySha256": "3466148bb1b37a6b264edb851006f5e3695428bada26d6a6896383810288b406"
+      "bodySha256": "cd63ffe99c559fa3bc220f1f4af0934285a19fc57de44d6bfbb91fa715c9b983"
     },
     {
       "path": ".claude/rules/house/claude-code-sessions.md",
@@ -222,7 +222,12 @@
       "default": "on",
       "rules": 3,
       "config": {
-        "claudeWorkflowGlobs": []
+        "claudeWorkflowGlobs": [],
+        "claudeHookGlobs": [
+          ".claude/settings*.json",
+          ".claude/hooks/**",
+          "plugins/*/hooks/**"
+        ]
       },
       "pathSlots": [
         "claudeGlobs",
@@ -233,7 +238,8 @@
         ".claude/**",
         "CLAUDE.md",
         ".claude/settings*.json",
-        ".claude/hooks/**"
+        ".claude/hooks/**",
+        "plugins/*/hooks/**"
       ]
     },
     "data-pipelines": {

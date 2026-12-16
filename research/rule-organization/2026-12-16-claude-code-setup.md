@@ -3,26 +3,26 @@
 
 The decision is [ADR 0024](../../docs/decisions/0024-keep-claude-code-setup-detail-in-a-skill.md). Line numbers are those of the three rule files at commit 6745df4.
 
-**Result.** The three files went from 5,516 words to 3,777, and all 15 rule files from 26,369 to 24,630. No rule was removed or renamed.
+**Result.** The three files went from 5,516 words to 3,838, and all 15 rule files from 26,369 to 24,691. No rule was removed or renamed.
 
 **How the docs check was done.** One Sonnet agent compared each statement about Claude Code with the live docs on 2026-12-16, partly by search and not by reading every page whole. The session then read the pages the agent had not opened for bare mode, the budget cap, safe mode, setting sources, project servers and the sandbox. The docs are the reader's source for anything marked "docs".
 
-"Skill" means `plugins/house/skills/configure-claude-code/SKILL.md`. "Docs" means dropped, because the official docs state it. The first draft of the skill held about 1,440 words; the owner asked for a simpler one the same day, so it keeps only what fails silently or what the docs leave out, in under 500.
+"Skill" means `plugins/house/skills/configure-claude-code/SKILL.md`. "Docs" means dropped, because the official docs state it. The first draft of the skill held about 1,440 words; the owner asked for a simpler one the same day, so it keeps only what fails silently or what the docs leave out, in about 500.
 
 ## claude-code-hooks.md
 
 | Old line | What it said | Where it is now |
 |---|---|---|
 | 10 | Which sessions load no project hooks, the deny-rule floor, mods | Skill. The rule keeps one sentence saying such sessions exist and need a managed deny rule |
-| 11 | Fail closed, `onFailure` | Rule, shorter. The reason for both halves is in the skill |
+| 11 | Fail closed, `onFailure` | Rule |
 | 11 | Plugin hook paths stay in the plugin folder | Skill |
 | 12 | The permission-request event ignores a failing exit | Skill |
 | 13, 14, 17 | Rewrite less, match broadly and decide in the script, read a block as a wrong step | Rule |
 | 15 | Name Monitor beside Bash | Skill |
-| 16 | Escalation ladder | Docs (best practices) |
+| 16 | Escalation ladder | Rule |
 | 22, 26, 28, 30, 31 | Narrow allowlist, local list, deny the escape hatches, not a boundary, operator grants | Rule, shorter |
 | 23, 24 | Name servers, fetch per domain, strict flag | Rule for the first two; skill for print mode and the flag; docs for the disable list |
-| 25 | Deny wildcards, parameter-scoped rules | Docs for wildcards, skill for parameter-scoped rules |
+| 25 | Deny wildcards, parameter-scoped rules | Docs (permissions) |
 | 27 | Prune, because lists merge | Rule for pruning; docs for the reason |
 | 29 | Leading and interior deny forms | Skill. The rule keeps "run each deny" |
 | 32 | Searches that name no path | Skill |

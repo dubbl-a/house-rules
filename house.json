@@ -20,7 +20,12 @@
     "claude-code": {
       "enabled": true,
       "config": {
-        "claudeWorkflowGlobs": []
+        "claudeWorkflowGlobs": [],
+        "claudeHookGlobs": [
+          ".claude/settings*.json",
+          ".claude/hooks/**",
+          "plugins/*/hooks/**"
+        ]
       }
     },
     "data-pipelines": {
