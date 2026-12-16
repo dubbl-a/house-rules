@@ -42,7 +42,10 @@ test('wrap-up sorts lessons by the bar before the merge and asks the owner nothi
   assert.match(SKILL, /none of them asks the owner anything/, 'no lesson asks the owner a question');
   assert.match(SKILL, /sort each by the bar in `\/house-rules:revise-docs` \("Earn the text first"\)/, 'wrap-up uses the one bar in revise-docs');
   assert.match(SKILL, /a lesson never holds a merge or asks its own question/, 'a lesson never holds a merge');
-  assert.match(SKILL, /becomes one issue in the owning repo/, 'vendored or shipped text becomes an issue');
+  assert.match(SKILL, /\*\*Text another repo owns or this repo ships\*\*: a correction or guidance for something house ships goes upstream as one issue/, 'a correction to vendored or shipped text is an issue too, not an in-place edit that fails the tamper check');
+  assert.match(SKILL, /`plugins\/house\/` becomes one issue there instead of an edit/, 'in house-rules, shipped text becomes an issue');
+  assert.match(SKILL, /filed upstream by the same test when it is in something house ships/, 'a defect in a house file goes upstream');
+  assert.match(SKILL, /An item about something house ships goes upstream instead/, 'a next-cycle item about a house file goes upstream');
   assert.match(SKILL, /skipped lessons in one line/, 'skipped lessons are named in one line of the report');
   assert.doesNotMatch(SKILL, /lesson[^.]*only on the owner's yes/, 'no lesson waits for a yes');
   assert.doesNotMatch(SKILL, /hold the merge for/, 'no lesson asks whether to hold the merge');
@@ -56,6 +59,17 @@ test('revise-docs holds the bar a lesson must clear before it becomes rule text'
   }
   assert.match(REVISE, /not to a new rule file or heading made for it/, 'no new rule file for a lesson nothing covers');
   assert.match(REVISE, /a wrap-up counts as told/, 'a wrap-up lets revise-docs edit without showing first');
+  assert.match(REVISE, /in a wrap-up, file that question as an issue and name it in the report instead of asking/, 'a contradiction found at wrap-up asks nothing');
+  assert.match(REVISE, /in a wrap-up, skip the learning instead/, 'a repo with no archive asks nothing at wrap-up');
+});
+
+test('revise-docs says when a learning goes upstream to house-rules and when it stays local', () => {
+  assert.match(REVISE, /## Upstream or local/, 'the test has its own section');
+  assert.match(REVISE, /would hold in any repo that adopts house/, 'upstream when it holds for any adopter');
+  assert.match(REVISE, /holds only because of this repo's code, stack, vendors, data or owner/, 'local when it holds only here');
+  assert.match(REVISE, /That repo is public: write the issue in general terms/, 'an upstream issue names nothing private to the adopter');
+  assert.match(REVISE, /record a deviation in `house\.json` with its reason instead of forking the file/, 'a repo-specific exception is a deviation, not a fork');
+  assert.match(REVISE, /\*\*Both\.\*\*/, 'a general gap with a local case splits');
 });
 
 test('the repo extension file runs at three fixed points and never overrides house steps', () => {

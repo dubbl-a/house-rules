@@ -113,9 +113,7 @@ Finish these inside the pull request, before any merge: a docs edit opened after
 a merged pull request cannot take it. Where behaviour changed, the README, handbook, CHANGELOG, or
 decision record is updated in the same pull request as the change. A pull request that already
 merged with its docs lagging gets a follow-up pull request. A lasting learning that is not tied to
-a change goes through `/house-rules:revise-docs`. Run the repo's own check command (its CLAUDE.md
-or package scripts name it) and read its result; do not copy a verdict from earlier in the
-session, because the tree has moved since.
+a change goes through `/house-rules:revise-docs`.
 
 Lessons come before any merge too, so their edits ride the same pull request (a merge before the
 lessons forces a second pull request), and none of them asks the owner anything: approving a list
@@ -127,18 +125,23 @@ and sort each by the bar in `/house-rules:revise-docs` ("Earn the text first"):
 - **A doc update**, a correction or an entry in a doc read on demand that the bar admits: commit
   it in the pull request.
 - **Guidance that clears the bar**: fold it into the rule or skill that covers it, in the pull
-  request, with no confirmation step. Guidance for text another repo owns (a vendored house rule)
-  or that this repo ships to others (in the house-rules repo, anything under `plugins/house/`)
-  becomes one issue in the owning repo instead, after searching for one that covers it, since the
-  change reaches every repo that takes it.
-- **Not a lesson**: a defect in code or tooling is a next-cycle item (step 4), a personal working
-  preference is auto memory's, and live state, deadlines and results belong to the handoff
-  (step 9).
+  request, with no confirmation step.
+- **Text another repo owns or this repo ships**: a correction or guidance for something house
+  ships goes upstream as one issue, by the test and the public-issue wording in
+  `/house-rules:revise-docs` ("Upstream or local"); in the house-rules repo, one for anything under
+  `plugins/house/` becomes one issue there instead of an edit. Either change reaches every repo
+  that takes it, and a vendored file edited in place fails the tamper check.
+- **Not a lesson**: a defect in code or tooling is a next-cycle item (step 4), filed upstream by
+  the same test when it is in something house ships; a personal working preference is auto
+  memory's; and live state, deadlines and results belong to the handoff (step 9).
 - **Everything else is skipped**, guidance that fails the bar included.
 
 The merge decision covers these commits like any other; a lesson never holds a merge or asks its
 own question. The report names each doc update and guidance edit, each issue filed, and the
 skipped lessons in one line.
+
+Then push, run the repo's own check command (its CLAUDE.md or package scripts name it) and read
+its result; do not copy a verdict from earlier in the session, because the tree has moved since.
 
 ## 4. Tracker, before the merge
 
@@ -152,7 +155,8 @@ parsed when the merge lands, so the words must be right before it, not fixed aft
 - **File each next-cycle item as an issue** after searching for one that already covers it
   (`gh issue list --search "<item summary>" --state open`, or the Linear equivalent); use that
   issue's number when one does. An issue exists for work someone will do, and a next-cycle item
-  that never becomes one is a list in prose the next session has to trust.
+  that never becomes one is a list in prose the next session has to trust. An item about something
+  house ships goes upstream instead, as `/house-rules:revise-docs` ("Upstream or local") says.
 - **Record anything deferred by decision, with its reason, where the decision already lives** (the
   CHANGELOG, a decision record, the code comment at the site), and point to it in the handoff. File
   an issue closed as not planned (`gh issue create`, then `gh issue close <N> --reason "not

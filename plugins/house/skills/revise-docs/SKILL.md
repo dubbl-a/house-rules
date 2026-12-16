@@ -35,12 +35,14 @@ there. A new or changed instruction in one of them earns text only when all four
    the site, or a doc read on demand comes first.
 
 What clears the bar folds into the rule or skill that already covers its surface, with a line
-traded out where one can go. When none covers it, it goes to the nearest doc read on demand, not
-to a new rule file or heading made for it. The owner's explicit request to keep a learning as a
+traded out where one can go. When none covers it, it goes to the archive (step 4), not to a new
+rule file or heading made for it. The owner's explicit request to keep a learning as a
 rule overrides the bar.
 
-The bar is for instructions. A correction to wrong or stale text is made wherever the text sits;
-one observed failure of what the text says is enough to show it wrong. An entry in a doc read on
+The bar is for instructions. A correction to wrong or stale text is made wherever the text sits,
+the root file included, since it adds nothing, except in what house ships (see "Upstream or
+local"); one
+observed failure of what the text says is enough to show it wrong. An entry in a doc read on
 demand (handbook, runbook, decision record, archive) goes in only when that doc already covers its
 topic and a later reader would otherwise repeat the mistake or lose a measured result.
 
@@ -73,31 +75,42 @@ topic and a later reader would otherwise repeat the mistake or lose a measured r
    - Point the rule file at the entry with its quoted heading. Do not restate the incident's
      specifics inside rule prose; a date or a number in a rule is history wearing a rule's
      clothes.
-   - If the repo has no archive yet, say so and propose starting one. Do not fold the incident
-     into a rule file or the root file for lack of a home.
-5. Never touch the root instruction file. If neither a rule file nor the archive fits, that is a
+   - If the repo has no archive yet, say so and propose starting one; in a wrap-up, skip the
+     learning instead. Do not fold the incident into a rule file or the root file for lack of a
+     home.
+5. Never add to the root instruction file. If neither a rule file nor the archive fits, that is a
    sign the fact is not durable enough to keep, not a reason to default it into the root file.
    Say that plainly and stop.
 6. Show the edit before saving it. Print the heading and paragraph you propose, or a diff
    against the existing file, and wait for confirmation unless you were told plainly to just make
    the change; a wrap-up counts as told.
 
-## When the match is a managed house rule
+## Upstream or local
 
-If the file that already covers the topic is a vendored house rule (carries the managed-file
-header, lives under `.claude/rules/house/**`), do not edit it in this repo. A local edit to a
-managed file is silently overwritten by the next `/house-rules:sync` run, and that silent loss is
-exactly what house exists to prevent.
+A learning goes upstream, to `dubbl-a/house-rules`, when it is about something house ships (a
+vendored rule under `.claude/rules/house/**`, the checker, a `scripts/house/` script, the git-hook
+floor, or a plugin hook, skill or agent) and would hold in any repo that adopts house: another
+adopter would hit it with nothing of this repo in the picture. It stays local when it holds only
+because of this repo's code, stack, vendors, data or owner.
 
-Propose the change upstream instead. Draft the same heading and paragraph, then say to open it as
-a change in the house repo rather than this one. If the point is genuinely specific to this repo
-and not a fleet-wide rule, record it as a deviation in `house.json` instead of forking the
-managed file. Either path keeps the managed file in sync; editing it in place does not.
+- **Upstream.** Never edit the vendored file here: the tamper check fails an edited managed file,
+  and the next `/house-rules:sync` overwrites it. File one issue there instead, after searching
+  its open issues for one that covers it (then comment on that one), with the failure and the
+  house file it touched as evidence. That repo is public: write the issue in general terms, and
+  name none of this repo's scripts, commands, data, vendors, or what it is for.
+- **Local.** Route it as any other learning, to this repo's own rule file, docs or archive, under
+  the same bar. When a vendored rule is right in general but wrong for this repo, record a
+  deviation in `house.json` with its reason instead of forking the file.
+- **Both.** A general gap with a repo-specific case, such as a checker false positive on one of
+  this repo's files, files the general part upstream; the local workaround stays here, recorded
+  where the repo's own config or deviations already live.
 
 ## Escape hatches
 
 - **The learning contradicts an existing rule.** Say so plainly, quote the existing heading, and
-  ask which one wins before writing anything. Don't silently overwrite one rule with another.
+  ask which one wins before writing anything; in a wrap-up, file that question as an issue and
+  name it in the report instead of asking. Don't silently overwrite one rule with another. A
+  correction is not a contradiction: when the session showed the rule's text false, fix it.
 - **The learning is a repo-specific one-off with no rule shape**, a workaround for a vendor bug,
   a note that only matters once. Route it to the archive as an incident instead of cluttering a
   rule file with something no future session needs to obey.
@@ -115,5 +128,7 @@ managed file. Either path keeps the managed file in sync; editing it in place do
 - Don't write a rule sentence whose anchor you have not checked against the codebase.
 - Don't restate an incident's date, name, or number inside rule prose; point at the archive.
 - Don't edit a vendored house rule file in place. Propose it upstream or record a deviation.
-- Don't save an edit the person has not seen, unless they told you plainly to just make it.
+- Don't name an adopter's scripts, commands, data, vendors, or purpose in an upstream issue.
+- Don't save an edit the person has not seen, unless they told you plainly to just make it or it
+  comes from a wrap-up.
 - Don't invent a rule file or an archive when the repo has neither.
