@@ -13,7 +13,7 @@ Anchor: the migration runner, which applies in filename order, writes the ledger
 ## Back up before a destructive migration, and diff after it
 
 Take a full backup immediately before any migration that drops or rewrites data, and keep a rollback path you have actually executed, because a rollback plan you have never run is a hypothesis.
-Diff the schema and the row counts before and after, because a migration that misses rows or lands the wrong column type still exits zero. A clean exit code is a claim about the process, not about the data.
+Diff the schema and the row counts before and after, because a migration that misses rows or lands the wrong column type still exits zero.
 Anchor: none (because the backup lands outside the repo and the session's checkpoints cannot restore a database, so the runbook step and the pasted post-migration diff are the control).
 
 ## Treat provenance columns as behavior
@@ -46,7 +46,7 @@ Anchor: the column type in the schema, plus a reconciliation check that compares
 
 Separate publishable data from sensitive data by schema and by role, give each initiative its own role and its own env file, and never let one reach the other, because crossing the streams once is enough to leak.
 Assert the running role before a pipeline touches anything, and refuse to run as the wrong one, because a privileged connection turns a read-only job into an unlogged write.
-Enforce the firewall with a runtime guard and not only with a grant whenever the build itself runs as a privileged role, since a grant that permits the read cannot stop it and the harness stops at the tool boundary: permission rules and the sandbox never reach inside a script's own database queries. Ship the guard with its own falsification procedure; the rule for proving a check can fail lives in engineering.md.
+Enforce the firewall with a runtime guard and not only with a grant whenever the build itself runs as a privileged role, since a grant that permits the read cannot stop it and the harness stops at the tool boundary: permission rules and the sandbox never reach inside a script's own database queries. Ship the guard with its own falsification procedure.
 State where a rule's inverse does not generalize, because a new relation can auto-grant on the publishable side while the sensitive side needs no revoke, and a reader will otherwise reason from one to the other.
 Anchor: a runtime guard that throws on any query naming a sensitive table, plus a role assertion at the top of every pipeline entry point.
 

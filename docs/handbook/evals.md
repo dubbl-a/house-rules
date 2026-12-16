@@ -79,6 +79,8 @@ aaron-gtm's `kb agent-eval` computed a chunk count and corpus fingerprint after 
 
 Moved from the rule text, 2026-12-16: The harness advises pinning the model, can replay mock answers copied into its replay directory, and reports cost at list price, but leaves fixture sampling and the pricing basis free to move, so seeding the fixture and recording the pricing basis are this repo's addition.
 
+Cut from the rule on 2026-12-16, kept here as a note on tool behaviour: the bare non-interactive invocation is the harness's recommended mode for scripted calls.
+
 ## Evaluate the path a session actually takes
 
 A consuming repo's eval (2026-09-30) scored a tuned single-shot pipeline while everyday sessions went through a different, untuned tool that nothing measured; the strong score described a path nobody took. The same run showed the second half of the rule: a skill instruction that was right for normal sessions sent the eval session to another checkout, and the first fix tried was to edit the skill under test, which would have measured a skill nobody ships. The eval now tells its session about its environment in a system note and leaves the skill alone.

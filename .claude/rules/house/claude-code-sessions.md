@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=6a4d407485365d1a2ba21281c55bb4c6b3742590e575487bcbf4070e1d6286ed DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=11d4ad8cc456b2bfd939f7d007c5364ef5734bbf8b5322bb253a4a067f2ea2f1 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code: sessions
 
@@ -32,7 +32,7 @@ For a small text or mechanical change a gate covers, reading the diff and rerunn
 Call a finding a must-fix only when it names a concrete failure: something unsafe, irreversible, or that makes the work wrong or impossible to follow. Added machinery is a cost its fix must justify, so have the refuter name the simplest fix that closes the failure.
 Keep reviewing while a round returns a must-fix and stop at the first round that returns none, scoping each later round to the last round's fixes and what they touched; a verdict, not a count, says whether another round is worth it.
 Before a third round, tell the user what each round found, what the next will check, and why the rounds are converging. When must-fixes sit inside the last round's fixes or one defect class keeps returning, the design is the problem: hand it to the user, offering a simplification pass that keeps the safety core and a check scoped to it as one way on. The user can stop or extend review at any point.
-Delegate file-heavy investigation the same way, so only the summary reaches the main context, and have the summary say how much was read; the full rule on a verify phase's UNVERIFIED lives in evals.md.
+Delegate file-heavy investigation the same way, so only the summary reaches the main context, and have the summary say how much was read.
 Before briefing research or a comparison, state the decision it serves, and ask when it is not stated; give a comparison agent a job-by-job table to fill, briefed to refute the session's current view.
 Let the reviewer apply mechanical fixes in its own commit, and land judgment-level changes as proposals.
 Remember that a background review applies its fixes outside the session's checkpoints, so `/rewind` restores only the files the session had already edited and git is the only way back for the rest.
@@ -72,7 +72,7 @@ Anchor: the pre-tool branch guard at `plugins/house/hooks/no-direct-master.sh`, 
 ## Hand off through the repo, not a standing issue
 
 Open an issue or ticket only for work someone will do; a standing one with nothing to act on is noise in the tracker, not a handoff.
-Auto memory is the harness's own place for ongoing work, but it is machine-local and never reaches another machine or a cloud session, and the docs promise it to no subagent but a fork (plugin subagents were observed getting it anyway), so it cannot be the channel the next session reads.
+Auto memory is the harness's own place for ongoing work, but it is machine-local and never reaches another machine or a cloud session, so it cannot be the channel the next session reads.
 Turn each next-cycle item into its own issue or ticket, after checking that an open one does not already cover it, so the tracker stays a list of work, not snapshots.
 Record a thing deferred by decision, with its reason, where the decision already lives (the CHANGELOG, a decision record, a code comment), and file an issue closed as not planned only when no such place exists; the rest is re-derivable from the default branch and merged PRs, except detail that cannot be committed or tracked (record IDs, rollback snapshot paths), which the wrap-up skill keeps in one gitignored `CURRENT.md` per workstream.
 Before ending, save every worktree (commit, push, confirm nothing ahead of upstream, a draft pull request if there is none), since a stash, an unpushed commit and the chat reach no one else, then write a handoff for work that continues where the repo's setup puts it and replace it on each wrap-up rather than appending: a `## Handoff` section in the pull request description, a comment on the Linear issue with a one-line pointer in that section for a Linear repo, or a comment on the tracker issue when no pull request exists. Keep it to goal, state, what failed, decisions with where each is recorded, one next step, and resume checks the next session runs before trusting it, since it describes a past tree. Gate verdicts and counts are re-run from the recorded commit, never copied in, since a copied number goes stale and a re-run one cannot be fabricated.

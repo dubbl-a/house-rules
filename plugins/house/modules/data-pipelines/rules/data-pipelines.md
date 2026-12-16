@@ -9,7 +9,7 @@ Each rule's background and evidence is under the same heading in the house-rules
 
 End a run with three answers in descending loudness: are invariants coherent, what changed against the previous run, and what does labeled data propose. Print proposals; never adopt automatically.
 Ship a written report and a terminal digest carrying the fix line, since nobody opens the file. Keep an all-domains form for pipelines too rare for a per-run hook, and narrow a retro's scope rather than skip the run.
-Trust an invariant line and read a delta sceptically when parallel sessions share one store: a mid-chain comparison of stored against live reads like data loss, and an absent key isn't one that fell to zero. Where retro and pipeline compute the same thing, keep one implementation; full rule in engineering.md.
+Trust an invariant line and read a delta sceptically when parallel sessions share one store: a mid-chain comparison of stored against live reads like data loss, and an absent key isn't one that fell to zero. Where retro and pipeline compute the same thing, keep one implementation.
 
 Anchor: the retro runner this module ships, wired as a package script that exits non-zero on a hard invariant, so bad state can't reach a publish or deploy.
 
@@ -88,7 +88,6 @@ Key every published projection on the whole natural key of its source, and widen
 Prove the grain with a unique constraint on the source rather than trusting the query that reads it: two rows that ought to differ are indistinguishable from one until something downstream writes both.
 Treat an added column as a breaking change whenever it widens what makes a row unique: every schema-evolution tool classes an addition as safe, and none ask whether the grain moved.
 Assert each projection's write key against that constraint as a run invariant: this failure passes the migration, passes the write, and first appears as an opaque error two systems away, naming nothing that caused it.
-The constraint and its migration are database.md's.
 
 Anchor: a retro invariant comparing every projection's write key against its source table's unique constraint, run by this module's retro runner before any publish.
 

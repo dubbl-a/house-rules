@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=97181fa89b9452b907dd4ee8ed692a066512d03cdbc67209625889e0800d1974 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=6301c134f275f69f743585388c0a554ee01a450fbab12e033fa183f0a59af94c DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code: authoring
 
@@ -37,7 +37,6 @@ Anchor: check.mjs `drift` validates every rule file's `paths:` first segment aga
 ## Make a procedure a skill, not a rule
 
 Move a multi-step procedure and its reference material into a skill, where only the description costs context every session.
-A skill's description, even truncated by the harness, costs less each load than an instruction file's whole body.
 Give its description one sentence naming its exact inputs and the filter it applies, then disclose the rest on demand: references read when needed, scripts whose output alone enters context.
 Give the skill a hazards section naming what has gone wrong, and say when an edit to it takes effect.
 Put a hazard that guards an action (a write, a live edit, a send) where the action is taken too, a hook if it must hold, otherwise the path-scoped rule for the files involved, and cite it from the skill, since a skill body loads only when invoked and the action is often taken without it.
@@ -50,7 +49,7 @@ Hold the body under 500 lines, the length Claude Code's docs recommend, or a low
 The harness also truncates a skill's description plus `when_to_use` at 1,536 characters in its listing, and a compaction pass keeps each skill's opening slice and drops the least recent, so a long body is what stops surviving.
 Open any reference past the length threshold with a table of contents, so a partial read shows scope.
 Write the description in third person, saying what the skill does and when to use it, and offer a default with an escape hatch rather than a menu.
-Keep time-sensitive facts out of the method; the full rule on that lives in docs.md.
+Keep time-sensitive facts out of the method.
 In a personal or project skill the harness takes the command from `name` and lets the directory name invoke it too, while a plugin skill's name replaces the last segment of its namespaced command; a legal mismatch is an error in both here.
 Anchor: check.mjs `lengths` warns on a skill body over 500 lines and on a description plus `when_to_use` over 1,536 characters, and `shape` fails any skill whose name differs from its directory, including a plugin skill.
 
