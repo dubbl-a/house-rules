@@ -4,19 +4,19 @@
       "path": ".claude/rules/house/claude-code.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code.md",
-      "bodySha256": "9707e95e5e1dda255a0e826eeb2250f728e7297d3e94526cf3ee11feef3d1702"
+      "bodySha256": "4f15ad06d9f3f91bc49075ab671698c78f5ec78aa5fe39e011e647f0572aa294"
     },
     {
       "path": ".claude/rules/house/claude-code-hooks.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code-hooks.md",
-      "bodySha256": "ab9fd0096b31daa38c2ca4aa68f2b42aadbcbd60c13218ee422cd1d8cd105e06"
+      "bodySha256": "d708866dec4b113889b183e2aa95f7fd40cae170a0421d716453a76f82e353fb"
     },
     {
       "path": ".claude/rules/house/claude-code-sessions.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code-sessions.md",
-      "bodySha256": "0c513b5562326a1549bd57ca3cba431a609cbbdcad3fa765599bb18ba0a61e9c"
+      "bodySha256": "e72b460ed07c700c38ddc9be4bbb88522e91ef6ec8f208c70f08f1ff0e1fdf8d"
     },
     {
       "path": "scripts/house/check-deep-research-upstream.mjs",
