@@ -24,6 +24,14 @@ A repo that runs CI on pull requests only (house's own github rules) leaves ever
 
 Native floor, as of 2026-09-02: GitHub does not trigger workflows on commits pushed with the default GITHUB_TOKEN, which is why an empty list of check runs has to read as unchecked rather than as a pass (https://code.claude.com/docs/en/github-actions.md#ci-not-running-on-claudes-commits).
 
+The rule text until 2026-12-16, before it was shortened: Protection that only requires status checks, or a ruleset that only blocks deletion or force-push, still allows a direct push, so it does not skip the check.
+
+The rule text until 2026-12-16, before it was shortened: Where the protection query fails or is unavailable, or shows no pull-request requirement, run the pull request check anyway, so the fallback still applies on a plan with no branch protection.
+
+The rule text until 2026-12-16, before it was shortened: Unchecked is not passing, so an empty list of check runs fails closed rather than reading as success, because the platform starts no workflow run at all for a commit pushed with the default workflow token and leaves the tip genuinely unchecked.
+
+The rule text until 2026-12-16, before it was shortened: Where CI runs on pull requests only, a squash-merge tip never gets a run, so a tip with none is certified by the merged pull request whose merge commit is the tip, only when every check run on that pull request's head passed, with at least one, and the head's tree equals the tip's; otherwise it refuses and says why.
+
 ## Migrate before deploying the code that reads the schema
 
 repo-d's `npm run ship` orders itself merge, score, sync (which migrates), enrich, intel-sync, deploy, and that ordering is documented as load-bearing: "a deploy before the migration leaves new endpoints/tables missing, learned the hard way" (SB-031). The repo also carries a documented app-only shortcut, `npm run deploy`, gated behind a written test for when the fast path is provably safe: no `migrations/*.sql` in the diff, no pipeline or scoring-config change. When any doubt remains, the rule is to run the full ordered ship instead of trusting judgment on the fast path.

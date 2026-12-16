@@ -10,7 +10,7 @@
       "path": ".claude/rules/house/claude-code-hooks.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code-hooks.md",
-      "bodySha256": "c631122f215ba6ae3b606913b5de1b570a89dbe14103ab2191c135950c059be9"
+      "bodySha256": "ab9fd0096b31daa38c2ca4aa68f2b42aadbcbd60c13218ee422cd1d8cd105e06"
     },
     {
       "path": ".claude/rules/house/claude-code-sessions.md",
@@ -52,7 +52,7 @@
       "path": ".claude/rules/house/github.md",
       "module": "github",
       "source": "modules/github/rules/github.md",
-      "bodySha256": "51bd2147062f35228e52f2a2ebcbb729a23351b651787c2d58669a5af3f4561f"
+      "bodySha256": "bd43f04752f62a9328d705f986daa8cf14d2e92c5349bf97e9d00518a1de7080"
     },
     {
       "path": "scripts/house/scan-dist-secrets.mjs",
