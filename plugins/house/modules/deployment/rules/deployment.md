@@ -34,7 +34,7 @@ Put the whole sequence in one script so the order cannot drift and a step cannot
 Never call the platform CLI by hand: it walks up the directory tree looking for config, so a stray file at the repo root can shadow the real one and ship an ungated service.
 Put the generators that produce what the build reads inside that script, because the build ships whatever the table already holds, not what the newest source data says.
 Name that script as the canonical runbook and have other procedures point at it instead of inventing their own step list.
-Anchor: the committed Claude Code settings permissions, which deny the raw platform CLI, including its `npx` form because the harness does not strip that wrapper, and add no allow rule for the named deploy script (`npm run deploy`), since an allow resolves before the auto mode classifier and would skip its review of a production deploy; a hook's allow cannot override that deny, but it matches the command text Claude writes rather than the program, so a `bash -c` wrapper or an absolute path gets past it, and the script's own guards remain the real gate.
+Anchor: the committed Claude Code settings permissions, which deny the raw platform CLI, including its `npx` form, and add no allow rule for the named deploy script (`npm run deploy`), since an allow would skip auto mode's review of a production deploy; a `bash -c` wrapper or an absolute path gets past that deny, so the script's own guards remain the real gate.
 
 ## Verify the deployed URL against the built file with the cache bypassed
 

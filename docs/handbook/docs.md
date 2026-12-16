@@ -444,6 +444,8 @@ superseded (July 2026)", naming exactly which parts the implementation diverged 
 states the honest baseline for a repo with none of this yet: its archive tier is empty until a
 domain earns one, and that absence is stated plainly rather than stubbed out.
 
+The rule text until 2026-12-16, before its notes on tool behaviour were cut: Anchor: `npm run check:docs` honors the `scanArchive` flag and the file-level and per-line ignore markers, reads a marker's reason after the colon, fails on a file-level opt-out with no reason, and warns, without failing, on an excluded doc that never opted out; a marker's reason runs to its closing `-->`, so an angle bracket inside the reason is part of the reason, and a marker with no closing `-->` opts nothing out.
+
 ## Don't document a command that does not exist
 
 "A README that tells you to run a command that doesn't exist is worse than a short one, because

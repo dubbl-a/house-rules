@@ -40,6 +40,8 @@ repo-d names the concrete failure a named script prevents (SB-029, `CLAUDE.md`):
 
 Native floor, as of 2026-09-02: Claude Code permission rules, where a deny rule is evaluated whatever a hook returns and an allow entry only skips the prompt (https://code.claude.com/docs/en/permissions.md).
 
+The rule text until 2026-12-16, before its notes on tool behaviour were cut: Anchor: the committed Claude Code settings permissions, which deny the raw platform CLI, including its `npx` form because the harness does not strip that wrapper, and add no allow rule for the named deploy script (`npm run deploy`), since an allow resolves before the auto mode classifier and would skip its review of a production deploy; a hook's allow cannot override that deny, but it matches the command text Claude writes rather than the program, so a `bash -c` wrapper or an absolute path gets past it, and the script's own guards remain the real gate.
+
 ## Verify the deployed URL against the built file with the cache bypassed
 
 A single live fetch cannot tell built wrong from not yet deployed from deployed but read stale; only comparing the built file against a cache-bypassed fetch of the live page separates the three (MEM-011, `feedback_verify_deploys_cache_busted.md`). A `?cb=$RANDOM` query string is the usual buster, but it is not always enough: when pages disagree with each other, the fix is to fetch the origin that has no cache sitting in front of it (MEM-012). External guidance treats this as standard practice, not a repo-a idiosyncrasy: release testing proves shippability, deployment testing proves the deploy mechanism worked, and cache invalidation is part of the deploy, asserted against a cache-busted fetch rather than assumed (EXT-052).
