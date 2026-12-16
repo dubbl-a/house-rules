@@ -7,10 +7,10 @@ Other agents: before editing a file matching a module's globs, read that module'
 ### docs
 Applies to: `CLAUDE.md`, `README.md`, `CHANGELOG.md`, `.claude/rules/**`, `.claude/skills/**`, `.claude/commands/**`, `docs/**`
 Full text: `.claude/rules/house/docs.md`
-- Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing
+- Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build
 - Put a fact where its litmus test says it belongs
 - State a rule as imperative, why, anchor, receipts, and keep dates, names, and measured numbers out of it
-- Keep files under budget: cut instead of appending, split only to narrow what loads, and raise a ceiling only with a written reason
+- Keep files under budget: cut instead of appending, trim on a fixed cadence, split only to narrow what loads, and raise a ceiling only with a written reason
 - Opt a point-in-time doc out with a file-level reason
 - Ship the docs and changelog edit in the same PR as the change
 

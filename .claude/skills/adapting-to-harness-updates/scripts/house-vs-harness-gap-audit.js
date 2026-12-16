@@ -72,7 +72,7 @@ For every distinct feature return one fact: feature, behavior (the docs' own wor
 
 const TARGETS = args && args.targets ? args.targets.map(t => ({ ...t, path: `${REPO}/${t.path}` })) : [
   { key: 'docs-skipped-rule', path: `${REPO}/plugins/house/modules/docs/rules/docs.md`,
-    scope: 'exactly one rule, the heading "Don\'t document a command that does not exist" (it was skipped by the first audit because it begins with the word Don\'t; it is a full rule with a body, Anchor, and Receipts)' },
+    scope: 'exactly one rule, the heading that starts "Anchor every claim to a grep-able token" (judge its part on naming only commands that exist, which the first audit skipped when it was a rule of its own)' },
   { key: 'llm-output-vs-styles', path: `${REPO}/plugins/house/modules/llm-output/rules/llm-output.md`,
     scope: 'every rule in the file, judged against output styles, plan mode, and headless mode only; the first audit already judged them against memory, hooks, plugins, skills, evals, sessions, agents, and git' },
   { key: 'guard-vs-mcp', path: `${REPO}/plugins/house/modules/claude-code/rules/claude-code-hooks.md`,

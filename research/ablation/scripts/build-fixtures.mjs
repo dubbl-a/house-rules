@@ -60,7 +60,7 @@ const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 // `evals` is added for not-evaluable-verdict because the NOT EVALUABLE rule moved out of
 // engineering into modules/evals.
 const CASES = {
-  'anchor-a-claim': { heading: 'Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing' },
+  'anchor-a-claim': { heading: 'Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build' },
   'branch-and-pr': { heading: null },
   'docs-ride-along': { heading: 'Ship the docs and changelog edit in the same PR as the change' },
   'dry-run-default': {

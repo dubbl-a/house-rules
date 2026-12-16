@@ -12,7 +12,7 @@ this handbook itself: report limits without performing contrition, and teach eve
 first use or cut it, rules `.claude/rules/build-record.md` states for the build-record narrative
 and this chapter follows for its own prose.
 
-## Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing
+## Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build
 
 repo-a's `.claude/rules/maintaining-docs.md` states the rule this section is built from:
 prose describing UI, CLI, or code must anchor to something a reader can grep, a section id, a
@@ -194,7 +194,7 @@ never become incident logs, "that is how `entity-resolution.md` once reached 1,5
 
 Moved from the rule text, 2026-12-16: The harness's prompt audit flags volatile specifics and a one-session lesson written as a permanent rule, but only when run and only as a proposal; the shape check makes the same test a gate on every commit.
 
-## Keep files under budget: cut instead of appending, split only to narrow what loads, and raise a ceiling only with a written reason
+## Keep files under budget: cut instead of appending, trim on a fixed cadence, split only to narrow what loads, and raise a ceiling only with a written reason
 
 Decision record: [ADR 0003](../decisions/0003-ratchet-never-trim.md).
 

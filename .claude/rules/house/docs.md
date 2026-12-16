@@ -8,14 +8,14 @@ paths:
   - ".claude/commands/**"
   - "docs/**"
 ---
-<!-- house-managed v0.27.0 module=docs source=modules/docs/rules/docs.md body-sha256=3c9a73380a99101a96233fda6a9eb552ac553a3d665d3ec0baf98b64692ccd37 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=docs source=modules/docs/rules/docs.md body-sha256=6efbe8cc5673d4f5ce336ac0cc6baa3403fd6238c715d705badaf1427dc883fb DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Maintaining the docs
 
 These rules govern the repo's own documents: the root file, the rule files, the README, the changelog, skills, commands, and the archive. Each rule names what enforces it.
 Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/docs.md`.
 
-## Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing
+## Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build
 
 Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable, because free-form prose drifts silently when the thing is renamed. When a claim cannot be anchored, generalize it to stay true after the next refactor.
 Never write a command, script, path, or environment variable into a document before it exists; a README telling you to run a missing command is worse than a short one. Mark a deliberately archival command inline with its reason, so a later reader reads it as history, not drift.
@@ -42,7 +42,7 @@ Keep tuned constants in code and reference them by name from the docs; a thresho
 A pinned figure is the one exception, not a stale one: its as-of date is part of the claim, so it travels with the figure, never the rule.
 Anchor: `npm run check:house` (shape) fails a house rule file with a heading that is not imperative, a rule with no `Anchor:` line, no `## Don't` section, or a date-like or percent-like token in its prose, and fails an em dash in any file `modules.docs.config.emDash` puts in scope. It does not check the shape of a rule file the repo wrote itself; review is the check there.
 
-## Keep files under budget: cut instead of appending, split only to narrow what loads, and raise a ceiling only with a written reason
+## Keep files under budget: cut instead of appending, trim on a fixed cadence, split only to narrow what loads, and raise a ceiling only with a written reason
 
 Hold every document to its own ceiling: root file, rule files, README, skill bodies, handbook chapters. The Claude Code docs say a file over 200 lines "may reduce adherence", and every loaded line costs context on each read.
 Give a doc that a rule tells sessions to read at start a `lengthLimits` entry with `bytes` as well as lines, and give a paragraph rewritten every session a stated size, since line counts miss long lines and "short" alone does not hold.

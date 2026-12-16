@@ -28,7 +28,7 @@
       "path": ".claude/rules/house/docs.md",
       "module": "docs",
       "source": "modules/docs/rules/docs.md",
-      "bodySha256": "673c26ef720ace038d35c0de4656dd40cb9b554937a7640b4072a45e7d9c1b4d"
+      "bodySha256": "7ca2b2aaadd4e27105a56754984fd299b0caf625c4ae7b81ec97bdbba73b067d"
     },
     {
       "path": ".claude/rules/house/engineering.md",
@@ -155,7 +155,7 @@
       "module": "_render",
       "source": "rules-list",
       "kind": "rules-list",
-      "bodySha256": "23e72064a93ae6ad90f52b1d1f593f8f7ace3476230631237273294bd852cafe"
+      "bodySha256": "98bee0296ea763147160f57cbc4c78cbd9c61aa3bd86920cb35297c2ab2b3bc5"
     },
     {
       "path": "AGENTS.md",
@@ -163,7 +163,7 @@
       "source": "targets",
       "kind": "block",
       "sep": "",
-      "bodySha256": "f789732ad8a9d1c69f599a780424b451e6ef163c9217d95bae20cce4a0351277"
+      "bodySha256": "51bb2560fc3461a5f7764a45346a3f4587f174a888c4df37c955015d824c5ee2"
     }
   ],
   "scaffolds": [

@@ -45,13 +45,13 @@
   Don't create a branch in the main checkout, or ship from a main checkout another session occupies.
 
 ## .claude/rules/house/docs.md
-- Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing
+- Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build
   Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable, because free-form prose drifts silently when the thing is renamed. When a claim cannot be anchored, generalize it to stay true after the next refactor.
 - Put a fact where its litmus test says it belongs
   Give working rules, a runbook, strategy, the changelog, reference, and orientation each their own document (the README for a landing human, the archive for a dated observation), restating neither the code nor the manifest, and index a reference set with a start-here pointer; say outright when a method doc is meant to be copied, and keep its worked examples: moves transfer, tables do not.
 - State a rule as imperative, why, anchor, receipts, and keep dates, names, and measured numbers out of it
   Write each rule as an imperative heading that is itself the rule, then a one-clause why, then the line naming what enforces it, then a pointer to its receipt. A reader who disagrees needs the why and the evidence in front of them, or the rule gets worked around, not revised.
-- Keep files under budget: cut instead of appending, split only to narrow what loads, and raise a ceiling only with a written reason
+- Keep files under budget: cut instead of appending, trim on a fixed cadence, split only to narrow what loads, and raise a ceiling only with a written reason
   Hold every document to its own ceiling: root file, rule files, README, skill bodies, handbook chapters. The Claude Code docs say a file over 200 lines "may reduce adherence", and every loaded line costs context on each read.
 - Opt a point-in-time doc out with a file-level reason
   Scan the archive tier by default: a repo's docs are checked for drift unless it says otherwise. Opt a point-in-time document out at file level with its reason in the marker: a day-captured survey, a superseded design doc, a spec with deliberate forward references. Stale names there are a record, not a bug; never fix one.

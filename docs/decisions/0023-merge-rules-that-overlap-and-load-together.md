@@ -37,7 +37,7 @@ This adds to ADR 0022 and does not replace it. Dropping an instruction still nee
 ### Consequences
 
 * Good, because overlapping rules are read once, in one place, with nothing lost.
-* Neutral, because the saving in words is small: the rules go from 26,501 to 26,360, and this repo's always-loaded list from 1,350 to 1,315. Keeping every instruction and every cue keeps most of the words.
+* Neutral, because the saving in words is small: the rules go from 26,501 to 26,369, and this repo's always-loaded list from 1,350 to 1,324. Keeping every instruction and every cue keeps most of the words.
 * Bad, because renamed headings are the breaking class under [ADR 0011](0011-rule-content-changes-are-minor.md), so these wait for a release the owner approves by name.
 * Bad, because a longer name is harder to take in. Whether sessions follow a merged name as well as two short ones has not been tested.
 
