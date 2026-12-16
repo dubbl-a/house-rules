@@ -42,12 +42,9 @@ Ship a multi-phase change as commits on one pull request with one reviewer, not 
 
 Stage files by explicit path, never with a sweep-everything add, which picks up untracked local-only files never meant to leave the machine.
 
-## Classify a merged branch by its PR state, not by merge detection
+## Classify a merged branch by its PR state, and never delete it from its own worktree
 
 Decide whether a branch merged by asking the platform for its pull request's state, since merge detection fails under squash merging, and check that state before retrying a merge that looks failed. When a remote-branch delete is refused, hand the user the exact command rather than retrying it another way.
-
-## Never delete the branch from the worktree being merged
-
 Never pass a delete-branch flag from the checkout that has the branch open. Run `scripts/house/cleanup-worktree.sh` from the main checkout after the merge, or remove the worktree, then the local branch, then the remote.
 
 ## Keep credentials out of the repo, the commit, and the chat
