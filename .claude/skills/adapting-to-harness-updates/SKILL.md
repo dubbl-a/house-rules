@@ -50,8 +50,8 @@ every fact in it still holds. This skill finds all four and fixes them, and find
      --apply --repo .` to refresh the rendered copy and `.house/lock.json` (never hand-edit the
      rendered copy, `check:house` flags it as tampered), and note it in the PR. 1 with "binary not
      found" or "script not found", or 3: report it in the PR body rather than failing the run.
-     2: SUNSET, say so in the PR and propose deleting the fork and the `/deep-research` directive in
-     `plugins/house/orchestration/ORCHESTRATION.md`.
+     2: SUNSET, say so in the PR and propose deleting the fork, the `/deep-research` directive in
+     `plugins/house/orchestration/ORCHESTRATION.md`, and the `run-deep-research` skill.
 5. **Choose the depth.** Use the judgment below. Say which one you picked and why.
 6. **Triage and classify.** Every candidate gets one disposition: DUPLICATE, CONFLICT, COMPLEMENT,
    UNIQUE, or OPPORTUNITY (a finding can be COMPLEMENT and OPPORTUNITY at once; list it under both;
