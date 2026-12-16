@@ -58,7 +58,7 @@ does not prove the session wrote nothing, so a write the session does remember a
 
 1. Wait for whatever is still writing (stop it only on the owner's yes).
 2. Save and push every worktree of this repo.
-3. Finish the docs inside the pull request, and name the session's lessons.
+3. Finish the docs inside the pull request, and sort the session's lessons.
 4. Set the tracker links before any merge.
 5. Decide whether to merge.
 6. On yes, mark ready, wait for green, merge.
@@ -107,22 +107,43 @@ any other dirty worktree by path and leave it untouched.
 - If the branch has no pull request, open a draft one with `gh pr create --draft`, so the work has
   a page the handoff and the tracker can point to.
 
-## 3. Docs
+## 3. Docs and lessons
 
 Finish these inside the pull request, before any merge: a docs edit opened afterwards drifts, and
 a merged pull request cannot take it. Where behaviour changed, the README, handbook, CHANGELOG, or
 decision record is updated in the same pull request as the change. A pull request that already
 merged with its docs lagging gets a follow-up pull request. A lasting learning that is not tied to
-a change goes through `/house-rules:revise-docs`. Run the repo's own check command (its CLAUDE.md
-or package scripts name it) and read its result; do not copy a verdict from earlier in the
-session, because the tree has moved since.
+a change goes through `/house-rules:revise-docs`.
 
-Lessons come before any merge. Run any end-of-session review a skill used in this session defines,
-then name the session's lessons, each with its evidence (the `file:line`, command or message that
-showed it). Route a lesson through `/house-rules:revise-docs`, or a tracker issue, only on the
-owner's yes. When the owner also said merge and a lesson's edit belongs in this same pull request,
-ask once whether to hold the merge for it: a merge before the lessons forces a second pull request.
-For a release, put that in the release question rather than asking twice.
+Lessons come before any merge too, so their edits ride the same pull request (a merge before the
+lessons forces a second pull request), and none of them asks the owner anything: approving a list
+of lessons costs the owner a round of replies, and a rule set that grows each session is followed
+less well. Run any end-of-session review a skill used in this session defines, then name the
+session's lessons, each with its evidence (the `file:line`, command or message that showed it),
+and sort each by the bar in `/house-rules:revise-docs` ("Earn the text first"):
+
+- **A doc update**, a correction or an entry in a doc read on demand that the bar admits, outside
+  what house ships: commit it in the pull request.
+- **Guidance that clears the bar**: fold it into the rule or skill that covers it, in the pull
+  request, with no confirmation step.
+- **Text another repo owns or this repo ships**: a correction or guidance for something house
+  ships goes upstream as one issue, by the test in `/house-rules:revise-docs` ("Upstream or
+  local"), written in general terms with none of this repo's scripts, commands, data, vendors or
+  purpose, since that repo is public; in the house-rules repo, a lesson about anything under
+  `plugins/house/` becomes one issue there instead of an edit, unless this pull request is already
+  changing that text. Either change reaches every repo that takes it, and a vendored file edited
+  in place fails the tamper check.
+- **Not a lesson**: a defect in code or tooling is a next-cycle item (step 4), filed upstream by
+  the same test when it is in something house ships; a personal working preference is auto
+  memory's; and live state, deadlines and results belong to the handoff (step 9).
+- **Everything else is skipped**, guidance that fails the bar included.
+
+The merge decision covers these commits like any other; a lesson never holds a merge or asks its
+own question. The report names each doc update and guidance edit, each issue filed, and the
+skipped lessons in one line.
+
+Then push, run the repo's own check command (its CLAUDE.md or package scripts name it) and read
+its result; do not copy a verdict from earlier in the session, because the tree has moved since.
 
 ## 4. Tracker, before the merge
 
@@ -136,7 +157,8 @@ parsed when the merge lands, so the words must be right before it, not fixed aft
 - **File each next-cycle item as an issue** after searching for one that already covers it
   (`gh issue list --search "<item summary>" --state open`, or the Linear equivalent); use that
   issue's number when one does. An issue exists for work someone will do, and a next-cycle item
-  that never becomes one is a list in prose the next session has to trust.
+  that never becomes one is a list in prose the next session has to trust. An item about something
+  house ships goes upstream instead, as `/house-rules:revise-docs` ("Upstream or local") says.
 - **Record anything deferred by decision, with its reason, where the decision already lives** (the
   CHANGELOG, a decision record, the code comment at the site), and point to it in the handoff. File
   an issue closed as not planned (`gh issue create`, then `gh issue close <N> --reason "not
@@ -364,6 +386,8 @@ the full path only; the read-only one-line stop skips it.
   being merged.
 - Don't hand off a tree something is still writing.
 - Don't use `git add -A` blindly, and don't leave a stash as the only copy of the work.
+- Don't ask the owner to approve a lesson, and don't write rule text for one that has not cleared
+  the bar in `/house-rules:revise-docs`.
 - Don't put a closing keyword beside an ID meant to stay open, and don't set link words after the
   merge that needed them.
 - Don't use `--force` to remove a worktree, and don't pass `--allow-unmerged` or
