@@ -344,7 +344,7 @@ fork`, where `false` waits for the forked subagent's result in the turn that inv
 backgrounded fork runs with the narrower tool set of background subagents
 (https://code.claude.com/docs/en/skills). A skill that stops to wait for the person at an opt-in
 gate has to stay where the person can answer, so the plugin's bootstrap, sync, wrap-up,
-cost-advisor, revise-docs and test-audit skills, each of which waits for the person before it
+cost-advisor, revise-docs, test-audit and run-deep-research skills, each of which waits for the person before it
 applies, merges, picks a path, saves an edit, or starts a run, set `background: false`.
 
 ## Set the model explicitly on every subagent and workflow agent
@@ -504,7 +504,9 @@ setting, the after-run checks and the rules for extending a run left the session
 session-start text for `plugins/house/skills/run-deep-research/SKILL.md`. The rule loaded them in
 every session that touched `.claude/**` or `CLAUDE.md`, and the session-start text in every
 session, while only a session running deep research needs them. Both keep the two points that
-guard spend, never run the bundled name and launch only on the user's answer, plus the pointer.
+guard spend, never run the bundled name and launch only on the user's answer, plus the pointer. Where
+a dated note in this section says the rule or the session-start text holds one of these
+instructions, read it as the skill.
 
 The scope agent ran the searches itself, 2026-10-07 (#230): a `standard` run sat in Scope for 20
 minutes and was stopped by hand (run `wf_7669cf26-64a`). The scope agent, on Opus and inheriting

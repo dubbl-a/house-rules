@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=6f129558cfd59feb876a25cb88b1636fe5423a8fc5f62733961761b9c2e3f411 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=d4037a2d1766e6ed83046f9ecdf55b27d5c0d1ea613870cb8c3c9267d616899d DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code: sessions
 
@@ -20,7 +20,7 @@ Name the effort on an off-roster call too, through the Agent tool's `effort` par
 Expect a managed model list to apply as given, not merged with yours, so a named tier can be unavailable.
 Expect the harness to substitute rather than fail: a blocked family alias steps down to the newest allowed model in that family, any other blocked name falls back to the inherited model, and the warning shows only in an interactive session, so the checker and the fork's model map are what make the substitution visible.
 State the tier a procedure requires and stop when the session is below it, and give a scripted run its budget ceiling, the print-mode flag, or the SDK budget option, which counts subagent spend and refuses further spawns at the cap, so a cost constraint is enforced, not just stated; that figure is a spend estimate, not the bill, and spend can pass it, so leave headroom.
-When a bundled workflow exposes no model input, as `/deep-research` does, run a fork of its script that sets a model and an effort on every call, never the bundled name. For `/deep-research`, load the `house-rules:run-deep-research` skill before launching, checking or extending a run, and launch only once the user has chosen the depth and how many claims to verify, with the cost of each. Where the plugin is not installed, build the fork with `scripts/house/check-deep-research-upstream.mjs --install` and follow its `whenToUse` text.
+When a bundled workflow exposes no model input, as `/deep-research` does, run a fork of its script that sets a model and an effort on every call, never the bundled name. For `/deep-research`, load the `house-rules:run-deep-research` skill before launching, checking or extending a run, and launch only once the user has chosen the depth and how many claims to verify, with the cost of each; extend a run only with the user's approval. Where the plugin is not installed, read that skill in full first, at `plugins/house/skills/run-deep-research/SKILL.md` in the public `dubbl-a/house-rules` repo on GitHub.
 Anchor: none (because nothing refuses a call that names no model; read the call before it runs).
 
 ## Run adversarial review in a fresh subagent with a named lens

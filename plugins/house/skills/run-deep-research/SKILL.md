@@ -8,7 +8,8 @@ background: false
 
 Claude Code's bundled `/deep-research` names no model, so every agent runs on the session's model, and
 its fan-out is the same size whatever is asked. The house fork sets a model and an effort per stage
-and scales to a depth. Run the fork, never `Workflow({name: "deep-research"})`.
+and scales to a depth. Run the fork, never `Workflow({name: "deep-research"})`, unless the checker
+below says SUNSET.
 
 ## 1. Make sure the fork is current
 
@@ -19,7 +20,7 @@ Claude Code upgrade too. Read the verdict by name, because two of the outcomes s
 | Verdict | Exit | Do |
 |---|---|---|
 | unchanged | 0 | Nothing. If the installed fork is missing, run the checker with `--install`. |
-| drifted | 1 | Rebuild: run it with `--install`. |
+| drifted | 1 | Rebuild: run it with `--install`. It still exits 1 and says `fork rebuilt at`, which is success. |
 | binary not found | 1 | Find the Claude Code binary and pass `--binary=<path>`; nothing can be rebuilt before that. |
 | script not found in binary | 1 | Neither the check nor `--install` can read this version (2.1.340 was one). Keep the installed fork, or build one with `--binary=<path>` pointed at an older binary, such as 2.1.337. |
 | bad argument, or rebuild refused | 3 | Fix the call. If the message names an anchor that no longer matches, keep the installed fork and report it. |
@@ -43,13 +44,13 @@ replaces the fork's per-stage models.
   costs about a new run.
 
 Ask the user for the depth and the verify setting together. Give each option its agent count and the
-estimate from `house cost --workflow-estimate <agents>`; the estimate never changes which option you
-recommend. **Launch only on the answer.**
+estimate from `node ${CLAUDE_PLUGIN_ROOT}/scripts/house cost --workflow-estimate <agents>`, which never
+changes the option you recommend. **Launch only on the answer.**
 
 A run's agents number about 7, plus `maxFetch`, plus `fetchOverflow`, plus votes times the claims
-verified, and a failed lookup can add a retry. The presets come to at most about 41 (light), 102 (standard) and 160 (deep). For all claims
-the number of claims is unknown before the run, so say the count is an estimate and what you based it
-on.
+verified, and a failed lookup can add a retry. The presets come to at most about 41 (light), 102
+(standard) and 160 (deep). For all claims the number of claims is unknown before the run, so say the
+count is an estimate and what you based it on.
 
 ## 3. Launch
 
@@ -80,8 +81,8 @@ approval, because finished agents are reused only in some cases:
 
 - The same session, or one resumed with `claude --resume`, reuses them. Any other session pays for
   nearly the whole run again.
-- So does a Claude Code older than 2.1.305, and one older than 2.1.318 when the run stopped on a usage
-  limit.
+- A Claude Code older than 2.1.305 also runs nearly everything again, and so does one older than
+  2.1.318 when the run stopped on a usage limit.
 - Raising `budget.maxFetch` reruns every verify agent, and each fetch from the first added one on.
   Price it as a new run.
 
