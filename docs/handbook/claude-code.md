@@ -1004,6 +1004,12 @@ a project is untested. house-rules 0.25.4 itself, added to the account, was obse
 one-repo and two-repo cloud sessions: the guard refused a direct commit and the flag that skips git
 hooks, and `house doctor` said "effective branch guard: plugin" (#634).
 
+The rule text until 2026-12-16, before its notes on tool behaviour were cut: Know the floor under the hook: a deny rule is evaluated whatever the hook returns, a bare, safe-mode, or restricted session, a run started with all hooks disabled, or an SDK run whose setting sources leave out the project never loads project hooks, and a cloud session installs no plugin that a repo's or your local settings declare, only the hooks committed in the project's own settings, those of a plugin saved in the repo's .claude/skills folder from Claude Code 2.1.335, and those of a plugin added to the claude.ai account, which reaches only that account and can lag a release there, so anything that must survive needs a deny rule in managed settings too. A mod that handles `tool.check`, whether the user installed it or a cloud session loads it from the repo's .claude/skills folder from 2.1.335, answers after the pre-tool hooks, and with neither managed settings nor a Team or Enterprise login as the session's credential it can approve a call a deny rule refused or a hook blocked, so read what a mod approves before enabling or committing it.
+
+The rule text until 2026-12-16, before its notes on tool behaviour were cut: Fail it closed: a crash, a missing helper, or an unreadable payload denies rather than passing quietly, since by default the harness reads any exit but the blocking one as no objection and lets a stalled pre-tool hook through on timeout; set the hook's `onFailure` to `block` as the floor, so a hook that cannot start, times out, or exits with an unexpected code blocks the call, and keep the script's own denial, which names its reason and still holds on a CLI that ignores the key. Keep every path a plugin hook reads inside its plugin folder, since a marketplace install usually copies only that folder, and from 2.1.335 a cloud session fails a hook that reaches above it with `../`, which can block shell commands.
+
+The rule text until 2026-12-16, before its notes on tool behaviour were cut: Name Monitor beside Bash in a command guard's matcher: Monitor runs a shell command under Bash's permission rules, and a CLI before 2.1.314 runs no Bash-matched hook for it.
+
 ## Run adversarial review in a fresh subagent with a named lens
 
 repo-e's `reviews/2026-07-24-writing-efficacy-review.md` states the hybrid protocol
@@ -1158,6 +1164,10 @@ same day showed the category test misfiring: the 0.13.1 rule trim was "text only
 review round found 20 lost directives across text six repos follow. The trigger is now the cost
 of being wrong that the gates cannot catch, with "text many repos follow" named beside logic,
 guards, and actionable facts.
+
+The rule text until 2026-12-16, before its notes on tool behaviour were cut: Give the native review a lens the repo always wants in a root `REVIEW.md` on the default branch, and a lens one folder always wants in a `REVIEW.md` in that folder (not a test, example, generated, or vendored one, which the hosted review skips): the hosted review reads both (a folder's file only from a protected branch), and the local `/code-review` follows the root file from Claude Code 2.1.333 and a folder's file above a committed change from 2.1.334, and in a cloud session follows a repository's `REVIEW.md` only from 2.1.341. Test a change to the root file before merging it with `/eval-builder` (public beta from Claude Code 2.1.347, on a Claude subscription with telemetry on), which runs `/code-review` on past pull requests that brought in a bug you later fixed and shows which bugs the review catches.
+
+The rule text until 2026-12-16, before its notes on tool behaviour were cut: After an interrupt, work inline; a killed workflow relaunched with the same script in the same or a resumed session may return its finished agents' saved results. A script whose agents start in a fixed order reruns its unfinished agents plus every agent started after a failed one (stopping one agent alone counts as failing): price those. For a script whose start order depends on completion, such as a `pipeline()` with no barrier, or when unsure, give the user the cost of a full rerun before resuming (one such resume served 22 of 348). Price a resume with `p` in `/workflows` (Claude Code 2.1.345) by the order rule above: its changelog says finished agents do not run again, the workflows page says agents started after a failed one rerun, and no run has settled which holds. Recover a killed fan-out of plain agent calls from its transcripts rather than re-running it.
 
 ## Test a finding's conclusion before overturning it
 
@@ -1381,6 +1391,8 @@ subagent usage logged by Claude Code before 2.1.307 can be a placeholder for str
 2026-10-21: "Fixed subagent transcripts recording placeholder token usage and an empty stop reason
 for streamed responses"), so the report says both. The dollars are list price, not a plan bill.
 
+The rule text until 2026-12-16, before its notes on tool behaviour were cut: Anchor: `house doctor` prints an `auto-compact:` line saying whether it is on and where its window comes from, information only, and never a failure; Claude Code's native resume dialog is the floor, but it appears only on Pro, Max and Ultra plans; the `plugins/house/hooks/resume-cost.mjs` SessionStart hook states the rewrite cost in dollars on resume and also covers API-key and cloud-provider billing, where the dialog does not appear, the `plugins/house/hooks/idle-cache-hold.mjs` UserPromptSubmit hook holds the first prompt after an idle gap once, and the `plugins/house/hooks/pre-compact.mjs` PreCompact hook asks the compaction summary to keep a handoff's exact values and say a compaction happened.
+
 ## Treat git state as shared across sessions
 
 repo-b's CLAUDE.md states the rule almost verbatim: "Git state is SHARED across sessions here."
@@ -1518,6 +1530,8 @@ The changelog names checkout, stash, and autostash pull, not `git switch`. A san
 to update them and leave them at the old branch's content when the two bases differ under
 `.claude`, with or without the note. The rule therefore keys on the failed update, not on the
 note, and treats it like a refusal: the next branch goes to a fresh worktree from the harness tool.
+
+The rule text until 2026-12-16, before its notes on tool behaviour were cut: Anchor: the pre-tool branch guard at `plugins/house/hooks/no-direct-master.sh`, which re-reads the branch on every git command it sees and refuses a `checkout -b` or `switch -c` in a main checkout. If the worktree feels costly, the levers are a `.worktreeinclude` file, `worktree.baseRef`, and a `WorktreeCreate` hook recipe, in the receipt. A cloud session installs no plugin that repo or local settings declare, so the guard runs there only for an account that added the plugin on claude.ai (its copy can lag a release); the github module's committed `SessionStart` entry arms the git-hook floor in a single-repo session without it, with branch protection or rulesets on the host above it.
 
 ## Keep the committed settings narrow and the local settings local
 
