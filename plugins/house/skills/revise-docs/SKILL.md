@@ -41,8 +41,7 @@ rule overrides the bar.
 
 The bar is for instructions. A correction to wrong or stale text is made wherever the text sits,
 the root file included, since it adds nothing, except in what house ships (see "Upstream or
-local"); one
-observed failure of what the text says is enough to show it wrong. An entry in a doc read on
+local"); one observed failure of what the text says is enough to show it wrong. An entry in a doc read on
 demand (handbook, runbook, decision record, archive) goes in only when that doc already covers its
 topic and a later reader would otherwise repeat the mistake or lose a measured result.
 
@@ -87,9 +86,9 @@ topic and a later reader would otherwise repeat the mistake or lose a measured r
 
 ## Upstream or local
 
-A learning goes upstream, to `dubbl-a/house-rules`, when it is about something house ships (a
-vendored rule under `.claude/rules/house/**`, the checker, a `scripts/house/` script, the git-hook
-floor, or a plugin hook, skill or agent) and would hold in any repo that adopts house: another
+A learning goes upstream, to `dubbl-a/house-rules`, when it is about something house ships (any
+file `.house/lock.json` records or that carries the managed-file header, the house block in
+`AGENTS.md`, or a plugin hook, skill or agent) and would hold in any repo that adopts house: another
 adopter would hit it with nothing of this repo in the picture. It stays local when it holds only
 because of this repo's code, stack, vendors, data or owner.
 
@@ -100,7 +99,10 @@ because of this repo's code, stack, vendors, data or owner.
   name none of this repo's scripts, commands, data, vendors, or what it is for.
 - **Local.** Route it as any other learning, to this repo's own rule file, docs or archive, under
   the same bar. When a vendored rule is right in general but wrong for this repo, record a
-  deviation in `house.json` with its reason instead of forking the file.
+  deviation in `house.json` with its reason, and its line in the root file's `## Deviations from
+  house` section (the one root-file line this skill writes), instead of forking the file. A
+  wrap-up names such a deviation in its report and does not record it, since it sets a house rule
+  aside for every later session in this repo.
 - **Both.** A general gap with a repo-specific case, such as a checker false positive on one of
   this repo's files, files the general part upstream; the local workaround stays here, recorded
   where the repo's own config or deviations already live.

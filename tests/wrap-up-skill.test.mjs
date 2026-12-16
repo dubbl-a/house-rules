@@ -68,8 +68,12 @@ test('revise-docs says when a learning goes upstream to house-rules and when it 
   assert.match(REVISE, /would hold in any repo that adopts house/, 'upstream when it holds for any adopter');
   assert.match(REVISE, /holds only because of this repo's code, stack, vendors, data or owner/, 'local when it holds only here');
   assert.match(REVISE, /That repo is public: write the issue in general terms/, 'an upstream issue names nothing private to the adopter');
-  assert.match(REVISE, /record a deviation in `house\.json` with its reason instead of forking the file/, 'a repo-specific exception is a deviation, not a fork');
+  assert.match(REVISE, /record a deviation in `house\.json` with its reason, and its line in the root file's `## Deviations from house` section \(the one root-file line this skill writes\), instead of forking the file/, 'a repo-specific exception is a deviation, not a fork');
   assert.match(REVISE, /\*\*Both\.\*\*/, 'a general gap with a local case splits');
+  assert.match(REVISE, /A correction to wrong or stale text is made wherever the text sits, the root file included, since it adds nothing, except in what house ships/, 'a correction never edits a house file in place');
+  assert.match(REVISE, /A wrap-up names such a deviation in its report and does not record it/, 'a wrap-up never sets a house rule aside unasked');
+  assert.match(SKILL, /written in general terms with none of this repo's scripts, commands, data, vendors or purpose/, 'wrap-up itself carries the public-issue guard');
+  assert.match(SKILL, /outside what house ships: commit it in the pull request/, 'a doc update never covers a house file');
 });
 
 test('the repo extension file runs at three fixed points and never overrides house steps', () => {

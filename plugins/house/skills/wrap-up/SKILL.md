@@ -122,15 +122,17 @@ less well. Run any end-of-session review a skill used in this session defines, t
 session's lessons, each with its evidence (the `file:line`, command or message that showed it),
 and sort each by the bar in `/house-rules:revise-docs` ("Earn the text first"):
 
-- **A doc update**, a correction or an entry in a doc read on demand that the bar admits: commit
-  it in the pull request.
+- **A doc update**, a correction or an entry in a doc read on demand that the bar admits, outside
+  what house ships: commit it in the pull request.
 - **Guidance that clears the bar**: fold it into the rule or skill that covers it, in the pull
   request, with no confirmation step.
 - **Text another repo owns or this repo ships**: a correction or guidance for something house
-  ships goes upstream as one issue, by the test and the public-issue wording in
-  `/house-rules:revise-docs` ("Upstream or local"); in the house-rules repo, one for anything under
-  `plugins/house/` becomes one issue there instead of an edit. Either change reaches every repo
-  that takes it, and a vendored file edited in place fails the tamper check.
+  ships goes upstream as one issue, by the test in `/house-rules:revise-docs` ("Upstream or
+  local"), written in general terms with none of this repo's scripts, commands, data, vendors or
+  purpose, since that repo is public; in the house-rules repo, a lesson about anything under
+  `plugins/house/` becomes one issue there instead of an edit, unless this pull request is already
+  changing that text. Either change reaches every repo that takes it, and a vendored file edited
+  in place fails the tamper check.
 - **Not a lesson**: a defect in code or tooling is a next-cycle item (step 4), filed upstream by
   the same test when it is in something house ships; a personal working preference is auto
   memory's; and live state, deadlines and results belong to the handoff (step 9).

@@ -36,7 +36,7 @@ Chosen option: "A bar for instructions, doc corrections committed without asking
 
 ### Confirmation
 
-`tests/wrap-up-skill.test.mjs` pins that wrap-up asks nothing per lesson and sorts by the bar, that revise-docs holds the bar and the upstream-or-local test, and that an upstream issue names nothing private. Whether a session sorts well is judged by reading wrap-up reports; no eval measures it.
+`tests/wrap-up-skill.test.mjs` pins that wrap-up asks nothing per lesson and sorts by the bar, that revise-docs holds the bar and the upstream-or-local test, and that both skills tell an upstream issue to name nothing private; it checks the instructions are there, not that a session follows them. Whether a session sorts well is judged by reading wrap-up reports; no eval measures it.
 
 ## More information
 
