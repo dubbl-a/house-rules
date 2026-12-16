@@ -1127,7 +1127,7 @@
       "budgetLines": 500,
       "owns": [],
       "crossRefs": [],
-      "notes": "Model-invocable and read-only, because the hooks and sessions rules send a session here before it changes a hook, a settings file, or a model or effort variable. Holds only what the official docs leave out or make easy to miss (ADR 0024). Frontmatter name must equal the directory."
+      "notes": "Model-invocable and read-only, because the hooks and sessions rules send a session here before it changes a hook, a settings file, or a model or effort variable. Holds only traps that fail without a message or that the official docs leave out, one line each; when the docs cover one, drop it (ADR 0024). Frontmatter name must equal the directory."
     },
     {
       "path": "plugins/house/skills/doctor/SKILL.md",

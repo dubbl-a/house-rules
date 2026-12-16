@@ -8,7 +8,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Added
 
-- **A skill, `house-rules:configure-claude-code`, holds the traps in Claude Code's own setup (ADR 0024).** It covers hooks, permission lists, MCP servers, model and effort variables, headless runs, resuming a killed workflow, `REVIEW.md` and auto-compact, and leaves out what the official docs state plainly. The rules say when to load it, and bootstrap loads it before a checklist step that changes Claude Code settings and offers the starter permission settings at the end of setup.
+- **A skill, `house-rules:configure-claude-code`, holds the traps in Claude Code's own setup (ADR 0024).** It is under 500 words and holds only what fails without a message or what the official docs leave out: hooks, permissions, MCP servers, model and effort variables, resuming a killed workflow, and which skills Claude may start by itself. The rules say when to load it, and bootstrap loads it before a checklist step that changes Claude Code settings and offers the starter permission settings at the end of setup.
 
 ### Changed
 

@@ -29,7 +29,8 @@ The owner also ruled on 2026-12-16 that the floor for keeping or dropping a rule
 Chosen option: "Move it to a skill, with a pointer from the rules". The owner approved it on 2026-12-16.
 
 * The rules keep what changes how a session does ordinary work. No rule is removed or renamed.
-* `plugins/house/skills/configure-claude-code/SKILL.md` holds the setup detail that the official docs do not state, or that is easy to get wrong. What the docs state plainly is dropped.
+* `plugins/house/skills/configure-claude-code/SKILL.md` holds only setup traps that fail without a message or that the official docs leave out. The rest is dropped, because the docs state it.
+* No hook brings the skill in. The hooks rule loads by itself when a settings file or a hook is opened, and its introduction names the skill. The instructions that must not be missed (fail closed, set `onFailure`, use a managed deny rule for sessions with no hooks) stay in that rule. A hook's message would arrive after the edit, and the owner keeps hooks for expensive or wasteful actions.
 * A Claude Code release adds nothing to a rule by default. `.claude/skills/adapting-to-harness-updates/references/dispositions.md` says where a new fact goes.
 * A rule, or an instruction in one, may be proposed for removal when Sonnet follows it without the text, on a task that does not give the answer away. A stronger model passing alone is never enough. This replaces the "every model in use" test in ADR 0022; the rest of that record stands.
 
