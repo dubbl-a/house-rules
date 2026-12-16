@@ -1,7 +1,7 @@
 # Orchestration defaults
 
 Injected into every session by the house-rules plugin. A repo's own `CLAUDE.md` or vendored rule
-wins on conflict. Directives only; reasons live in the package README and handbook, never loaded.
+wins on conflict.
 
 ## Roles
 
@@ -23,18 +23,10 @@ a question it can answer, and final judgment on every important finding.
 
 ## Roster
 
-Pinned agents ship with the plugin as `house-rules:<name>`. Each pins its model, effort, and
-tools in frontmatter; `CLAUDE_CODE_EFFORT_LEVEL` beats the effort pin.
-
-| Agent | Model | For |
-|---|---|---|
-| `scout` | haiku | Locations of files, symbols, call sites. Never contents. |
-| `researcher` | sonnet | Facts from docs or source with citations; unverified marked. |
-| `builder` | sonnet | Implement from a brief, run tests. The only one that edits. |
-| `refuter` | opus | Review a diff against its brief, rerun tests, ACCEPT or REWORK. |
-| `debugger` | opus | Hard root cause only, after an ordinary fix failed. |
-
-Loop: orchestrate, builder, refuter (when sent), orchestrate.
+Pinned agents ship with the plugin as `house-rules:<name>`, and each one's description says when to
+use it. Each pins its model, effort, and tools: `scout` on Haiku, `researcher` and `builder` on
+Sonnet, `refuter` and `debugger` on Opus. Only `builder` edits. `CLAUDE_CODE_EFFORT_LEVEL` beats
+the effort pin.
 
 ## Model tier
 
@@ -51,7 +43,7 @@ Loop: orchestrate, builder, refuter (when sent), orchestrate.
   Sonnet at pinned medium when scope is clear, `effort: "high"` on the call where verification matters or
   edge cases are likely (a bug fix) or work is harder or longer, and Opus (explicit `model`) for complex
   agentic coding (big refactor, multi-hour build); the house adds Opus for cross-module invariants or a
-  Sonnet attempt that failed on reasoning. No design: plan first. Debugger on Opus; no root cause, offer Fable.
+  Sonnet attempt that failed on reasoning. No design: plan first. If the debugger finds no root cause, offer Fable.
 - On `/deep-research`, never `Workflow({name: "deep-research"})`, which pins no model. Load the
   `house-rules:run-deep-research` skill first and follow it: it runs the house fork, and it asks the
   user the depth and the verify setting (all claims or a cap) with the cost of each before launch.
@@ -73,8 +65,9 @@ Loop: orchestrate, builder, refuter (when sent), orchestrate.
 - A subagent with worktree isolation writes inside its own worktree, to a destination, named in the
   brief, that git does not ignore; the session moves the artifact afterwards. If it stops with nothing changed
   or only ignored files, the harness removes its worktree: dispatch a fresh agent, never resume it.
-- Workflows run only when the user asks; when they do, name the agent count and state the same estimate, and treat the
-  harness's workflow size guideline as advice to stay under rather than a target.
+- Workflows run only when the user asks; when they do, name the agent count and the estimate from
+  `house cost --workflow-estimate <agents>`, and treat the harness's workflow size guideline as advice
+  to stay under rather than a target.
 
 ## Briefs
 

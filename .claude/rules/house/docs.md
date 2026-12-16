@@ -8,7 +8,7 @@ paths:
   - ".claude/commands/**"
   - "docs/**"
 ---
-<!-- house-managed v0.27.0 module=docs source=modules/docs/rules/docs.md body-sha256=6efbe8cc5673d4f5ce336ac0cc6baa3403fd6238c715d705badaf1427dc883fb DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.28.0 module=docs source=modules/docs/rules/docs.md body-sha256=f3e78db4f226b8200cebf5c15dc82cb01e80469f99c5dd6dd8fe3704d22fb2a3 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Maintaining the docs
 
@@ -81,7 +81,5 @@ Anchor: the pull-request template's docs-check binary, plus `npm run check:docs`
 ## Don't
 
 Don't leave a claim unanchored when a real token exists, and don't invent one; generalize instead.
-Don't let a rule file become an incident log.
-Don't split a topic that reads as one.
 Don't use an em dash on a surface `modules.docs.config.emDash` covers, and don't widen its `exclude` list without stating the reason beside it.
 Anchor: `npm run check:house` (shape) requires this section in every house rule file.

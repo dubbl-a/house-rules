@@ -37,9 +37,5 @@ Anchor: none (because whether a source is primary is a judgment no checker reads
 ## Don't
 
 - Don't fix a failure before you know which stage it sits in.
-- Don't label a failed run from its final answer alone, or force an unplaceable run into a stage.
-- Don't pass a quote that matches only in pieces.
-- Don't treat retrieval and generation as the only classes, or leave a mapped class with no way to see it.
-- Don't cite a lesson to a summary when the source it summarizes can be read.
 
 Anchor: each prohibition is the negative of a rule above and inherits that rule's enforcement.

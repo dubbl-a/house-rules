@@ -3,7 +3,7 @@ paths:
   - ".claude/settings*.json"
   - "plugins/*/hooks/**"
 ---
-<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code-hooks.md body-sha256=3f535157eb6aa27eafb3260f3df650d7fef5afb1fb70f7a7eb6d4dee15bd1257 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.28.0 module=claude-code source=modules/claude-code/rules/claude-code-hooks.md body-sha256=b2086ba6024d6903562760c32f43a3516370eb33f709f81d468730fa7bac6fab DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code: hooks and settings
 
@@ -14,7 +14,7 @@ Each rule's background and evidence is under the same heading in the house-rules
 ## Make a must-hold rule a hook, fail it closed, and test it with real payloads
 
 Turn a rule that must hold every time into a hook; a rule file is advisory context, and only a pre-tool hook stops the action. Some sessions load no project hooks, so anything that must survive those needs a deny rule in managed settings too.
-Fail it closed: a crash, a missing helper, or an unreadable payload denies with its reason, since the harness reads any exit code but 2 as no objection. Set `onFailure` to `block` as well, so a hook that cannot start, times out, or exits with an unexpected code blocks the call, and keep the script's own denial, which still holds on a CLI that ignores the key.
+Fail it closed: a crash, a missing helper, or an unreadable payload denies with its reason, since by default the harness reads any failing exit code but 2 as no objection. Set `onFailure` to `block` as well, so a hook that cannot start, times out, or exits with an unexpected code blocks the call, and keep the script's own denial, which still holds on a CLI that ignores the key.
 Where a guard rewrites the command before matching, err toward rewriting less than intended, since text left in only adds denials while text wrongly removed hides the verb and bypasses. Pin both directions in the tests.
 Match broadly and keep the decision in the script rather than a hook's fine-grained filter, which the harness documents as best-effort.
 Escalate as autonomy rises, from a prompt, to a check the agent runs before you walk away, to a hook, to a verification subagent.

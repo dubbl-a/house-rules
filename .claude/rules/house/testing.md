@@ -5,7 +5,7 @@ paths:
   - "tests/**"
   - ".github/workflows/**"
 ---
-<!-- house-managed v0.27.0 module=testing source=modules/testing/rules/testing.md body-sha256=6dfa6e80cad4c4e465bbe3f542b76ca5416e40c215b83bb5f260cb772249463b DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.28.0 module=testing source=modules/testing/rules/testing.md body-sha256=07b117be0c86197248e66f9b66a34e3b4dd9705d12f8675a425b5b765641fc5a DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Testing
 
@@ -120,7 +120,5 @@ Anchor: the checker's run summary counts findings and warnings separately, so it
 ## Don't
 
 - Don't hand a change back for review with no command the reviewer can run.
-- Don't reach past the entry point and call the result an integration test.
-- Don't delete a check that has been wrong; demote it and count it.
 
 Anchor: each prohibition is the negative of a rule above and inherits that rule's enforcement.

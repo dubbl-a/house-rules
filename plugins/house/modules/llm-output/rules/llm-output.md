@@ -78,6 +78,5 @@ Anchor: test. The packet builder strips model-authored fields before writing, an
 
 - Don't let a model approve, promote, or merge its own output.
 - Don't treat silence, an unanswered question, or a missing field as approval.
-- Don't make a person click a queue you could safely auto-approve.
 
 Anchor: each line restates a rule above, enforced by that rule's own anchor.

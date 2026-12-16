@@ -50,6 +50,5 @@ Anchor: none (because frontmatter cannot tell which effects are side effects; sk
 
 ## Don't
 
-Don't leave a rule file without a `paths:` list, other than the list of rule headings render writes beside the vendored rules, or put a multi-step procedure in a rule where a skill would hold it.
 Don't let a skill with side effects stay open to model invocation.
 Anchor: each prohibition above is the negative of a rule in this file; that rule names the enforcement.

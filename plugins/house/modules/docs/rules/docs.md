@@ -70,7 +70,5 @@ Anchor: the pull-request template's docs-check binary, plus `npm run check:docs`
 ## Don't
 
 Don't leave a claim unanchored when a real token exists, and don't invent one; generalize instead.
-Don't let a rule file become an incident log.
-Don't split a topic that reads as one.
 Don't use an em dash on a surface `modules.docs.config.emDash` covers, and don't widen its `exclude` list without stating the reason beside it.
 Anchor: `npm run check:house` (shape) requires this section in every house rule file.

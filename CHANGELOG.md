@@ -6,13 +6,17 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-16
+
+A minor release under ADR 0012, because seven rule names are gone and five changed, which counts as the breaking class (ADR 0011); no adopter in the preflight set quotes an old name. The rule text is about a fifth shorter than in 0.27.0, 30,046 words to 24,456, and 143 rules are now 136. Claude Code setup detail and the `/deep-research` procedure moved out of the rules into two skills, so they load only when needed. Nothing the branch guard denies changes, and no check is added or loosened. Upgrading from 0.27.0: update the plugin as before, run `/house-rules:sync`, then `npm run check:house`; a session already open keeps the old text until it restarts.
+
 ### Added
 
 - **A skill, `house-rules:configure-claude-code`, holds the traps in Claude Code's own setup (ADR 0024).** It is about 500 words and holds only what fails without a message or what the official docs leave out: hooks, permissions, MCP servers, model and effort variables, resuming a killed workflow, and which skills Claude may start by itself. The rules say when to load it, and bootstrap loads it before a checklist step that changes Claude Code settings and offers the starter permission settings at the end of setup.
 
 ### Changed
 
-- **The three `claude-code` rule files say how to work and no longer how Claude Code is set up (ADR 0024).** The substance moved: setup detail went to the new skill, and what the official docs already say is gone. They are a third shorter, 5,516 words to 3,838. No rule is removed or renamed. A repo without the plugin reads the skill on GitHub, at the path the rules give.
+- **The three `claude-code` rule files say how to work and no longer how Claude Code is set up (ADR 0024).** The substance moved: setup detail went to the new skill, and what the official docs already say is gone. With the other trims in this release they go from 6,252 words to 3,805. No rule is removed or renamed. A repo without the plugin reads the skill on GitHub, at the path the rules give.
 
 - **Breaking (ADR 0011): five merges take the rule set from 143 rules to 136 (ADR 0023).** Every instruction stays; what the merged rules said twice is gone. Seven rule names are gone and five changed. A repo of yours that quotes an old name should use the new one:
   - docs, "Anchor every claim to a grep-able token", "Run the docs gate before pushing and in the build" and "Don't document a command that does not exist" are now "Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build".
@@ -27,9 +31,13 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 - **Long notes on how Claude Code and GitHub behave are cut to what a session acts on, in fourteen rules.** The instructions did not change. Most were `Anchor:` lines, the longest of them 175 words; others held version histories, such as which release first read a `REVIEW.md`. Each changed line is kept in full in the rule's handbook section.
 - **Thirty-two sentences and clauses that changed nothing a session does are gone from ten rule files.** The instructions did not change. They were pointers saying which other file holds a related rule, second reasons after one that was enough, and repeats of a nearby line. The always-loaded rules list already names every rule by file. Three of the cuts were notes on tool behaviour, now in the handbook. Three phrases shortened in the change above are also made exact again.
 - **The deploy-guard rule states its two edge cases once, and the settings and branch-policy rules lose three notes.** The guard still runs its pull request check unless the remote requires one, and still refuses a tip with no check runs unless its merged pull request passed on the same tree. `plugins/house/modules/deployment/files/deploy-guards.mjs` is unchanged and explains both in its header. Each shortened line is kept in full in the handbook.
+- **The session-start text no longer repeats what the same session already loads.** The instructions did not change. The table of what each pinned agent is for is gone, since Claude Code shows each agent's own description in every session; the text still names each agent and its model. A one-line summary of the loop between agents and a note for maintainers are gone too.
+- **Six closing `## Don't` lists lose the lines that repeat a rule in the same file.** The instructions did not change. The six are `claude-code.md`, `docs.md`, `evals.md`, `llm-output.md`, `retrieval.md` and `testing.md`. The security, GitHub, data-pipeline and sessions lists are as they were.
 
 ### Fixed
 
+- **The session-start text names the command that prices a workflow.** It said to state "the same estimate" after the sentence that defined it had moved to a skill; it now says `house cost --workflow-estimate <agents>`.
+- **The hooks rule says the harness reads any failing exit code but 2 as no objection by default.** "Any exit code but 2" also took in a hook that exits 0 and denies in its output, which does block.
 - **The docs rule on writing a rule says its shape check covers only the house rule files (#832).** It read as if the check also covered rule files a repo writes itself, which nothing but review does.
 - **Rules no longer name test files, evals and scripts that only this package or one repo has.** The `Anchor:` lines concerned now describe the check each repo supplies, or say that nothing checks the rule.
 

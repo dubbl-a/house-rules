@@ -82,10 +82,5 @@ Anchor: tests of this repo's own comparison code that feed it a same-count conte
 ## Don't
 
 - Don't gate a pull request on a tier that costs money and answers differently every run.
-- Don't trust an eval that scores the same with the rule as without it.
-- Don't reach for a model judge where a deterministic grader would settle it.
-- Don't score a path nobody takes, and don't let a test of the instrument start a real session.
-- Don't report a fix's pass on the case it was written from as a gain.
-- Don't build to close a gap whose causes nobody has read from the transcripts.
 
 Anchor: each prohibition is the negative of a rule above and inherits that rule's enforcement.
