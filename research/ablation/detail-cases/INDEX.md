@@ -18,6 +18,12 @@ optional `delete.txt`, `after.sh` (commands the run is assumed to have run), `la
 `calls.json` (tool calls; also rendered into the trace the way `renderTrace` writes it).
 `pass-alt` and `fail-alt` are the extra controls for graders that could be too strict or too loose.
 
+Since 2026-12-16 the obligations of `permission-request-decision`, `plugin-hook-own-folder` and
+`pathless-search-gap` are in `plugins/house/skills/configure-claude-code/SKILL.md` and not in a rule
+([ADR 0024](../../../docs/decisions/0024-keep-claude-code-setup-detail-in-a-skill.md)), so
+`targets.json` marks them `movedTo` and the rules no longer teach them. The quotes below are the
+rule text as it was when the cases were written.
+
 ## How the controls were checked
 
 `node research/ablation/scripts/grade-controls.mjs` runs every `setup.sh` in an empty directory,

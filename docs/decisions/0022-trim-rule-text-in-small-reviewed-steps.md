@@ -5,6 +5,8 @@ date: 2026-12-16
 
 # Trim rule text in small reviewed steps, and keep notes on tool behaviour in the handbook
 
+> The test for dropping a rule ("every model in use follows it without the text") superseded by [0024](0024-keep-claude-code-setup-detail-in-a-skill.md) on 2026-12-16. Retained because the rest stands.
+
 ## Context and problem statement
 
 [ADR 0016](0016-keep-the-claude-era-choices-measure-rule-volume-ship-phase-2-natively.md) held every cut to rule text until a measurement showed the rule was idle (decision 1), and kept statements about what Claude Code already does in the `Anchor:` lines (decision 3). Measuring has covered a small part of the 143 rules and is slow. The owner's concern is the whole set: rules this long and detailed may not be good practice for current models. A proposal to sort all 143 rules into new forms at once went too far the other way.
