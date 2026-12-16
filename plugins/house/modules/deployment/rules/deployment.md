@@ -14,8 +14,8 @@ Anchor: none (because the harness only reviews a deploy command in auto mode and
 ## Chain the deploy guards before building anything, and give them one named escape hatch
 
 Run every guard before the build starts, so a refusal costs seconds instead of a whole build: checkout clean and level with the remote, CI green on the tip, and the tip commit belonging to a merged pull request unless the remote requires a pull request on the default branch, in which case the platform already enforces that and the guard says it skipped the check.
-Run the pull request check whenever the remote does not plainly require a pull request: protection that only requires status checks or blocks force-push still allows a direct push, and a failed query proves nothing.
-Unchecked is not passing, so a tip with no check runs fails closed, unless the merged pull request whose merge commit is the tip had at least one check run on its head, all passing, on a tree equal to the tip's.
+Run the pull request check whenever the remote does not plainly require a pull request: protection that only requires status checks, or a ruleset that only blocks deletion or force-push, still allows a direct push, and a failed query proves nothing.
+Unchecked is not passing, so a tip with no check runs fails closed, unless the merged pull request whose merge commit is the tip had at least one check run on its head, all passing, on a tree equal to the tip's; otherwise refuse and say which condition failed.
 Ask what else has written to the shared state the build reads, because a deploy publishes the state that store is in right now, not the state the merged pull requests imply.
 Give the chain exactly one escape hatch, set through a named environment variable and described at every call site as rare and deliberate; it prints its reason when one is given and a plain notice when not, so the override is never silent.
 Anchor: `scripts/house/deploy-guards.mjs`, called as the deploy script's first step; the one escape is the `DEPLOY_FROM=any` environment variable, with `DEPLOY_FROM_REASON` optional.
