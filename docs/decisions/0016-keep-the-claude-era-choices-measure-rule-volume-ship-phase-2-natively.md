@@ -5,6 +5,8 @@ date: 2026-09-30
 
 # Keep the Claude-era choices, measure rule volume, and ship phase 2 as a Codex plugin and a Gemini extension
 
+> Decision 1 superseded by [0022](0022-sort-rules-by-what-they-need-instead-of-measuring-each.md) on 2026-12-16. Decisions 2 to 5 stand.
+
 ## Context and problem statement
 
 Issue #100 reopened five choices made for a Claude-only world, now that Codex and Gemini CLI are
