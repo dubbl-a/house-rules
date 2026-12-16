@@ -8,7 +8,7 @@ paths:
   - ".claude/commands/**"
   - "docs/**"
 ---
-<!-- house-managed v0.27.0 module=docs source=modules/docs/rules/docs.md body-sha256=843b729d162de2d591f40abb85f44b909848ca3fe4285d59fc3837ea855f5a6a DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=docs source=modules/docs/rules/docs.md body-sha256=f05ddcb214ebfd41967a0d3816a6fc45d11a3cec363e4c35b7744bde350303ba DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Maintaining the docs
 
@@ -24,7 +24,7 @@ Receipts: `docs/handbook/docs.md#anchor-every-claim-to-a-grep-able-token`
 
 Run the docs gate locally before pushing any branch that touches documents, and wire it into the build and the pull-request check: local is the loop, the build and the check are the net.
 A gate you only meet through a red badge after review costs a round trip per typo, and that round trip is what makes people stop running it.
-Anchor: `npm run check:docs`, which the adopter wires into the build's pre-build step; the github module's pr-checks scaffold runs the full checker, drift included, and `house render --apply` writes it only where it is absent, and either not offered before or run with --scaffold. Nothing checks that either still runs the gate. The harness's pre-commit verify skill skips docs-only changes, so nothing native runs this gate, and a PreToolUse hook is the harness's own way to make the local run hold.
+Anchor: `npm run check:docs`, which the adopter wires into the build's pre-build step; the github module's pr-checks scaffold runs the full checker, drift included, and `house render --apply` offers it once, where the file is absent (`--scaffold` offers it again). Nothing checks that either still runs the gate.
 Receipts: `docs/handbook/docs.md#run-the-docs-gate-before-pushing-and-in-the-build`
 
 ## Give every rule file a paths list whose first segment resolves
@@ -40,7 +40,7 @@ Give working rules, a runbook, strategy, the changelog, reference, and orientati
 Route auto memory by the same test: personal working preferences and collaboration feedback stay there, and a fact that would be true and needed for another person or machine belongs in the repo.
 Keep the four documentation modes apart (tutorial, how-to, reference, explanation); a document trying to be all four serves none.
 Give a work stream's state one home and link to it from the others instead of copying it, since copies of fast-changing state drift.
-Anchor: none (because routing is a judgment call: a gate can measure a file's length, not whether a fact is in the right file); the harness's routing guidance and its checkup's cuts cover instruction files, so routing the README, changelog, and archive is this repo's requirement.
+Anchor: none (because routing is a judgment call: a gate can measure a file's length, not whether a fact is in the right file).
 Receipts: `docs/handbook/docs.md#put-a-fact-where-its-litmus-test-says-it-belongs`
 
 ## State a rule as imperative, why, anchor, receipts
@@ -57,13 +57,12 @@ Receipts: `docs/handbook/docs.md#state-a-rule-as-imperative-why-anchor-receipts`
 A rule that needs a date, a name, or a measured number to state itself is history wearing a rule's clothes. Move the evidence to the archive; leave the rule, the part that must survive the next change.
 Keep tuned constants in code and reference them by name from the docs; a threshold copied into prose reads as a rule and goes stale with nothing to catch it.
 A pinned figure is the one exception, not a stale one: its as-of date is part of the claim, so it travels with the figure, never the rule.
-The harness's prompt audit flags volatile specifics and a one-session lesson written as a permanent rule, but only when run and only as a proposal; the shape check makes the same test a gate on every commit.
 Anchor: `npm run check:house` (shape) fails a date-like or percent-like token in rule prose.
 Receipts: `docs/handbook/docs.md#move-dates-names-and-measured-numbers-out-of-rule-prose`
 
 ## Keep files under budget, and raise a ceiling only with a written reason
 
-The harness warns at startup and in its status view when an instruction file passes its recommended length or the loaded set passes a combined limit, skips a file that loads at launch past its hard size cap, and gives one that loads on demand only its start past a smaller per-file limit; it never holds a file down, so hold every document to its own ceiling: root file, rule files, README, skill bodies, handbook chapters. The Claude Code docs say a file over 200 lines "may reduce adherence", and every loaded line costs context on each read.
+Hold every document to its own ceiling: root file, rule files, README, skill bodies, handbook chapters. The Claude Code docs say a file over 200 lines "may reduce adherence", and every loaded line costs context on each read.
 Give a doc that a rule tells sessions to read at start a `lengthLimits` entry with `bytes` as well as lines, and give a paragraph rewritten every session a stated size, since line counts miss long lines and "short" alone does not hold.
 The ceiling tightens on its own whenever a file shrinks, so the budget ratchets down with the work, not renegotiated.
 Raising a ceiling takes an entry naming the path, the old and new limit (the old must be the file's ratchet entry, or its configured limit when it has none, so a raise is spent once the file tightens), the reason, and the date decided, so it argues for itself in the diff, not as a quiet edit; it takes effect on its own, with no flag to run.
@@ -73,7 +72,7 @@ Receipts: `docs/handbook/docs.md#keep-files-under-budget-and-raise-a-ceiling-onl
 ## Cut, don't append, and trim on a fixed cadence
 
 When you add to a document, trade something out; a file that only grows is one nobody reads to the end. Cut any paragraph that records something happened rather than changes what the next session does.
-The harness proposes trims when asked and advises periodic review, but sets no cadence and lets a trimmed file grow back. Trim on a fixed cadence, looking across the root file and the rule files for a section to delete, and let the ratchet hold the floor. A pass that finds no candidate cuts nothing, since the harness's own audit holds that an empty diff beats a manufactured one, and the prompt to look is what does the work.
+Trim on a fixed cadence, looking across the root file and the rule files for a section to delete, and let the ratchet hold the floor. A pass that finds no candidate cuts nothing, since the prompt to look is what does the work.
 Know the bloat smells: a script walkthrough, a versioned stack list, a file-conventions list, three-level nesting, and example code that is not a workaround.
 Prune on evidence too: a rule that keeps getting ignored means the file is too long; a question the file already answers means the phrasing is ambiguous.
 Anchor: `npm run check:house` (ratchet) tightens on every shrink, so a trimmed file cannot quietly grow back.
@@ -104,7 +103,6 @@ Receipts: `docs/handbook/docs.md#opt-a-point-in-time-doc-out-with-a-file-level-r
 ## Don't document a command that does not exist
 
 Never write a command, script, path, or environment variable into a document before it exists. A README telling you to run a missing command is worse than a short one; the reader spends trust before time.
-The harness's prompt audit flags a command or file that does not exist in instruction files when someone runs it; the gate carries that check to the README, the changelog, and every scanned doc, on every commit.
 Before opening a docs pull request, walk each documented command against the repo's script list and hooks, and fix any contradiction in the same pull request instead of filing it.
 Mark a deliberately archival command inline with its reason, so a later reader reads it as history, not drift.
 Anchor: `npm run check:docs` resolves each `npm run <name>` and each bare script token against the repo's script list.
@@ -113,7 +111,6 @@ Receipts: `docs/handbook/docs.md#dont-document-a-command-that-does-not-exist`
 ## Ship the docs and changelog edit in the same PR as the change
 
 When a change adds or renames a script, an env variable, an endpoint behavior, or a maintenance step, its docs edit ships in the same pull request; one opened afterward drifts. Say in the body that you checked when no edit was needed, and ship every artifact produced, including ones the script's own instructions forget.
-A hosted reviewer, where it runs, flags a change that breaks a CLAUDE.md rule but never blocks the merge, so the template's binary is what holds it.
 A standalone docs pull request is fine with no code change at all; skills follow the docs workflow, not a code deploy.
 Log in the changelog only what the audience would notice, by hand, under an unreleased heading in reverse-chronological dated sections; refactors, infra, and silent fixes live in git history.
 When two open pull requests would add entries at the same position of an append-style document, land the second one's entries after the first merges, and say in its description that they are still owed. The entries still ship in that pull request; only their timing moves.

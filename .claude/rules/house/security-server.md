@@ -4,7 +4,7 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.27.0 module=security source=modules/security/rules/security-server.md body-sha256=2f3871c9943621c5a7335d114c1df0dc5cba1f6eaa8faf9bae1e3d6de998be46 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=security source=modules/security/rules/security-server.md body-sha256=e8c7152d8888758763bcb48bcd651dfb2e98137340386addcaaa5a09e8548d5c DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Security: server code
 
@@ -16,7 +16,7 @@ What a session may trust, install, and release is security.md's, which loads on 
 ## Supply untrusted input as a parameter, never by building a string
 
 Bind values into a query, encode output for its context, pass process arguments as a list, log a value as a field, and validate at the trust boundary against what is allowed and never evaluate it as code; write the hostile case as a test in the change that adds the sink, since generated code takes the concatenating path often when both are open.
-Anchor: a test per sink that feeds a quote, a tag, a newline, and a shell metacharacter and asserts each arrives inert; the security-guidance plugin flags this class after the edit lands and again when it reviews the turn and the commit, and blocks nothing, and `/security-review` runs only when asked, so the test is the gate.
+Anchor: a test per sink that feeds a quote, a tag, a newline, and a shell metacharacter and asserts each arrives inert; the security-guidance plugin and `/security-review` block nothing, so the test is the gate.
 Receipts: `docs/handbook/security.md#supply-untrusted-input-as-a-parameter-never-by-building-a-string`
 
 ## Never let a request choose what the server fetches, opens, loads, or runs

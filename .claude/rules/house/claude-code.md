@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=ae3c7555be9591fc85838e8278307b7dff8499eda7d9168bbf2dc5f42ce8e8a5 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=c93bd52fcb3fc703b48654ddaec1f39295766a3ceec5d7f343da4e45a36b755b DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code: authoring
 
@@ -14,7 +14,6 @@ What belongs in the root file, what belongs in a scoped rule, and what belongs i
 Ask of every line whether removing it would cause a mistake, and cut the line when the answer is no.
 A file layout, a dependency list, or generic craft advice is derivable from the code; a non-guessable command, a differing convention, and an environment quirk are not.
 Open the file by naming what to read first and which file wins a conflict, and send personal working preferences and collaboration feedback that is not a strict rule to auto memory, but an operational fact (credential and scope, schedule, ID, decision, process, system behaviour) to its repo home by PR unless it cannot be committed (see the handoff section in claude-code-sessions.md), so the file holds rules only.
-The harness advises this already but stops at advice and warnings: its checkup proposes cutting derivable content, and its length warning at startup and in status never blocks a long file.
 Anchor: `node .house/check.mjs --only=lengths` warns, without failing, when the root file passes the line count in its own `CLAUDE.md` entry in `lengthLimits` or has no such entry.
 Receipts: `docs/handbook/claude-code.md#put-only-what-claude-would-get-wrong-without-it-in-the-root-file`
 
@@ -22,7 +21,6 @@ Receipts: `docs/handbook/claude-code.md#put-only-what-claude-would-get-wrong-wit
 
 Write one line per memory as the cue to open the file, not the fact itself, since the index loads every session while the topic file loads only on demand. Put an instruction Claude must follow in a `CLAUDE.md` or a rule file, not the index: from Claude Code 2.1.348 the index no longer reaches Claude as instructions to follow exactly.
 Move any fact the index is the only copy of into its topic file before shortening the line; a trim that loses the fact is worse than the long line it replaced.
-The harness reminds Claude to shorten the index after a write that nears its load ceiling and returns an error on one that passes it; treat that as the floor and add what it cannot see.
 Keep the newer cue when a later memory supersedes an earlier one, and let the older topic file record the hand-off so the index never carries two answers.
 Run `house-rules:trim-memory` when the harness's shorten reminder or the checker warning appears.
 Treat the documented load ceiling as a cliff rather than a budget, because everything past it is dropped on the next load and no session says so.
@@ -42,7 +40,6 @@ Receipts: `docs/handbook/claude-code.md#give-a-domain-rule-a-paths-list-and-neve
 
 Move a multi-step procedure and its reference material into a skill, where only the description costs context every session.
 A skill's description, even truncated by the harness, costs less each load than an instruction file's whole body.
-The harness points a growing instruction file to a skill or a path-scoped rule and stops there; what it never says is what a skill then owes you.
 Give its description one sentence naming its exact inputs and the filter it applies, then disclose the rest on demand: references read when needed, scripts whose output alone enters context.
 Give the skill a hazards section naming what has gone wrong, and say when an edit to it takes effect.
 Put a hazard that guards an action (a write, a live edit, a send) where the action is taken too, a hook if it must hold, otherwise the path-scoped rule for the files involved, and cite it from the skill, since a skill body loads only when invoked and the action is often taken without it.

@@ -45,6 +45,8 @@ A consuming repo's first agent-driven eval (2026-09-30) applied the rule to ques
 
 An aaron-gtm completeness measure over 21 real questions (114 facts) scored answers at about 0.31 of required facts; reading 140 classified misses showed 29% were facts the answer did state (a second document with the same text, another section of the same document where an anchor-form mismatch defeated exact match, or no claim for the fact) and 11% were the key asking too much. The key had no alternates on any fact although the scorer supported them, and crediting the stated-but-uncredited misses alone moved the estimate from about 0.34 to about 0.54 (#294).
 
+Moved from the rule text, 2026-12-16: The harness hides case definitions but never checks label provenance, so an independently sourced key is this repo's addition.
+
 ## Report NOT EVALUABLE and NOT MEASURED rather than a fabricated zero
 
 repo-a's `scripts/lib/retro.mjs` carries a `NOT_MEASURED` sentinel with its own origin story in the code comment: a retro once reported `chunks_embedded 218 -> 0` while all 218 embeddings were still sitting in the table, and it read exactly like data loss. A metric present on one side of a delta and absent on the other now prints "(not measured)" with `delta: null` rather than being coerced to zero. `match-measurement.md` makes the same call structural: "a gate has three verdicts, and one is NOT EVALUABLE," after three months of a signal reporting "certain precision 0.0000" before that third verdict existed to describe what was actually happening, which was that the check could not run at all. `council-acquisition.md` reports a real gap the same way: nine image-only meeting scans carry no OCR layer, stated as its own outcome rather than left as a silent absence. `council-meetings.md` states the terse version: "zero samples is a failure, not a pass." repo-b's `lib/plan-okr-sync.mjs` takes the opposite branch deliberately: drift against the OKR planning document is reported as a warning, not a failure, because the local `set.json` worksheet is explicitly labeled "the worksheet, not the source," so a stale worksheet is expected behavior, not corruption. repo-e states the render-side version of the rule: "when a render cannot be completed, say so and reason about the risk explicitly; never imply a check that did not run." An operator memory note extends it to review tooling: treat a verify phase that errored as UNVERIFIED and triage it inline, rather than trusting its empty findings list as if the phase had run clean.
@@ -53,6 +55,8 @@ Claude Code 2.1.299 changed how the native eval runner scores a run the API refu
 
 **Two fallbacks byte-matched, 2026-10-19 (#299).** A parity gate compared two stores that both fell back to keyword-only search, so their outputs byte-matched and the gate passed without ever comparing the dense lane. Recording the mode each side ran in turns that pass into NOT EVALUABLE.
 
+Moved from the rule text, 2026-12-16: The harness marks a run partial only when it stops early, omits a delta when its arms are not comparable, and scores a run that ends on an API error as 0 without grading it while failing the suite, so carrying a could-not-evaluate outcome in every verdict is this repo's addition.
+
 ## Show the ratio and the sample, because one number is never the accuracy
 
 `match-measurement.md` requires every published figure to carry its estimand and its sample size, printing `NOT MEASURED` or `NOT EVALUABLE (n=X)` over a hollow number rather than a bare percentage; a capped list under a heading claiming completeness must print the true total and say plainly that it is a sample; the holdout figure and the gold-set precision figure are never quoted against each other, because they answer opposite conditionals and both can be true at once; and blocking recall is measured, not assumed, because a precision fixture is structurally blind to whatever blocking never surfaced in the first place. `build-record.md` states the house style for every number on the public site: "ratios over decimals, sample size always visible; 100% of 110 and 100% of 11 are different claims; a bare decimal never ships." A published data story's README labels its published dataset "floor, not final," because amended campaign filings will move it after publication. repo-e requires a caveat in every score report for the same reason: the score "is a proxy for two real things, retrieval and skim relevance. It is not an ATS pass/fail prediction," attached to the number so it cannot travel without its limits. `feedback_measure_before_modelling.md` states the general form: prefer a measured floor and ceiling to a modelled point, tag anything modelled as modelled, and never compare numbers measured in different units.
@@ -60,6 +64,8 @@ Claude Code 2.1.299 changed how the native eval runner scores a run the API refu
 The agent-driven form of the rule came from a consuming repo's first eval run (2026-09-30): many questions passed one run and failed the next, so a single run of a question is an example, not a measurement, and the report now shows passes over runs, per model, from more than one run of each question.
 
 The fit-check sentence came from a consuming repo's agent-eval work (issue #111, comment item 1). When a fix is written after reading one failing case's transcripts, that case passing afterwards shows the fix fits the case it was written for; it is not evidence the fix generalises. Receipt: a one-paragraph prompt change written from one task's transcripts took that task from 0 of 5 to 4 of 5 passing, while the 20 held-out questions showed every difference within noise. It was reported as "fixes a confirmed defect, no measured cost", not as a gain.
+
+Moved from the rule text, 2026-12-16: The harness's eval runner repeats each case and prints its run count beside a mean score, but names no estimand, so attaching the estimand to every rate is this repo's requirement.
 
 ## Make a measuring instrument reproducible
 
@@ -71,17 +77,25 @@ Where bare mode cannot be used, the lean invocation is the receipt. A consuming 
 
 aaron-gtm's `kb agent-eval` computed a chunk count and corpus fingerprint after its paid headless sessions; a change made the count throw on one backend state while the fingerprint returned null, so a run would have spent about 17M tokens and then failed to write its report. A refuter caught it before it shipped (#278, aaron-gtm PR #490).
 
+Moved from the rule text, 2026-12-16: The harness advises pinning the model, can replay mock answers copied into its replay directory, and reports cost at list price, but leaves fixture sampling and the pricing basis free to move, so seeding the fixture and recording the pricing basis are this repo's addition.
+
 ## Evaluate the path a session actually takes
 
 A consuming repo's eval (2026-09-30) scored a tuned single-shot pipeline while everyday sessions went through a different, untuned tool that nothing measured; the strong score described a path nobody took. The same run showed the second half of the rule: a skill instruction that was right for normal sessions sent the eval session to another checkout, and the first fix tried was to edit the skill under test, which would have measured a skill nobody ships. The eval now tells its session about its environment in a system note and leaves the skill alone.
+
+Moved from the rule text, 2026-12-16: The harness's eval runner carries the environment note in its appended-system-prompt case field but scores the case it is handed and never asks whether that case is the path in use.
 
 ## Deny the eval session what the project allows, and fail a run whose results contain the key
 
 Four failures or measurements from the same consuming repo's run (2026-09-30), each the origin of one sentence of the rule. With project settings loaded, the project's own allow rules reached the eval session, so every project allow the eval does not itself grant is now passed as a deny. A search that named no path got past every Read deny and returned lines from the answer-key directory (the observed rows in `docs/handbook/sources/harness-survey.md`), so a run whose tool output contains the key path now fails, closed, which is detection from results rather than from inputs. A test of the command's rescore path ran the normal path instead and started two real sessions; the test file now replaces the spawn function with one that throws. And a scoring change is re-applied to saved transcripts without re-running sessions, writing beside the original report and never over it, so the earlier number stays comparable and the fix costs nothing.
 
+Moved from the rule text, 2026-12-16: The harness denies by path and tool input only and keeps run output without a re-score path, so the result check and the re-score are this repo's addition.
+
 ## Count what the agent did, not only whether it passed
 
 From the same work (issue #111, comment item 2), a retrieval agent scored by a headless-session eval. A prompt change can alter behaviour nobody asked about while every outcome measure stays flat. Receipt: the first wording of the fit-checked prompt change offered a text search as an option. Pass rate was unchanged, but proper document opens fell by about a third across 100 runs and shell greps quadrupled. A second wording that fixed this by listing file names only lost the original fix (1 of 5): the agent needed the matching line, not a file name, to choose. Only the per-arm counts showed either effect.
+
+Moved from the rule text, 2026-12-16: The harness's eval runner can bound one tool's call count per run with a grader but prints no tool-call mix per arm, so the count is this repo's addition, built into its own instrument.
 
 ## Split a score gap into its causes from the transcripts before building to close it
 
@@ -89,9 +103,13 @@ From the same work (issue #111, comment items 4 and 6). A gap between "surfaced"
 
 The label half: a stage label compresses a failure into a few words and can hide its kind. Receipt: a task logged as "required source not cited" in 7 of 10 runs was, on reading, the agent stating that no such material existed, when it did, under different wording. A second always-failing task turned out to be a label problem: the test demanded a refusal where an honest partial answer was correct.
 
+Moved from the rule text, 2026-12-16: The harness's eval report shows each run's grader explanations but splits no gap by cause.
+
 ## Fingerprint what two arms compare, and print every field that differs
 
 From the same work (issue #111, comment item 5). A guard that tells two corpora apart by counting items misses an edit that keeps the count, and two arms scored with different labels need flagging; one value among ten on a long line is easy to miss, so one line names every compared field that differs. Receipts: a text-cleaning pass changed 150 items at an unchanged count and passed the count guard; a reviewer found a grouped measure scoring 2.0 out of 1 when both members of a group were cited, because one call site was fed the per-file count.
+
+Moved from the rule text, 2026-12-16: The harness's eval runner records its version in each result document but compares nothing across reports, so the guard and its tests are this repo's addition.
 
 ## Sources
 
