@@ -1637,6 +1637,10 @@ sandbox settings at https://code.claude.com/docs/en/sandboxing). Committed in
 `.claude/settings.json`, the `true` turns the prompt off for sandboxed commands for everyone
 who opens the repo, so the `agent-config` check fails on it; `false` and an absent key pass.
 
+The rule text until 2026-12-16, before it was shortened: Allow-list network fetches per domain rather than blanket, and pin the servers and services the project enables by name rather than inheriting whatever is installed, since a print-mode run loads them with no approval prompt, while the same run in a checkout nobody trusted ignores the committed allow list.
+
+The rule text until 2026-12-16, before it was shortened: Reach for a deny rule when you want the blanket, since a deny can wildcard every tool of every server while an allow must name its server; keep a parameter-scoped rule on a server tool out of settings, since the loader drops it, noting that only in the interactive start dialog and a doctor line; pass a parameter-scoped deny as the one-session disallowed-tools flag when a scripted run needs it.
+
 ## Read a resume file as a harness artifact, not a handoff
 
 repo-a's `.claude/RESUME.md` is the direct example: an auto-written near-limit checkpoint

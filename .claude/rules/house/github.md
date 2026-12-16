@@ -4,7 +4,7 @@ paths:
   - ".githooks/**"
   - ".env.example"
 ---
-<!-- house-managed v0.27.0 module=github source=modules/github/rules/github.md body-sha256=29cb9783b27ea98ab8a478ca794e5a7d093c87003e02edceb3a14e24f67212cd DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=github source=modules/github/rules/github.md body-sha256=a0c3b1de52c4a8197103424753dc2ff4178eb0410125e54ba173f5b3a31a6041 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 
 # GitHub, CI, and credentials
@@ -142,7 +142,7 @@ Arm the floor with `core.hooksPath`, set by `house render --apply` and every ses
 Read the policy from `HEAD:house.json`, never the working tree, so a flipped `branchPolicy` counts only once landed.
 Keep the PreToolUse hook's job to verifying the floor is intact (every vendored hook byte-identical to the plugin's copy, `core.hooksPath` pointing at it) and refusing its short disable/bypass list (`--no-verify`, `core.hooksPath` or `include.path` in any form, `GIT_CONFIG_*`, `git replace`, `send-pack`, a `GIT_DIR`-named repo), never inferring a branch or tree from text, since the harness documents text-matched rules as no boundary, lets auto mode push to the default branch by default, and loads no project hooks in a bare or safe-mode session while git still runs its own.
 Read `house doctor` for whether the floor is armed here, or `node .house/check.mjs --floor-status` in a session where the plugin is not enabled and `house` is not on PATH (a cloud session, say), since `core.hooksPath` is machine-local state a repo-only checker cannot see.
-Anchor: `.githooks/pre-commit` and `.githooks/pre-push` (vendored here, kept executable by render and arming) are the floor; `core.hooksPath` arms it, set by `house render --apply` and a `SessionStart` hook, reported by `house doctor`. `plugins/house/hooks/no-direct-master.sh` treats a tampered or unarmed floor as unarmed and refuses any unreadable git verb. In a single-repo cloud session the floor is armed by the `SessionStart` entry render writes into the committed `.claude/settings.json` (`cloudArming: false` removes it); in an Anthropic-hosted cloud environment a project thread or a multi-repo session applies no repo hooks, so there the remote branch rule above is the only guard unless the claude.ai account added the plugin.
+Anchor: `.githooks/pre-commit` and `.githooks/pre-push` (vendored here, kept executable by render and arming) are the floor. `plugins/house/hooks/no-direct-master.sh` treats a tampered or unarmed floor as unarmed and refuses any unreadable git verb. In a single-repo cloud session the floor is armed by the `SessionStart` entry render writes into the committed `.claude/settings.json` (`cloudArming: false` removes it); in an Anthropic-hosted cloud environment a project thread or a multi-repo session applies no repo hooks, so there the remote branch rule above is the only guard unless the claude.ai account added the plugin.
 
 ## Don't
 
