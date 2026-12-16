@@ -10,7 +10,7 @@ Each rule's background and evidence is under the same heading in the house-rules
 Turn a rule that must hold every time into a hook; a rule file is advisory context, and only a pre-tool hook stops the action. Some sessions load no project hooks, so anything that must survive those needs a deny rule in managed settings too.
 Fail it closed: a crash, a missing helper, or an unreadable payload denies with its reason, and `onFailure` set to `block` covers a hook that cannot start or times out.
 Where a guard rewrites the command before matching, err toward rewriting less than intended, since text left in only adds denials while text wrongly removed hides the verb and bypasses. Pin both directions in the tests.
-Keep the decision in the script rather than a hook's fine-grained filter, which the harness documents as best-effort.
+Match broadly and keep the decision in the script rather than a hook's fine-grained filter, which the harness documents as best-effort.
 Read a permission block as evidence of a wrong step earlier, not as an obstacle to route around.
 Anchor: the repo's own hook test, which pipes real payloads straight into the hook script, with a denied case, an allowed case, and a planted internal failure.
 

@@ -14,7 +14,7 @@
 - Keep a skill body short, its references one level deep, and its name equal to its directory
   Hold the body under 500 lines, or a lower cap you configure, by moving detail into references one level deep; a nested file gets partially read. Open a long reference with a table of contents.
 - Disable model invocation on a skill with side effects
-  Set `disable-model-invocation: true` on any skill that writes, deploys, or spends; the harness then blocks a model-initiated call but cannot decide which effects count.
+  Set `disable-model-invocation: true` on any skill that writes, deploys, or spends; the harness then blocks a model-initiated call but cannot decide which effects count. For a skill whose file you do not edit, or one named `verify` or `simplify`, load the `house-rules:configure-claude-code` skill first (at `plugins/house/skills/configure-claude-code/SKILL.md` in the public `dubbl-a/house-rules` repo where the plugin is not installed).
 - Don't
   Don't leave a rule file without a `paths:` list, other than the list of rule headings render writes beside the vendored rules, or put a multi-step procedure in a rule where a skill would hold it.
 

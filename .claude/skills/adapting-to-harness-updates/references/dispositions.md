@@ -22,8 +22,8 @@ A release adds nothing to a rule by default (ADR 0024). Take the first line that
 2. A session doing ordinary work, not configuring Claude Code, would do something wrong without the
    fact: add the clause, and say in the PR body what the session would get wrong and what the clause
    replaces.
-3. Someone configuring Claude Code would get it wrong, and the official docs do not say it or
-   contradict it: add a line to `plugins/house/skills/configure-claude-code/SKILL.md`.
+3. Someone configuring Claude Code would get it wrong, and the official docs leave it out,
+   contradict it or make it easy to miss: add a line to `plugins/house/skills/configure-claude-code/SKILL.md`.
 4. Anything else: the rule's handbook section, where it costs a session nothing.
 
 ## Verification lenses

@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=091cd6a608ae941f34f1354b897192a0fccb9fe7b0321d5f572dd1a4f735ce72 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=33b2ae8f90986475c76fad2fc630972919d32529515a965b0421ed26a3932ad7 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code: authoring
 
@@ -29,7 +29,7 @@ Anchor: `node .house/check.mjs --only=lengths` warns, and never fails, when the 
 
 Scope every domain rule with `paths:` so a session that never touches the domain never pays for it, and make each glob's first segment resolve on disk: a rule whose glob matches nothing never loads, and the harness gives no warning.
 A rule file with no `paths:` is not unscoped, it is always-on at root-file priority, so if it belongs in every session move it into the root file instead; the one exception is the list of rule headings render writes beside the vendored rules, left without `paths:` so every session knows which rules exist.
-Confirm a new rule is not listed at launch by reading `/context all` yourself, since frontmatter that does not parse loads the rule in every session.
+Confirm the scoping works before you count on it, by reading `/context all` yourself and checking that the rule is not listed at launch, since frontmatter that does not parse loads the rule in every session. Grep the rules directory when no matching file is open.
 Put a rule that must survive compaction in the root file, since a scoped rule is summarized away and returns only when a matching file is touched again.
 Anchor: check.mjs `drift` fails a rule file with no `paths:` list or a glob whose first segment is not in the tree, and `coload` caps the summed budget of the rules that match any one path.
 
@@ -50,7 +50,7 @@ Anchor: check.mjs `lengths` warns on a skill body over 500 lines and on a descri
 
 ## Disable model invocation on a skill with side effects
 
-Set `disable-model-invocation: true` on any skill that writes, deploys, or spends; the harness then blocks a model-initiated call but cannot decide which effects count.
+Set `disable-model-invocation: true` on any skill that writes, deploys, or spends; the harness then blocks a model-initiated call but cannot decide which effects count. For a skill whose file you do not edit, or one named `verify` or `simplify`, load the `house-rules:configure-claude-code` skill first (at `plugins/house/skills/configure-claude-code/SKILL.md` in the public `dubbl-a/house-rules` repo where the plugin is not installed).
 Make the later phases of a procedure explicit opt-in gates rather than an automatic continuation, and set `background: false` on a skill that waits for the person at such a gate.
 Anchor: none (because frontmatter cannot tell which effects are side effects; skill review is the check).
 

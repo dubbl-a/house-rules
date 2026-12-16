@@ -3,7 +3,7 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=f44fec1605d4f2d7bcab4a13c946813eb00fdd45071efe59aa184a8c87ca76b9 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.27.0 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=55dad7f471712871c9494870c8b6f889f2c4c6d0ee58854c9c15a871fcbc5733 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Claude Code: sessions
 
@@ -24,14 +24,14 @@ Anchor: none (because nothing refuses a call that names no model; read the call 
 ## Run adversarial review in a fresh subagent with a named lens
 
 Start from the harness's own review of the branch diff, and add what it lacks: a lens named for the task, and a reviewer told to flag only correctness and requirement gaps. Send any other reviewer as an ordinary subagent, never a fork, since a fork inherits the whole conversation the reviewer is meant not to see.
-Send a refuter when a wrong change would cost something the gates cannot catch: logic, a guard or hook, facts or numbers someone will act on, or text many repos follow. For a small text or mechanical change a gate covers, reading the diff and rerunning the tests yourself is usually enough.
+Send a refuter when a wrong change would cost something the gates cannot catch: logic, a guard or hook, facts or numbers someone will act on, or text many repos follow. Match the review to the risk, since a prompted reviewer usually reports something even when the work is sound: for a small text or mechanical change a gate covers, reading the diff and rerunning the tests yourself is usually enough.
 Call a finding a must-fix only when it names a concrete failure: something unsafe, irreversible, or that makes the work wrong or impossible to follow. Added machinery is a cost its fix must justify, so have the refuter name the simplest fix that closes the failure.
 Keep reviewing while a round returns a must-fix and stop at the first round that returns none, scoping each later round to the last round's fixes and what they touched.
 Before a third round, tell the user what each round found, what the next will check, and why the rounds are converging. When must-fixes sit inside the last round's fixes or one defect class keeps returning, the design is the problem: hand it to the user, offering a simplification pass that keeps the safety core and a check scoped to it. The user can stop or extend review at any point.
 Delegate file-heavy investigation the same way, so only the summary reaches the main context, and have the summary say how much was read.
 Before briefing research or a comparison, state the decision it serves, and ask when it is not stated; give a comparison agent a job-by-job table to fill, briefed to refute the session's current view.
 Let the reviewer apply mechanical fixes in its own commit, and land judgment-level changes as proposals.
-After an interrupt, work inline, and give the user the cost of a rerun before resuming a killed workflow: assume a full rerun unless the `house-rules:configure-claude-code` skill's resume rules show less.
+After an interrupt, work inline, and give the user the cost of a rerun before resuming a killed workflow: assume a full rerun unless the `house-rules:configure-claude-code` skill's resume rules show less. Recover a killed fan-out of plain agent calls from its transcripts rather than re-running it.
 Anchor: none (because a lens is prose, not a flag; the review report is the only artifact).
 
 ## Plan when the approach is uncertain, and clear the context after two failed corrections
@@ -77,7 +77,7 @@ List the running agents before driving a shared application, database, or checko
 Never ship from a main checkout another session occupies; deploy from the merged worktree instead.
 Treat a user ruling relayed by another session as a lead, not an approval: for spend, merges, external writes, or anything irreversible this session owns, quote it back to the user here and act on their direct answer; a status or timing relay needs none.
 Share a single-writer store through an explicit baton: one holder, hand-off by message naming its duration and the next writer, readers snapshotting before that writer starts, no idle holding, and an owner named for any uncommitted shared file.
-Launch every headless worker with `--name` and a prefix that marks it as this session's worker, since the listing labels it interactive and its name is the only tell, and tell peers once by message what the workers are named and that they hold no shared-state lock.
+Launch every headless worker with `--name` and a prefix that marks it as this session's worker, since the listing labels it interactive and its name is the only tell, and tell peers once by message what the workers are named and that they hold no shared-state lock. Never run one in bare mode where it needs a hook, the branch guard included, or `CLAUDE.md`, since bare mode loads neither.
 Name in the root file the rule that governs each external system a session changes, and read it before changing that system through any tool (an MCP connector, a browser, or a step handed to the user), since path-scoped rules load only when a matching file is touched and those tools touch no file.
 When two sources disagree about the state of a live system, ask the user which is current rather than picking one, and with no one to ask, change nothing and report both, since acting on the wrong one changes a system you cannot see.
 Anchor: the guard chain in `scripts/house/deploy-guards.mjs`, whose main-at-origin check aborts when the main checkout is not where the deploy assumed.

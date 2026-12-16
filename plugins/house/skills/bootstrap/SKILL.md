@@ -55,6 +55,8 @@ checker's summary as printed, findings included.
 
 Then walk the checklist one step at a time. Each step is a repository or account setting no
 checker can read, so ask the person whether it is done, and help with the step when it is not.
+Before helping with a step that changes Claude Code settings, such as `credential-deny`, load the
+`house-rules:configure-claude-code` skill, which says where those settings stop working.
 When the person says a step is done, record it:
 
 ```
@@ -256,7 +258,10 @@ is running on defaults only.
 Tell the person what is not yet done: the skeleton still needs merging into CLAUDE.md by hand
 and then deleting (it will not be written again),
 the wiring block still needs pasting in, and `node .house/check.mjs` is worth a local run before
-the first commit so the repo starts from a clean gate rather than an inherited failure. Stage the
+the first commit so the repo starts from a clean gate rather than an inherited failure. Offer the
+starter permission settings at `${CLAUDE_PLUGIN_ROOT}/templates/settings.json`, which render never
+writes: the person copies or merges them into `.claude/settings.json`, after you load
+`house-rules:configure-claude-code`. Stage the
 rendered files by path first (`house.json .house/ .claude/rules/house/ .githooks/ .github/`, plus `scripts/house/`
 only when render listed a file there, and `.claude/settings.json` only when the plan printed a `-hook` or `-rule` line for it, since git refuses a pathspec that matches nothing): until
 they are staged the manifest family warns `[untracked]` per file, and a wholesale `.claude/` or

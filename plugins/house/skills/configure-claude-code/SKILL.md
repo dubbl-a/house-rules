@@ -1,6 +1,6 @@
 ---
 name: configure-claude-code
-description: Holds the traps in Claude Code's own setup that its docs leave out or are easy to miss, for hooks, permission lists, the sandbox, MCP servers, model and effort variables, workflow resume, headless runs, REVIEW.md and auto-compact; use before writing or changing a hook, a settings file, one of those variables, or a script that runs claude -p.
+description: Holds the traps in Claude Code's own setup that its docs leave out or are easy to miss, for hooks, permission lists, the sandbox, MCP servers, model and effort variables, resuming a killed workflow, headless runs, REVIEW.md, auto-compact and skill frontmatter; use before writing or changing a hook, a settings file, one of those variables, a script that runs claude -p, or which skills Claude may start by itself.
 ---
 
 # Configure Claude Code
@@ -72,7 +72,7 @@ below your usual session, as a floor.
 
 - **Two variables override a model named on the call.** `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` discards
   every named model. `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` replaces the model of every workflow
-  agent, the `/deep-research` fork's stages included; the docs did not list it when last checked.
+  agent, the `/deep-research` fork's stages included; the docs may not list it.
   Leave both unset where a tiered run matters.
 - **`CLAUDE_CODE_EFFORT_LEVEL` beats every pinned and per-call effort,** so never use it as a floor.
   Set an effort per model in user settings instead. A fork ignores the Agent tool's `effort`.
@@ -132,7 +132,8 @@ saved results.
 
 ## What has gone wrong
 
-- A guard that crashed let the command through, because only the blocking exit code blocks.
-- A deny list was grown to catch every form of a command. It never became a boundary. A hook or a
-  sandbox set to fail when it cannot start is the boundary.
-- A fan-out meant for several tiers ran on one model, because an override variable was set.
+- A guard hook ran past its timeout, and the command it should have judged went through. That is why
+  `onFailure` and the script's own denial are both needed.
+- A fan-out ran every agent on the session's model, because no call named one.
+- A worktree's folder name looked like a flag, so a guard that stripped flag values misread the path
+  and refused a commit on a good branch. Run a guard against real commands before relying on it.
