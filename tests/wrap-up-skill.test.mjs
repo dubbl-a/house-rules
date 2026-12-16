@@ -14,7 +14,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 // Line breaks in the prose are not part of the claim, so collapse them.
 const SKILL = readFileSync(join(HERE, '..', 'plugins', 'house', 'skills', 'wrap-up', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
 const REVISE = readFileSync(join(HERE, '..', 'plugins', 'house', 'skills', 'revise-docs', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
-const HANDBOOK =readFileSync(join(HERE, '..', 'docs', 'handbook', 'github.md'), 'utf8').replace(/\s+/g, ' ');
+const HANDBOOK = readFileSync(join(HERE, '..', 'docs', 'handbook', 'github.md'), 'utf8').replace(/\s+/g, ' ');
 
 test('the Handoff: CURRENT.md setting writes the whole handoff to the live file', () => {
   assert.match(SKILL, /`Handoff: CURRENT\.md`/);

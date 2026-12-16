@@ -57,10 +57,9 @@ topic and a later reader would otherwise repeat the mistake or lose a measured r
    - Search existing rule files by scope and heading, not by filename alone. Open the one whose
      `paths:` already covers the surface the learning touches.
    - If one covers it, fold the point into the heading that covers it, trading a line out where
-     one can go. Follow the rule
-     shape: an imperative heading that is itself the rule, one clause of why, an `Anchor:` line
-     naming what enforces it, a `Receipts:` line pointing at the archive entry, and keep the file
-     ending in `## Don't`.
+     one can go. Follow the rule shape: an imperative heading that is itself the rule, one clause
+     of why, an `Anchor:` line naming what enforces it, a `Receipts:` line pointing at the archive
+     entry, and keep the file ending in `## Don't`.
    - Verify before writing. Check that every token in the `Anchor:` line, every path, every
      script name, actually resolves in the repo right now. This is the audit habit borrowed from
      the plugin above: never write a claim you have not checked.
