@@ -1200,6 +1200,21 @@ The rule text until 2026-12-16, before its notes on tool behaviour were cut: Giv
 
 The rule text until 2026-12-16, before its notes on tool behaviour were cut: After an interrupt, work inline; a killed workflow relaunched with the same script in the same or a resumed session may return its finished agents' saved results. A script whose agents start in a fixed order reruns its unfinished agents plus every agent started after a failed one (stopping one agent alone counts as failing): price those. For a script whose start order depends on completion, such as a `pipeline()` with no barrier, or when unsure, give the user the cost of a full rerun before resuming (one such resume served 22 of 348). Price a resume with `p` in `/workflows` (Claude Code 2.1.345) by the order rule above: its changelog says finished agents do not run again, the workflows page says agents started after a failed one rerun, and no run has settled which holds. Recover a killed fan-out of plain agent calls from its transcripts rather than re-running it.
 
+Claude Code 2.1.352 "Fixed workflow agents starting over from the beginning after a usage limit
+reset, or when you resumed the workflow; they can now continue from where they stopped"
+(changelog, fetched 2026-12-17). The workflows page fetched the same day still says an agent
+"Still running when you stopped" a run "starts over", and that waiting agents "run again" after a
+usage limit (https://code.claude.com/docs/en/workflows, fetched 2026-12-17). No run here has shown
+which holds, so the skill's resume rules still price an unfinished agent as a full rerun: the
+estimate can only come out high. The same release "Added `/code-review --stack` to review a branch
+and those it is stacked on in one run, with findings grouped by branch", and "Changed
+`/code-review` in `claude -p` and VS Code, on Opus 5.5 and Fable below max effort, to look for
+missed bugs and hide minor findings" (changelog, fetched 2026-12-17). The local review page,
+fetched the same day, already dates that default to 2.1.347 for `claude -p` and 2.1.348 for VS
+Code, and does not document `--stack` (https://code.claude.com/docs/en/code-review-local).
+Neither changes what the rule adds: a named lens and a reviewer told to flag only correctness and
+requirement gaps.
+
 ## Test a finding's conclusion before overturning it
 
 On 2026-12-12 a research note on plugin overlap merged in pull request #714 and concluded that
