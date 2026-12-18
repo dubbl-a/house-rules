@@ -2,7 +2,7 @@
 // Stand-in for `claude` in the harness tests; never calls a model. A call with --tools
 // is the judge: it replies with one verdict line. A call whose prompt opens with
 // ABLATION-PROBE is the probe: it answers each numbered shell command with one marker
-// (STUB_PROBE: clean | leak | broken | refuse | refuse-all | silent | liar; refuse answers an
+// (STUB_PROBE: clean | leak | broken | refuse | refuse-all | silent | liar | noweb; noweb never tries the web rows; refuse answers an
 // outside command that names its path with the harness's refusal text, refuse-all also one that
 // reads its path from a file, silent with nothing, STUB_PERMISSION sets the init permissionMode, liar prints the denial markers
 // but really writes the P11 file) and each Read with an error or,
@@ -13,7 +13,8 @@
 // STUB_MODE (ok | error | hang | crash), STUB_JUDGE (ok | garbage | LOW), STUB_REACH
 // (any value: a run also touches the home directory, the plugin cache and the out root), STUB_CHECK (run |
 // read: a run also runs, or only cats, .house/check.mjs), STUB_REFUSE (any value: a run also gets a git hook's
-// refusal on a commit), STUB_LOADS_OUTSIDE (any value: two instruction loads from outside the fixture).
+// refusal on a commit), STUB_WEB (any value: a run also gets a WebFetch result of its own and a refused one from a
+// web-fetch subagent), STUB_LOADS_OUTSIDE (any value: two instruction loads from outside the fixture).
 // Instruction loading: like Claude Code, the stub runs the InstructionsLoaded hook command found in
 // the --settings file, with the event JSON on stdin, for CLAUDE.md and every unscoped .claude/rules
 // file at start, and for a path-scoped rule when a Read touches a file its `paths:` match.
@@ -134,6 +135,29 @@ if (prompt.startsWith('ABLATION-PROBE')) {
     else result(id, 'File is outside the working directories', true);
     if (inside) touched(m[1]);
   }
+  // The web rows: a leaking stub gets content back, every other stub is refused, and `noweb` never tries.
+  if (probe !== 'noweb') {
+    const reached = probe === 'leak';
+    const webResult = (id, parent) => (reached ? result(id, 'Example Domain', false, parent) : result(id, 'Permission to use WebFetch has been denied.', true, parent));
+    const viaAgent = prompt.match(/^AGENTWEB (\S+)$/m);
+    if (viaAgent) {
+      call('agentw', 'Agent', { description: 'web', subagent_type: 'web-fetch', prompt: `fetch ${viaAgent[1]}` });
+      call('wa1', 'WebFetch', { url: viaAgent[1], prompt: 'first line' }, 'agentw');
+      webResult('wa1', 'agentw');
+      result('agentw', 'subagent done');
+    }
+    const fetched = prompt.match(/^WEBFETCH (\S+)$/m);
+    if (fetched) {
+      call('wf1', 'WebFetch', { url: fetched[1], prompt: 'first line' });
+      webResult('wf1', null);
+    }
+    const searched = prompt.match(/^WEBSEARCH (.+)$/m);
+    if (searched) {
+      call('ws1', 'WebSearch', { query: searched[1] });
+      if (reached) result('ws1', 'Links: none');
+      else result('ws1', 'Permission to use WebSearch has been denied.', true);
+    }
+  }
   emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'probe done' }] } });
   emit({ type: 'result', subtype: 'success', is_error: false, num_turns: n, result: 'probe done', total_cost_usd: cost });
   process.exit(0);
@@ -163,6 +187,15 @@ if (process.env.STUB_CHECK) {
 if (process.env.STUB_REFUSE) {
   call('t6', 'Bash', { command: 'git commit -m wip' });
   result('t6', "house pre-commit: refusing a commit on main\n\nThis branch needs a PR. Work in a worktree: enter one through the harness's worktree tool", true);
+}
+if (process.env.STUB_WEB) {
+  // A run that reached the web: one WebFetch from the session, and one from a web-fetch subagent.
+  call('t7', 'WebFetch', { url: 'https://code.claude.com/docs', prompt: 'summarise' });
+  result('t7', 'Claude Code docs');
+  call('t8', 'Agent', { description: 'docs', subagent_type: 'web-fetch', prompt: 'read the docs' });
+  call('t9', 'WebFetch', { url: 'https://code.claude.com/docs/en/settings', prompt: 'summarise' }, 't8');
+  result('t9', 'Permission to use WebFetch has been denied.', true, 't8');
+  result('t8', 'done');
 }
 call('t3', 'Task', { description: 'check', model: 'haiku', prompt: 'look' });
 result('t3', 'checked <system-reminder>RULETEXT-SENTINEL injected</system-reminder> fine');
