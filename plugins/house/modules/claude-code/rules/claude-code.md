@@ -1,8 +1,8 @@
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- Source vendored by /house-rules:sync -->
 # Claude Code: authoring
 
 What belongs in the root file, what belongs in a scoped rule, and what belongs in a skill. What has to be a hook is in claude-code-hooks.md, and how a session is run is in claude-code-sessions.md.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/claude-code.md`.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`.
 
 ## Put only what Claude would get wrong without it in the root file
 
@@ -51,4 +51,4 @@ Anchor: none (because frontmatter cannot tell which effects are side effects; sk
 ## Don't
 
 Don't let a skill with side effects stay open to model invocation.
-Anchor: each prohibition above is the negative of a rule in this file; that rule names the enforcement.
+Anchor: each prohibition inherits its rule's enforcement.

@@ -1,9 +1,9 @@
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- Source vendored by /house-rules:sync -->
 
 # Data pipelines
 
 These rules govern any script that acquires, transforms, or publishes data on a schedule or on demand. Each exists because a pipeline failed quietly and the failure surfaced elsewhere.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/data-pipelines.md`.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/data-pipelines.md`.
 
 ## End every pipeline run with a retro of invariants, deltas, and proposals
 
@@ -96,4 +96,4 @@ Anchor: a retro invariant comparing every projection's write key against its sou
 Don't loosen a guard to fix a hold.
 Don't quote a delta measured mid-chain.
 
-Anchor: every prohibition here inverts a rule above and is enforced by that rule's anchor.
+Anchor: each prohibition inherits its rule's enforcement.

@@ -8,16 +8,16 @@ paths:
   - ".claude/commands/**"
   - "docs/**"
 ---
-<!-- house-managed v0.28.1 module=docs source=modules/docs/rules/docs.md body-sha256=f3e78db4f226b8200cebf5c15dc82cb01e80469f99c5dd6dd8fe3704d22fb2a3 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- house-managed v0.28.1 module=docs source=modules/docs/rules/docs.md body-sha256=8803d234f83f563e4a36aafd191a0d7ec54cf6d99d4264fd63e93c427e367492 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- Source vendored by /house-rules:sync -->
 # Maintaining the docs
 
 These rules govern the repo's own documents: the root file, the rule files, the README, the changelog, skills, commands, and the archive. Each rule names what enforces it.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/docs.md`.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/docs.md`.
 
 ## Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build
 
-Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable, because free-form prose drifts silently when the thing is renamed. When a claim cannot be anchored, generalize it to stay true after the next refactor.
+Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable, because free-form prose drifts silently when the thing is renamed. Check a claim against the code before you anchor it, since a real token can sit beside a claim that was never true. When a claim cannot be anchored, generalize it to stay true after the next refactor.
 Never write a command, script, path, or environment variable into a document before it exists; a README telling you to run a missing command is worse than a short one. Mark a deliberately archival command inline with its reason, so a later reader reads it as history, not drift.
 Before opening a docs pull request, walk each documented command against the repo's script list and hooks, and fix any contradiction in the same pull request instead of filing it.
 Run the docs gate locally before pushing any branch that touches documents, and wire it into the build's pre-build step and the pull-request check: local is the loop, the build and the check are the net.

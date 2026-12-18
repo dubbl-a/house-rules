@@ -1,8 +1,8 @@
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- Source vendored by /house-rules:sync -->
 # Testing
 
 These rules cover the checks a repo runs on itself: the suite, the gates that guard the workflow, the snapshots that catch drift, and the controls that prove any of it still works. Each rule names what enforces it, or says plainly that nothing does. The evals that measure a rule's effect, and the measurement rules they share, live in evals.md.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/testing.md`.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/testing.md`.
 
 ## Give the agent a check it can run before you walk away
 
@@ -113,4 +113,4 @@ Anchor: the checker's run summary counts findings and warnings separately, so it
 
 - Don't hand a change back for review with no command the reviewer can run.
 
-Anchor: each prohibition is the negative of a rule above and inherits that rule's enforcement.
+Anchor: each prohibition inherits its rule's enforcement.

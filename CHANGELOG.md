@@ -13,6 +13,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 ### Changed
 
 - **Wrap-up on the continuing path ends its report with a "To continue" section (#843).** It gives when the next step can run, the command that starts a fresh session in the kept worktree, a paste-ready start prompt that points at the handoff, and the owner's word that finishes the work; the rename block stays last. The merge path and the read-only stop skip it.
+- **The rule files lost about 250 words of introductions and repeated anchor wording, with no instruction changed.** The shorter header comment, the shorter pointer to the handbook, and one shared `## Don't` anchor line in twelve rule files, plus two trimmed sentences in the orchestration defaults. The docs anchoring rule regained one sentence it lost in 0.28.0: check a claim against the code before you anchor it.
 
 ### Fixed
 

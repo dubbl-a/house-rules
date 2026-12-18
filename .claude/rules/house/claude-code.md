@@ -3,12 +3,12 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.28.1 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=f81264042e584d6cc66de51688c3df3aa9725092e85c579336ee9e3a4b3312e3 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- house-managed v0.28.1 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=7ccf134ff064cfbfd70e881b22d8113e529af01e073221fe0d443f62883e51f0 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- Source vendored by /house-rules:sync -->
 # Claude Code: authoring
 
 What belongs in the root file, what belongs in a scoped rule, and what belongs in a skill. What has to be a hook is in claude-code-hooks.md, and how a session is run is in claude-code-sessions.md.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/claude-code.md`.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`.
 
 ## Put only what Claude would get wrong without it in the root file
 
@@ -57,4 +57,4 @@ Anchor: none (because frontmatter cannot tell which effects are side effects; sk
 ## Don't
 
 Don't let a skill with side effects stay open to model invocation.
-Anchor: each prohibition above is the negative of a rule in this file; that rule names the enforcement.
+Anchor: each prohibition inherits its rule's enforcement.

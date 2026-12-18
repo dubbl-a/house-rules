@@ -1,9 +1,9 @@
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- Source vendored by /house-rules:sync -->
 # Claude Code: hooks and settings
 
 What has to be a hook, and what the committed settings may hold. It loads on the settings files and the hooks folder; what belongs in the root file, a rule, or a skill is in claude-code.md.
 Before writing or changing a hook, a permission list, a sandbox setting, or a model or effort variable, load the `house-rules:configure-claude-code` skill, which holds where each one stops working. Where the plugin is not installed, read it at `plugins/house/skills/configure-claude-code/SKILL.md` in the public `dubbl-a/house-rules` repo on GitHub.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/claude-code.md`.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`.
 
 ## Make a must-hold rule a hook, fail it closed, and test it with real payloads
 
@@ -28,4 +28,4 @@ Anchor: `node .house/check.mjs --only=agent-config` fails on a committed API bas
 ## Don't
 
 Don't enumerate safe invocations where a deny on the escape hatch would do, and don't ship a deny pattern you have not run.
-Anchor: each prohibition above is the negative of a rule in this file; that rule names the enforcement.
+Anchor: each prohibition inherits its rule's enforcement.

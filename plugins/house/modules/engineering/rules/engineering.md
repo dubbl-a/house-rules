@@ -1,8 +1,8 @@
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- Source vendored by /house-rules:sync -->
 # Engineering
 
 How this repo builds, checks, and reports what it found. How it measures, from the answer key to the eval session, lives in evals.md.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/engineering.md`.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/engineering.md`.
 
 ## Build the simplest thing that answers the question
 
@@ -115,5 +115,5 @@ Anchor: the gate runs each kept script's tests and its language's checker and fa
 
 ## Don't
 
-Anchor: each prohibition is the negative of a rule above and inherits that rule's enforcement.
+Anchor: each prohibition inherits its rule's enforcement.
 - Don't call a no-op run evidence a tool works.

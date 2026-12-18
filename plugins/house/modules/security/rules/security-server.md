@@ -1,11 +1,11 @@
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- Source vendored by /house-rules:sync -->
 # Security: server code
 
 What the code a session writes must never do once it handles a request, a query, a credential, or a secret.
 Each rule states a principle meant to outlive the incident behind it; the standards each one answers, and the classes deliberately left out, are in the handbook chapter's coverage map.
 Take the specifics a principle cannot carry, such as password policy, header values, and cipher choices, from the current first level of a maintained verification standard; the map lists which requirements these rules leave to it.
 What a session may trust, install, and release is security.md's, which loads on agent config and the supply-chain files. Neither file restates the other.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/security.md`.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/security.md`.
 
 ## Supply untrusted input as a parameter, never by building a string
 
@@ -44,4 +44,4 @@ Anchor: a test that reads the production config and asserts each default, and on
 - Don't concatenate input into a query, markup, a command, or a log line, or let a request name what the server fetches, opens, or runs.
 - Don't return an error's detail to an untrusted caller, or ship a default that is unsafe until someone edits it.
 
-Anchor: each prohibition is the negative of a rule above and inherits that rule's enforcement.
+Anchor: each prohibition inherits its rule's enforcement.

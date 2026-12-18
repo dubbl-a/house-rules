@@ -1,8 +1,8 @@
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- Source vendored by /house-rules:sync -->
 # Claude Code: sessions
 
 How to run a session: the model on each agent, review, planning, how long a session lives, shared git state, and handoff. It loads with claude-code.md.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/claude-code.md`.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`.
 
 ## Set the model explicitly on every subagent and workflow agent
 
@@ -80,4 +80,4 @@ Anchor: the guard chain in `scripts/house/deploy-guards.mjs`, whose main-at-orig
 
 Don't create a branch in the main checkout, or ship from a main checkout another session occupies.
 Don't start a subagent or workflow agent without naming its model, or resume a large idle session when a fresh one fits.
-Anchor: each prohibition above is the negative of a rule in this file; that rule names the enforcement.
+Anchor: each prohibition inherits its rule's enforcement.
