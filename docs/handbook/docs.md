@@ -320,6 +320,15 @@ invalid record fails too, so deleting the key cannot reset the budget. The check
 rules `git add -A` would stage as well as the tracked ones, so a check before and after staging
 a fresh render agrees.
 
+Neither of those holds this package's own shipped text, which grew by more than half before a
+trim: line limits miss words added to long lines, and render rewrites the co-load record on every
+apply. So this repo's gate runs `scripts/check-shipped-words.mjs` (`npm run check:shipped-words`),
+which counts words, as `wc -w` does, in the rule sources and in `ORCHESTRATION.md` and compares
+them with `scripts/shipped-words.json`. A count over its record fails unless a `raises` entry
+covers it (`text`, `from` equal to the record, `to` at least the count, `why`, `decided`), and a
+count under its record fails until the record is lowered in the same change, so a trim cannot
+grow back.
+
 A nested instruction file or a path-scoped rule defers what loads, but it is not an unlimited
 escape valve. Claude Code 2.1.309 fixed sessions compacting repeatedly after reading files under a
 very large nested CLAUDE.md, and "a nested CLAUDE.md over the size limit now loads only its start"
