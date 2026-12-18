@@ -2464,7 +2464,7 @@ function removedScriptReferenceLines(repoRoot, removedPaths) {
     const hits = (res.stdout || '').split('\0').filter((f) => f && f !== rel && !gone.has(f) && !REF_BOOKKEEPING.has(f)).sort();
     if (!hits.length) continue;
     const listed = hits.slice(0, REF_LISTED).map(reportPath).join(', ');
-    lines.push(`  ${reportPath(rel)}: ${hits.length} tracked file(s) that stay reference it and fail at import or run once it is gone: ${listed}${hits.length > REF_LISTED ? `, and ${hits.length - REF_LISTED} more` : ''}`);
+    lines.push(`  ${reportPath(rel)}: ${hits.length} tracked file(s) that stay reference it; any that import or run it fail once it is gone: ${listed}${hits.length > REF_LISTED ? `, and ${hits.length - REF_LISTED} more` : ''}`);
   }
   return lines;
 }

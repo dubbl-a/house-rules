@@ -3185,7 +3185,7 @@ test('#794 disable: the plan names the tracked files that reference a vendored s
   const { repo, cliPath } = toolRepo(IMPORTERS);
   const r = runCli(cliPath, ['disable', 'delta', '--repo', repo]);
   assert.equal(r.code, 0, r.out + r.err);
-  assert.match(r.out, /^ {2}scripts\/house\/tool\.mjs: 3 tracked file\(s\) that stay reference it and fail at import or run once it is gone: ci\/run\.sh, "notes\/a\\nWhat stops: forged\.txt", scripts\/use-tool\.mjs$/m);
+  assert.match(r.out, /^ {2}scripts\/house\/tool\.mjs: 3 tracked file\(s\) that stay reference it; any that import or run it fail once it is gone: ci\/run\.sh, "notes\/a\\nWhat stops: forged\.txt", scripts\/use-tool\.mjs$/m);
   assert.doesNotMatch(r.out, /^What stops: forged/m, 'a newline in a tracked path cannot start a plan line');
   assert.ok(existsSync(join(repo, 'scripts/house/tool.mjs')), 'a dry run removes nothing');
 });
@@ -3212,7 +3212,7 @@ test('#794 uninstall: the plan carries the same warning, and none when nothing r
   const hit = toolRepo(IMPORTERS);
   const r = runCli(hit.cliPath, ['uninstall', '--repo', hit.repo], env);
   assert.equal(r.code, 0, r.out + r.err);
-  assert.match(r.out, /^ {2}scripts\/house\/tool\.mjs: 3 tracked file\(s\) that stay reference it and fail at import or run once it is gone: ci\/run\.sh, /m);
+  assert.match(r.out, /^ {2}scripts\/house\/tool\.mjs: 3 tracked file\(s\) that stay reference it; any that import or run it fail once it is gone: ci\/run\.sh, /m);
   const clean = toolRepo({});
   const c = runCli(clean.cliPath, ['uninstall', '--repo', clean.repo], env);
   assert.equal(c.code, 0, c.out + c.err);
