@@ -30,6 +30,10 @@ only what that page leaves out, or what fails without a message.
 - A path deny misses a search that names no path. Use a hook for built-in search and a sandbox read
   deny for shell search.
 - A `claude -p` run connects the project's MCP servers without asking. Give it `--strict-mcp-config`.
+- Pass a parameter-scoped `mcp__` deny with `--disallowedTools`, since a settings file skips it and
+  only an interactive start or doctor says so.
+- List a project server that must never connect in `disabledMcpjsonServers`, which binds in every
+  session, untrusted checkouts included.
 - A tested starter allowlist is at `plugins/house/templates/settings.json` in the house-rules repo.
 
 ## Models and effort

@@ -18,14 +18,14 @@ Anchor: the published-figure gate in `prebuild`, plus schema-derived types, so a
 
 ## Prove a check can fail before trusting that it passed
 
-Run a positive control with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints.
+Run a positive control with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints. Make the real case a review surfaced the acceptance test of its fix.
 Return a null rather than a false when a check cannot evaluate.
 Anchor: a positive and a negative control for each check, in the repo's own tests.
 
 ## Verify the served artifact, not the source
 
 Read the bytes that ship, because source and render diverge, and an option's name is never the evidence.
-Assert the new content present and the prior content absent, whitespace normalized on both sides.
+Assert the new content present and the prior content absent, whitespace normalized on both sides. Prove no visual change with a computed-style diff across pages and widths, and query the upstream rather than a cache.
 Anchor: a check that reads the emitted bytes after the build, where the repo has a build.
 
 ## Validate the body before writing it, because a status code is not a content check

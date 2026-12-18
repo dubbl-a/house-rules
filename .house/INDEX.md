@@ -66,7 +66,7 @@
 - Keep one implementation per computation, and let the gate and the report share it
   Compute a value once and have every surface read it, because a gate and a report with separate copies will eventually disagree about what the rule means.
 - Prove a check can fail before trusting that it passed
-  Run a positive control with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints.
+  Run a positive control with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints. Make the real case a review surfaced the acceptance test of its fix.
 - Verify the served artifact, not the source
   Read the bytes that ship, because source and render diverge, and an option's name is never the evidence.
 - Validate the body before writing it, because a status code is not a content check
