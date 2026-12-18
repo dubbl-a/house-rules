@@ -1,7 +1,6 @@
 # Orchestration defaults
 
-Injected into every session by the house-rules plugin. A repo's own `CLAUDE.md` or vendored rule
-wins on conflict.
+A repo's own `CLAUDE.md` or vendored rule wins on conflict.
 
 ## Roles
 
@@ -23,10 +22,9 @@ a question it can answer, and final judgment on every important finding.
 
 ## Roster
 
-Pinned agents ship with the plugin as `house-rules:<name>`, and each one's description says when to
-use it. Each pins its model, effort, and tools: `scout` on Haiku, `researcher` and `builder` on
-Sonnet, `refuter` and `debugger` on Opus. Only `builder` edits. `CLAUDE_CODE_EFFORT_LEVEL` beats
-the effort pin.
+Each plugin agent (`house-rules:<name>`) says in its description when to use it, and pins its
+model, effort, and tools: `scout` on Haiku, `researcher` and `builder` on Sonnet, `refuter` and
+`debugger` on Opus. Only `builder` edits. `CLAUDE_CODE_EFFORT_LEVEL` beats the effort pin.
 
 ## Model tier
 

@@ -5,12 +5,12 @@ paths:
   - "tests/**"
   - ".github/workflows/**"
 ---
-<!-- house-managed v0.28.1 module=testing source=modules/testing/rules/testing.md body-sha256=07b117be0c86197248e66f9b66a34e3b4dd9705d12f8675a425b5b765641fc5a DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- house-managed v0.28.1 module=testing source=modules/testing/rules/testing.md body-sha256=2799597c1b9d6a9270edb8a368058dc7aa459e305baa8a6f3f84889b778dcf97 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- Source vendored by /house-rules:sync -->
 # Testing
 
 These rules cover the checks a repo runs on itself: the suite, the gates that guard the workflow, the snapshots that catch drift, and the controls that prove any of it still works. Each rule names what enforces it, or says plainly that nothing does. The evals that measure a rule's effect, and the measurement rules they share, live in evals.md.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/testing.md`.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/testing.md`.
 
 ## Give the agent a check it can run before you walk away
 
@@ -121,4 +121,4 @@ Anchor: the checker's run summary counts findings and warnings separately, so it
 
 - Don't hand a change back for review with no command the reviewer can run.
 
-Anchor: each prohibition is the negative of a rule above and inherits that rule's enforcement.
+Anchor: each prohibition inherits its rule's enforcement.

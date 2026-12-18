@@ -1,9 +1,9 @@
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- Source vendored by /house-rules:sync -->
 # Retrieval
 
 How a repo that answers questions from a corpus finds out why an answer failed, and what its own lessons rest on.
 Measuring the agent that answers, from the answer key to the eval session, is evals.md's and is not restated here. The quote check below is also part of llm-output.md's citation rule, stated here too because enabling this module does not turn that one on.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/retrieval.md`.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/retrieval.md`.
 
 ## Diagnose a failed answer by stage before fixing anything
 
@@ -38,4 +38,4 @@ Anchor: none (because whether a source is primary is a judgment no checker reads
 
 - Don't fix a failure before you know which stage it sits in.
 
-Anchor: each prohibition is the negative of a rule above and inherits that rule's enforcement.
+Anchor: each prohibition inherits its rule's enforcement.

@@ -4,12 +4,12 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.28.1 module=engineering source=modules/engineering/rules/engineering.md body-sha256=fc3e49c674e1ad79a85765b5c690d51a3ad8ece31570360f664adc6beda1b1d5 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- house-managed v0.28.1 module=engineering source=modules/engineering/rules/engineering.md body-sha256=a97db4ef762e2420ac9ffa75f1854d3fde0c37e5c542b2b3ee125f50bc5b7b21 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- Source vendored by /house-rules:sync -->
 # Engineering
 
 How this repo builds, checks, and reports what it found. How it measures, from the answer key to the eval session, lives in evals.md.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/engineering.md`.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/engineering.md`.
 
 ## Build the simplest thing that answers the question
 
@@ -122,5 +122,5 @@ Anchor: the gate runs each kept script's tests and its language's checker and fa
 
 ## Don't
 
-Anchor: each prohibition is the negative of a rule above and inherits that rule's enforcement.
+Anchor: each prohibition inherits its rule's enforcement.
 - Don't call a no-op run evidence a tool works.

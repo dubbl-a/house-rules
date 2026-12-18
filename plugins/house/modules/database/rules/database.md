@@ -1,7 +1,7 @@
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- Source vendored by /house-rules:sync -->
 # Database
 
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/database.md`.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/database.md`.
 
 ## Write forward-only numbered idempotent migrations, each opening with what and why
 

@@ -46,7 +46,7 @@
 
 ## .claude/rules/house/docs.md
 - Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build
-  Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable, because free-form prose drifts silently when the thing is renamed. When a claim cannot be anchored, generalize it to stay true after the next refactor.
+  Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable, because free-form prose drifts silently when the thing is renamed. Check a claim against the code before you anchor it, since a real token can sit beside a claim that was never true. When a claim cannot be anchored, generalize it to stay true after the next refactor.
 - Put a fact where its litmus test says it belongs
   Give working rules, a runbook, strategy, the changelog, reference, and orientation each their own document (the README for a landing human, the archive for a dated observation), restating neither the code nor the manifest, and index a reference set with a start-here pointer; say outright when a method doc is meant to be copied, and keep its worked examples: moves transfer, tables do not.
 - State a rule as imperative, why, anchor, receipts, and keep dates, names, and measured numbers out of it
