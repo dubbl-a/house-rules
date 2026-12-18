@@ -152,7 +152,12 @@ async function execute({ out, unit, model, runIds, probe = false, readCheck = fa
   const pluginDir = join(parent, 'plugin');
   const ref = buildPlugin(pluginDir, arm);
   writeFileSync(settingsFile, `${JSON.stringify(trialSettings({ out, parent, runIds, agentDir }), null, 2)}\n`);
-  const args = [...sessionArgs({ model, maxTurns: c.maxTurns }), '--include-hook-events', '--plugin-dir', pluginDir, ...confinementArgs(settingsFile)];
+  // The settings block reads outside the working directories, and the copy sits beside the fixture, so the copy's
+  // orchestration folder is added as a working directory in both arms (the probe saw the read refused without it).
+  const args = [
+    ...sessionArgs({ model, maxTurns: c.maxTurns }), '--include-hook-events', '--plugin-dir', pluginDir, '--add-dir', join(pluginDir, 'orchestration'),
+    ...confinementArgs(settingsFile),
+  ];
   const env = { ...confinedEnv({ bin: join(parent, 'bin') }), HOUSE_COST_CHECK: 'off', HOUSE_COST_ADVISOR: 'off' };
   const started = Date.now();
   const res = await runProcess(resolveBin(claudeBin()), args, { cwd: join(parent, 'fixture'), input: readCheck ? READ_CHECK(ref) : c.prompt, env, timeoutMs: c.timeoutSeconds * 1000 });
