@@ -2436,6 +2436,39 @@ function printNarrowedRules(narrowed, apply) {
   }
 }
 
+// #794: a vendored script under scripts/house/ that a plan removes can be
+// imported or run by tracked files house does not manage, and the plan said
+// nothing. One "What stops" line per removed script that something still names.
+// A reference is the repo-relative path, or the basename when it carries an
+// extension (is-main.mjs), as a whole path segment; a dotless basename is too
+// generic to search alone. Tracked files the same plan removes, and house's own
+// bookkeeping, are not importers. Read git's failure as a search that did not
+// run, never as "no references". Print-only: --apply is not blocked.
+const REF_LISTED = 3;
+const REF_BOOKKEEPING = new Set(['.house/lock.json', '.house/INDEX.md']);
+function removedScriptReferenceLines(repoRoot, removedPaths) {
+  const scripts = removedPaths.filter((p) => p.startsWith('scripts/house/')).sort();
+  if (!scripts.length) return [];
+  const gone = new Set(removedPaths);
+  const lines = [];
+  for (const rel of scripts) {
+    const base = path.posix.basename(rel);
+    if (/[\n\r]/.test(rel)) { lines.push(`  ${reportPath(rel)}: not searched for tracked references, its name holds a newline`); continue; }
+    const esc = (s) => s.replace(/[.*+?^$()[\]{}|\\]/g, '\\$&');
+    const names = base.includes('.') ? `(${esc(rel)}|${esc(base)})` : esc(rel);
+    const res = spawnSync('git', ['-C', repoRoot, 'grep', '--cached', '-I', '-l', '-z', '-E', '-e', `(^|[^A-Za-z0-9_.-])${names}([^A-Za-z0-9_-]|$)`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    if (res.error || (res.status !== 0 && res.status !== 1)) {
+      lines.push(`  ${reportPath(rel)}: the search for tracked files that reference it could not run (git grep failed here), so check for importers yourself before applying`);
+      continue;
+    }
+    const hits = (res.stdout || '').split('\0').filter((f) => f && f !== rel && !gone.has(f) && !REF_BOOKKEEPING.has(f)).sort();
+    if (!hits.length) continue;
+    const listed = hits.slice(0, REF_LISTED).map(reportPath).join(', ');
+    lines.push(`  ${reportPath(rel)}: ${hits.length} tracked file(s) that stay reference it and fail at import or run once it is gone: ${listed}${hits.length > REF_LISTED ? `, and ${hits.length - REF_LISTED} more` : ''}`);
+  }
+  return lines;
+}
+
 function cmdRender(args) {
   const expectProblem = expectModuleProblem(args);
   if (expectProblem) { console.error(`house render: ${expectProblem}`); process.exit(2); }
@@ -3626,6 +3659,7 @@ function cmdDisable(args) {
 
   console.log('\nWhat stops:');
   for (const line of disableConsequenceLines(repoRoot, houseData, byName, toDisable, removed, why)) console.log(line);
+  for (const line of removedScriptReferenceLines(repoRoot, removed.filter((r) => !r.unsafe && !r.edited && !floorHold.held.includes(r.path)).map((r) => r.path))) console.log(line);
   const floorGone = removed.some((r) => !r.unsafe && isGitHookDest(r.path) && toDisable.includes(r.module));
   if (floorGone) {
     for (const line of guardFloorLines()) console.log(line);
@@ -4145,6 +4179,7 @@ function cmdUninstall(args) {
   if (checkerGoes || workflowCallers.length) {
     console.log(`  ${checkerGoes ? 'the checker goes, so its families (drift, tamper, lengths, and the rest) run nowhere' : 'the checker is already gone'}; ${workflowCallers.length ? 'the workflow line(s) above still run it in CI and fail once this is merged, until you remove them' : 'no tracked workflow runs it, so CI was not running it'}`);
   }
+  for (const line of removedScriptReferenceLines(repoRoot, [...removals.filter((r) => !r.unsafe && !r.edited && !floorHold.held.includes(r.path)).map((r) => r.path), ...(blockRemoval && blockRemoval.deleteFile ? [blockRemoval.path] : []), ...(removeConfig ? ['house.json'] : [])])) console.log(line);
   if (removals.some((r) => isGitHookDest(r.path))) console.log('  git-hook floor: its files go, so git stops refusing a commit or push to a protected branch in this clone, and in every clone once this is merged; a server-side ruleset, where the repo has one, still refuses');
   if (removeConfig) console.log('  house.json goes: once that is committed, the branch guard and the session-start hook read this repo as not adopted (below)');
   for (const line of uninstallGuardLines(repoRoot, removeConfig)) console.log(line);

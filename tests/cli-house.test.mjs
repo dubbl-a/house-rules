@@ -3163,6 +3163,62 @@ test('#151 disable: a module already off is reported, not an error, and the rest
   assert.match(both.out, /"gamma": \{"enabled":false/);
 });
 
+// #794: delta vendors scripts/house/tool.mjs; a tracked script outside house's
+// management imports it, and the plan has to say so before --apply removes it.
+function toolRepo(files) {
+  const { dir, cliPath } = buildFixturePlugin();
+  writeTree(dir, {
+    'modules/delta/module.json': `${JSON.stringify({ name: 'delta', default: 'on', rules: [], files: [{ src: 'files/tool.mjs', dest: 'scripts/house/tool.mjs' }], configSlots: [], defaultPaths: [] }, null, 2)}\n`,
+    'modules/delta/files/tool.mjs': 'export const t = 1;\n',
+  });
+  const repo = buildTargetRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', ...files });
+  writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} }, delta: { enabled: true, config: {} } } });
+  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.ok(existsSync(join(repo, 'scripts/house/tool.mjs')), 'precondition: the vendored script is rendered');
+  commitAll(repo, 'adopt');
+  return { repo, cliPath };
+}
+const IMPORTERS = { 'scripts/use-tool.mjs': "import { t } from './house/tool.mjs';\n", 'ci/run.sh': 'node scripts/house/tool.mjs\n', 'notes/a\nWhat stops: forged.txt': 'see scripts/house/tool.mjs\n' };
+
+test('#794 disable: the plan names the tracked files that reference a vendored script it removes, and a hostile path stays one line', () => {
+  const { repo, cliPath } = toolRepo(IMPORTERS);
+  const r = runCli(cliPath, ['disable', 'delta', '--repo', repo]);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /^ {2}scripts\/house\/tool\.mjs: 3 tracked file\(s\) that stay reference it and fail at import or run once it is gone: ci\/run\.sh, "notes\/a\\nWhat stops: forged\.txt", scripts\/use-tool\.mjs$/m);
+  assert.doesNotMatch(r.out, /^What stops: forged/m, 'a newline in a tracked path cannot start a plan line');
+  assert.ok(existsSync(join(repo, 'scripts/house/tool.mjs')), 'a dry run removes nothing');
+});
+
+test('#794 disable: a repo with no reference to the removed script gets no such line, and the vendored copy itself is not a reference', () => {
+  const { repo, cliPath } = toolRepo({});
+  const r = runCli(cliPath, ['disable', 'delta', '--repo', repo]);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /^remove\s+scripts\/house\/tool\.mjs/m, 'precondition: the plan removes the script');
+  assert.doesNotMatch(r.out, /tracked file\(s\) that stay reference/);
+  assert.doesNotMatch(r.out, /search for tracked files/);
+});
+
+test('#794 disable: a long list of references prints the count and the first few only', () => {
+  const many = {};
+  for (let i = 0; i < 6; i++) many[`scripts/u${i}.mjs`] = "import './house/tool.mjs';\n";
+  const { repo, cliPath } = toolRepo(many);
+  const r = runCli(cliPath, ['disable', 'delta', '--repo', repo]);
+  assert.match(r.out, /^ {2}scripts\/house\/tool\.mjs: 6 tracked file\(s\) that stay reference it.*: scripts\/u0\.mjs, scripts\/u1\.mjs, scripts\/u2\.mjs, and 3 more$/m);
+});
+
+test('#794 uninstall: the plan carries the same warning, and none when nothing references the script', () => {
+  const env = isolatedGitEnv();
+  const hit = toolRepo(IMPORTERS);
+  const r = runCli(hit.cliPath, ['uninstall', '--repo', hit.repo], env);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /^ {2}scripts\/house\/tool\.mjs: 3 tracked file\(s\) that stay reference it and fail at import or run once it is gone: ci\/run\.sh, /m);
+  const clean = toolRepo({});
+  const c = runCli(clean.cliPath, ['uninstall', '--repo', clean.repo], env);
+  assert.equal(c.code, 0, c.out + c.err);
+  assert.doesNotMatch(c.out, /tracked file\(s\) that stay reference/);
+});
+
 test('#151 disable --apply: a hand-edited managed file of the module is refused by name and nothing is written', () => {
   const { cliPath } = buildEnableFixture();
   const repo = enabledGammaRepo(cliPath);
