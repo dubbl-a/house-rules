@@ -1,6 +1,7 @@
 {
-  "$comment": "Type-checks the package's own JavaScript in place through JSDoc; nothing is emitted, renamed, or built. Not strict on purpose: the gate is for real mismatches (a property that does not exist, a call on a non-function), not for annotating every parameter. skipLibCheck keeps a @types/node release from failing this repo's check. tests/*.mjs is outside the scope.",
+  "$comment": "Type-checks the package's own JavaScript in place through JSDoc; nothing is emitted, renamed, or built. Not strict on purpose: the gate is for real mismatches (a property that does not exist, a call on a non-function), not for annotating every parameter. skipLibCheck keeps a @types/node release from failing this repo's check. tests/*.mjs is outside the scope. strict is pinned false because TypeScript 7 flipped its default to true (5.9 defaulted to false) and the repo was written against the non-strict check.",
   "compilerOptions": {
+    "strict": false,
     "noEmit": true,
     "allowJs": true,
     "checkJs": true,

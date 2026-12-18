@@ -158,7 +158,7 @@ export function evaluatePrProvenance(pulls = []) {
  * allows a direct push. Anything else, failures included, reads as "not
  * required", so the provenance fallback still runs. Pure, like the others.
  *
- * @param {object|null} protection
+ * @param {Record<string, unknown>|null} protection
  * @param {Array|null} rules
  * @returns {{ requiresPr: boolean, via: 'branch protection'|'ruleset'|null }}
  */
