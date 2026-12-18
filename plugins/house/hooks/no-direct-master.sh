@@ -909,8 +909,12 @@ compose_path() {
     *) if [[ -n "$1" ]]; then printf '%s/%s' "$1" "$2"; else printf '%s' "$2"; fi ;;
   esac
 }
+# A clause whose directory came from a computed `cd` (#793) is listed in
+# CD_COMPUTED with that argument, so a branch refusal there names the computed
+# target instead of the payload cwd's repo. It changes the reason only.
+CD_COMPUTED=''
 collect_candidates() {
-  local text="$1" dir='' clause toks i n tok cdir
+  local text="$1" dir='' clause toks i n tok cdir cdv='' ccv
   split_clauses "$text"
   while IFS= read -r clause; do
     clause_tokens "$clause"
@@ -922,22 +926,28 @@ collect_candidates() {
           # A flag before the path (`cd -P <p>`, `cd --`) is not the path.
           while [[ "$i" -lt "$n" && "${toks[$i]}" != - && "${toks[$i]}" == -* ]]; do i=$((i + 1)); done
           if [[ "$i" -lt "$n" ]]; then
-            if path_is_literal "${toks[$i]}"; then dir=$(compose_path "$dir" "${toks[$i]}"); fi
+            if path_is_literal "${toks[$i]}"; then
+              dir=$(compose_path "$dir" "${toks[$i]}")
+              case "${toks[$i]}" in /*|'~'*) cdv='' ;; esac
+            else
+              cdv="${toks[$i]}"
+            fi
             i=$((i + 1))
           else
-            dir='~'
+            dir='~'; cdv=''
           fi
           continue ;;
         git|*/git) ;;
         *) continue ;;
       esac
-      cdir="$dir"
+      cdir="$dir"; ccv="$cdv"
       while [[ "$i" -lt "$n" ]]; do
         tok="${toks[$i]}"
         case "$tok" in
           -C)
             if [[ $((i + 1)) -lt "$n" ]] && path_is_literal "${toks[$((i + 1))]}"; then
               cdir=$(compose_path "$cdir" "${toks[$((i + 1))]}")
+              case "${toks[$((i + 1))]}" in /*|'~'*) ccv='' ;; esac
             fi
             i=$((i + 2)) ;;
           -c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--attr-source) i=$((i + 2)) ;;
@@ -946,6 +956,7 @@ collect_candidates() {
         esac
       done
       CANDIDATES+="${cdir}${US}${clause}"$'\n'
+      [[ -z "$ccv" ]] || CD_COMPUTED+="${clause}${US}${ccv}"$'\n'
       # Walk on: a second git in this clause is its own command.
     done
   done <<<"$CLAUSES"
@@ -1339,6 +1350,20 @@ set_arm_suffix() {
 }
 
 # ── C. The branch refusals, over this candidate's own clauses ────────────
+# A branch refusal for a clause run after a computed `cd` (CD_COMPUTED) names
+# that target, as dir_target_scan does for `git -C $d`: the branch and config
+# just read are the payload cwd's, not the checkout the command lands in.
+branch_deny() {
+  local ent
+  if [[ -n "$CD_COMPUTED" ]]; then
+    while IFS= read -r ent; do
+      if [[ -n "$ent" && "${ent%"$US"*}" == "$clause" ]]; then
+        deny "Refusing 'git $GV_VERB' with a computed git target ('${ent##*"$US"}'): this hook cannot tell which checkout it lands in, and a directory the shell builds has no floor it can verify. Use a literal path, or run the command from that checkout."
+      fi
+    done <<<"$CD_COMPUTED"
+  fi
+  deny "$1"
+}
 commit_decision() {
   local staged
   is_protected_branch "$branch" || return 0
@@ -1347,7 +1372,7 @@ commit_decision() {
   if [[ -n "$BRANCH_CREATED_AT" && "$BRANCH_CREATED_AT" -lt "$CLAUSE_IDX" ]]; then return 0; fi
   staged=$(trap - ERR; git "${git_dir_arg[@]}" diff --cached --name-only 2>/dev/null || true)
   if carve_out_satisfied "$staged"; then return 0; fi
-  deny "Refusing to commit on '$branch': this branch needs a PR. house.json at $toplevel requires a feature branch and a PR for this repo. Work in a worktree: enter one through the harness's worktree tool (inside the Bash sandbox a manual \`git worktree add\` fails read-only), or run: git worktree add -b kind/short-name ../${toplevel##*/}-kind-short-name, in a separate call, then commit there and open a PR.${carve_out_reason_suffix}${arm_suffix}"
+  branch_deny "Refusing to commit on '$branch': this branch needs a PR. house.json at $toplevel requires a feature branch and a PR for this repo. Work in a worktree: enter one through the harness's worktree tool (inside the Bash sandbox a manual \`git worktree add\` fails read-only), or run: git worktree add -b kind/short-name ../${toplevel##*/}-kind-short-name, in a separate call, then commit there and open a PR.${carve_out_reason_suffix}${arm_suffix}"
 }
 # Everything below runs ONLY while the floor is not intact and armed here.
 # Armed, git itself reads the refs it is about to move and these scans could
@@ -1444,7 +1469,7 @@ push_decision() {
   done <<<"$refspecs"
   [[ "$nrefs" -eq 0 ]] || return 0
   if is_protected_branch "$branch"; then
-    deny "Refusing a push with no refspec from protected branch '$branch': push.default and remote.*.push decide what moves, and this hook cannot read them (house.json at $toplevel). Name the branch or tag you mean.${arm_suffix}"
+    branch_deny "Refusing a push with no refspec from protected branch '$branch': push.default and remote.*.push decide what moves, and this hook cannot read them (house.json at $toplevel). Name the branch or tag you mean.${arm_suffix}"
   fi
   # From a FEATURE branch a push with no refspec is still a protected-branch
   # push whenever the config says so: `push.default=upstream` with
@@ -1457,18 +1482,18 @@ push_decision() {
   local pd up rp
   rp=$(trap - ERR; git "${git_dir_arg[@]}" config --get-regexp '^remote\..*\.push$' 2>/dev/null | head -1 || true)
   if [[ -n "$rp" ]]; then
-    deny "Refusing a push with no refspec: ${rp%% *} is set, so the config decides which branch moves and this hook cannot tell it is not a protected one (house.json at $toplevel). Name the branch or tag you mean.${arm_suffix}"
+    branch_deny "Refusing a push with no refspec: ${rp%% *} is set, so the config decides which branch moves and this hook cannot tell it is not a protected one (house.json at $toplevel). Name the branch or tag you mean.${arm_suffix}"
   fi
   up=$(trap - ERR; git "${git_dir_arg[@]}" config --get "branch.$branch.merge" 2>/dev/null || true)
   up="${up#refs/heads/}"
   if [[ -n "$up" ]] && is_protected_branch "$up"; then
-    deny "Refusing a push with no refspec: branch.$branch.merge names protected branch '$up', so a push with no refspec can land there (house.json at $toplevel). Name the branch or tag you mean.${arm_suffix}"
+    branch_deny "Refusing a push with no refspec: branch.$branch.merge names protected branch '$up', so a push with no refspec can land there (house.json at $toplevel). Name the branch or tag you mean.${arm_suffix}"
   fi
   pd=$(trap - ERR; git "${git_dir_arg[@]}" config --get push.default 2>/dev/null || true)
   case "$pd" in
     current|nothing|simple) return 0 ;;
-    '') deny "Refusing a push with no refspec: push.default is unset, so git's own default (simple on git 2.x, matching before it) decides what moves and this hook cannot read it (house.json at $toplevel). Name the branch or tag you mean.${arm_suffix}" ;;
-    *) deny "Refusing a push with no refspec: push.default=$pd decides what moves, and this hook cannot tell it is not a protected branch (house.json at $toplevel). Name the branch or tag you mean.${arm_suffix}" ;;
+    '') branch_deny "Refusing a push with no refspec: push.default is unset, so git's own default (simple on git 2.x, matching before it) decides what moves and this hook cannot read it (house.json at $toplevel). Name the branch or tag you mean.${arm_suffix}" ;;
+    *) branch_deny "Refusing a push with no refspec: push.default=$pd decides what moves, and this hook cannot tell it is not a protected branch (house.json at $toplevel). Name the branch or tag you mean.${arm_suffix}" ;;
   esac
 }
 

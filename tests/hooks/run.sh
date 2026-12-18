@@ -1208,6 +1208,29 @@ expect_deny "a push at a -C target that does not exist is refused" \
   "$(mk_payload "git -C /nonexistent-xyz push origin feat/x" "$r")" "does not exist"
 expect_allow "a computed -C on a read-only verb is not our business" \
   "$(mk_payload 'git -C $d status' "$r")"
+# #793: a commit after a computed `cd` is refused for the same reason as a
+# computed -C, not as a commit on the payload cwd's branch. Only the reason
+# changes: from a feature-branch cwd the same command is still allowed.
+expect_deny "a commit after cd to a computed directory names the computed target" \
+  "$(mk_payload "W=$o; cd \$W && $_c -m x" "$r")" "computed git target ('\$W')"
+expect_deny "a commit after cd to a quoted computed directory names it" \
+  "$(mk_payload "cd \"\$W\" && $_c -m x" "$r")" "computed git target"
+expect_deny "a commit after cd to a command substitution names it" \
+  "$(mk_payload "cd \$(cat f) && $_c -m x" "$r")" "computed git target"
+expect_deny "a commit after cd - names it" \
+  "$(mk_payload "cd - && $_c -m x" "$r")" "computed git target ('-')"
+expect_deny "a commit after cd to a glob names it" \
+  "$(mk_payload "cd $TMP_ROOT/strip-o* && $_c -m x" "$r")" "computed git target"
+expect_deny "a push with no refspec after a computed cd names it" \
+  "$(mk_payload "cd \$W && git push" "$r")" "computed git target ('\$W')"
+expect_deny "a literal absolute cd after a computed one is the cd that counts" \
+  "$(mk_payload "cd \$W && cd $r && $_c -m x" "$o")" "feature branch"
+expect_allow "a commit after a computed cd from a feature-branch cwd keeps today's allow" \
+  "$(mk_payload "cd \$W && $_c -m x" "$o")"
+expect_allow "a computed cd before a read-only git verb is not our business" \
+  "$(mk_payload "cd \$W && git status" "$r")"
+expect_allow "a literal cd into a feature-branch worktree still resolves there" \
+  "$(mk_payload "cd $rw && $_c -m x" "$r")"
 
 # ── the verb walk: a global option is stepped over ────────────────────────
 expect_deny "git --no-pager commit on master still denies" \
