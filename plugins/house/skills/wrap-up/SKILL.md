@@ -351,6 +351,19 @@ a form someone skims:
 - worktrees kept and removed, with the reasons for any kept;
 - where the handoff is.
 
+On the continuing path, end the report with a **To continue** section, so the owner need not ask:
+
+1. When: the earliest point the next step can run, if it waits on something outside the session, and
+   anything the owner must do meanwhile to make a pending check possible.
+2. Where: the command that starts a fresh session in the kept worktree (or the main checkout), alone
+   in a fenced block.
+3. What to say: a start prompt to paste, alone in its own fenced block. It points at the handoff,
+   names the next step and what done means, and does not restate the handoff.
+4. How it closes: the owner's word that finishes the work, and what to do if a pending item has
+   still not happened by then.
+
+The merge path and the read-only stop skip it.
+
 With the report drafted, run the extension's end steps, then give it.
 
 Then name the session. A session keeps the name of its first prompt, which rarely describes how it

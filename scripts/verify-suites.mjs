@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-// Runs the three long, independent suites of `npm run verify` side by side:
-// npm test, the guard hook tests, the git-hook floor tests. None reads what
+// Runs the long, independent suites of `npm run verify` side by side:
+// npm test, the guard hook tests, the git-hook floor tests, and the ablation
+// harness checks (about 95 s, so research/ablation/scripts/gate.mjs runs them
+// only when the change touches the harness or what it builds from, and exits 0
+// at once otherwise; #837). None reads what
 // another writes (each builds its fixtures under its own mktemp directory), so
 // the only cost of overlapping them is that their output cannot stream. Each
-// suite's output is held and printed whole, in a fixed order, when all three
+// suite's output is held and printed whole, in a fixed order, when all of them
 // have finished; a line on stderr says when each one ends. Every suite runs to
 // the end even when another fails, and the exit is 1 if any did.
 // A suite that hangs does not hold verify forever: past VERIFY_SUITE_TIMEOUT_S
@@ -38,7 +41,7 @@ const TIMEOUT_S = numFromEnv('VERIFY_SUITE_TIMEOUT_S', 1800);
 const PROGRESS_S = numFromEnv('VERIFY_PROGRESS_S', 60);
 const SUITES = process.env.VERIFY_SUITES_JSON
   ? JSON.parse(process.env.VERIFY_SUITES_JSON)
-  : ['test', 'test:hooks', 'test:githooks'].map((name) => ({ name, argv: ['npm', 'run', name] }));
+  : ['test', 'test:hooks', 'test:githooks', 'test:ablation'].map((name) => ({ name, argv: ['npm', 'run', name] }));
 const running = new Map();
 
 const say = (line) => process.stderr.write(`verify: ${line}\n`);

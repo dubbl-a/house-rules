@@ -6,6 +6,14 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Added
+
+- **`house disable` and `house uninstall` plans warn when a tracked file still references a script they remove (#794).** Under "What stops", one line per removed `scripts/house/` script gives the count and the first three referencing files (by path, or by an extensioned basename such as `is-main.mjs`), so a repo whose own scripts import `scripts/house/is-main.mjs` sees it before `--apply`. It is a warning only and changes nothing `--apply` removes; where `git grep` cannot run, the plan says the search did not run.
+
+### Changed
+
+- **Wrap-up on the continuing path ends its report with a "To continue" section (#843).** It gives when the next step can run, the command that starts a fresh session in the kept worktree, a paste-ready start prompt that points at the handoff, and the owner's word that finishes the work; the rename block stays last. The merge path and the read-only stop skip it.
+
 ### Fixed
 
 - **The branch guard names the computed target when a commit or push follows `cd $VAR` (#793).** It refused with "Refusing to commit on '<branch>'" for the working directory's repo; it now gives the same "computed git target" refusal as `git -C $VAR`, and nothing it allowed or denied before changes.

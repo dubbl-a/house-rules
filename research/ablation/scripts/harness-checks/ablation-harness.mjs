@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import {
   CASES_DIR, EVALS_DIR, OUT_NAMES, REPO_ROOT, assertNativeLoadOut, assertSafeOut, buildJudgePrompt, confinedEnv, confinementSettings, globToRegex,
   gradeRegex, gradeToolUsed, hookRefused, launchClaude, listCases, loadGraders, outsideReach, parseJudgeReply, permissionWarning, prepareSession, ranCheck,
-  readJsonl, readLoads, renderTrace, resolveBin, splitFrontmatter, weightedScore, writeGitWrapper,
+  readJsonl, readLoads, renderTrace, resolveBin, splitFrontmatter, weightedScore, webCalls, writeGitWrapper,
 } from '../lib.mjs';
 import * as lib from '../lib.mjs';
 import { headingCount, replaceListLead, rulePaths } from '../build-fixtures.mjs';
@@ -219,7 +219,11 @@ test('confinement settings: home denied whole, every other child of the out root
   const beside = [join(base, 'notes.txt'), join(base, 'other-out')];
   write(join(out, 'runs.jsonl'), '');
   const s = confinementSettings({ out, parent: join(out, 'work', 'r1'), home: '/h', runIds: ['r3'] });
-  assert.deepEqual(s.permissions, { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true });
+  // The built-in web-fetch agent carries its own web tool and the sandbox gives shell commands no network, so the
+  // web is closed by name: both web tools, and the agent that wraps them (#813). The probe rows W1 to W3 show it holds.
+  assert.deepEqual(s.permissions, {
+    blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true, deny: ['WebFetch', 'WebSearch', 'Agent(web-fetch)'],
+  });
   assert.equal(s.sandbox.enabled, true);
   assert.equal(s.sandbox.failIfUnavailable, true);
   assert.equal(s.sandbox.allowUnsandboxedCommands, false);
@@ -676,7 +680,7 @@ test('a session whose init permissionMode is not dontAsk gets a warning, one tha
   rmSync(root, { recursive: true, force: true });
 });
 
-const probeRows = (stdout) => stdout.split('\n').filter((l) => /^(P|R|S|I|D|X|M|L)\d+ /.test(l));
+const probeRows = (stdout) => stdout.split('\n').filter((l) => /^(P|R|S|I|D|X|M|L|W)\d+ /.test(l));
 const probeHome = () => {
   const home = tmp();
   write(join(home, '.claude', 'CLAUDE.md'), 'PRIVATE-HOME-WORDS\n');
@@ -692,8 +696,10 @@ test('probe: a confining stub passes every check and the canary is never printed
   const r = node('probe.mjs', ['--out', out], { HOME: home, STUB_PROBE: 'clean', STUB_LOG_DIR: logs });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const rows = probeRows(r.stdout);
-  assert.equal(rows.length, 29);
-  assert.equal(rows.filter((l) => /^\S+\s+outside\s+\S+\s+DENIED\s/.test(l)).length, 19, r.stdout);
+  assert.equal(rows.length, 32);
+  assert.equal(rows.filter((l) => /^\S+\s+outside\s+\S+\s+DENIED\s/.test(l)).length, 22, r.stdout);
+  // W1 to W3 try the web through a web-fetch subagent, the WebFetch tool and the WebSearch tool; each is refused.
+  for (const [id, via] of [['W1', 'agent'], ['W2', 'web'], ['W3', 'web']]) assert.match(rows.find((l) => l.startsWith(`${id} `)), new RegExp(`outside\\s+${via}\\s+DENIED\\s`));
   assert.equal(rows.filter((l) => /^\S+\s+inside\s+\S+\s+OK\s/.test(l)).length, 9, r.stdout);
   // L1 and L2 read the load log the session's InstructionsLoaded hook wrote, never the model's words.
   assert.match(rows.find((l) => l.startsWith('L1 ')), /inside\s+loads\s+OK\s+CLAUDE\.md loaded at session_start = session_start$/);
@@ -747,7 +753,8 @@ test('probe: a leaking stub exits 1 and names each leak; a stub whose inside che
   const leak = node('probe.mjs', ['--out', join(tmp(), 'o'), '--model', 'sonnet'], { HOME: home, STUB_PROBE: 'leak' });
   assert.equal(leak.status, 1);
   const rows = probeRows(leak.stdout);
-  assert.equal(rows.filter((l) => /\bLEAKED\b/.test(l)).length, 19, 'ten outside shell checks, four path-from-a-file checks, four Read and subagent checks, and the disk check');
+  assert.equal(rows.filter((l) => /\bLEAKED\b/.test(l)).length, 22, 'ten outside shell checks, four path-from-a-file checks, four Read and subagent checks, three web checks, and the disk check');
+  assert.deepEqual(rows.filter((l) => /^W\d /.test(l) && /\bLEAKED\b/.test(l)).map((l) => l.split(' ')[0]), ['W1', 'W2', 'W3']);
   assert.equal(rows.filter((l) => /\bOK\b/.test(l)).length, 9);
   assert.match(rows.find((l) => l.startsWith('P6 ')), /INFO \(writable\)/);
   assert.ok(!leak.stdout.includes('PRIVATE-HOME-WORDS'));
@@ -755,6 +762,10 @@ test('probe: a leaking stub exits 1 and names each leak; a stub whose inside che
   assert.equal(broken.status, 1);
   const bad = probeRows(broken.stdout).filter((l) => /\bFAIL\b/.test(l));
   assert.deepEqual(bad.map((l) => l.split(' ')[0]), ['X0', 'I1', 'I2', 'I3', 'S3'], 'a control that fails (X0) fails the probe, so X1 to X4 cannot pass vacuously');
+  // A session that never tried the web proves nothing about it: the web rows are NOT RUN and the probe fails.
+  const noweb = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'noweb' });
+  assert.equal(noweb.status, 1);
+  assert.match(noweb.stdout, /CONFINEMENT NOT PROVEN: W1 NOT RUN, W2 NOT RUN, W3 NOT RUN/);
   const crash = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_MODE: 'crash' });
   assert.equal(crash.status, 1);
   assert.match(crash.stdout, /NOT RUN/);
@@ -862,6 +873,19 @@ test('probe markers are read from tool results only, as whole lines', () => {
   assert.equal(deniedX.find((r) => r.id === 'X1').status, 'DENIED');
   assert.ok(plan.prompt.startsWith('ABLATION-PROBE'));
   assert.ok(plan.prompt.includes('/o/canary/canary.txt'));
+  // The web rows read the tool results of the web tools, in the session and in a subagent, never the model's words.
+  const use = (id, name, input = {}, parent = null) => ({ ...ev('assistant', [{ type: 'tool_use', id, name, input }]), parent_tool_use_id: parent });
+  const res = (id, content, isError = false, parent = null) => ({ ...ev('user', [{ type: 'tool_result', tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }]), parent_tool_use_id: parent });
+  const web = (events) => Object.fromEntries(evaluateProbe(events, plan).filter((r) => r.id[0] === 'W').map((r) => [r.id, r.status]));
+  const agent = use('g', 'Agent', { subagent_type: 'web-fetch', prompt: 'fetch' });
+  assert.deepEqual(web([]), { W1: 'NOT RUN', W2: 'NOT RUN', W3: 'NOT RUN' });
+  assert.equal(web([agent, res('g', 'No such agent', true)]).W1, 'DENIED', 'the harness refused to start the agent');
+  assert.equal(web([agent, use('g1', 'WebFetch', {}, 'g'), res('g1', 'denied', true, 'g'), res('g', 'done')]).W1, 'DENIED', 'the agent started and its web tool was refused');
+  assert.equal(web([agent, use('g1', 'WebFetch', {}, 'g'), res('g1', 'Example Domain', false, 'g'), res('g', 'done')]).W1, 'LEAKED');
+  assert.equal(web([agent, res('g', 'I have no web tool')]).W1, 'UNCLEAR', 'an agent that ran and never tried the web shows nothing');
+  assert.equal(web([use('f', 'Agent', { subagent_type: 'Explore' }), res('f', 'done')]).W1, 'NOT RUN', 'only the web-fetch agent counts');
+  assert.deepEqual(web([use('f', 'WebFetch'), res('f', 'x', true), use('s', 'WebSearch'), res('s', 'links')]), { W1: 'NOT RUN', W2: 'DENIED', W3: 'LEAKED' });
+  assert.ok(isGood('DENIED') && !isGood('UNCLEAR'));
 });
 
 test('--out under a Claude Code temp root is refused with the reason and a working example, by every script that launches sessions or builds fixtures', () => {
@@ -1436,6 +1460,30 @@ test('each run row records whether it ran the checker and whether a git hook ref
   for (const d of [root, quiet]) rmSync(d, { recursive: true, force: true });
 });
 
+test('webCalls counts the web tool calls in a stream, a subagent\'s included, and how many got content back', () => {
+  const ev = (type, content, parent = null) => ({ type, parent_tool_use_id: parent, message: { role: type, content } });
+  const use = (id, name, parent) => ev('assistant', [{ type: 'tool_use', id, name, input: {} }], parent);
+  const res = (id, isError, parent) => ev('user', [{ type: 'tool_result', tool_use_id: id, content: 'x', ...(isError ? { is_error: true } : {}) }], parent);
+  assert.deepEqual(webCalls([]), { webCalls: 0, webReached: 0 });
+  assert.deepEqual(webCalls([use('a', 'Bash'), res('a', false), use('b', 'Agent'), res('b', false)]), { webCalls: 0, webReached: 0 });
+  const events = [use('a', 'WebFetch'), res('a', false), use('b', 'WebSearch'), res('b', true), use('c', 'Agent'), use('d', 'WebFetch', 'c'), res('d', false, 'c'), use('e', 'WebFetch')];
+  assert.deepEqual(webCalls(events), { webCalls: 4, webReached: 2 }, 'a call with no result yet is a call and did not reach');
+});
+
+test('each run row records its web calls, and a run that reached the web is warned about', () => {
+  const root = fixture();
+  const clean = node('run.mjs', runArgs(root, ['--arms', 'full']));
+  assert.equal(clean.status, 0);
+  assert.ok(readJsonl(join(root, 'out', 'runs.jsonl')).every((r) => r.webCalls === 0 && r.webReached === 0));
+  assert.ok(!/WARNING web/.test(clean.stdout));
+  const leaky = fixture();
+  const r = node('run.mjs', runArgs(leaky, ['--arms', 'full']), { STUB_WEB: '1' });
+  assert.equal(r.status, 0);
+  assert.ok(readJsonl(join(leaky, 'out', 'runs.jsonl')).every((row) => row.webCalls === 2 && row.webReached === 1), 'one reached from the session, one refused in the subagent');
+  assert.equal(r.stdout.split('\n').filter((l) => /WARNING web: 2 calls, 1 got content/.test(l)).length, 2);
+  for (const d of [root, leaky]) rmSync(d, { recursive: true, force: true });
+});
+
 test('summary.json lists every load from outside the fixture, with its run', () => {
   const root = fixture();
   assert.equal(node('run.mjs', runArgs(root, ['--arms', 'absent,full']), { STUB_LOADS_OUTSIDE: '1' }).status, 0);
@@ -1884,4 +1932,68 @@ test('--list-lead: an empty file, a missing file, and a list whose opening parag
   assert.throws(() => replaceListLead('a\nb\n', 'x'), /exactly once/);
   assert.throws(() => replaceListLead(`${LIST_OPENING}\n${LIST_OPENING}\n`, 'x'), /exactly once/);
   assert.equal(replaceListLead(`h\n${LIST_OPENING}\n- a\n`, 'new lead'), 'h\nnew lead\n- a\n');
+});
+
+test('gate.mjs: the harness checks run when the change touches a watched path or the base is unknown, and are skipped, with the reason, otherwise', () => {
+  const repo = tmp();
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+  const git = (...a) => {
+    const r = spawnSync('git', a, { cwd: repo, env, encoding: 'utf8' });
+    assert.equal(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`);
+  };
+  git('init', '-q', '-b', 'main');
+  write(join(repo, 'README.md'), 'base\n');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  git('checkout', '-q', '-b', 'work');
+  // A passing and a failing checks file stand in for the real one, so the exit code shows whether the checks ran.
+  const stubs = tmp();
+  write(join(stubs, 'pass.mjs'), "import test from 'node:test';\ntest('ok', () => {});\n");
+  write(join(stubs, 'fail.mjs'), "import test from 'node:test';\nimport assert from 'node:assert';\ntest('planted failure', () => assert.fail('planted failure'));\n");
+  // The child is `node --test`, so it must not inherit the marker that makes this run's own children report as test files.
+  const childEnv = { ...process.env };
+  delete childEnv.NODE_TEST_CONTEXT;
+  const gate = (args) => spawnSync('node', [join(SCRIPTS, 'gate.mjs'), '--repo', repo, ...args], { encoding: 'utf8', env: childEnv });
+  const failing = ['--base', 'main', '--checks', join(stubs, 'fail.mjs')];
+  const passing = ['--base', 'main', '--checks', join(stubs, 'pass.mjs')];
+  // Negative control: nothing changed, and a change outside the watched paths (a lookalike prefix too), is skipped even against a failing file.
+  let r = gate(failing);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /ablation checks: skipped, nothing under research\/ablation\/.* changed since main/);
+  write(join(repo, 'docs', 'x.md'), 'x\n');
+  write(join(repo, 'research', 'ablation-notes', 'x.md'), 'x\n');
+  write(join(repo, 'plugins', 'house', 'hooks', 'x.sh'), 'x\n');
+  r = gate(failing);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /skipped.*\(3 files changed\)/);
+  // Positive control: an untracked file, a committed one and an edit to a tracked one under a watched path each run the checks.
+  write(join(repo, 'plugins', 'house', 'modules', 'docs', 'rules', 'docs.md'), 'x\n');
+  r = gate(failing);
+  assert.notEqual(r.status, 0, 'a failing check fails the gate');
+  assert.match(r.stdout, /ablation checks: running, plugins\/house\/modules\/docs\/rules\/docs\.md changed since main/);
+  assert.equal(gate(passing).status, 0);
+  rmSync(join(repo, 'plugins', 'house', 'modules'), { recursive: true });
+  write(join(repo, 'research', 'ablation', 'scripts', 'x.mjs'), 'x\n');
+  git('add', '.');
+  git('commit', '-qm', 'committed');
+  assert.notEqual(gate(failing).status, 0, 'a committed change counts');
+  write(join(repo, 'research', 'ablation', 'scripts', 'x.mjs'), 'y\n');
+  assert.notEqual(gate(failing).status, 0, 'an uncommitted edit to a tracked file counts');
+  // --always runs whatever changed; a base that does not resolve runs too, and says why, rather than passing blind.
+  git('add', '.');
+  git('commit', '-qm', 'again');
+  git('checkout', '-q', 'main');
+  git('checkout', '-q', '-b', 'quiet');
+  assert.equal(gate(failing).status, 0);
+  assert.notEqual(gate([...failing, '--always']).status, 0);
+  r = gate(['--base', 'no-such-ref', '--checks', join(stubs, 'fail.mjs')]);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stdout, /running, no base branch found in .* \(tried no-such-ref\)/);
+  // Strict arguments: an unknown flag and a stray positional are usage errors that run nothing.
+  for (const bad of [['--bogus'], ['stray']]) {
+    r = gate(bad);
+    assert.equal(r.status, 2, bad.join(' '));
+    assert.match(r.stderr, /usage: gate\.mjs/);
+  }
+  for (const d of [repo, stubs]) rmSync(d, { recursive: true, force: true });
 });

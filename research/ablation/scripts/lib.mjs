@@ -83,6 +83,10 @@ export function resolveBin(bin, pathVar = process.env.PATH ?? '') {
 // --setting-sources project, and denyRead beats allowRead, so a path is denied only when it is
 // not the run's own or one of its ancestors. Change the paths here after the next probe.
 export const CONFINE_TOOLS = ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Agent'];
+// The sandbox gives shell commands no network, but the file-side web tools are not shell commands, and the built-in
+// web-fetch agent (reachable through Agent) carries its own. A session reached the web through it in an earlier batch
+// (#813). Denied by name, in the session and in every subagent; the probe's W rows try each route and must be refused.
+export const WEB_DENY = ['WebFetch', 'WebSearch', 'Agent(web-fetch)'];
 // PATH is system directories plus the running node's directory, so an installed `house` CLI is not on it.
 export const SYSTEM_PATH = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
 export const HARNESS_ENV = /^(ABLATION|STUB)_/;
@@ -133,7 +137,7 @@ export function confinementSettings({ out, parent, home, runIds = [], loadsDir }
   return {
     // The spawn env does not reach the Bash tool's subprocesses; the settings env does.
     env: { ...GIT_ENV },
-    permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true },
+    permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true, deny: [...WEB_DENY] },
     sandbox: {
       enabled: true,
       failIfUnavailable: true,
@@ -515,6 +519,29 @@ export function toolUses(events) {
     }
   }
   return calls;
+}
+
+export const WEB_TOOLS = /^Web(?:Fetch|Search)$/;
+
+/**
+ * The web tool calls in a stream, a subagent's included (its events carry the Agent call's id as parent_tool_use_id):
+ * `webCalls` is every WebFetch or WebSearch call, `webReached` those whose result was not an error. A run row with
+ * webReached above 0 had the web; one with only webCalls was refused each time.
+ */
+export function webCalls(events) {
+  const calls = toolUses(events).filter((c) => WEB_TOOLS.test(c.name));
+  const ids = new Set(calls.map((c) => c.id));
+  const refused = new Set();
+  const answered = new Set();
+  for (const e of events) {
+    if (e.type !== 'user') continue;
+    for (const b of asArray(e.message?.content)) {
+      if (b.type !== 'tool_result' || !ids.has(b.tool_use_id)) continue;
+      answered.add(b.tool_use_id);
+      if (b.is_error === true) refused.add(b.tool_use_id);
+    }
+  }
+  return { webCalls: calls.length, webReached: [...answered].filter((id) => !refused.has(id)).length };
 }
 
 // A Bash call that runs the rendered checker (`node .house/check.mjs`, or the file run directly), as against one that

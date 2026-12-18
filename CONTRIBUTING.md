@@ -22,8 +22,12 @@ before merging.
 ## Before you push: `npm run verify`
 
 `npm run verify` runs `npm ls --all`, then `npm test`, `npm run test:hooks`, and
-`npm run test:githooks` side by side through `scripts/verify-suites.mjs` (each suite's output is
-printed whole when all three finish, and a failure names its suite), then chains
+`npm run test:githooks`, and `npm run test:ablation` side by side through `scripts/verify-suites.mjs`
+(each suite's output is printed whole when all of them finish, and a failure names its suite).
+`test:ablation` runs the ablation harness checks, about a minute and a half and no Claude session, only
+when the change touches `research/ablation/` or `plugins/house/modules/`, `evals/` or `scripts/`, and
+says it skipped otherwise; `node research/ablation/scripts/gate.mjs --always` runs them regardless.
+`verify` then chains
 `npm run test:hooks:wall` (the guard's wall-clock check, which runs alone because load would fail it),
 `npm run check:traceability`, `npm run check:house`, `npm run test:smoke`, and
 `npm run check:plugin`. `npm test` runs one test file per three cores at once (one per core
