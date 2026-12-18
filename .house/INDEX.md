@@ -66,7 +66,7 @@
 - Keep one implementation per computation, and let the gate and the report share it
   Compute a value once and have every surface read it, because a gate and a report with separate copies will eventually disagree about what the rule means.
 - Prove a check can fail before trusting that it passed
-  Run a positive control with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints.
+  Run a positive control with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints. Make the real case a review surfaced the acceptance test of its fix.
 - Verify the served artifact, not the source
   Read the bytes that ship, because source and render diverge, and an option's name is never the evidence.
 - Validate the body before writing it, because a status code is not a content check
@@ -220,7 +220,7 @@
 - Quarantine a flaky test loudly, and never retry it into silence
   Fix the root cause of a flaky test first; when that cannot happen now, move it into a named quarantine list that the run reports, with an owning team, an exit deadline, and the condition for taking it back out, because a quarantine is a holding state and not a resting place, a deletion converts an intermittent defect into nothing, and a retry nobody sees converts it into silence.
 - Delete a test with the code it covered, and prove a test redundant before removing it as a duplicate
-  Delete a test in the same change that removes the code it covered, because obsolete tests were most deletions in the projects studied and are the safe kind: nothing is left for them to guard.
+  Delete a test in the same change that removes the code it covered, because nothing is left for it to guard.
 - Fix the test smells that hide what broke, not the ones a detector counts
   Fix a test that checks several behaviors at once and a test that asserts many things with no message saying which one failed, because those are the smells that cost a reader the answer to what broke, and do not read the rest as harmless.
 - Treat coverage as a search-light, never as a target

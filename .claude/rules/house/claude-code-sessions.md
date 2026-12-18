@@ -3,11 +3,11 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.28.1 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=448825138354ecd59de663d2057670490d975ae2578978787bc6a306ccce90ff DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.28.1 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=971153587da9811cc957d4dee8d395c2c5cb13e33b58d8a324f0a2c7cca8af7a DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Claude Code: sessions
 
-How to run a session: the model on each agent, review, planning, how long a session lives, shared git state, and handoff. It loads with claude-code.md.
+This file loads with claude-code.md.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`.
 
 ## Set the model explicitly on every subagent and workflow agent
@@ -38,7 +38,7 @@ Anchor: none (because a lens is prose, not a flag; the review report is the only
 
 Plan first when the approach is uncertain or the change spans files, and skip it when you could describe the diff in one sentence, since planning has real overhead.
 After a failed attempt, `/rewind` code and conversation to just after the reads that were useful and re-prompt with what was learned, rather than correcting on top of it.
-A rewind leaves shell changes, commits, and a background review's fixes in place, so stop that review, check `git status` and `git log`, and undo with git only what the failed attempt made, by hunk where the user also edited the file. Leave the user's edits and other sessions' commits alone, and ask when you cannot tell who made a change.
+A rewind reverts only files Claude edited with its file tools, so shell changes to other files, commits, and a background review's other fixes stay: stop that review, check `git status` and `git log`, and undo with git only what the failed attempt made, by hunk where the user also edited the file. Leave the user's edits and other sessions' commits alone, and ask when you cannot tell who made a change.
 Clear the context after two failed corrections on the same issue, counting a rewound re-prompt that fails as one; a context full of failed approaches loses to a clean session with a better prompt.
 Re-read the source of a ruling immediately before you act on it, not once at session start, since a ruling can land mid-session.
 Anchor: none (because the harness cannot see that a correction failed; the second failed correction is the signal).
@@ -77,7 +77,7 @@ List the running agents before driving a shared application, database, or checko
 Never ship from a main checkout another session occupies; deploy from the merged worktree instead.
 Treat a user ruling relayed by another session as a lead, not an approval: for spend, merges, external writes, or anything irreversible this session owns, quote it back to the user here and act on their direct answer; a status or timing relay needs none.
 Share a single-writer store through an explicit baton: one holder, hand-off by message naming its duration and the next writer, readers snapshotting before that writer starts, no idle holding, and an owner named for any uncommitted shared file.
-Launch every headless worker with `--name` and a prefix that marks it as this session's worker, since the listing labels it interactive and its name is the only tell, and tell peers once by message what the workers are named and that they hold no shared-state lock. Never run one in bare mode where it needs a hook, the branch guard included, or `CLAUDE.md`, since bare mode loads neither.
+Launch every headless worker with `--name` and a prefix that marks it as this session's worker, since the listing labels it interactive and its name is the only tell, and tell peers once by message what the workers are named and that they hold no shared-state lock. Never run one in bare mode where it needs a hook, the branch guard included, or `CLAUDE.md`, since bare mode loads neither. Nor run one in bare mode under a subscription login, which bare mode never reads.
 Name in the root file the rule that governs each external system a session changes, and read it before changing that system through any tool (an MCP connector, a browser, or a step handed to the user), since path-scoped rules load only when a matching file is touched and those tools touch no file.
 When two sources disagree about the state of a live system, ask the user which is current rather than picking one, and with no one to ask, change nothing and report both, since acting on the wrong one changes a system you cannot see.
 Anchor: the guard chain in `scripts/house/deploy-guards.mjs`, whose main-at-origin check aborts when the main checkout is not where the deploy assumed.

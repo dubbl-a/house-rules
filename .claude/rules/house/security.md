@@ -6,12 +6,12 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.28.1 module=security source=modules/security/rules/security.md body-sha256=3be5e7dc7fcfea3070c29d117d8c783ab78b6fe79010b36b11a5e54b44fc0608 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.28.1 module=security source=modules/security/rules/security.md body-sha256=a72234ccb955ad16e7d0af4e02f4c24c5d3724fc63efa70618113a78c2e38f3d DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Security: agents and the supply chain
 
 What an agent session may trust, what it may run and install, and how what it ships proves where it came from.
-Each rule states a principle meant to outlive the incident behind it; the standards each one answers, and the classes deliberately left out, are in the handbook chapter's coverage map.
+The handbook's coverage map lists each rule's standards and deliberate exclusions.
 What the code a session writes must never do is security-server.md's, which loads on the code roots. Workflow permissions, action pins, branch protection, and where credentials live are github.md's rules; the committed allowlist is claude-code-hooks.md's. None is restated here.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/security.md`.
 

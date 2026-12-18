@@ -1,7 +1,7 @@
 <!-- Source vendored by /house-rules:sync -->
 # Deployment
 
-Merging and deploying are two different acts. These rules cover the order, the guards that run before a build, and the checks that prove a deploy actually landed.
+Merging and deploying are two different acts.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/deployment.md`.
 
 ## Deploy manually after the merge, because a merge is not a production update
@@ -23,7 +23,7 @@ Anchor: `scripts/house/deploy-guards.mjs`, called as the deploy script's first s
 ## Migrate before deploying the code that reads the schema
 
 Land the schema change first, because code deployed ahead of its migration reads tables and columns that do not exist yet.
-Write the test for the app-only fast path rather than leaving it to judgment: no migration files in the diff, no pipeline or scoring change, and when any doubt remains take the full ordered ship.
+Write the test for the app-only fast path rather than leaving it to judgment: no migration files in the diff, no pipeline or scoring change, and when any doubt remains take the full ordered ship. In a scheduled run, let a lane that does not depend on a failed lane still run.
 Anchor: the repo's ordered ship script, which runs the migration step before the deploy step and exits at the first failure by name.
 
 ## Invoke a deploy only through its named script

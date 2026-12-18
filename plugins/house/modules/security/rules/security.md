@@ -2,7 +2,7 @@
 # Security: agents and the supply chain
 
 What an agent session may trust, what it may run and install, and how what it ships proves where it came from.
-Each rule states a principle meant to outlive the incident behind it; the standards each one answers, and the classes deliberately left out, are in the handbook chapter's coverage map.
+The handbook's coverage map lists each rule's standards and deliberate exclusions.
 What the code a session writes must never do is security-server.md's, which loads on the code roots. Workflow permissions, action pins, branch protection, and where credentials live are github.md's rules; the committed allowlist is claude-code-hooks.md's. None is restated here.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/security.md`.
 

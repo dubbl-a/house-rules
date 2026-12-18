@@ -1,7 +1,7 @@
 <!-- Source vendored by /house-rules:sync -->
 # Maintaining the docs
 
-These rules govern the repo's own documents: the root file, the rule files, the README, the changelog, skills, commands, and the archive. Each rule names what enforces it.
+These rules govern the repo's own documents: the root file, the rule files, the README, the changelog, skills, commands, and the archive.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/docs.md`.
 
 ## Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build
@@ -18,7 +18,7 @@ Give working rules, a runbook, strategy, the changelog, reference, and orientati
 Route auto memory by the same test: personal working preferences and collaboration feedback stay there, and a fact that would be true and needed for another person or machine belongs in the repo.
 Keep the four documentation modes apart (tutorial, how-to, reference, explanation); a document trying to be all four serves none.
 Give a work stream's state one home and link to it from the others instead of copying it, since copies of fast-changing state drift.
-Anchor: none (because routing is a judgment call: a gate can measure a file's length, not whether a fact is in the right file).
+Anchor: none (because fact placement requires judgment beyond length checks).
 
 ## State a rule as imperative, why, anchor, receipts, and keep dates, names, and measured numbers out of it
 
