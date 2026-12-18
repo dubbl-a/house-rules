@@ -1933,3 +1933,67 @@ test('--list-lead: an empty file, a missing file, and a list whose opening parag
   assert.throws(() => replaceListLead(`${LIST_OPENING}\n${LIST_OPENING}\n`, 'x'), /exactly once/);
   assert.equal(replaceListLead(`h\n${LIST_OPENING}\n- a\n`, 'new lead'), 'h\nnew lead\n- a\n');
 });
+
+test('gate.mjs: the harness checks run when the change touches a watched path or the base is unknown, and are skipped, with the reason, otherwise', () => {
+  const repo = tmp();
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+  const git = (...a) => {
+    const r = spawnSync('git', a, { cwd: repo, env, encoding: 'utf8' });
+    assert.equal(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`);
+  };
+  git('init', '-q', '-b', 'main');
+  write(join(repo, 'README.md'), 'base\n');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  git('checkout', '-q', '-b', 'work');
+  // A passing and a failing checks file stand in for the real one, so the exit code shows whether the checks ran.
+  const stubs = tmp();
+  write(join(stubs, 'pass.mjs'), "import test from 'node:test';\ntest('ok', () => {});\n");
+  write(join(stubs, 'fail.mjs'), "import test from 'node:test';\nimport assert from 'node:assert';\ntest('planted failure', () => assert.fail('planted failure'));\n");
+  // The child is `node --test`, so it must not inherit the marker that makes this run's own children report as test files.
+  const childEnv = { ...process.env };
+  delete childEnv.NODE_TEST_CONTEXT;
+  const gate = (args) => spawnSync('node', [join(SCRIPTS, 'gate.mjs'), '--repo', repo, ...args], { encoding: 'utf8', env: childEnv });
+  const failing = ['--base', 'main', '--checks', join(stubs, 'fail.mjs')];
+  const passing = ['--base', 'main', '--checks', join(stubs, 'pass.mjs')];
+  // Negative control: nothing changed, and a change outside the watched paths (a lookalike prefix too), is skipped even against a failing file.
+  let r = gate(failing);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /ablation checks: skipped, nothing under research\/ablation\/.* changed since main/);
+  write(join(repo, 'docs', 'x.md'), 'x\n');
+  write(join(repo, 'research', 'ablation-notes', 'x.md'), 'x\n');
+  write(join(repo, 'plugins', 'house', 'hooks', 'x.sh'), 'x\n');
+  r = gate(failing);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /skipped.*\(3 files changed\)/);
+  // Positive control: an untracked file, a committed one and an edit to a tracked one under a watched path each run the checks.
+  write(join(repo, 'plugins', 'house', 'modules', 'docs', 'rules', 'docs.md'), 'x\n');
+  r = gate(failing);
+  assert.notEqual(r.status, 0, 'a failing check fails the gate');
+  assert.match(r.stdout, /ablation checks: running, plugins\/house\/modules\/docs\/rules\/docs\.md changed since main/);
+  assert.equal(gate(passing).status, 0);
+  rmSync(join(repo, 'plugins', 'house', 'modules'), { recursive: true });
+  write(join(repo, 'research', 'ablation', 'scripts', 'x.mjs'), 'x\n');
+  git('add', '.');
+  git('commit', '-qm', 'committed');
+  assert.notEqual(gate(failing).status, 0, 'a committed change counts');
+  write(join(repo, 'research', 'ablation', 'scripts', 'x.mjs'), 'y\n');
+  assert.notEqual(gate(failing).status, 0, 'an uncommitted edit to a tracked file counts');
+  // --always runs whatever changed; a base that does not resolve runs too, and says why, rather than passing blind.
+  git('add', '.');
+  git('commit', '-qm', 'again');
+  git('checkout', '-q', 'main');
+  git('checkout', '-q', '-b', 'quiet');
+  assert.equal(gate(failing).status, 0);
+  assert.notEqual(gate([...failing, '--always']).status, 0);
+  r = gate(['--base', 'no-such-ref', '--checks', join(stubs, 'fail.mjs')]);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stdout, /running, no base branch found in .* \(tried no-such-ref\)/);
+  // Strict arguments: an unknown flag and a stray positional are usage errors that run nothing.
+  for (const bad of [['--bogus'], ['stray']]) {
+    r = gate(bad);
+    assert.equal(r.status, 2, bad.join(' '));
+    assert.match(r.stderr, /usage: gate\.mjs/);
+  }
+  for (const d of [repo, stubs]) rmSync(d, { recursive: true, force: true });
+});

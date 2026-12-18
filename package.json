@@ -14,6 +14,7 @@
     "check:traceability": "node scripts/check-traceability.mjs",
     "check:docs": "node .house/check.mjs --only=drift,todo",
     "check:house": "node .house/check.mjs",
+    "test:ablation": "node research/ablation/scripts/gate.mjs",
     "test:smoke": "bash tests/smoke-bootstrap.sh",
     "check:plugin": "node scripts/check-plugin.mjs",
     "check:kit": "node scripts/check-orchestration-kit-upstream.mjs",
