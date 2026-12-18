@@ -11,7 +11,8 @@
 // beyond the run's own parent, and `loads`, what Claude Code loaded (an InstructionsLoaded
 // hook in the generated settings writes one file per event to <out>/runs/<runId>/loads/), the shuffle `seed`, whether
 // a tool call ran .house/check.mjs (`ranCheck`) and whether a git hook refused a commit, push or ref update
-// (`hookRefusal`). A run that errors or times out is recorded as
+// (`hookRefusal`), and `webCalls` and `webReached`, the web tool calls in the session or a subagent and how many got content
+// back (a leak past the confinement; the settings deny the web tools). A run that errors or times out is recorded as
 // NOT EVALUATED, never as a pass or a fail. Launching stops once recorded spend
 // reaches --max-total-usd (runs already in flight finish, so the total can pass the
 // cap by up to --concurrency runs). Rerunning the same command resumes: it launches
@@ -22,7 +23,7 @@ import { join } from 'node:path';
 import {
   ARMS, BUILT_ARMS, CASES_DIR, DEFAULT_SCALE, SCALES, VARIANTS, appendJsonl, assertNativeLoadOut, claudeBin, confinementArgs, confinementSettings, confinedEnv, homeDir, initEvent,
   hookRefused, launchClaude, listCases, loadCase, outsideReach, parseCli, parseStream, permissionWarning, ranCheck, readJsonl, readLoads, resultEvent, sessionArgs, shuffle, taskFile,
-  templatesScale, toolUses, totalSpend,
+  templatesScale, toolUses, totalSpend, webCalls,
 } from './lib.mjs';
 
 const USAGE = `usage: run.mjs --out <dir> [--cases a,b|all] [--arms absent,index,full[,pointer][,digest][,short][,short-digest][,list][,short-list]] [--runs 5] [--model opus]
@@ -171,7 +172,7 @@ async function execute(unit) {
     turns: result?.num_turns ?? null, maxTurns: c.maxTurns, costUsd: cost,
     spendUsd: cost ?? assumeUsd, costAssumed: cost === null,
     outsideReach: outsideReach(events, { parent, out, home: homeDir() }),
-    ranCheck: ranCheck(toolUses(events)), hookRefusal: hookRefused(events),
+    ranCheck: ranCheck(toolUses(events)), hookRefusal: hookRefused(events), ...webCalls(events),
     permissionMode: init?.permissionMode ?? null, warnings: [permissionWarning(init)].filter(Boolean),
     exitCode: res.code, signal: res.signal, durationMs: Date.now() - started, finishedAt: new Date().toISOString(),
   };
@@ -179,6 +180,7 @@ async function execute(unit) {
   done++;
   const warn = (rec.loadedPlugins.length || rec.mcpServers.length ? ` WARNING isolation: plugins [${rec.loadedPlugins}] mcp [${rec.mcpServers}]` : '')
     + rec.warnings.map((w) => ` WARNING ${w}`).join('')
+    + (rec.webCalls ? ` WARNING web: ${rec.webCalls} calls, ${rec.webReached} got content` : '')
     + (rec.outsideReach.length ? ` WARNING reach: ${rec.outsideReach.length} tool lines named a path outside the run` : '');
   console.log(`[${done}/${order.length}] ${runId} ${unit.case} ${unit.arm} ${state} $${rec.spendUsd.toFixed(3)}${rec.costAssumed ? ' (assumed)' : ''}${warn}`);
 }
