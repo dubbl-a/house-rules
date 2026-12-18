@@ -5,7 +5,7 @@ paths:
   - "tests/**"
   - ".github/workflows/**"
 ---
-<!-- house-managed v0.28.1 module=testing source=modules/testing/rules/testing.md body-sha256=07b117be0c86197248e66f9b66a34e3b4dd9705d12f8675a425b5b765641fc5a DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.28.2 module=testing source=modules/testing/rules/testing.md body-sha256=07b117be0c86197248e66f9b66a34e3b4dd9705d12f8675a425b5b765641fc5a DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
 # Testing
 
