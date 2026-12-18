@@ -966,6 +966,22 @@ by a hook" section still says a failed hook "refuses the call even when `onFailu
 the changelog is the later source. The branch guard's entry sets the key, so it refuses there
 either way.
 
+Claude Code 2.1.353 "Changed `mcp_tool` hooks to block the action they guard in some cases when
+their server's connection or session is lost; set `"onFailure": "continue"` on the hook to let the
+action go ahead" (changelog, fetched 2026-12-18). The hooks page fetched the same day counts "an
+`mcp_tool` hook's server isn't connected" as a failure, and says a timed-out `command`, `http`,
+or `mcp_tool` PreToolUse hook "doesn't block the tool call, except for hooks whose failure blocks
+the action" (https://code.claude.com/docs/en/hooks, fetched 2026-12-18); it does not describe the
+new lost-connection default. The rule's `onFailure: "block"` default is unchanged by it, and the
+package ships no `mcp_tool` hook. The same release "Changed `disableAllHooks`,
+`disableSkillShellExecution` and `"skipWebFetchPreflight": false` in user settings to win over a
+project's `.claude/settings.json`, but not over `settings.local.json`" (changelog, fetched
+2026-12-18), so from 2.1.353 a committed project setting cannot turn hooks back on for a user who
+turned them all off. The hooks page fetched the same day still says "a `"disableAllHooks": false`
+in a project's `.claude/settings.json` overrides a `true` in your user settings"; the changelog
+is the later source. That adds one more session in which project and plugin hooks may not run,
+which is why the rule keeps a managed-settings deny as the floor for what must hold.
+
 The Monitor tool runs a shell command in the background, and "when Monitor runs a command, it
 uses the same permission rules as Bash" (https://code.claude.com/docs/en/tools-reference, fetched
 2026-10-30). Claude Code 2.1.314 "fixed hooks matching Bash not running on shell commands started
@@ -1227,6 +1243,18 @@ fetched the same day, already dates that default to 2.1.347 for `claude -p` and 
 Code, and does not document `--stack` (https://code.claude.com/docs/en/code-review-local).
 Neither changes what the rule adds: a named lens and a reviewer told to flag only correctness and
 requirement gaps.
+
+Claude Code 2.1.353 "Improved workflows: in cloud and Remote Control sessions they can continue by
+themselves after a restart, and a resumed one no longer reruns agents that had finished out of
+order" (changelog, fetched 2026-12-18). The out-of-order case is the one the skill prices as a full
+rerun. The skill keeps that price, for two reasons. The sentence can be read as scoping "a resumed
+one" to cloud and Remote Control sessions, and no run here has resumed a `pipeline()` on 2.1.353,
+so a lower price could come out low, while a full rerun can only come out high. The workflows page
+fetched the same day says "Agents that finished usually return their saved results", that "Claude
+Code replays the run in the order agents start", and that an agent "Still running when you
+stopped" a run "starts over"; it does not say that a cloud or Remote Control run continues by
+itself after a restart, and still says a run "continues only when Claude relaunches it with a
+`Workflow` call" (https://code.claude.com/docs/en/workflows, fetched 2026-12-18).
 
 ## Test a finding's conclusion before overturning it
 
