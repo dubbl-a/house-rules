@@ -215,6 +215,19 @@ checker exempts it only where `.house/lock.json` records it as `kind: "rules-lis
 written by hand, or any other rule with no `paths:`, still fails. `"rulesList": false` in
 `house.json` turns it off.
 
+### Adopting in a repo split from an adopted one (#795)
+
+`house init` proposes a manifest from the new tree and knows nothing of the old one, so a repo split out of
+an adopted monorepo carries the old decisions by hand. Start from the source manifest and strip the old
+prefix from every slot, glob and deviation. The default path slots such as `codeRoots` match from the root,
+so ones that never matched under the prefix may match now: list them, and read the co-load effect of each
+from the dry-run table of `house enable` or `house disable`, since a rule loading on code for the first time
+can push a file over the co-load ceiling. Re-confirm each repository-level `confirmed` step (head-branch
+deletion, push protection) because the checker accepts copied dates for a repo made minutes ago; account-level
+steps (multi-factor) carry over. Recheck every deviation that names a path, since the checker does not flag
+one the move made untrue, such as an uncovered root that is now covered. This rests on one split, so treat it
+as a checklist to correct, not a tested procedure.
+
 ### Adopting on Codex
 
 The same `plugins/house/` directory is also a Codex plugin. Everything below was written against the

@@ -120,3 +120,12 @@ test('the full path ends by naming the session: a /rename command, printed and c
   assert.match(SKILL, /last action of the wrap-up/, 'the clipboard write is last, since it replaces what was copied');
   assert.match(SKILL, /the read-only one-line stop skips it/, 'the read-only stop does not name the session');
 });
+
+test('the continuing path ends its report with a To continue section before the rename block', () => {
+  const step = SKILL.slice(SKILL.indexOf('## 10. Verify, report, and name the session'));
+  const section = step.indexOf('**To continue**');
+  assert.ok(section > -1, 'the section is named');
+  assert.ok(section < step.indexOf('Then name the session'), 'it comes before the rename block');
+  assert.match(step, /To continue.*when.*where.*what to say.*how it closes/i, 'it has the four parts');
+  assert.match(step, /merge path and the read-only stop skip it/, 'only the continuing path gets it');
+});
