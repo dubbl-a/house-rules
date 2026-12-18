@@ -3,11 +3,11 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.28.1 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=82bd366e46c39f7355c24f89463f463a5670e2ef5e63137135733e21dedcdcbd DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.28.1 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=971153587da9811cc957d4dee8d395c2c5cb13e33b58d8a324f0a2c7cca8af7a DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Claude Code: sessions
 
-How to run a session: the model on each agent, review, planning, how long a session lives, shared git state, and handoff. It loads with claude-code.md.
+This file loads with claude-code.md.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`.
 
 ## Set the model explicitly on every subagent and workflow agent

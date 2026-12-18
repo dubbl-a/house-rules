@@ -2,7 +2,7 @@
 # Security: server code
 
 What the code a session writes must never do once it handles a request, a query, a credential, or a secret.
-Each rule states a principle meant to outlive the incident behind it; the standards each one answers, and the classes deliberately left out, are in the handbook chapter's coverage map.
+The handbook's coverage map lists each rule's standards and deliberate exclusions.
 Take the specifics a principle cannot carry, such as password policy, header values, and cipher choices, from the current first level of a maintained verification standard; the map lists which requirements these rules leave to it.
 What a session may trust, install, and release is security.md's, which loads on agent config and the supply-chain files. Neither file restates the other.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/security.md`.

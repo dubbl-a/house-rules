@@ -1,7 +1,7 @@
 <!-- Source vendored by /house-rules:sync -->
 # Retrieval
 
-How a repo that answers questions from a corpus finds out why an answer failed, and what its own lessons rest on.
+For repos answering questions from a corpus.
 Measuring the agent that answers, from the answer key to the eval session, is evals.md's and is not restated here. The quote check below is also part of llm-output.md's citation rule, stated here too because enabling this module does not turn that one on.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/retrieval.md`.
 
@@ -9,18 +9,18 @@ Background and evidence: the same heading in the house-rules package's `docs/han
 
 Check the stages in order: was the answer in the corpus, was it surfaced, was it read, and only then did the model misuse it, because a fix aimed at the wrong stage changes nothing.
 Count failures per stage before choosing what to build, and build for the stage the count points at.
-Anchor: a failure report that groups failed runs by stage, in that order, before any fix is proposed; this package ships no failure report, so the ordered diagnosis is this repo's addition.
+Anchor: a failure report that groups failed runs by stage, in that order, before any fix is proposed; the package ships none, so this repo adds the ordered diagnosis.
 
 ## Label every failed run with its stage from the transcript, and keep an undetermined outcome
 
 Assign the stage from what the transcript shows was surfaced, what was opened, and what was cited, never from the final answer alone, since an answer that names no source looks the same whether the source was never found or found and ignored.
 Keep undetermined as an explicit label, so a run the transcript cannot place is counted as such rather than forced into the nearest stage.
-Anchor: a scorer that writes one stage label per failed run from the transcript's tool calls, with undetermined in the label set, and refuses a failed run with no label; this package ships no scorer, and Claude Code's plugin eval graders can read the trace and tool calls but return only pass or fail, so the stage labelling is this repo's addition.
+Anchor: a scorer that writes one stage label per failed run from the transcript's tool calls, with undetermined in the label set, and refuses a failed run with no label; the package ships no scorer, and Claude Code's plugin eval graders can read the trace and tool calls but return only pass or fail, so this repo adds the stage labelling.
 
 ## Verify each quote word for word against the cited document
 
 Match every quote mechanically, word for word, against the document it cites, and fail a quote stitched from two places, since a stitched quote reads as one source saying what it never said.
-Anchor: a quote checker in this repo's scorer that matches each whole quotation against one passage of the cited document; this package ships no quote checker, so it is this repo's addition.
+Anchor: a quote checker in this repo's scorer that matches each whole quotation against one passage of the cited document; the package ships none, so this repo adds it.
 
 ## Keep a map of the classes of quality problem, and say how each is detected
 

@@ -2,7 +2,7 @@
 
 # Data pipelines
 
-These rules govern any script that acquires, transforms, or publishes data on a schedule or on demand. Each exists because a pipeline failed quietly and the failure surfaced elsewhere.
+These rules govern any script that acquires, transforms, or publishes data on a schedule or on demand.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/data-pipelines.md`.
 
 ## End every pipeline run with a retro of invariants, deltas, and proposals

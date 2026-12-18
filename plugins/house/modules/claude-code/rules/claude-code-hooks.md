@@ -1,7 +1,7 @@
 <!-- Source vendored by /house-rules:sync -->
 # Claude Code: hooks and settings
 
-What has to be a hook, and what the committed settings may hold. It loads on the settings files and the hooks folder; what belongs in the root file, a rule, or a skill is in claude-code.md.
+This file loads on the settings files and the hooks folder; what belongs in the root file, a rule, or a skill is in claude-code.md.
 Before writing or changing a hook, a permission list, a sandbox setting, or a model or effort variable, load the `house-rules:configure-claude-code` skill, which holds where each one stops working. Where the plugin is not installed, read it at `plugins/house/skills/configure-claude-code/SKILL.md` in the public `dubbl-a/house-rules` repo on GitHub.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`.
 

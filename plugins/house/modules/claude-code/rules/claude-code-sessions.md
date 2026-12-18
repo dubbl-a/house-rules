@@ -1,7 +1,7 @@
 <!-- Source vendored by /house-rules:sync -->
 # Claude Code: sessions
 
-How to run a session: the model on each agent, review, planning, how long a session lives, shared git state, and handoff. It loads with claude-code.md.
+This file loads with claude-code.md.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`.
 
 ## Set the model explicitly on every subagent and workflow agent

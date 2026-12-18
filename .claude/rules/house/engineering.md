@@ -4,11 +4,11 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.28.1 module=engineering source=modules/engineering/rules/engineering.md body-sha256=474efcb676e5bc343430be03b1c761411c17772f8574987771dbbdbffee5b7f0 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.28.1 module=engineering source=modules/engineering/rules/engineering.md body-sha256=5e23a757a138e94a281266eee17cfefe796ebab2d0097cf3991f10a2bdfe1c6b DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Engineering
 
-How this repo builds, checks, and reports what it found. How it measures, from the answer key to the eval session, lives in evals.md.
+How this repo measures, from the answer key to the eval session, lives in evals.md.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/engineering.md`.
 
 ## Build the simplest thing that answers the question
@@ -45,7 +45,7 @@ Anchor: a `validate()` call on the fetch path, exercised in `tests/` with a succ
 
 Write each invariant as key, severity, title, why, remedy, and check, and assert it where the state is created, since a violation never announces itself there.
 Treat a cost constraint as an invariant too, not a habit, so a spend limit fails the run instead of relying on someone noticing.
-Anchor: the data-pipelines module's `retro.mjs`, where that module is enabled, refuses an invariant missing its why or remedy and reports a hard violation as a failing exit code; elsewhere nothing checks this.
+Anchor: data-pipelines' `retro.mjs` rejects missing why or remedy and exits nonzero for hard violations. No check without that module.
 
 ## Make every waiver print its reason, and give an integrity gate none
 
@@ -87,7 +87,7 @@ Anchor: a `docs/decisions/` record naming the candidates, the deciding case, and
 
 Pin any framework or adapter default your output depends on and put the reason in the config file itself, or in a sibling note where the format cannot hold a comment, because an unexplained value is unexplained to the agent too.
 Justify a threshold constant with the range that makes it right, record a vendor quirk with its mitigation and removal cost, explain a non-obvious ignore rule in a comment, and give a temporary flag an expiry and removal condition. Name a local scheduled job's interpreter and tools by a version-stable path (the package manager's stable prefix, or a pinned versioned formula), never a versioned install path an upgrade removes.
-Anchor: the reason sits beside the pinned value, or in a sibling note where the format is strict JSON such as Claude Code settings, and a `postbuild` check proves the pin's protected behavior still holds.
+Anchor: the reason beside the pinned value, or in a sibling note where the format is strict JSON such as Claude Code settings, and a `postbuild` check that the pin's protected behavior still holds.
 
 ## Enumerate from the system of record, and fail hard on a missing member
 
@@ -99,7 +99,7 @@ Anchor: the enumerator reads the system of record at run time and exits non-zero
 ## Normalize against fixed anchors, never against the live population
 
 State a share on a denominator that could produce the numerator, subtracting the structurally ineligible or saying plainly you did not, and hold that denominator fixed, since a rate measured against a moving population is not comparable between runs.
-Anchor: none (because which pool is eligible is a domain judgment no checker can look up)
+Anchor: none (because pool eligibility is a domain judgment)
 
 ## Make an error message teach the fix
 

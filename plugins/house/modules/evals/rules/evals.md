@@ -1,7 +1,6 @@
 <!-- Source vendored by /house-rules:sync -->
 # Evals
 
-How this repo measures: the eval tier and its graders, the answer key, the verdicts and numbers a measurement reports, and the session an instrument drives.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/evals.md`.
 
 ## Split deterministic tests from model-behavior evals, and give each its own budget and cadence

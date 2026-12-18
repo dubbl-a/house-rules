@@ -4,12 +4,12 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.28.1 module=security source=modules/security/rules/security-server.md body-sha256=c0e777b19a48e86bae0f8250719aea2c70a796ca6f6f86f13fe2e8ddb3af21c5 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.28.1 module=security source=modules/security/rules/security-server.md body-sha256=8827e03d1d5d5136adf113bea4f743a9dca9f45372dcd06109963a54fea9e236 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Security: server code
 
 What the code a session writes must never do once it handles a request, a query, a credential, or a secret.
-Each rule states a principle meant to outlive the incident behind it; the standards each one answers, and the classes deliberately left out, are in the handbook chapter's coverage map.
+The handbook's coverage map lists each rule's standards and deliberate exclusions.
 Take the specifics a principle cannot carry, such as password policy, header values, and cipher choices, from the current first level of a maintained verification standard; the map lists which requirements these rules leave to it.
 What a session may trust, install, and release is security.md's, which loads on agent config and the supply-chain files. Neither file restates the other.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/security.md`.

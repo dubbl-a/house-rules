@@ -17,6 +17,8 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 - **Six instructions that 0.28.0 cut are back and one rewind sentence is corrected, so the substance changed.** Restored: pass a parameter-scoped `mcp__` deny with `--disallowedTools`; list a never-connect project server in `disabledMcpjsonServers`; a scheduled run lets a lane that does not depend on a failed lane still run; prove no visual change with a computed-style diff and query the upstream; make the real case a review surfaced the acceptance test of its fix; and never run a headless worker in bare mode under a subscription login. The rewind rule now says a rewind reverts only files Claude edited with its file tools.
 
+- **The rule files lost another 287 words of introductions and enforcement descriptions, with no instruction changed.** Contents summaries and "each rule names what enforces it" sentences came out of file introductions, the security coverage-map sentence is shorter in both security files, and a dozen `Anchor:` lines and the retrieval "package ships no" notes are shorter while still naming the check, what it tests, and its scope.
+
 ### Fixed
 
 - **The branch guard names the computed target when a commit or push follows `cd $VAR` (#793).** It refused with "Refusing to commit on '<branch>'" for the working directory's repo; it now gives the same "computed git target" refusal as `git -C $VAR`, and nothing it allowed or denied before changes.

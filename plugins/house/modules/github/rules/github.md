@@ -2,8 +2,6 @@
 
 # GitHub, CI, and credentials
 
-How work reaches the default branch, what CI may know, and where credentials are not.
-Each rule names what enforces it, or says plainly that nothing does.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/github.md`.
 
 ## Gate every PR on checks that need no credential, and name what is not gated

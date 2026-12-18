@@ -2,11 +2,10 @@
 paths:
   - "plugins/house/evals/**"
 ---
-<!-- house-managed v0.28.1 module=evals source=modules/evals/rules/evals.md body-sha256=ae717b2aebae5fadbe96e9cc4b91337ad21b697a6c72d663f462b75730c6c194 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.28.1 module=evals source=modules/evals/rules/evals.md body-sha256=6d4cb5b7297e27fc6700ed4fa42c913feecf0eacda8ffc8b4e511529ce71ebd5 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Evals
 
-How this repo measures: the eval tier and its graders, the answer key, the verdicts and numbers a measurement reports, and the session an instrument drives.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/evals.md`.
 
 ## Split deterministic tests from model-behavior evals, and give each its own budget and cadence
