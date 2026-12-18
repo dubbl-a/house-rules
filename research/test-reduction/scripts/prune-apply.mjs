@@ -10,7 +10,18 @@
 // anywhere.
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import ts from 'typescript';
+// TypeScript 7 dropped the JavaScript compiler API from the `typescript` entry point. This is
+// written against 7.0.2 and its `typescript/unstable/*` entry points: `unstable/sync` (the API
+// client that spawns the bundled native tsgo and returns parsed SourceFiles), `unstable/ast/is`
+// (node guards) and `unstable/ast/scanner` (comment ranges). Every one is marked unstable, so a
+// TypeScript bump is the place to look first if this script stops parsing.
+import { API } from 'typescript/unstable/sync';
+import {
+  isArrowFunction, isBlock, isCallExpression, isEmptyStatement, isExpressionStatement, isFunctionExpression,
+  isIdentifier, isImportDeclaration, isNamespaceImport, isNewExpression, isNoSubstitutionTemplateLiteral,
+  isPropertyAccessExpression, isSourceFile, isStringLiteral, isTaggedTemplateExpression, isVariableStatement,
+} from 'typescript/unstable/ast/is';
+import { getLeadingCommentRanges } from 'typescript/unstable/ast/scanner';
 
 const USAGE = `usage: prune-apply.mjs <list.json> <repo-dir> [--manifest <path>]
   --manifest <path>  where to write the markdown manifest (default prune-manifest.md in the working directory)
@@ -44,12 +55,37 @@ function parseArgs(argv) {
   return opts;
 }
 
-const SCRIPT_KINDS = {
-  '.ts': ts.ScriptKind.TS, '.mts': ts.ScriptKind.TS, '.cts': ts.ScriptKind.TS,
-  '.tsx': ts.ScriptKind.TSX,
-  '.js': ts.ScriptKind.JS, '.mjs': ts.ScriptKind.JS, '.cjs': ts.ScriptKind.JS,
-  '.jsx': ts.ScriptKind.JSX,
-};
+const SCRIPT_EXTS = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs', '.jsx']);
+
+// Text handed to the API is served from memory under a name beside the real file, so the parse
+// sees exactly the text this script holds (the edited text too, before anything is written). The
+// tsconfig lookups answer "none": the file is parsed in the API's inferred project, so a repo's
+// own tsconfig is never loaded, and nothing here depends on its options.
+const served = new Map();
+const api = new API({
+  fs: {
+    fileExists: (f) => (/(?:^|[\\/])[tj]sconfig\.json$/.test(f) ? false : served.has(f) ? true : undefined),
+    readFile: (f) => served.get(f),
+  },
+});
+// No api.close(): the client kills its tsgo child on process exit itself, and a close from an
+// exit handler runs after that and throws on the dead pipe.
+let parses = 0;
+
+// A SourceFile for `text` as if it were the file `abs`, and its first syntax error (or undefined).
+// The server's positions and sf.text disagree on a leading byte order mark, so callers pass text
+// without one.
+function parse(abs, text) {
+  const ext = path.extname(abs);
+  const name = `${abs.slice(0, abs.length - ext.length)}.pruning-${++parses}${ext}`;
+  served.set(name, text);
+  const project = api.updateSnapshot({ openFiles: [name] }).getDefaultProjectForFile(name);
+  const sf = project.program.getSourceFile(name);
+  // A .js/.mjs file holding TypeScript syntax parses; the API reports that as 8xxx "can only be
+  // used in TypeScript files" syntactic diagnostics, which are not parse errors.
+  const syntax = project.program.getSyntacticDiagnostics(name).find((d) => d.code < 8000 || d.code >= 9000);
+  return { sf, syntax };
+}
 const MODIFIERS = new Set(['only', 'skip', 'concurrent']);
 const HOOKS = new Set(['beforeEach', 'afterEach', 'beforeAll', 'afterAll']);
 // How far from a listed line a test may start and still be taken for it (observed offset: 1).
@@ -58,12 +94,12 @@ const REANCHOR_WINDOW = 3;
 // `it(...)`, `test.only(...)`, `describe.skip(...)`: the root identifier of a plain member chain.
 function calleeRoot(call) {
   let e = call.expression;
-  while (ts.isPropertyAccessExpression(e) && MODIFIERS.has(e.name.text)) e = e.expression;
-  return ts.isIdentifier(e) ? e.text : null;
+  while (isPropertyAccessExpression(e) && MODIFIERS.has(e.name.text)) e = e.expression;
+  return isIdentifier(e) ? e.text : null;
 }
 
 function statementCall(node) {
-  return ts.isExpressionStatement(node) && ts.isCallExpression(node.expression) ? node.expression : null;
+  return isExpressionStatement(node) && isCallExpression(node.expression) ? node.expression : null;
 }
 
 function isTestStatement(node) {
@@ -76,14 +112,14 @@ function isTestStatement(node) {
 function describeBody(node) {
   const call = statementCall(node);
   if (!call || calleeRoot(call) !== 'describe') return null;
-  const cb = call.arguments.find((a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a));
-  return cb && ts.isBlock(cb.body) ? cb.body.statements : null;
+  const cb = call.arguments.find((a) => isArrowFunction(a) || isFunctionExpression(a));
+  return cb && isBlock(cb.body) ? cb.body.statements : null;
 }
 
 // The written title of an it/test statement when it is a plain string, else null.
 function writtenTitle(node) {
   const title = node.expression.arguments[0];
-  return title && (ts.isStringLiteral(title) || ts.isNoSubstitutionTemplateLiteral(title)) ? title.text : null;
+  return title && (isStringLiteral(title) || isNoSubstitutionTemplateLiteral(title)) ? title.text : null;
 }
 
 // Stryker names run "describe > ... > title"; the written title must end the name.
@@ -98,19 +134,19 @@ function classify(node, removed) {
   if (removed.has(node)) return 'gone';
   if (isTestStatement(node)) return 'test';
   if (describeBody(node)) return 'describe';
-  if (ts.isExpressionStatement(node) && ts.isCallExpression(node.expression)) {
+  if (isExpressionStatement(node) && isCallExpression(node.expression)) {
     const e = node.expression.expression;
-    return ts.isIdentifier(e) && HOOKS.has(e.text) ? 'setup' : 'unknown';
+    return isIdentifier(e) && HOOKS.has(e.text) ? 'setup' : 'unknown';
   }
   // A declaration or plain expression is setup only when no call hides in it: `cond && it(...)`,
   // `void it(...)` and `const x = shared(it)` can all register tests.
-  const plain = ts.isVariableStatement(node) || ts.isEmptyStatement(node) || ts.isExpressionStatement(node);
+  const plain = isVariableStatement(node) || isEmptyStatement(node) || isExpressionStatement(node);
   return plain && !hasCall(node) ? 'setup' : 'unknown';
 }
 
 function hasCall(node) {
-  if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node)) return true;
-  return ts.forEachChild(node, (c) => hasCall(c) || undefined) ?? false;
+  if (isCallExpression(node) || isNewExpression(node) || isTaggedTemplateExpression(node)) return true;
+  return node.forEachChild((c) => hasCall(c) || undefined) ?? false;
 }
 
 function firstLine(sf, node, max = 50) {
@@ -128,27 +164,29 @@ function usedImports(sf) {
   const imported = [];
   const used = new Set();
   (function walk(node) {
-    if (ts.isImportDeclaration(node)) {
+    if (isImportDeclaration(node)) {
       const c = node.importClause;
       if (c?.name) imported.push(c.name.text);
       if (c?.namedBindings) {
-        if (ts.isNamespaceImport(c.namedBindings)) imported.push(c.namedBindings.name.text);
+        if (isNamespaceImport(c.namedBindings)) imported.push(c.namedBindings.name.text);
         else for (const el of c.namedBindings.elements) imported.push(el.name.text);
       }
       return;
     }
-    if (ts.isIdentifier(node)) used.add(node.text);
-    ts.forEachChild(node, walk);
+    if (isIdentifier(node)) used.add(node.text);
+    node.forEachChild(walk);
   })(sf);
   return { imported, used };
 }
 
 // Text range to cut for a statement: the contiguous comment lines above it, and, when the
 // statement owns its lines, the whole lines (plus one blank line if two would be left touching).
-function removalRange(text, sf, node) {
+// `text` has its byte order mark cut off (see parse); `bom` says one sat before its first character,
+// where it made line 1 count as holding something other than whitespace.
+function removalRange(text, sf, node, bom) {
   let start = node.getStart(sf);
   let end = node.getEnd();
-  const leading = ts.getLeadingCommentRanges(text, node.getFullStart()) ?? [];
+  const leading = getLeadingCommentRanges(text, node.getFullStart()) ?? [];
   for (let i = leading.length - 1; i >= 0; i--) {
     const gap = text.slice(leading[i].end, start);
     if ((gap.match(/\n/g) ?? []).length > 1) break;
@@ -156,7 +194,7 @@ function removalRange(text, sf, node) {
   }
   const lineStart = text.lastIndexOf('\n', start - 1) + 1;
   const tail = /^[ \t]*(?:\/\/[^\n]*)?(?:\r?\n|$)/.exec(text.slice(end));
-  if (!/^[ \t]*$/.test(text.slice(lineStart, start)) || !tail) return { start, end };
+  if ((bom && lineStart === 0) || !/^[ \t]*$/.test(text.slice(lineStart, start)) || !tail) return { start, end };
   start = lineStart;
   end += tail[0].length;
   const blankAfter = /^[ \t]*\r?\n/.exec(text.slice(end));
@@ -199,7 +237,7 @@ for (const [abs, { file, entries }] of byFile) {
     continue;
   }
   const ext = path.extname(abs);
-  if (!(ext in SCRIPT_KINDS)) {
+  if (!SCRIPT_EXTS.has(ext)) {
     errors.push(`${file}: unsupported extension ${ext}`);
     continue;
   }
@@ -210,13 +248,12 @@ for (const [abs, { file, entries }] of byFile) {
     errors.push(`${file}: cannot read (${e.code})`);
     continue;
   }
-  const sf = ts.createSourceFile(abs, text, ts.ScriptTarget.Latest, true, SCRIPT_KINDS[ext]);
-
-  // parseDiagnostics is on every SourceFile but not in the public types.
-  const syntax = sf.parseDiagnostics?.[0];
+  const bom = text.startsWith('\uFEFF');
+  if (bom) text = text.slice(1);
+  const { sf, syntax } = parse(abs, text);
   if (syntax) {
-    const at = sf.getLineAndCharacterOfPosition(syntax.start ?? 0).line + 1;
-    errors.push(`${file}:${at}: syntax error, refusing to edit (${ts.flattenDiagnosticMessageText(syntax.messageText, ' ')})`);
+    const at = sf.getLineAndCharacterOfPosition(syntax.pos ?? 0).line + 1;
+    errors.push(`${file}:${at}: syntax error, refusing to edit (${syntax.text})`);
     continue;
   }
 
@@ -228,7 +265,7 @@ for (const [abs, { file, entries }] of byFile) {
   (function walk(node) {
     if (isTestStatement(node)) {
       const line = startLine(sf, node);
-      const braced = ts.isBlock(node.parent) || ts.isSourceFile(node.parent);
+      const braced = isBlock(node.parent) || isSourceFile(node.parent);
       const endLine = sf.getLineAndCharacterOfPosition(node.getEnd()).line + 1;
       allTests.push({ line, endLine, node, braced });
       if (braced) {
@@ -236,7 +273,7 @@ for (const [abs, { file, entries }] of byFile) {
         tests.get(line).push(node);
       } else unbraced.add(line);
     }
-    ts.forEachChild(node, walk);
+    node.forEachChild(walk);
   })(sf);
 
   const gone = new Set();
@@ -289,9 +326,9 @@ for (const [abs, { file, entries }] of byFile) {
   const removed = new Set(gone);
   let describes = 0;
   (function prune(node) {
-    ts.forEachChild(node, prune);
+    node.forEachChild(prune);
     const body = describeBody(node);
-    if (!body || !body.length || !(ts.isBlock(node.parent) || ts.isSourceFile(node.parent))) return;
+    if (!body || !body.length || !(isBlock(node.parent) || isSourceFile(node.parent))) return;
     const kinds = body.map((s) => classify(s, removed));
     if (!kinds.includes('gone') || kinds.includes('test') || kinds.includes('describe')) return;
     const at = `${file}:${startLine(sf, node)}`;
@@ -309,8 +346,8 @@ for (const [abs, { file, entries }] of byFile) {
   // Cut only the outermost removed nodes, last range first so offsets stay valid.
   const ranges = [];
   (function collect(node) {
-    if (removed.has(node)) ranges.push(removalRange(text, sf, node));
-    else ts.forEachChild(node, collect);
+    if (removed.has(node)) ranges.push(removalRange(text, sf, node, bom));
+    else node.forEachChild(collect);
   })(sf);
   ranges.sort((a, b) => b.start - a.start);
   let next = text;
@@ -318,12 +355,12 @@ for (const [abs, { file, entries }] of byFile) {
 
   // Imports the cut left with no reference; reported, never edited.
   const before = usedImports(sf);
-  const after = usedImports(ts.createSourceFile(abs, next, ts.ScriptTarget.Latest, true, SCRIPT_KINDS[ext]));
+  const after = usedImports(parse(abs, next).sf);
   for (const name of before.imported) {
     if (before.used.has(name) && !after.used.has(name)) warnings.push(`${file}: possibly unused import: ${name}`);
   }
 
-  writes.push({ abs, next });
+  writes.push({ abs, next: bom ? `\uFEFF${next}` : next });
   removedTests += fileRows.length;
   removedDescribes += describes;
   rows.push(...fileRows);
