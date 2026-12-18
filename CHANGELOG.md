@@ -8,7 +8,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [0.28.2] - 2026-12-17
 
-A patch release under ADR 0012: a warning in the `house disable` and `house uninstall` plans (#794), the wrap-up "To continue" section (#843) and the guard's reason text for a computed `cd` (#793), with no rule heading renamed, no rule text changed, and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011). It also records the Claude Code 2.1.352 survey, which asks for no change to the package (`docs/handbook/sources/harness-survey.md`, "Addendum, 2026-12-17: Claude Code 2.1.352"). Upgrading from 0.28.1: update the plugin as before; `/house-rules:sync` changes only the version in `house.json` and in each vendored file's managed header, and the guard hook and the `house` CLI come with the plugin update.
+A patch release under ADR 0012: a warning in the `house disable` and `house uninstall` plans (#794), the wrap-up "To continue" section (#843) and the guard's reason text for a computed `cd` (#793), and rule text that changed in substance: five instructions that 0.28.0 cut are back and one rewind sentence is corrected, while about 540 words of introductions and anchor wording came out with no instruction changed. No rule heading is renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011). It also records the Claude Code 2.1.352 survey, which asks for no change to the package (`docs/handbook/sources/harness-survey.md`, "Addendum, 2026-12-17: Claude Code 2.1.352"). Upgrading from 0.28.1: update the plugin as before; `/house-rules:sync` rewrites every vendored rule file with the text above, so read that diff before merging it, and the guard hook and the `house` CLI come with the plugin update.
 
 ### Added
 
@@ -17,6 +17,11 @@ A patch release under ADR 0012: a warning in the `house disable` and `house unin
 ### Changed
 
 - **Wrap-up on the continuing path ends its report with a "To continue" section (#843).** It gives when the next step can run, the command that starts a fresh session in the kept worktree, a paste-ready start prompt that points at the handoff, and the owner's word that finishes the work; the rename block stays last. The merge path and the read-only stop skip it.
+- **The rule files lost about 250 words of introductions and repeated anchor wording, with no instruction changed.** The shorter header comment, the shorter pointer to the handbook, and one shared `## Don't` anchor line in twelve rule files, plus two trimmed sentences in the orchestration defaults. The docs anchoring rule regained one sentence it lost in 0.28.0: check a claim against the code before you anchor it.
+
+- **Five instructions that 0.28.0 cut are back and one rewind sentence is corrected, so the substance changed.** Restored: list a never-connect project server in `disabledMcpjsonServers`; a scheduled run lets a lane that does not depend on a failed lane still run; prove no visual change with a computed-style diff and query the upstream; make the real case a review surfaced the acceptance test of its fix; and never run a headless worker in bare mode under a subscription login. The rewind rule now says a rewind reverts only files Claude edited with its file tools.
+
+- **The rule files lost another 287 words of introductions and enforcement descriptions, with no instruction changed.** Contents summaries and "each rule names what enforces it" sentences came out of file introductions, the security coverage-map sentence is shorter in both security files, and a dozen `Anchor:` lines and the retrieval "package ships no" notes are shorter while still naming the check, what it tests, and its scope.
 
 ### Fixed
 

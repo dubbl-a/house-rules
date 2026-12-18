@@ -1,6 +1,6 @@
 # Test-reduction scripts
 
-The scripts behind the method in `../2026-12-13.md` ("Buckets per test"). They back dubbl-a/aaron-gtm#611 via issue #710. They read a StrykerJS JSON report (mutation-testing-report-schema, checked against version 3.9.0) and change nothing except what the table says. Run them on a copy of a repo, never the original. Plain Node plus the repo's `typescript` devDependency; each takes `--help`, and an unknown flag exits 2.
+The scripts behind the method in `../2026-12-13.md` ("Buckets per test"). They back dubbl-a/aaron-gtm#611 via issue #710. They read a StrykerJS JSON report (mutation-testing-report-schema, checked against version 3.9.0) and change nothing except what the table says. Run them on a copy of a repo, never the original. Plain Node plus the repo's `typescript` devDependency (`prune-apply.mjs` parses through its `typescript/unstable/sync` API, written against 7.0.2); each takes `--help`, and an unknown flag exits 2.
 
 | Script | What it does |
 |---|---|

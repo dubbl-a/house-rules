@@ -1,9 +1,9 @@
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- Source vendored by /house-rules:sync -->
 # LLM output
 
 These rules cover any path where a model writes text or records that a person, a page, or a downstream system acts on.
 Output that reads as finished is not output that has been checked.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/llm-output.md`.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/llm-output.md`.
 
 ## Quarantine model output until a human moves it
 
@@ -79,4 +79,4 @@ Anchor: test. The packet builder strips model-authored fields before writing, an
 - Don't let a model approve, promote, or merge its own output.
 - Don't treat silence, an unanswered question, or a missing field as approval.
 
-Anchor: each line restates a rule above, enforced by that rule's own anchor.
+Anchor: each prohibition inherits its rule's enforcement.

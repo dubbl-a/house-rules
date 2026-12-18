@@ -2,12 +2,11 @@
 paths:
   - "plugins/house/evals/**"
 ---
-<!-- house-managed v0.28.2 module=evals source=modules/evals/rules/evals.md body-sha256=74c7ff6e9712669012adf5b3cc1bfb232458f286b460dbf1cbc2f3068d65b060 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- house-managed v0.28.2 module=evals source=modules/evals/rules/evals.md body-sha256=6d4cb5b7297e27fc6700ed4fa42c913feecf0eacda8ffc8b4e511529ce71ebd5 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- Source vendored by /house-rules:sync -->
 # Evals
 
-How this repo measures: the eval tier and its graders, the answer key, the verdicts and numbers a measurement reports, and the session an instrument drives.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/evals.md`.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/evals.md`.
 
 ## Split deterministic tests from model-behavior evals, and give each its own budget and cadence
 
@@ -88,4 +87,4 @@ Anchor: tests of this repo's own comparison code that feed it a same-count conte
 
 - Don't gate a pull request on a tier that costs money and answers differently every run.
 
-Anchor: each prohibition is the negative of a rule above and inherits that rule's enforcement.
+Anchor: each prohibition inherits its rule's enforcement.

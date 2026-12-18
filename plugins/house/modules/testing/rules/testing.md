@@ -1,8 +1,8 @@
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- Source vendored by /house-rules:sync -->
 # Testing
 
-These rules cover the checks a repo runs on itself: the suite, the gates that guard the workflow, the snapshots that catch drift, and the controls that prove any of it still works. Each rule names what enforces it, or says plainly that nothing does. The evals that measure a rule's effect, and the measurement rules they share, live in evals.md.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/testing.md`.
+These rules cover the checks a repo runs on itself: the suite, the gates that guard the workflow, the snapshots that catch drift, and the controls that prove any of it still works. The evals that measure a rule's effect, and the measurement rules they share, live in evals.md.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/testing.md`.
 
 ## Give the agent a check it can run before you walk away
 
@@ -21,7 +21,7 @@ Anchor: the pr-checks template at `plugins/house/templates/pr-checks.yml`, whose
 
 Several agent sessions run the local gate on one machine at once and a per-run cap cannot bound overlapping runs, so run local tests on a share of the cores with an override, leaving CI's own default alone, and once overlapping runs load the machine put `scripts/house/gate-slot.mjs` in front of the gate so a further run waits for a slot.
 Measure before capping or speeding up a suite: run it at two concurrency levels and compare wall time with summed test time, since a cap costs wall time only where the extra workers were shortening the run.
-Anchor: `scripts/house/gate-slot.mjs`, which the testing module ships and this package's own `verify` runs its suites behind; nothing checks that an adopter wires it or caps its local workers.
+Anchor: `scripts/house/gate-slot.mjs`, which the testing module ships; nothing checks that an adopter wires it or caps its local workers.
 
 ## Test the guard itself, as its own CI step
 
@@ -69,7 +69,7 @@ Anchor: none (because quarantine membership and its removal condition are editor
 
 ## Delete a test with the code it covered, and prove a test redundant before removing it as a duplicate
 
-Delete a test in the same change that removes the code it covered, because obsolete tests were most deletions in the projects studied and are the safe kind: nothing is left for them to guard.
+Delete a test in the same change that removes the code it covered, because nothing is left for it to guard.
 Before removing a test as a duplicate, name the test that still covers its behavior and show that covering test fail on the defect the removed one caught, with a planted fault or a mutation, because a test judged redundant sometimes held coverage nothing else did; treat a reduction tool's output as a filter and not a verdict.
 Do not shrink a suite by coverage, since reduction by coverage loses real fault detection even when the coverage loss looks small; when the goal is speed, move or remove a few long-running tests rather than many cheap ones.
 Never remove one of a positive and negative control pair without the other.
@@ -113,4 +113,4 @@ Anchor: the checker's run summary counts findings and warnings separately, so it
 
 - Don't hand a change back for review with no command the reviewer can run.
 
-Anchor: each prohibition is the negative of a rule above and inherits that rule's enforcement.
+Anchor: each prohibition inherits its rule's enforcement.

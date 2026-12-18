@@ -8,16 +8,16 @@ paths:
   - ".claude/commands/**"
   - "docs/**"
 ---
-<!-- house-managed v0.28.2 module=docs source=modules/docs/rules/docs.md body-sha256=f3e78db4f226b8200cebf5c15dc82cb01e80469f99c5dd6dd8fe3704d22fb2a3 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- house-managed v0.28.2 module=docs source=modules/docs/rules/docs.md body-sha256=fec48ebbb3a719fc918017193c286bd525f6ffdd40bf1e378ab82b8608595531 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- Source vendored by /house-rules:sync -->
 # Maintaining the docs
 
-These rules govern the repo's own documents: the root file, the rule files, the README, the changelog, skills, commands, and the archive. Each rule names what enforces it.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/docs.md`.
+These rules govern the repo's own documents: the root file, the rule files, the README, the changelog, skills, commands, and the archive.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/docs.md`.
 
 ## Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build
 
-Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable, because free-form prose drifts silently when the thing is renamed. When a claim cannot be anchored, generalize it to stay true after the next refactor.
+Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable, because free-form prose drifts silently when the thing is renamed. Check a claim against the code before you anchor it, since a real token can sit beside a claim that was never true. When a claim cannot be anchored, generalize it to stay true after the next refactor.
 Never write a command, script, path, or environment variable into a document before it exists; a README telling you to run a missing command is worse than a short one. Mark a deliberately archival command inline with its reason, so a later reader reads it as history, not drift.
 Before opening a docs pull request, walk each documented command against the repo's script list and hooks, and fix any contradiction in the same pull request instead of filing it.
 Run the docs gate locally before pushing any branch that touches documents, and wire it into the build's pre-build step and the pull-request check: local is the loop, the build and the check are the net.
@@ -29,7 +29,7 @@ Give working rules, a runbook, strategy, the changelog, reference, and orientati
 Route auto memory by the same test: personal working preferences and collaboration feedback stay there, and a fact that would be true and needed for another person or machine belongs in the repo.
 Keep the four documentation modes apart (tutorial, how-to, reference, explanation); a document trying to be all four serves none.
 Give a work stream's state one home and link to it from the others instead of copying it, since copies of fast-changing state drift.
-Anchor: none (because routing is a judgment call: a gate can measure a file's length, not whether a fact is in the right file).
+Anchor: none (because fact placement requires judgment beyond length checks).
 
 ## State a rule as imperative, why, anchor, receipts, and keep dates, names, and measured numbers out of it
 

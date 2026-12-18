@@ -3,13 +3,13 @@ paths:
   - ".claude/settings*.json"
   - "plugins/*/hooks/**"
 ---
-<!-- house-managed v0.28.2 module=claude-code source=modules/claude-code/rules/claude-code-hooks.md body-sha256=b2086ba6024d6903562760c32f43a3516370eb33f709f81d468730fa7bac6fab DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- house-managed v0.28.2 module=claude-code source=modules/claude-code/rules/claude-code-hooks.md body-sha256=dfa925f17338898a6dcb3d098050b6f461c50aa7ccb6de0ff453fb1ecd102ba0 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- Source vendored by /house-rules:sync -->
 # Claude Code: hooks and settings
 
-What has to be a hook, and what the committed settings may hold. It loads on the settings files and the hooks folder; what belongs in the root file, a rule, or a skill is in claude-code.md.
+This file loads on the settings files and the hooks folder; what belongs in the root file, a rule, or a skill is in claude-code.md.
 Before writing or changing a hook, a permission list, a sandbox setting, or a model or effort variable, load the `house-rules:configure-claude-code` skill, which holds where each one stops working. Where the plugin is not installed, read it at `plugins/house/skills/configure-claude-code/SKILL.md` in the public `dubbl-a/house-rules` repo on GitHub.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/claude-code.md`.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`.
 
 ## Make a must-hold rule a hook, fail it closed, and test it with real payloads
 
@@ -34,4 +34,4 @@ Anchor: `node .house/check.mjs --only=agent-config` fails on a committed API bas
 ## Don't
 
 Don't enumerate safe invocations where a deny on the escape hatch would do, and don't ship a deny pattern you have not run.
-Anchor: each prohibition above is the negative of a rule in this file; that rule names the enforcement.
+Anchor: each prohibition inherits its rule's enforcement.

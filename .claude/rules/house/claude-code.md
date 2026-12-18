@@ -3,19 +3,19 @@ paths:
   - ".claude/**"
   - "CLAUDE.md"
 ---
-<!-- house-managed v0.28.2 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=f81264042e584d6cc66de51688c3df3aa9725092e85c579336ee9e3a4b3312e3 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- house-managed v0.28.2 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=446f2ddc410ac339511f752a308a2005895c7f1b02cb480ac2f5f13bc0507e66 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- Source vendored by /house-rules:sync -->
 # Claude Code: authoring
 
-What belongs in the root file, what belongs in a scoped rule, and what belongs in a skill. What has to be a hook is in claude-code-hooks.md, and how a session is run is in claude-code-sessions.md.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/claude-code.md`.
+What has to be a hook is in claude-code-hooks.md, and how a session is run is in claude-code-sessions.md.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`.
 
 ## Put only what Claude would get wrong without it in the root file
 
 Ask of every line whether removing it would cause a mistake, and cut the line when the answer is no.
 A file layout, a dependency list, or generic craft advice is derivable from the code; a non-guessable command, a differing convention, and an environment quirk are not.
 Open the file by naming what to read first and which file wins a conflict, so the file holds rules only. Send personal working preferences and collaboration feedback that is not a strict rule to auto memory, and an operational fact (credential and scope, schedule, ID, decision, process, system behaviour) to its repo home by PR, unless it cannot be committed (see the handoff section in claude-code-sessions.md).
-Anchor: `node .house/check.mjs --only=lengths` warns, without failing, when the root file passes the line count in its own `CLAUDE.md` entry in `lengthLimits` or has no such entry.
+Anchor: `node .house/check.mjs --only=lengths` warns, without failing, when the root file passes the line count in its `CLAUDE.md` `lengthLimits` entry or has no entry.
 
 ## Keep the auto-memory index to hooks, and hold it under its cap
 
@@ -46,7 +46,7 @@ Anchor: `node .house/check.mjs --only=lengths` caps a rule file far below what a
 Hold the body under 500 lines, or a lower cap you configure, by moving detail into references one level deep; a nested file gets partially read. Open a long reference with a table of contents.
 Write the description in third person, saying what the skill does, its exact inputs, and when to use it, and offer a default with an escape hatch rather than a menu.
 Keep time-sensitive facts out of the method.
-Anchor: check.mjs `lengths` warns on a skill body over 500 lines and on a description plus `when_to_use` over 1,536 characters, where the harness cuts it, and `shape` fails any skill whose name differs from its directory, including a plugin skill.
+Anchor: check.mjs `lengths` warns on a skill body over 500 lines and on a description plus `when_to_use` over 1,536 characters (where the harness cuts), and `shape` fails a skill whose name differs from its directory, plugin skills included.
 
 ## Disable model invocation on a skill with side effects
 
@@ -57,4 +57,4 @@ Anchor: none (because frontmatter cannot tell which effects are side effects; sk
 ## Don't
 
 Don't let a skill with side effects stay open to model invocation.
-Anchor: each prohibition above is the negative of a rule in this file; that rule names the enforcement.
+Anchor: each prohibition inherits its rule's enforcement.

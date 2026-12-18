@@ -1,10 +1,8 @@
-<!-- house source rule file; vendored into consuming repos by /house-rules:sync -->
+<!-- Source vendored by /house-rules:sync -->
 
 # GitHub, CI, and credentials
 
-How work reaches the default branch, what CI may know, and where credentials are not.
-Each rule names what enforces it, or says plainly that nothing does.
-Each rule's background and evidence is under the same heading in the house-rules package's `docs/handbook/github.md`.
+Background and evidence: the same heading in the house-rules package's `docs/handbook/github.md`.
 
 ## Gate every PR on checks that need no credential, and name what is not gated
 
@@ -136,4 +134,4 @@ Anchor: `.githooks/pre-commit` and `.githooks/pre-push` (vendored here, kept exe
 ## Don't
 
 Don't leave a gate gap unnamed, or a workflow on default write permissions.
-Anchor: each prohibition above is the negative of a rule in this file; that rule names the enforcement.
+Anchor: each prohibition inherits its rule's enforcement.
