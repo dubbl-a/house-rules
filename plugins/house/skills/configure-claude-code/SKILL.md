@@ -47,8 +47,7 @@ only what that page leaves out, or what fails without a message.
 
 - Agents that start in a fixed order: the unfinished ones rerun, plus every agent started after a
   failed one. Stopping one agent counts as failing.
-- Start order that depends on completion, such as a `pipeline()` with no barrier: on a CLI before
-  2.1.353, price a full rerun; from 2.1.353, price it as a fixed order.
+- Start order that depends on completion, such as a `pipeline()` with no barrier: price a full rerun.
 
 ## Skills
 

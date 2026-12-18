@@ -1246,15 +1246,15 @@ requirement gaps.
 
 Claude Code 2.1.353 "Improved workflows: in cloud and Remote Control sessions they can continue by
 themselves after a restart, and a resumed one no longer reruns agents that had finished out of
-order" (changelog, fetched 2026-12-18). The out-of-order case is the one the skill priced as a
-full rerun, so its `pipeline()` line now prices a full rerun only before 2.1.353 and the fixed-order
-rule from 2.1.353. The workflows page fetched the same day says "Agents that finished usually
-return their saved results", that "Claude Code replays the run in the order agents start", and
-that an agent "Still running when you stopped" a run "starts over"; it does not say that a cloud
-or Remote Control run continues by itself after a restart, and still says a run "continues only
-when Claude relaunches it with a `Workflow` call" (https://code.claude.com/docs/en/workflows,
-fetched 2026-12-18). No run here has resumed a `pipeline()` on 2.1.353, so the new price rests on
-the changelog line alone.
+order" (changelog, fetched 2026-12-18). The out-of-order case is the one the skill prices as a full
+rerun. The skill keeps that price, for two reasons. The sentence can be read as scoping "a resumed
+one" to cloud and Remote Control sessions, and no run here has resumed a `pipeline()` on 2.1.353,
+so a lower price could come out low, while a full rerun can only come out high. The workflows page
+fetched the same day says "Agents that finished usually return their saved results", that "Claude
+Code replays the run in the order agents start", and that an agent "Still running when you
+stopped" a run "starts over"; it does not say that a cloud or Remote Control run continues by
+itself after a restart, and still says a run "continues only when Claude relaunches it with a
+`Workflow` call" (https://code.claude.com/docs/en/workflows, fetched 2026-12-18).
 
 ## Test a finding's conclusion before overturning it
 
