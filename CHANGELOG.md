@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **Wrap-up on the continuing path ends its report with a "To continue" section (#843).** It gives when the next step can run, the command that starts a fresh session in the kept worktree, a paste-ready start prompt that points at the handoff, and the owner's word that finishes the work; the rename block stays last. The merge path and the read-only stop skip it.
+
 ## [0.28.1] - 2026-12-16
 
 A patch release under ADR 0012: skill prose and the survey record, with no rule heading renamed, no rule text changed, and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011). It carries the wrap-up change below (#838) and records the Claude Code 2.1.349 survey, which asks for no change: no entry makes a rule false or leaves a session doing ordinary work wrong (`docs/handbook/sources/harness-survey.md`, "Addendum, 2026-12-16: Claude Code 2.1.349"). Upgrading from 0.28.0: update the plugin as before; `/house-rules:sync` changes only the version in `house.json` and in each vendored file's managed header.
