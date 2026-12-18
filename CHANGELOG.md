@@ -6,6 +6,14 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.28.3] - 2026-12-18
+
+A patch release under ADR 0012: one line of the `configure-claude-code` skill follows Claude Code 2.1.353, and the release records the 2.1.353 survey (`docs/handbook/sources/harness-survey.md`, "Addendum, 2026-12-18: Claude Code 2.1.353"). No rule heading is renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011). Upgrading from 0.28.2: update the plugin as before; no vendored rule file changes.
+
+### Changed
+
+- **Resuming a killed workflow whose agents start in completion order is no longer priced as a full rerun on Claude Code 2.1.353 or later.** Claude Code 2.1.353 stopped rerunning agents that finished out of order when a workflow resumes, so the `configure-claude-code` skill now prices a `pipeline()` with no barrier like a fixed start order from that release, and as a full rerun only before it.
+
 ## [0.28.2] - 2026-12-17
 
 A patch release under ADR 0012: a warning in the `house disable` and `house uninstall` plans (#794), the wrap-up "To continue" section (#843) and the guard's reason text for a computed `cd` (#793), and rule text that changed in substance: five instructions that 0.28.0 cut are back and one rewind sentence is corrected, while about 540 words of introductions and anchor wording came out with no instruction changed. No rule heading is renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011). It also records the Claude Code 2.1.352 survey, which asks for no change to the package (`docs/handbook/sources/harness-survey.md`, "Addendum, 2026-12-17: Claude Code 2.1.352"). Upgrading from 0.28.1: update the plugin as before; `/house-rules:sync` rewrites every vendored rule file with the text above, so read that diff before merging it, and the guard hook and the `house` CLI come with the plugin update.
