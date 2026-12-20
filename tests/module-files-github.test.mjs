@@ -1238,6 +1238,114 @@ test('cleanup-worktree.sh: a name that only ends in a rebuildable name is not re
   assert.match(res.stderr, /^ {2}x\.DS_Store$/m);
 });
 
+// #861: a repo names extra rebuildable folders (exact last-path-segment names) in
+// house.json's github worktreeRebuildableFolders slot, read from the main checkout.
+const commitSecondBuild = (wt) => {
+  writeFileSync(join(wt, '.gitignore'), `${IGNORE_RULES}dist-web/\ndist-docs/\n`);
+  execFileSync('git', ['-C', wt, 'add', '.gitignore']);
+  execFileSync('git', ['-C', wt, 'commit', '-q', '-m', 'ignore']);
+};
+const secondBuildOutput = (wt) => {
+  mkdirSync(join(wt, 'dist-web'));
+  writeFileSync(join(wt, 'dist-web', 'a.js'), '1\n');
+};
+const listFolders = (folders) => ({ work }) => writeFileSync(join(work, 'house.json'), JSON.stringify({
+  modules: { github: { config: { worktreeRebuildableFolders: folders } } },
+}));
+const hasJq = spawnSync('sh', ['-c', 'command -v jq']).status === 0;
+const needsJq = hasJq ? {} : { skip: 'jq not installed here, so the house.json-driven rebuildable-folder check does not run; it runs on CI, whose ubuntu runners ship jq' };
+
+test('cleanup-worktree.sh: a folder named in worktreeRebuildableFolders is deleted and cleanup proceeds', needsJq, () => {
+  const res = runCleanupWithFakeGh({ commit: commitSecondBuild, dirty: secondBuildOutput, beforeWorktree: listFolders(['dist-web']) });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+  assert.ok(!res.branchPresent);
+});
+
+test('cleanup-worktree.sh: an ignored folder not in worktreeRebuildableFolders is still refused, and the refusal names the slot', needsJq, () => {
+  const res = runCleanupWithFakeGh({
+    commit: commitSecondBuild,
+    dirty: (wt) => {
+      secondBuildOutput(wt);
+      mkdirSync(join(wt, 'dist-docs'));
+      writeFileSync(join(wt, 'dist-docs', 'b.js'), '2\n');
+    },
+    beforeWorktree: listFolders(['dist-web']),
+  });
+  assertKept(res, /ignored files that exist nowhere else/);
+  assert.match(res.stderr, /^ {2}dist-docs\/$/m);
+  assert.doesNotMatch(res.stderr, /^ {2}dist-web\/$/m);
+  assert.match(res.stderr, /worktreeRebuildableFolders/);
+});
+
+test('cleanup-worktree.sh: a malformed or path-bearing worktreeRebuildableFolders entry adds nothing and is reported', needsJq, () => {
+  for (const folders of [['dist-web/'], ['sub/dist-web'], ['.'], ['..'], [''], [42], 'dist-web', { a: 'dist-web' }]) {
+    const res = runCleanupWithFakeGh({ commit: commitSecondBuild, dirty: secondBuildOutput, beforeWorktree: listFolders(folders) });
+    assertKept(res, /ignored files that exist nowhere else/);
+    assert.match(res.stderr, /^ {2}dist-web\/$/m, JSON.stringify(folders));
+    assert.match(res.stderr, /worktreeRebuildableFolders in house\.json/, JSON.stringify(folders));
+  }
+});
+
+test('cleanup-worktree.sh: an ignored name holding a newline is not matched by its separately listed pieces', needsJq, () => {
+  const res = runCleanupWithFakeGh({
+    commit: (wt) => {
+      writeFileSync(join(wt, '.gitignore'), `${IGNORE_RULES}dist-web*/\n`);
+      execFileSync('git', ['-C', wt, 'add', '.gitignore']);
+      execFileSync('git', ['-C', wt, 'commit', '-q', '-m', 'ignore']);
+    },
+    dirty: (wt) => {
+      mkdirSync(join(wt, 'dist-web\nfoo'));
+      writeFileSync(join(wt, 'dist-web\nfoo', 'plan.md'), 'precious\n');
+    },
+    beforeWorktree: listFolders(['dist-web', 'foo']),
+  });
+  assertKept(res, /ignored files that exist nowhere else/);
+  assert.ok(existsSync(join(res.wt, 'dist-web\nfoo', 'plan.md')), 'the file must still exist');
+});
+
+test('cleanup-worktree.sh: an entry holding a NUL adds nothing and is counted as malformed', needsJq, () => {
+  const res = runCleanupWithFakeGh({ commit: commitSecondBuild, dirty: secondBuildOutput, beforeWorktree: listFolders(['dist-\u0000web']) });
+  assertKept(res, /ignored files that exist nowhere else/);
+  assert.match(res.stderr, /^ {2}dist-web\/$/m);
+  assert.match(res.stderr, /worktreeRebuildableFolders in house\.json has 1 entries/);
+});
+
+test('cleanup-worktree.sh: a listing only in the worktree house.json does not count', needsJq, () => {
+  const res = runCleanupWithFakeGh({
+    commit: (wt) => {
+      commitSecondBuild(wt);
+      writeFileSync(join(wt, 'house.json'), JSON.stringify({ modules: { github: { config: { worktreeRebuildableFolders: ['dist-web'] } } } }));
+      execFileSync('git', ['-C', wt, 'add', 'house.json']);
+      execFileSync('git', ['-C', wt, 'commit', '-q', '-m', 'list it']);
+    },
+    dirty: secondBuildOutput,
+  });
+  assertKept(res, /ignored files that exist nowhere else/);
+  assert.match(res.stderr, /^ {2}dist-web\/$/m);
+});
+
+test('cleanup-worktree.sh: a slot that is present but not an array (false, a number) prints the not-an-array line', needsJq, () => {
+  for (const value of [false, 0, '']) {
+    const res = runCleanupWithFakeGh({ commit: commitSecondBuild, dirty: secondBuildOutput, beforeWorktree: listFolders(value) });
+    assertKept(res, /ignored files that exist nowhere else/);
+    assert.match(res.stderr, /worktreeRebuildableFolders in house\.json is not an array/, JSON.stringify(value));
+  }
+});
+
+test('cleanup-worktree.sh: an explicit null slot is the same as no slot and prints nothing', needsJq, () => {
+  const res = runCleanupWithFakeGh({ commit: commitSecondBuild, dirty: secondBuildOutput, beforeWorktree: listFolders(null) });
+  assertKept(res, /ignored files that exist nowhere else/);
+  assert.doesNotMatch(res.stderr, /worktreeRebuildableFolders in house\.json/);
+});
+
+test('cleanup-worktree.sh: without a worktreeRebuildableFolders slot an unlisted second build is refused, as before', () => {
+  const res = runCleanupWithFakeGh({ commit: commitSecondBuild, dirty: secondBuildOutput });
+  assertKept(res, /ignored files that exist nowhere else/);
+  assert.match(res.stderr, /^ {2}dist-web\/$/m);
+  assert.doesNotMatch(res.stderr, /worktreeRebuildableFolders in house\.json/);
+});
+
 test('cleanup-worktree.sh: an ignored file byte-identical to the main checkout copy does not refuse', () => {
   const res = runCleanupWithFakeGh({
     commit: commitIgnore,

@@ -3,6 +3,37 @@
 
 The read for #810, as posted on that issue. A point-in-time record on two adopters and five days. Read each figure as of this date.
 
+## Correction, 2026-12-20
+
+This corrects the comment this note was posted as, after a second-vendor review (GPT-6.3-Astra, read-only; an Opus refuter then checked ten of its claims against the repo and all ten held). The original text below is kept as written.
+
+Two conclusions in that comment do not follow from the data.
+
+**1. "Loading the rule body made no visible difference" was a pooling artefact.** Split by item, the three engineering items look better with the body in context first:
+
+| Item | Followed with the body loaded or shown first | Followed with the heading only |
+|---|---|---|
+| Verify the served artifact | 6 of 6 | 9 of 17 |
+| Prove a check can fail | 5 of 5 | 10 of 14 |
+| Simplest thing, no unrequested extras | 3 of 4 | 16 of 26 |
+| A fact has one home | 10 of 17 | 7 of 12 |
+| Docs in the same pull request | 11 of 12 | 12 of 12 |
+| Stage explicit paths | 1 of 1 | 25 of 28 |
+
+The pooled 83% against 80% was carried by the git, credentials and issue items, which were nearly all heading-only and nearly all followed. The cells are small and sessions that loaded `engineering.md` may differ in other ways, so this does not show the body helps. It does mean #817 should not drop in priority on this evidence, and it names the test: the engineering items, with the body arriving before the decision or not.
+
+**2. "The weak items are in always-loaded text" mostly separates kinds of work.** The four judgment-heavy path-scoped items (the first four rows above) come to 66% (68 of 103), about the same as the orchestration items at 68%. The other path-scoped items come to 95% (157 of 165), and several of those are enforced outside the model. The split is between judgment calls and mechanical habits.
+
+**Also wrong or weak in the method**
+- One long session was read in two halves and counts twice on two items (32 verdicts for 31 sessions). The percentages are shares of applicable verdicts, not of sessions or of decisions.
+- The "one home" item tests an instruction the list's heading does not state; it is only in the body of `docs.md`.
+- Three releases (0.28.0 to 0.28.2) changed the orchestration text, the wrap-up skill and some rule text inside the window; readers judged against the current text.
+- A rule file counted as "shown" on a match of any one long line, which may not be the instruction being judged.
+
+What stands: the per-item counts, the pull-request figures for the docs rule, the list of repeated misses, and the Fable and Opus split as a pointer only.
+
+The scripts were repaired in the same change as this correction (queued messages in the digest, one verdict per session and item, a per-item table by rule-body context, the section named when rule text is shown, the package version in each digest), and a second read is planned.
+
 **Real sessions since the rules list shipped, read 2026-12-20: 77% of applicable checks followed, 3% missed, and loading the rule body made no visible difference.**
 
 This is the read the last handoff asked for. It covers every main session in an adopter from the 0.27.0 release (2026-12-15) to 2026-12-20: 31 sessions with work in them, in two of the six adopters (the other four had none). 15 ran mostly on Fable 5.2 and 16 on Opus 5.5. None ran on Sonnet.
@@ -79,9 +110,10 @@ This is the read the last handoff asked for. It covers every main session in an 
 The scripts are in `research/rule-loads/scripts/`. Each takes `--repos`, `--since` and `--out`, or the environment variables `RULE_LOADS_REPOS`, `RULE_LOADS_SINCE` and `RULE_LOADS_OUT`, and prints usage when one is missing. In order:
 
 1. `inventory.mjs` lists the sessions since a date.
-2. `digest.mjs` writes one line-numbered digest per session and merges in the InstructionsLoaded log.
-3. `queued.mjs` extracts the owner messages typed while a session was busy. They are stored as `queued_command` attachments with `humanTurn: true`, which `digest.mjs` does not include. This is a known fault: merge them into the digest next time.
-4. Readers follow `reader-instructions.md` and write JSON Lines, one file per batch, into `<out>/findings/`.
-5. `aggregate.mjs` tallies the findings; `--detail` lists every missed or partly row, and `--by-model` splits the tally by the model that ran each session.
+2. `digest.mjs` writes one line-numbered digest per session. It merges in the InstructionsLoaded log and the owner messages typed while the session was busy (stored as `queued_command` attachments with `humanTurn: true`, shown as `USER (queued, ...)` lines). Where a command printed rule text it names the section (`<file> § <heading>`), and the header gives the `package version` the repo was on when the session began, read from `house.json` in the repo's git history (`unknown` when git cannot say). Result lines are cut at 600 characters.
+3. Readers follow `reader-instructions.md` and write JSON Lines, one file per batch, into `<out>/findings/`. The checklist has 20 ids; `O4` and `O6` are each split in two, and `R1` has one row per repo instruction that came up.
+4. `aggregate.mjs` tallies the findings. It first combines the parts of a long session (`<name>.partN`) into one verdict per session and item, worst first (missed, partly, followed, unclear, na), and stops with a non-zero exit when a session lacks an expected id. It prints the per-item table, and for the path-scoped items followed of applicable with the rule body in context before the moment, with the heading only, and with the body only after. `--detail` lists every missed or partly row and each `R1` instruction, `--by-model` splits the tally by the model that ran each session, and `--legacy` accepts the earlier 18-id findings. `--compare <dirA> <dirB>` takes two findings folders over the same sessions and prints per item the pairs compared, exact agreement, and followed-against-missed disagreements, then each disagreeing pair.
+
+`tests/rule-loads-aggregate.test.mjs` runs `aggregate.mjs` on synthetic findings; it is part of `npm test`.
 
 Digests and findings are personal data and stay out of the repo.
