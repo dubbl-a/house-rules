@@ -372,7 +372,8 @@ the work the session actually did: what changed or was decided, such as the outc
 request or issue. Print the command `/rename <name>` alone in its own fenced code block, and put
 the same text on the clipboard with the platform's tool (`pbcopy` on macOS, `wl-copy` or
 `xclip -selection clipboard` on Linux, `clip.exe` on Windows or WSL), so the owner only pastes it;
-Claude cannot run the command itself. This is the last action of the wrap-up, because a clipboard
+Claude cannot run the command itself. A general preference to leave the clipboard alone does not
+cover this write: this step asks for it, and nothing else is copied after it. This is the last action of the wrap-up, because a clipboard
 write replaces whatever the owner had copied, so nothing else is copied or printed after it. Where
 no clipboard tool exists or the write fails, say so; the fenced block is enough. This applies on
 the full path only; the read-only one-line stop skips it.

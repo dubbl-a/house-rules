@@ -14,6 +14,8 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Changed
 
+- **Wrap-up says its clipboard write is wanted even where a general preference says otherwise (#858).** A session skipped putting the `/rename` line on the clipboard because a general note said not to write the clipboard. The step in `plugins/house/skills/wrap-up/SKILL.md` now says that such a preference does not cover this write: the step asks for it, and nothing else is copied after it. It reaches adopters with the plugin update.
+
 - **The session briefs the builder before its first edit on anything past a quick, targeted fix (#863).** The orchestration defaults now give the reason (building fills the context the session coordinates with), the trigger (before the first edit, and a file written through Bash is an edit), and the rule for rework: a confirmed must-fix past a quick, targeted fix goes back to a builder as a new brief, so the fix is tested and reviewed like the build; a quick, targeted fix stays with the session. The builder's description now says to use it proactively, and "Subagents commit" became "a builder commits when its brief says so". The text grew by 73 words, recorded as a raise in `scripts/shipped-words.json`. It reaches adopters with the plugin update; no vendored rule file changes.
 
 ### Fixed
