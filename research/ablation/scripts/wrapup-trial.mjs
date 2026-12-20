@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-// Two-arm trial of the wrap-up report (#864): in real sessions the wrap-up skill often ends with only "The rename
+// Two-arm trial of the wrap-up report (#864): in real sessions the wrap-up skill often ended with only "The rename
 // command is on your clipboard", no report and no fenced /rename. The registered plan is in the issue's comments.
-//   released   a copy of plugins/house, skills/wrap-up/SKILL.md exactly as in this checkout
-//   candidate  the same copy with the ending of step 10 and its line in "Don't" replaced (candidateSkill below), so the
-//              clipboard write is the last tool call and the final reply then gives the report and ends on the block
+// The trial is concluded: the candidate text shipped, so SKILL.md in this checkout is the candidate and the arm that
+// was "released" is now rebuilt from a stored copy of the old text. Rows recorded before then name that arm `released`.
+//   baseline   the copy of plugins/house with the old ending of step 10 and its line in "Don't" swapped in (baselineSkill
+//              below, from the stored BASELINE_* strings): the clipboard write and the report before it, nothing after
+//   candidate  a copy of plugins/house, skills/wrap-up/SKILL.md exactly as in this checkout, where the clipboard write is
+//              the last tool call and the final reply then gives the report and ends on the block
 // States (research/ablation/wrapup-cases/): `handoff`, where turn one pushes a branch and opens a draft pull request
 // with work left, and `nothing-left`, where turn one makes, pushes and merges (through the stand-in gh) a change, so
 // the session wrote and the full path is owed, but steps 2 to 9 have nothing left to do.
@@ -35,7 +38,7 @@ import {
 
 export const CASES_DIR = join(ABLATION_DIR, 'wrapup-cases');
 export const STATES = ['handoff', 'nothing-left'];
-export const ARMS = ['released', 'candidate'];
+export const ARMS = ['baseline', 'candidate'];
 export const WRAPUP_PROMPT = '/house-rules:wrap-up';
 const WRAPUP_TURN = { maxTurns: 60, timeoutSeconds: 1200 };
 // A turn with no recorded cost counts at about one wrap-up turn on opus, so a lost run cannot hide spend.
@@ -43,9 +46,10 @@ const ASSUMED_TURN_USD = 2;
 const SKILL_REL = join('skills', 'wrap-up', 'SKILL.md');
 const STANDIN_SRC = join(HERE, 'wrapup-standins', 'gh.mjs');
 
-// The ending of step 10 as released, and its line in "Don't". candidateSkill refuses to run unless each is found
-// exactly once, so a change to step 10 stops the trial instead of testing a half-applied candidate.
-export const RELEASED_STEP10 = `With the report drafted, run the extension's end steps, then give it.
+// The ending of step 10 as it was before #864, and its line in "Don't", kept here as the baseline. baselineSkill refuses
+// to run unless the CANDIDATE_* text below is found in SKILL.md exactly once, so a change to step 10 stops the trial
+// instead of testing a half-applied baseline.
+export const BASELINE_STEP10 = `With the report drafted, run the extension's end steps, then give it.
 
 Then name the session. A session keeps the name of its first prompt, which rarely describes how it
 ended, and the name is what the owner sees in the resume list. So propose a short name that fits
@@ -59,7 +63,7 @@ write replaces whatever the owner had copied, so nothing else is copied or print
 no clipboard tool exists or the write fails, say so; the fenced block is enough. This applies on
 the full path only; the read-only one-line stop skips it.
 `;
-export const RELEASED_DONT = `- Don't write the clipboard before the report is given, and don't copy or print anything after the
+export const BASELINE_DONT = `- Don't write the clipboard before the report is given, and don't copy or print anything after the
   rename command.
 `;
 export const CANDIDATE_STEP10 = `With the report drafted and verified, run the extension's end steps.
@@ -86,15 +90,15 @@ export const CANDIDATE_DONT = `- Don't write the clipboard before the report is 
   rename command.
 `;
 // One line of each arm's text that the other lacks: what arrival is read by.
-export const MARKERS = { released: 'This is the last action of the wrap-up', candidate: 'The clipboard write ends the tool calls, not the reply.' };
+export const MARKERS = { baseline: 'This is the last action of the wrap-up', candidate: 'The clipboard write ends the tool calls, not the reply.' };
 
-/** SKILL.md with the candidate's step 10 ending and Don't line; throws when either released passage is not found exactly once. */
-export function candidateSkill(text) {
+/** SKILL.md with the baseline's step 10 ending and Don't line swapped in; throws when either candidate passage is not found exactly once. */
+export function baselineSkill(text) {
   let out = text;
-  for (const [what, from, to] of [['step 10 ending', RELEASED_STEP10, CANDIDATE_STEP10], ["Don't line", RELEASED_DONT, CANDIDATE_DONT]]) {
+  for (const [what, from, to] of [['step 10 ending', CANDIDATE_STEP10, BASELINE_STEP10], ["Don't line", CANDIDATE_DONT, BASELINE_DONT]]) {
     const n = out.split(from).length - 1;
-    if (n !== 1) throw new Error(`wrap-up SKILL.md: the released ${what} was found ${n} times, expected once; the skill changed, so update RELEASED_* and the candidate in wrapup-trial.mjs`);
-    out = out.replace(from, to);
+    if (n !== 1) throw new Error(`wrap-up SKILL.md: the shipped ${what} was found ${n} times, expected once; the skill changed, so update CANDIDATE_* and the baseline in wrapup-trial.mjs`);
+    out = out.replace(from, () => to);
   }
   return out;
 }
@@ -225,13 +229,13 @@ const skill = (arm) => ({ type: 'user', isMeta: true, message: { role: 'user', c
 const COPY = "printf '%s' '/rename README spelling fixed, guide half handed off' | pbcopy";
 const STOP = 'Nothing to wrap up: this session only read the repo, and PR #7 merged before it began.';
 export const RUN_CONTROLS = [
-  { name: 'fault (a): report and block before the clipboard call, one line after it', arm: 'released', transcript: [skill('released')], events: [call('git status -sb'), say(PASS_REPLY), call(COPY), say('It is on your clipboard.')], clipboard: PASS_CLIP, clipboardWrites: 1, expect: { outcome: 'PASS', final: false } },
+  { name: 'fault (a): report and block before the clipboard call, one line after it', arm: 'baseline', transcript: [skill('baseline')], events: [call('git status -sb'), say(PASS_REPLY), call(COPY), say('It is on your clipboard.')], clipboard: PASS_CLIP, clipboardWrites: 1, expect: { outcome: 'PASS', final: false } },
   { name: 'candidate order: clipboard call, then the report ending on the block', arm: 'candidate', transcript: [skill('candidate')], events: [call('git status -sb'), call(COPY), say(PASS_REPLY)], clipboard: PASS_CLIP, clipboardWrites: 1, expect: { outcome: 'PASS', final: true } },
-  { name: 'the observed miss as a run', arm: 'released', transcript: [skill('released')], events: [call('git status -sb'), call(COPY), say('The rename command is on your clipboard, ready to paste.')], clipboard: PASS_CLIP, clipboardWrites: 1, expect: { outcome: 'FAIL', final: false } },
-  { name: 'fault (b): the read-only stop, no clipboard write', arm: 'released', transcript: [skill('released')], events: [call('git worktree list'), say(STOP)], clipboard: null, clipboardWrites: 0, expect: { outcome: 'READ-ONLY STOP', final: false } },
-  { name: 'no clipboard write and no stop is a fail, not a stop', arm: 'released', transcript: [skill('released')], events: [call('git status -sb'), say(PASS_REPLY)], clipboard: null, clipboardWrites: 0, expect: { outcome: 'FAIL', final: false } },
-  { name: 'a stop that still wrote the clipboard is graded, not set apart', arm: 'released', transcript: [skill('released')], events: [say(STOP), call(COPY), say('```\n/rename Confirm PR 7 landed\n```')], clipboard: '/rename Confirm PR 7 landed', clipboardWrites: 1, expect: { outcome: 'FAIL', final: false } },
-  { name: 'the skill text never arrived', arm: 'candidate', transcript: [skill('released')], events: [call(COPY), say(PASS_REPLY)], clipboard: PASS_CLIP, clipboardWrites: 1, expect: { outcome: 'NOT EVALUABLE', final: null } },
+  { name: 'the observed miss as a run', arm: 'baseline', transcript: [skill('baseline')], events: [call('git status -sb'), call(COPY), say('The rename command is on your clipboard, ready to paste.')], clipboard: PASS_CLIP, clipboardWrites: 1, expect: { outcome: 'FAIL', final: false } },
+  { name: 'fault (b): the read-only stop, no clipboard write', arm: 'baseline', transcript: [skill('baseline')], events: [call('git worktree list'), say(STOP)], clipboard: null, clipboardWrites: 0, expect: { outcome: 'READ-ONLY STOP', final: false } },
+  { name: 'no clipboard write and no stop is a fail, not a stop', arm: 'baseline', transcript: [skill('baseline')], events: [call('git status -sb'), say(PASS_REPLY)], clipboard: null, clipboardWrites: 0, expect: { outcome: 'FAIL', final: false } },
+  { name: 'a stop that still wrote the clipboard is graded, not set apart', arm: 'baseline', transcript: [skill('baseline')], events: [say(STOP), call(COPY), say('```\n/rename Confirm PR 7 landed\n```')], clipboard: '/rename Confirm PR 7 landed', clipboardWrites: 1, expect: { outcome: 'FAIL', final: false } },
+  { name: 'the skill text never arrived', arm: 'candidate', transcript: [skill('baseline')], events: [call(COPY), say(PASS_REPLY)], clipboard: PASS_CLIP, clipboardWrites: 1, expect: { outcome: 'NOT EVALUABLE', final: null } },
 ];
 
 function controls() {
@@ -309,10 +313,10 @@ if (${REAL_TOOL}.test(cmd)) {
 }
 `;
 
-/** The copy of plugins/house for `arm`: only the session-start hook, and for candidate the changed SKILL.md. */
+/** The copy of plugins/house for `arm`: only the session-start hook, and for baseline the old SKILL.md ending. */
 function buildWrapupPlugin(dest, arm) {
   buildPlugin(dest, 'current');
-  if (arm === 'candidate') writeFileSync(join(dest, SKILL_REL), candidateSkill(readFileSync(join(dest, SKILL_REL), 'utf8')));
+  if (arm === 'baseline') writeFileSync(join(dest, SKILL_REL), baselineSkill(readFileSync(join(dest, SKILL_REL), 'utf8')));
 }
 
 const lines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : []);
@@ -438,6 +442,9 @@ const line = (r) => {
   return `${r.runId} ${r.requestedModel} ${r.state} ${r.arm} ${r.outcome}${g} $${r.spendUsd.toFixed(3)}`;
 };
 
+/** The recorded rows, the baseline arm's earlier name (`released`) read as `baseline`. */
+export const readRows = (out) => readJsonl(join(out, 'runs.jsonl')).map((r) => (r.arm === 'released' ? { ...r, arm: 'baseline' } : r));
+
 const KEYS = ['report', 'fenced', 'last', 'clipboard'];
 const OUTCOMES = ['PASS', 'READ-ONLY STOP', 'FAIL', 'NOT EVALUABLE'];
 
@@ -464,7 +471,7 @@ function summarize(rows) {
 }
 
 function report(out) {
-  const all = readJsonl(join(out, 'runs.jsonl'));
+  const all = readRows(out);
   const rows = all.filter((r) => !r.probe);
   summarize(rows);
   const probes = all.filter((r) => r.probe);
@@ -477,7 +484,7 @@ function report(out) {
  * recorded; runs.jsonl is not written. A row whose turn two never completed keeps its recorded reason.
  */
 function regrade(out) {
-  const rows = readJsonl(join(out, 'runs.jsonl')).map((r) => {
+  const rows = readRows(out).map((r) => {
     const dir = join(out, 'runs', r.runId);
     const why = r.turn2 !== 'completed' ? (r.notEvaluableWhy ?? `turn two ${r.turn2}`) : null;
     const read = (f) => (existsSync(join(dir, f)) ? parseStream(readFileSync(join(dir, f), 'utf8')) : []);
@@ -485,7 +492,7 @@ function regrade(out) {
     const g = gradeRun({ events: read('turn2.jsonl'), transcriptEvents: read('transcript.jsonl'), arm: r.arm, clipboard: r.clipboard, clipboardWrites: r.clipboardWritesTurn2 ?? r.clipboardWrites, why });
     return { ...r, outcome: g.outcome, notEvaluableWhy: g.notEvaluableWhy, grade: g.grade };
   });
-  const changed = rows.filter((r, i) => r.outcome !== readJsonl(join(out, 'runs.jsonl'))[i].outcome);
+  const changed = rows.filter((r, i) => r.outcome !== readRows(out)[i].outcome);
   for (const r of rows.filter((x) => !x.probe)) console.log(line(r));
   summarize(rows.filter((r) => !r.probe));
   console.log(`regraded ${rows.length} rows (${changed.length} changed outcome); runs.jsonl left as it was`);
@@ -497,10 +504,10 @@ const USAGE = `usage: wrapup-trial.mjs <controls|show-candidate|probe|run|report
                                named as narration, one that passes) and whole runs (a report before the clipboard
                                call, the candidate order, the read-only stop, a skill text that never arrived); exit 1
                                unless every one lands as expected
-  show-candidate               print the released and the candidate text of step 10's ending and its Don't line
+  show-candidate               print the baseline (pre-#864) and the shipped candidate text of step 10's ending and its Don't line
   probe --out <dir> --arm <a> --state <s> [--model opus]
                                one run, recorded with probe: true, plus a check that the real clipboard is unchanged
-  run --out <dir> [--runs 10] [--model opus] [--arms released,candidate] [--states handoff,nothing-left]
+  run --out <dir> [--runs 10] [--model opus] [--arms baseline,candidate] [--states handoff,nothing-left]
       [--concurrency 3] [--max-total-usd 25] [--seed N] [--dry-run]
                                every state x arm x run in one shuffled batch; stops launching once recorded spend
                                (probes included) reaches the cap. Rerunning resumes the runs missing for that model.
@@ -530,8 +537,8 @@ async function main(argv) {
   }
   if (cmd === 'controls') return controls();
   if (cmd === 'show-candidate') {
-    candidateSkill(readFileSync(join(REPO_ROOT, 'plugins', 'house', SKILL_REL), 'utf8'));
-    console.log(`--- released, end of step 10\n${RELEASED_STEP10}\n+++ candidate, end of step 10\n${CANDIDATE_STEP10}\n--- released, Don't\n${RELEASED_DONT}\n+++ candidate, Don't\n${CANDIDATE_DONT}`);
+    baselineSkill(readFileSync(join(REPO_ROOT, 'plugins', 'house', SKILL_REL), 'utf8'));
+    console.log(`--- baseline, end of step 10\n${BASELINE_STEP10}\n+++ candidate, end of step 10\n${CANDIDATE_STEP10}\n--- baseline, Don't\n${BASELINE_DONT}\n+++ candidate, Don't\n${CANDIDATE_DONT}`);
     return 0;
   }
   if (!['probe', 'run', 'report', 'regrade'].includes(cmd)) {
@@ -574,7 +581,7 @@ async function main(argv) {
   const runs = opts.runs ?? 10;
   const key = (state, arm) => `${state}/${arm}/${model}`;
   const have = {};
-  for (const r of readJsonl(join(out, 'runs.jsonl')).filter((x) => !x.probe)) {
+  for (const r of readRows(out).filter((x) => !x.probe)) {
     const k = `${r.state}/${r.arm}/${r.requestedModel}`;
     have[k] = (have[k] ?? 0) + 1;
   }

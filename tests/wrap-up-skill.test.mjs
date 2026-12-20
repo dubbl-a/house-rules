@@ -111,13 +111,15 @@ test('the handbook documents both settings and the extension file', () => {
   assert.match(HANDBOOK, /`\.claude\/wrap-up\.md`/);
 });
 
-test('the full path ends by naming the session: a /rename command, printed and copied, as the last action', () => {
+test('the full path ends by naming the session: a /rename command, copied as the last tool call and printed as the last thing in the reply', () => {
   assert.match(SKILL, /## 10\. Verify, report, and name the session/);
   assert.match(SKILL, /`\/rename <name>`/, 'the command is the built-in rename');
   assert.match(SKILL, /alone in its own fenced code block/, 'the command is printed in a fenced block');
-  assert.match(SKILL, /`pbcopy`.*`wl-copy`.*`xclip -selection clipboard`.*`clip\.exe`/, 'the clipboard tools per platform are named');
+  assert.match(SKILL, /`pbcopy`.*`wl-copy`.*`xclip -selection clipboard`.*`clip\.exe`/s, 'the clipboard tools per platform are named');
   assert.match(SKILL, /Claude cannot run the command itself/);
-  assert.match(SKILL, /last action of the wrap-up/, 'the clipboard write is last, since it replaces what was copied');
+  assert.match(SKILL, /clipboard write the last tool call of the wrap-up/, 'the clipboard write is the last tool call, since it replaces what was copied');
+  assert.match(SKILL, /The clipboard write ends the tool calls, not the reply\./, 'the report and the block still come after it, in the final reply');
+  assert.match(SKILL, /A reply that only says the command is on the clipboard\s+has dropped the report/, 'a reply with no report is named as a miss');
   assert.match(SKILL, /the read-only one-line stop skips it/, 'the read-only stop does not name the session');
 });
 
