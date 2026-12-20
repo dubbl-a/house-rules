@@ -665,6 +665,18 @@ expect_deny "unarmed: push refspec :master (a delete) from feat/x" \
   "$(mk_payload "git push origin :master" "$r")" "protected branch"
 expect_deny "unarmed: push --all from feat/x" \
   "$(mk_payload "git push --all origin" "$r")" "without naming it"
+expect_allow "unarmed: push origin HEAD from feat/x moves feat/x" \
+  "$(mk_payload "git push origin HEAD" "$r")"
+expect_allow "unarmed: push -u origin HEAD from feat/x" \
+  "$(mk_payload "git push -u origin HEAD" "$r")"
+expect_allow "unarmed: push origin +HEAD from feat/x" \
+  "$(mk_payload "git push origin +HEAD" "$r")"
+expect_allow "unarmed: push origin @ from feat/x" \
+  "$(mk_payload "git push origin @" "$r")"
+expect_allow "unarmed: push origin head from feat/x" \
+  "$(mk_payload "git push origin head" "$r")"
+expect_allow "unarmed: push origin HEAD~0 from feat/x" \
+  "$(mk_payload "git push origin HEAD~0" "$r")"
 
 # --- 9b. UNARMED, round 2 regression: the literal push grammar. A push whose
 #         every refspec is a literal that is not a protected name is ALLOWED
@@ -690,6 +702,38 @@ expect_deny "unarmed: a non-literal refspec cannot be read" \
   "$(mk_payload 'git push origin $BRANCH' "$u")" "not a literal refspec"
 expect_deny "unarmed: a glob refspec cannot be read" \
   "$(mk_payload "git push origin refs/heads/*:refs/heads/*" "$u")" "not a literal refspec"
+# #850: HEAD and @ name the current branch without spelling it, so a bare one
+# from a protected checkout moves that branch. Refused where a push with no
+# refspec is; HEAD:<feature> names its destination and stays allowed.
+expect_deny "unarmed: push origin HEAD from master moves master" \
+  "$(mk_payload "git push origin HEAD" "$u")" "feature branch" "'HEAD'"
+expect_deny "unarmed: push -u origin HEAD from master moves master" \
+  "$(mk_payload "git push -u origin HEAD" "$u")" "feature branch"
+expect_deny "unarmed: push origin +HEAD from master moves master" \
+  "$(mk_payload "git push origin +HEAD" "$u")" "feature branch"
+expect_deny "unarmed: push origin @ from master moves master" \
+  "$(mk_payload "git push origin @" "$u")" "feature branch"
+# The same source spelled another way: git resolves `head` on a
+# case-insensitive filesystem, and a revision suffix still names the commit.
+# `~`, `^` and `@{` cannot appear in a ref name; a branch literally named
+# `head` in some letter case is the accepted cost, pushed as `head:head`.
+for _s in head Head +head 'HEAD~0' '@~0' '@^0' 'hEAD^0'; do
+  expect_deny "unarmed: push origin $_s from master names the current branch by reference" \
+    "$(mk_payload "git push origin $_s" "$u")" "feature branch"
+done
+# The brace spellings are already refused as non-literal refspecs, from any branch.
+for _s in 'HEAD^{}' 'HEAD@{0}' '@{0}'; do
+  expect_deny "unarmed: push origin $_s from master stays refused as a non-literal refspec" \
+    "$(mk_payload "git push origin $_s" "$u")" "not a literal refspec"
+done
+for _s in head-fix HEADLINE @x at@home head@home 'HEAD:feat/x' '@:feat/x' 'head:feat/x' 'head:head'; do
+  expect_allow "unarmed: push origin $_s from master is not the current branch by reference" \
+    "$(mk_payload "git push origin $_s" "$u")"
+done
+expect_allow "unarmed: push origin HEAD:feat/x from master names its destination" \
+  "$(mk_payload "git push origin HEAD:feat/x" "$u")"
+expect_allow "unarmed: push origin HEAD:refs/heads/feat/x from master names its destination" \
+  "$(mk_payload "git push origin HEAD:refs/heads/feat/x" "$u")"
 git -C "$u" checkout -q -b feat/u
 # H7 (round-2 N7): a push with no refspec is not readable from a FEATURE
 # branch either, unless the config says in so many words what moves.
@@ -1227,6 +1271,8 @@ expect_deny "a literal absolute cd after a computed one is the cd that counts" \
   "$(mk_payload "cd \$W && cd $r && $_c -m x" "$o")" "feature branch"
 expect_allow "a commit after a computed cd from a feature-branch cwd keeps today's allow" \
   "$(mk_payload "cd \$W && $_c -m x" "$o")"
+expect_allow "a computed cd after a literal cd into a feature-branch worktree keeps today's allow" \
+  "$(mk_payload "cd $rw && cd \$W && $_c -m x" "$r")"
 expect_allow "a computed cd before a read-only git verb is not our business" \
   "$(mk_payload "cd \$W && git status" "$r")"
 expect_allow "a literal cd into a feature-branch worktree still resolves there" \
@@ -1847,6 +1893,10 @@ else
     "$(mk_payload "git push origin master" "$a")"
   expect_allow "armed: a bare push from master is the floor's business" \
     "$(mk_payload "git push" "$a")"
+  expect_allow "armed: push origin HEAD from master is the floor's business (#850)" \
+    "$(mk_payload "git push origin HEAD" "$a")"
+  expect_allow "armed: push -u origin @ from master is the floor's business (#850)" \
+    "$(mk_payload "git push -u origin @" "$a")"
   expect_allow "armed: git merge on master is the floor's business" \
     "$(mk_payload "git merge feat/a" "$a")"
   # #151: the house CLI's module commands on a feature branch of an armed repo.
