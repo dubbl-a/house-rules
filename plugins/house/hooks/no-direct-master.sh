@@ -173,7 +173,10 @@
 #      push.default, `upstream`, `matching`, or an upstream on master can all
 #      send a feature branch onto a protected one. `git push` and
 #      `git push --tags` from a feature branch are therefore refused while the
-#      floor is not armed; naming the branch or the tag is always readable
+#      floor is not armed; naming the branch or the tag is always readable.
+#      From a protected branch a refspec of a bare `HEAD` or `@` (a leading `+`
+#      allowed) is refused the same way, since it names the current branch by
+#      reference; `HEAD:<feature>` is readable and passes (#850)
 #   9. a `git branch -f <protected>` quoted inside the message of a clause
 #      that also holds the word `branch`: the plumbing scan gets a second pass
 #      over text that kept -m, so that `git branch -m master old` (a rename of
@@ -1432,7 +1435,8 @@ history_decision() {
 # A push is read by a literal grammar: every refspec token must be a literal
 # that does not name a protected branch, and a push with no refspec at all from
 # a protected branch is refused because push.default and remote.*.push decide
-# what moves. A tag push, and a feature-branch push from a protected checkout,
+# what moves, as is a bare `HEAD` or `@`, which names that branch by reference.
+# A tag push, and a feature-branch push from a protected checkout,
 # are therefore allowed: the release flow needs the first and the sync agents
 # need the second.
 push_decision() {
@@ -1458,6 +1462,16 @@ push_decision() {
     case "$tok" in
       *'$'*|*'*'*|*'?'*|*'['*|*'{'*)
         deny "Refusing: '$tok' is not a literal refspec, so this hook cannot tell which branch the push moves (house.json at $toplevel). Name the branch, or arm the floor and let git decide.${arm_suffix}" ;;
+    esac
+    # `HEAD` and `@` with no destination name the current branch by reference,
+    # so from a protected checkout they move it, exactly as a push with no
+    # refspec does (#850). `HEAD:<feature>` names its destination and is read
+    # below.
+    case "${tok#+}" in
+      HEAD|@)
+        if is_protected_branch "$branch"; then
+          branch_deny "Refusing a push of '$tok' from protected branch '$branch': it names the branch you are on, so it moves '$branch' (house.json at $toplevel). Name the feature branch you mean, for example: git push -u origin <feature-branch>.${arm_suffix}"
+        fi ;;
     esac
     # shellcheck disable=SC2086 # deliberate split of a colon-joined refspec
     for part in ${tok//:/ }; do
