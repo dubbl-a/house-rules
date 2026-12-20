@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Added
+
+- **`cleanup-worktree.sh` takes extra rebuildable folders from a `worktreeRebuildableFolders` slot (#861).** A repo whose second build writes to its own folder, such as `dist-<name>/`, lists each exact name under `modules.github.config.worktreeRebuildableFolders` in `house.json`, and the script then deletes it with the worktree like `dist` instead of refusing with exit 3. Names are matched like the built-in ones, against an ignored folder or file's last path segment, with no globs; the list is read from the main checkout, a malformed entry adds nothing and prints one stderr line, and every other ignored entry is refused as before. The exit-3 refusal now points at the slot. It reaches adopters on their next sync.
+
 ### Fixed
 
 - **The deploy guard waits for a fresh merge to register before refusing (#859).** `assertPrProvenance` asked GitHub which pull request a commit belongs to and refused within seconds of a squash merge, before GitHub had linked them. When the answer holds no merged pull request it now asks again, six more times five seconds apart (about 30 seconds), and the refusal says a fresh merge can take a moment to register and how long it waited. A failed lookup still refuses at once, and an answer that stays empty still refuses. The change reaches adopters through the deployment module's `deploy-guards.mjs`, on their next `/house-rules:sync`.

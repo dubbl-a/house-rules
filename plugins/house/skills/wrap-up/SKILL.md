@@ -250,7 +250,7 @@ remove):
   worktree. It refuses before it removes, so a dry run adds a step and no safety. It also
   refuses (exit 3) on an ignored file or directory that exists nowhere else, such as a
   `RESUME.md` or a drafts folder, and lists each one; rebuildable output (`node_modules/`,
-  `dist/`) and a copy byte-identical to the main checkout's file (`.env`) do not count. Ask the
+  `dist/`, plus any exact name listed in `worktreeRebuildableFolders`, matched like those against a folder or file's last path segment) and a copy byte-identical to the main checkout's file (`.env`) do not count. Ask the
   owner before passing `--delete-ignored`, which deletes what it lists, the same as for
   `--allow-unmerged`.
   `git worktree remove` checks only for dirtiness, and a squash merge leaves the branch looking
