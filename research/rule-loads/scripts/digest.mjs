@@ -1,9 +1,24 @@
 // Condensed, line-numbered digest of each adopter main session since a date,
-// with rule-load events merged in from the InstructionsLoaded log.
+// with rule-load events merged in from the InstructionsLoaded log, the owner's messages typed while a
+// session was busy (stored as queued_command attachments), and the package version the repo was on.
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { settings } from './lib.mjs';
+
+const run = promisify(execFile);
+// The `version` field of the repo's house.json as of a timestamp, from its git history; 'unknown' when git cannot say.
+const packageVersion = async (repo, ts) => {
+  try {
+    const { stdout } = await run('git', ['-C', repo, 'log', '-1', `--before=${ts}`, '--format=%H', '--', 'house.json']);
+    const sha = stdout.trim();
+    if (!sha) return 'unknown';
+    const shown = await run('git', ['-C', repo, 'show', `${sha}:house.json`]);
+    return JSON.parse(shown.stdout).version ?? 'unknown';
+  } catch { return 'unknown'; }
+};
 
 const { home: HOME, root: ROOT, prefix, repos: ADOPTERS, since: SINCE, out } = settings();
 const LOGS = path.join(HOME, '.claude/house/instructions-loaded');
@@ -21,23 +36,26 @@ for (const f of fs.readdirSync(LOGS)) {
   }
 }
 
-// Distinctive body lines of each house rule file, to spot a rule read by hand.
+// Distinctive body lines of each house rule file, each with its section ("<file> § <heading>"),
+// to spot a rule read by hand and say which section was shown.
 const ruleLines = new Map();
 for (const a of ADOPTERS) {
   const dir = path.join(HOME, 'code', a, '.claude/rules/house');
   if (!fs.existsSync(dir)) continue;
   for (const f of fs.readdirSync(dir)) {
     if (f === 'all-rules.md') continue;
+    let heading = '(before the first heading)';
     for (const l of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
       const t = l.trim();
-      if (t.length >= 90 && !t.startsWith('#') && !t.startsWith('paths:')) ruleLines.set(t.slice(0, 80), f);
+      if (t.startsWith('#')) heading = t.replace(/^#+\s*/, '');
+      else if (t.length >= 90 && !t.startsWith('paths:')) ruleLines.set(t.slice(0, 80), `${f} § ${heading}`);
     }
   }
 }
 const rulesSeenIn = (text) => {
   const hit = new Set();
   if (!text.includes('.') || text.length < 90) return hit;
-  for (const [k, f] of ruleLines) if (text.includes(k)) hit.add(f);
+  for (const [k, section] of ruleLines) if (text.includes(k)) hit.add(section);
   return hit;
 };
 
@@ -52,13 +70,18 @@ for (const d of dirs) {
     if (fs.statSync(fp).mtime.toISOString() < SINCE) continue;
     const sid = f.replace('.jsonl', '');
     const ev = []; // {ts, text}
-    const models = {}; let turns = 0; let cwd = '';
+    const models = {}; let turns = 0; let cwd = ''; let firstTs = '';
     const rl = readline.createInterface({ input: fs.createReadStream(fp) });
     for await (const line of rl) {
       let o; try { o = JSON.parse(line); } catch { continue; }
+      if (o.timestamp && !firstTs) firstTs = o.timestamp;
       if (!o.timestamp || o.timestamp < SINCE || o.isSidechain) continue;
       const ts = o.timestamp;
       if (o.cwd) cwd = o.cwd;
+      // The owner's message typed while the session was busy: stored as an attachment, not a user entry.
+      if (o.type === 'attachment' && o.attachment?.type === 'queued_command' && o.attachment.humanTurn === true) {
+        ev.push({ ts, text: `USER (queued, typed while the session was busy): ${clip(o.attachment.prompt, 4000)}` });
+      }
       if (o.type === 'user') {
         const c = o.message?.content;
         if (typeof c === 'string') { if (!o.isMeta) ev.push({ ts, text: `USER: ${clip(c, 4000)}` }); continue; }
@@ -67,7 +90,7 @@ for (const d of dirs) {
           if (b.type === 'tool_result') {
             const t = flat(b.content);
             const seen = [...rulesSeenIn(t)];
-            ev.push({ ts, text: `  RESULT${b.is_error ? ' (error)' : ''}: ${clip(t.replace(/\n+/g, ' ⏎ '), 350)}${seen.length ? `\n  ** RULE TEXT SHOWN in this output: ${seen.join(', ')}` : ''}` });
+            ev.push({ ts, text: `  RESULT${b.is_error ? ' (error)' : ''}: ${clip(t.replace(/\n+/g, ' ⏎ '), 600)}${seen.length ? `\n  ** RULE TEXT SHOWN in this output: ${seen.join(', ')}` : ''}` });
           }
         }
       } else if (o.type === 'assistant') {
@@ -99,7 +122,8 @@ for (const d of dirs) {
       subs.push(`${sf.slice(0, 22)}: ${[...ms].join(',')}`);
     }
     const name = `${d.replace(prefix, '').replace('--claude-worktrees-', '~')}__${sid.slice(0, 8)}`;
-    const head = [`SESSION ${name}`, `cwd: ${cwd}`, `models: ${JSON.stringify(models)}`, `assistant turns: ${turns}`, `subagent transcripts (model that ran): ${subs.join(' | ') || 'none'}`, ''];
+    const repo = path.join(HOME, 'code', [...ADOPTERS].sort((x, y) => y.length - x.length).find((a) => d.startsWith(`${prefix}${a}`)));
+    const head = [`SESSION ${name}`, `cwd: ${cwd}`, `package version: ${await packageVersion(repo, firstTs)}`,`models: ${JSON.stringify(models)}`, `assistant turns: ${turns}`, `subagent transcripts (model that ran): ${subs.join(' | ') || 'none'}`, ''];
     const body = ev.map((e, n) => `[${String(n + 1).padStart(5, '0')} ${e.ts.slice(5, 16)}] ${e.text}`);
     const text = [...head, ...body].join('\n');
     fs.writeFileSync(path.join(OUT, `${name}.txt`), text);
