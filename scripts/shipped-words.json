@@ -1,11 +1,11 @@
 {
   "rules": 24012,
-  "orchestration": 1337,
+  "orchestration": 1338,
   "raises": [
     {
       "text": "orchestration",
       "from": 1265,
-      "to": 1337,
+      "to": 1338,
       "why": "#863: the delegation default gained its reason, its trigger (before the first edit, Bash writes included) and the rule for rework; a refuted review showed that compressing other lines to pay for it dropped sentences that came from incidents.",
       "decided": "2026-12-20"
     }
