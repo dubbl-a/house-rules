@@ -1034,11 +1034,15 @@ test('--workflow-estimate also prints the total tokens from the same per-agent h
   const r = spawnSync(process.execPath, [CLI, '--dir', d, '--workflow-estimate', '7'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /about \$/, 'the dollar line stays');
-  assert.match(r.stdout, /total tokens[^\n]*about 700k\b/i, '7 agents x 100,000 tokens');
-  assert.match(r.stdout, /100k per agent/);
+  // 7 agents x (60k without cache reads + 40k cache reads) = 420k + 280k = 700k.
+  assert.match(r.stdout, /about 420k without cache reads/);
+  assert.match(r.stdout, /plus 280k cache reads/);
+  assert.match(r.stdout, /700k in total/);
+  assert.match(r.stdout, /mean of 60k per agent without cache reads and 40k cache reads/);
+  assert.match(r.stdout, /past workflow agents of every kind/);
   assert.match(r.stdout, /50 past workflow agents/);
   const big = spawnSync(process.execPath, [CLI, '--dir', d, '--workflow-estimate', '1540'], { encoding: 'utf8' });
-  assert.match(big.stdout, /total tokens[^\n]*about 154\.0M\b/i);
+  assert.match(big.stdout, /about 92\.4M without cache reads \([^)]*\) plus 61\.6M cache reads, 154\.0M in total/);
 });
 
 test('--workflow-estimate says so when past workflow agents recorded no tokens, never printing zero tokens (#873)', () => {

@@ -533,14 +533,23 @@ and the verify cap are unchanged.
 The ask did not show how large a run was, 2026-12-20 (#873). An all-claims run asked as "about 310
 agents, about $37" used 290 agents and 15.4M subagent tokens, its own log line said "at most ~1540
 agents" and the ask did not relay it, and three more all-claims runs were launched together on one
-approval, about 45M tokens. The ask now states agents, tokens and dollars for every option, an
-all-claims option states its expected and upper-bound agent counts, and the line for a separate
-confirmation is the upper bound of a deep run at its default verify cap, `upperBoundAgents` over
-`DEPTH_PRESETS.deep` in the fork, so it moves with the presets. A batch is totalled against the same
-line by the session, because the fork sees one run. The fork returns an `error` before starting any
-agent when a run is above the line and `args.confirmedMaxAgents` is missing or below the run's upper
-bound; no preset or default cap changed. A session reinstalls the fork with the checker's
-`--install` to get the check.
+approval, about 45M tokens. That 1540 was not an upper bound: it assumed five angles, and the scope
+schema allows six (`maxItems: 6`), and the retry pass reruns each verify vote that made no web lookup.
+`upperBoundAgents` in the fork now counts every `agent(` site (1 scope, 6 search, `maxFetch` plus
+`fetchOverflow` fetches, twice `maxVerifyCeiling` times votes for verify and its retries, 1 synthesis),
+which gives 66 (light), 178 (standard), 281 (deep) and 3041 for all claims at deep. The ask now states
+agents, tokens and dollars for every option, an all-claims option states its expected and upper-bound
+agent counts, and the line for a separate confirmation is the upper bound of a deep run at its default
+verify cap, `upperBoundAgents` over `DEPTH_PRESETS.deep`, so it moves with the presets. A batch is
+totalled against the same line by the session, because the fork sees one run. The fork returns an
+`error` before starting any agent when a run is above the line and `args.confirmedMaxAgents` is missing
+or below the run's upper bound; no preset or default cap changed. `--workflow-estimate` splits its
+tokens into those without cache reads and the cache reads, because it averages every workflow agent on
+the account and ran about three times the 53k per agent that run measured. A session reinstalls the
+fork with the checker's `--install` to get the check, and the skill tells it to check the installed
+fork before launch, because the checker reads only the bundled script. The checker's own default run
+does not report a stale installed fork: `house doctor` does, with logic in `plugins/house/scripts/house`
+that would have to move into a shared export, and a stale fork would need its own place in the checker's exit-code contract.
 
 A broad question spreads a fixed verify cap thin, 2026-12-14 (#741). Two `standard` runs at the
 default cap read 19 sources and extracted 73 claims, and 20 sources and 87 claims, and each

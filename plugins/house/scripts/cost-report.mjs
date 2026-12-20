@@ -231,15 +231,16 @@ function sessionBaselines(recs, sinceMs) {
 
 function workflowAgentCost(recs, sinceMs) {
   const byFile = new Map();
-  let tokens = 0;
+  let tokens = 0, cacheReads = 0;
   for (const r of recs) {
     if (!r.workflow || !(r.ts >= sinceMs) || !priceKey(r.model)) continue;
     byFile.set(r.file, (byFile.get(r.file) || 0) + costOf(r));
-    tokens += r.inTok + r.out + r.w5 + r.w1 + r.read;
+    tokens += r.inTok + r.out + r.w5 + r.w1;
+    cacheReads += r.read;
   }
   let usd = 0;
   for (const v of byFile.values()) usd += v;
-  return { agents: byFile.size, usd, tokens };
+  return { agents: byFile.size, usd, tokens, cacheReads };
 }
 
 /** @param {{ dir?: string, sinceMs?: number, project?: string, baselineSinceMs?: number }} [opts] */
@@ -519,16 +520,17 @@ export function formatAdvice(d, sinceLabel, limit, project) {
   return L.join('\n') + '\n';
 }
 
-// Tokens count input, output, cache writes and cache reads, so the total is how much the agents processed.
+// Tokens are split so the figure can be compared with what a run reports: input, output and cache
+// writes, then cache reads, which are most of what a long agent processes.
 const tok = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${Math.round(n)}`);
 
 function formatWorkflowEstimate(agents, past) {
   if (past.agents < MIN_WORKFLOW_AGENTS) return `No dollar or token estimate: only ${past.agents} past workflow agents in the last ${BASELINE_DAYS} days, and an estimate needs at least ${MIN_WORKFLOW_AGENTS}.\n`;
   const mean = past.usd / past.agents;
   const dollars = `Rough list-price estimate for ${agents} workflow agents: about ${usd(agents * mean)} (this account's mean of ${usd(mean)} per agent, from ${past.agents} past workflow agents over the last ${BASELINE_DAYS} days). List price, not your bill; a real run can differ widely.\n`;
-  if (!(past.tokens > 0)) return `${dollars}No token estimate: the past workflow agents recorded no token usage.\n`;
-  const perAgent = past.tokens / past.agents;
-  return `${dollars}Estimated total tokens for ${agents} workflow agents: about ${tok(agents * perAgent)} (this account's mean of ${tok(perAgent)} per agent, input, output and cache tokens, from the same ${past.agents} past agents). Tell the user this total beside the agent count and dollars.\n`;
+  if (!(past.tokens + past.cacheReads > 0)) return `${dollars}No token estimate: the past workflow agents recorded no token usage.\n`;
+  const fresh = past.tokens / past.agents, reads = past.cacheReads / past.agents;
+  return `${dollars}Estimated tokens for ${agents} workflow agents: about ${tok(agents * fresh)} without cache reads (input, output, cache writes) plus ${tok(agents * reads)} cache reads, ${tok(agents * (fresh + reads))} in total (this account's mean of ${tok(fresh)} per agent without cache reads and ${tok(reads)} cache reads, from the same ${past.agents} past workflow agents of every kind, which can run high for a deep-research run). Tell the user the total beside the agent count and dollars.\n`;
 }
 
 const USAGE = 'usage: cost-report.mjs [--since 7d|24h|ISO] [--dir <projects dir>] [--project <substring>] [--json | --state <file> | --advise]\n       cost-report.mjs --workflow-estimate <agents> [--dir <projects dir>]\n';

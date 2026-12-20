@@ -90,9 +90,10 @@ export const BUDGET_LINE = 'const VOTES_PER_CLAIM = 3\nconst REFUTATIONS_REQUIRE
 const BUDGET_REPLACEMENT = `const ARGS_OBJ = (args && typeof args === "object" && !Array.isArray(args)) ? args : {}
 // Depth presets scale the fan-out to the question. Agents ~= 1 + angles +
 // fetched + votes * verified + 1: light ~35, standard ~70, deep ~130 at
-// maxVerifyClaims, and at most ~41, ~102, ~160 when the per-angle floor
-// lifts the verify cap to maxVerifyCeiling (native is ~110 on every
-// question). The verify cap is min(maxVerifyCeiling, max(maxVerifyClaims,
+// maxVerifyClaims, more when the per-angle floor lifts the verify cap to
+// maxVerifyCeiling (native is ~110 on every question), and at most ~66,
+// ~178, ~281 counting six angles and a rerun of every verify vote (see
+// upperBoundAgents). The verify cap is min(maxVerifyCeiling, max(maxVerifyClaims,
 // minPerAngle * angles that produced claims)). Pick via args.depth; override
 // any field via args.budget; an explicit maxVerifyClaims also lifts the
 // ceiling to match. fetchOverflow is how far past maxFetch a
@@ -119,7 +120,15 @@ const VOTES_PER_CLAIM = BUDGET.votes
 const REFUTATIONS_REQUIRED = BUDGET.refutationsRequired
 const MAX_FETCH = BUDGET.maxFetch
 const MAX_VERIFY_CLAIMS = BUDGET.maxVerifyClaims
-const upperBoundAgents = (b) => 7 + b.maxFetch + b.fetchOverflow + b.maxVerifyCeiling * b.votes
+// The most agent() calls one run can make, from every agent( site in this
+// script: 1 scope; at most 6 search agents (the scope schema's maxItems, not
+// the 5 the prompt asks for); at most maxFetch + fetchOverflow fetch agents;
+// at most maxVerifyCeiling claims verified, each by votes agents, and each of
+// those votes rerun once when it made no web lookup (the retry pass), so
+// twice that; 1 synthesis. A harness-level retry of a failed agent is not
+// counted. A real run is usually far below it, because the claim count is
+// unknown until the run.
+const upperBoundAgents = (b) => 1 + 6 + (b.maxFetch + b.fetchOverflow) + 2 * b.maxVerifyCeiling * b.votes + 1
 const UPPER_BOUND_AGENTS = upperBoundAgents(BUDGET)
 log("Depth: " + DEPTH + " (fetch<=" + (MAX_FETCH + BUDGET.fetchOverflow) + ", verify " + MAX_VERIFY_CLAIMS + " claims or " + BUDGET.minPerAngle + " per angle, ceiling " + BUDGET.maxVerifyCeiling + ", x " + VOTES_PER_CLAIM + " votes; at most ~" + UPPER_BOUND_AGENTS + " agents)")
 // Per issue #873: a run whose upper bound is above a deep run at its default
@@ -131,7 +140,7 @@ log("Depth: " + DEPTH + " (fetch<=" + (MAX_FETCH + BUDGET.fetchOverflow) + ", ve
 // refusal returns before any agent starts. Below the line the field is ignored.
 const CONFIRM_LINE_AGENTS = upperBoundAgents(DEPTH_PRESETS.deep)
 if (UPPER_BOUND_AGENTS > CONFIRM_LINE_AGENTS && !(Number.isInteger(ARGS_OBJ.confirmedMaxAgents) && ARGS_OBJ.confirmedMaxAgents >= UPPER_BOUND_AGENTS)) {
-  return { error: "Refused before any agent was started: this run is at most ~" + UPPER_BOUND_AGENTS + " agents (about " + (7 + MAX_FETCH + BUDGET.fetchOverflow + MAX_VERIFY_CLAIMS * VOTES_PER_CLAIM) + " if every verify slot fills), above the ~" + CONFIRM_LINE_AGENTS + " agents of a deep run at its default verify cap, so it needs the user's explicit confirmation. To proceed: price it with house cost --workflow-estimate " + UPPER_BOUND_AGENTS + ", tell the user the token total beside the agent count and dollars, get their explicit yes that names that token total, then rerun with args.confirmedMaxAgents set to at least " + UPPER_BOUND_AGENTS + ". Or bring the run under the line with a verify cap (budget.maxVerifyClaims) or a lower depth, and no confirmation is needed." }
+  return { error: "Refused before any agent was started: this run is at most ~" + UPPER_BOUND_AGENTS + " agents. The script cannot know the claim count before the run, so that is the most it can spend and the usual figure is lower. It is above the ~" + CONFIRM_LINE_AGENTS + " agents of a deep run at its default verify cap, so it needs the user's explicit confirmation. To proceed: price it with house cost --workflow-estimate " + UPPER_BOUND_AGENTS + ", tell the user the token total beside the agent count and dollars, get their explicit yes that names that token total, then rerun with args.confirmedMaxAgents set to at least " + UPPER_BOUND_AGENTS + ". Or bring the run under the line with a verify cap (budget.maxVerifyClaims) or a lower depth, and no confirmation is needed." }
 }
 `;
 // The fetch budget's bypass: native lets any high-relevance result through
@@ -201,7 +210,7 @@ export function verifyCap(budget, angles) {
 export function verifyNote({ verified, total, angles, votes, deepCeiling }) {
   if (verified >= total) return '';
   const n = verified < deepCeiling ? Math.min(total, deepCeiling) : total;
-  return 'Verified ' + verified + ' of ' + total + ' claims (' + angles + ' angles). To verify more of these same claims, re-run the same script copy with resumeFromRunId set to this run\'s id and the same args as this call (its question, depth, and every budget field it passed), adding budget.maxVerifyClaims: ' + n + ' (about ' + ((n - verified) * votes + 1) + ' more agents).';
+  return 'Verified ' + verified + ' of ' + total + ' claims (' + angles + ' angles). To verify more of these same claims, re-run the same script copy with resumeFromRunId set to this run\'s id and the same args as this call (its question, depth, and every budget field it passed), adding budget.maxVerifyClaims: ' + n + ' (about ' + ((n - verified) * votes + 1) + ' more agents). A rerun whose upper bound is above the confirmation line needs args.confirmedMaxAgents, after the user confirms its token total; the fork\'s refusal names the number.';
 }
 
 const SELECTION_REPLACEMENT = `${pickRoundRobin.toString()}
@@ -460,7 +469,7 @@ const unverifiedCauses = list => {
 // How a session runs the fork. The Workflow tool runs a script only from the
 // working directory, an added directory, or the session scratchpad, so the
 // stable path under ~/.claude is refused (issue #139); copy it first.
-const RUN_HINT = 'copy it into the session scratchpad and run Workflow({scriptPath: <that copy>, args: {question, depth}}), stating the depth; the Workflow tool only runs a script inside the working directory, an added directory, or the scratchpad';
+const RUN_HINT = 'copy it into the session scratchpad and run Workflow({scriptPath: <that copy>, args: {question, depth, confirmedMaxAgents?}}), stating the depth and adding confirmedMaxAgents only for a run above a capped deep run that the user confirmed by its token total; the Workflow tool only runs a script inside the working directory, an added directory, or the scratchpad';
 
 const QUESTION_LINE = 'const QUESTION = (typeof args === "string" && args.trim()) || ""';
 const QUESTION_REPLACEMENT = `const QUESTION = (typeof args === "string" && args.trim()) || (typeof ARGS_OBJ.question === "string" && ARGS_OBJ.question.trim()) || ""
