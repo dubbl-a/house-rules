@@ -1470,13 +1470,15 @@ push_decision() {
     # refspec does (#850). `HEAD:<feature>` names its destination and is read
     # below.
     # git resolves `head` on a case-insensitive filesystem, and a revision
-    # suffix (`HEAD~0`, `@^0`, `@{0}`) still names the commit; none of these
-    # can be a legal branch or tag name. A `:` means a destination is named.
+    # suffix (`HEAD~0`, `@^0`, `@{0}`) still names the commit. `~`, `^` and
+    # `@{` cannot appear in a ref name; a branch literally named `head` in some
+    # letter case is the accepted cost, pushed from a protected checkout as
+    # `head:head`. A `:` means a destination is named.
     case "${tok#+}" in
       *:*) ;;
       [Hh][Ee][Aa][Dd]|@|[Hh][Ee][Aa][Dd]'~'*|[Hh][Ee][Aa][Dd]'^'*|[Hh][Ee][Aa][Dd]'@{'*|'@~'*|'@^'*|'@{'*)
         if is_protected_branch "$branch"; then
-          branch_deny "Refusing a push of '$tok' from protected branch '$branch': it names the branch you are on, so it moves '$branch' (house.json at $toplevel). Name the feature branch you mean, for example: git push -u origin <feature-branch>.${arm_suffix}"
+          branch_deny "Refusing a push of '$tok' from protected branch '$branch': it names the branch you are on, so it moves '$branch' (house.json at $toplevel). Name the feature branch you mean, for example: git push -u origin <feature-branch>, or git push origin HEAD:<feature-branch>.${arm_suffix}"
         fi ;;
     esac
     # shellcheck disable=SC2086 # deliberate split of a colon-joined refspec

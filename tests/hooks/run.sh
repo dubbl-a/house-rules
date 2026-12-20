@@ -715,7 +715,8 @@ expect_deny "unarmed: push origin @ from master moves master" \
   "$(mk_payload "git push origin @" "$u")" "feature branch"
 # The same source spelled another way: git resolves `head` on a
 # case-insensitive filesystem, and a revision suffix still names the commit.
-# None of these can be a legal branch name, so none can be a feature push.
+# `~`, `^` and `@{` cannot appear in a ref name; a branch literally named
+# `head` in some letter case is the accepted cost, pushed as `head:head`.
 for _s in head Head +head 'HEAD~0' '@~0' '@^0' 'hEAD^0'; do
   expect_deny "unarmed: push origin $_s from master names the current branch by reference" \
     "$(mk_payload "git push origin $_s" "$u")" "feature branch"
@@ -725,7 +726,7 @@ for _s in 'HEAD^{}' 'HEAD@{0}' '@{0}'; do
   expect_deny "unarmed: push origin $_s from master stays refused as a non-literal refspec" \
     "$(mk_payload "git push origin $_s" "$u")" "not a literal refspec"
 done
-for _s in head-fix HEADLINE @x at@home head@home'HEAD:feat/x' '@:feat/x' 'head:feat/x'; do
+for _s in head-fix HEADLINE @x at@home head@home 'HEAD:feat/x' '@:feat/x' 'head:feat/x' 'head:head'; do
   expect_allow "unarmed: push origin $_s from master is not the current branch by reference" \
     "$(mk_payload "git push origin $_s" "$u")"
 done
