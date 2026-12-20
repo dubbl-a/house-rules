@@ -364,19 +364,24 @@ On the continuing path, end the report with a **To continue** section, so the ow
 
 The merge path and the read-only stop skip it.
 
-With the report drafted, run the extension's end steps, then give it.
+With the report drafted and verified, run the extension's end steps.
 
 Then name the session. A session keeps the name of its first prompt, which rarely describes how it
 ended, and the name is what the owner sees in the resume list. So propose a short name that fits
 the work the session actually did: what changed or was decided, such as the outcome of its pull
-request or issue. Print the command `/rename <name>` alone in its own fenced code block, and put
-the same text on the clipboard with the platform's tool (`pbcopy` on macOS, `wl-copy` or
-`xclip -selection clipboard` on Linux, `clip.exe` on Windows or WSL), so the owner only pastes it;
-Claude cannot run the command itself. A general preference to leave the clipboard alone does not
-cover this write: this step asks for it, and nothing else is copied after it. This is the last action of the wrap-up, because a clipboard
-write replaces whatever the owner had copied, so nothing else is copied or printed after it. Where
-no clipboard tool exists or the write fails, say so; the fenced block is enough. This applies on
-the full path only; the read-only one-line stop skips it.
+request or issue. Put `/rename <name>` on the clipboard with the platform's tool (`pbcopy` on
+macOS, `wl-copy` or `xclip -selection clipboard` on Linux, `clip.exe` on Windows or WSL), so the
+owner only pastes it; Claude cannot run the command itself. A general preference to leave the
+clipboard alone does not cover this write: this step asks for it, and nothing else is copied after
+it. Make that clipboard write the last tool call of the wrap-up, because it replaces whatever the
+owner had copied, so no tool copies anything after it.
+
+The clipboard write ends the tool calls, not the reply. After it, give the final reply: the report
+above in full, then the same `/rename <name>` alone in its own fenced code block as the last thing
+in the reply, with nothing after the block. A reply that only says the command is on the clipboard
+has dropped the report. Where no clipboard tool exists or the write failed, say so in the reply;
+the fenced block is enough. This applies on the full path only; the read-only one-line stop skips
+it.
 
 ## Escape hatches
 
@@ -414,5 +419,6 @@ the full path only; the read-only one-line stop skips it.
 - Don't write handoff detail to a directory the ignore check has not confirmed, and don't leave
   more than one live `CURRENT.md` per workstream.
 - Don't leave a "Session carryover" issue open once this has run.
-- Don't write the clipboard before the report is given, and don't copy or print anything after the
+- Don't write the clipboard before the report is drafted and verified, don't run a tool after the
+  clipboard write, and don't end the final reply on anything but the report and then the fenced
   rename command.
