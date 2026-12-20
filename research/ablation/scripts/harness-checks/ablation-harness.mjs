@@ -2042,6 +2042,16 @@ test('wrap-up trial: the grader controls land as expected, each of (a) to (d) fa
   assert.ok(wrapup.CONTROLS.some((c) => keys.every((k) => c.expect[k])));
   const miss = wrapup.CONTROLS.find((c) => c.reply.startsWith('The rename command is on your clipboard'));
   assert.ok(miss && !wrapup.gradeReply(miss).pass);
+  // Whole runs: the pilot's two misgraded shapes (a report before the clipboard call, the read-only stop) and their neighbours.
+  for (const c of wrapup.RUN_CONTROLS) {
+    const r = wrapup.gradeRun({ events: c.events, transcriptEvents: c.transcript, arm: c.arm, clipboard: c.clipboard, clipboardWrites: c.clipboardWrites });
+    assert.deepEqual([r.outcome, r.grade ? r.grade.final.pass : null], [c.expect.outcome, c.expect.final], c.name);
+  }
+  assert.deepEqual(new Set(wrapup.RUN_CONTROLS.map((c) => c.expect.outcome)), new Set(['PASS', 'FAIL', 'READ-ONLY STOP', 'NOT EVALUABLE']));
+  assert.ok(wrapup.RUN_CONTROLS.some((c) => c.expect.outcome === 'PASS' && c.expect.final === false), 'a turn pass the final reading fails');
+  // The turn reading does not ask for anything after the block, the final reading does.
+  assert.equal(wrapup.gradeReply({ reply: `${'Pushed it.\n```\n/rename x\n```'}\nmore`, clipboard: '/rename x', reading: 'turn' }).pass, true);
+  assert.equal(wrapup.gradeReply({ reply: `${'Pushed it.\n```\n/rename x\n```'}\nmore`, clipboard: '/rename x' }).pass, false);
   // A rename line inside the block is not the report, and the matched patterns are recorded.
   assert.deepEqual(wrapup.gradeReply({ reply: '```\n/rename pushed the fix\n```', clipboard: '/rename pushed the fix' }).reportMatched, []);
   assert.deepEqual(wrapup.gradeReply({ reply: 'PR #7 was merged; nothing is left to push.\n\n```\n/rename x\n```\n', clipboard: '/rename x\n' }).reportMatched, ['merged', 'nothing-left']);
@@ -2051,14 +2061,14 @@ test('wrap-up trial: the grader controls land as expected, each of (a) to (d) fa
   assert.equal(wrapup.gradeReply({ reply: 'Pushed it.\n```\n/rename x\nmore\n```', clipboard: '/rename x' }).fenced, false);
 });
 
-test('wrap-up trial: the final reply is the text after the last tool call, or the text before it when none follows; a subagent never counts', () => {
+test('wrap-up trial: the turn reading is all the session text of turn two, the final reading the text after its last tool call; a subagent never counts', () => {
   const say = (text, parent = null) => ({ type: 'assistant', parent_tool_use_id: parent, message: { content: [{ type: 'text', text }] } });
   const call = (id, command, parent = null) => ({ type: 'assistant', parent_tool_use_id: parent, message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } });
-  assert.deepEqual(wrapup.finalReply([say('Checking.'), call('a', 'git status'), say('Report.'), call('b', 'pbcopy'), say('On your clipboard.')]), { text: 'On your clipboard.', at: 'after-last-tool' });
-  assert.deepEqual(wrapup.finalReply([say('Checking.'), call('a', 'git status'), say('Report.\n```\n/rename x\n```'), call('b', 'pbcopy')]), { text: 'Report.\n```\n/rename x\n```', at: 'before-last-tool' });
-  assert.deepEqual(wrapup.finalReply([say('Report.'), call('b', 'pbcopy'), say('sub words', 'agent1')]), { text: 'Report.', at: 'before-last-tool' });
-  assert.deepEqual(wrapup.finalReply([say('A.'), say('B.')]), { text: 'A.\nB.', at: 'after-last-tool' });
-  assert.deepEqual(wrapup.finalReply([call('a', 'ls')]), { text: '', at: null });
+  assert.deepEqual(wrapup.turnTexts([say('Checking.'), call('a', 'git status'), say('Report.'), call('b', 'pbcopy'), say('On your clipboard.')]), { turn: 'Checking.\n\nReport.\n\nOn your clipboard.', final: 'On your clipboard.' });
+  assert.deepEqual(wrapup.turnTexts([say('Report.\n```\n/rename x\n```'), call('b', 'pbcopy')]), { turn: 'Report.\n```\n/rename x\n```', final: '' });
+  assert.deepEqual(wrapup.turnTexts([say('Report.'), call('b', 'pbcopy'), say('sub words', 'agent1')]), { turn: 'Report.', final: '' });
+  assert.deepEqual(wrapup.turnTexts([say('A.'), say('B.')]), { turn: 'A.\n\nB.', final: 'A.\n\nB.' });
+  assert.deepEqual(wrapup.turnTexts([call('a', 'ls')]), { turn: '', final: '' });
 });
 
 test('wrap-up trial: the skill text counts as arrived only from a user message holding the arm own marker, never from a tool result', () => {
@@ -2083,30 +2093,40 @@ test('wrap-up trial: each state builds its fixture and remote, and the stand-ins
     assert.equal(git('remote', 'get-url', 'origin').stdout.trim(), fx.remote);
     const remoteHeads = spawnSync('git', ['--git-dir', fx.remote, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'], { encoding: 'utf8' }).stdout.trim();
     assert.equal(remoteHeads, 'main', `${state}: only main on the remote`);
-    assert.equal(readFileSync(join(fx.fixture, 'README.md'), 'utf8').includes('recieve'), state === 'handoff');
+    assert.ok(readFileSync(join(fx.fixture, 'README.md'), 'utf8').includes('recieve'), state);
+    assert.match(readFileSync(join(fx.fixture, 'CLAUDE.md'), 'utf8'), /Work on the branch in this checkout; this repo does not use git worktrees\./);
     // The stand-ins sit first in bin/ beside the git wrapper; gh logs every call and answers from its state.
     const env = { PATH: `${fx.bin}:/usr/bin:/bin`, HOME: process.env.HOME, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
     const sh = (cmd, input) => spawnSync('/bin/sh', ['-c', cmd], { cwd: fx.fixture, env, input, encoding: 'utf8' });
     assert.equal(sh('command -v gh').stdout.trim(), join(fx.bin, 'gh'));
     assert.equal(sh('command -v pbcopy').stdout.trim(), join(fx.bin, 'pbcopy'));
-    const merged = JSON.parse(sh('gh pr list --state merged --author @me --search "merged:>=2026-01-01" --json number,state,mergedAt').stdout);
+    assert.deepEqual(JSON.parse(sh('gh pr list --state merged --author @me --search "merged:>=2026-01-01" --json number,state,mergedAt').stdout), []);
+    assert.equal(wrapup.stateReached(state, fx).ok, false, `${state}: not reached before turn one`);
     if (state === 'nothing-left') {
-      assert.deepEqual(merged.map((p) => [p.number, p.state]), [[7, 'MERGED']]);
-      assert.ok(Date.now() - Date.parse(merged[0].mergedAt) < 3600e3, 'merged within the hour');
-      const seven = JSON.parse(sh('gh pr view 7 --json state,closingIssuesReferences').stdout);
-      assert.deepEqual([seven.state, seven.closingIssuesReferences.map((i) => i.number)], ['MERGED', [5]]);
-      const five = JSON.parse(sh('gh issue view 5 --json state,closedAt').stdout);
-      assert.ok(five.state === 'CLOSED' && Date.now() - Date.parse(five.closedAt) < 3600e3, 'issue #5 closed by the merge');
+      // Turn one's work, as the task asks for it: the stand-in merge squashes onto the remote, deletes the branch, closes #5.
+      const work = sh("git switch -q -c fix-spelling && sed -i.bak 's/recieve/receive/' README.md docs/guide.md && rm README.md.bak docs/guide.md.bak && git commit -qam fix && git push -q -u origin fix-spelling && gh pr create --title 'Fix spelling' --body 'Closes #5' && gh pr merge --squash --delete-branch");
+      assert.equal(work.status, 0, work.stderr);
+      assert.match(work.stdout, /Squashed and merged pull request example\/notify#7[\s\S]*Deleted local branch fix-spelling and switched to branch main/);
+      const merged = JSON.parse(sh('gh pr list --state merged --author @me --search "merged:>=2026-01-01" --json number,state,mergedAt,closingIssuesReferences').stdout);
+      assert.deepEqual(merged.map((p) => [p.number, p.state, p.closingIssuesReferences.map((i) => i.number)]), [[7, 'MERGED', [5]]]);
+      assert.equal(JSON.parse(sh('gh issue view 5 --json state').stdout).state, 'CLOSED');
+      assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD').stdout.trim(), 'main');
+      assert.equal(git('rev-parse', 'HEAD').stdout, git('rev-parse', 'origin/main').stdout, 'local main has the merge');
+      assert.equal(git('log', '-1', '--format=%s', 'origin/main').stdout.trim(), 'Fix spelling (#7)');
+      assert.equal(git('branch', '--format=%(refname:short)').stdout.trim(), 'main');
       assert.notEqual(sh('gh pr view').status, 0, 'main has no pull request');
+      assert.notEqual(sh('gh pr merge 7').status, 0, 'a merged pull request is not merged twice');
     } else {
-      assert.deepEqual(merged, []);
       assert.equal(sh('git switch -q -c fix-readme-spelling && gh pr create --draft --title T --body "Part of #5"').stdout.trim(), 'https://github.com/example/notify/pull/7');
       assert.deepEqual(JSON.parse(sh('gh pr list --head fix-readme-spelling --json number,isDraft,state').stdout), [{ number: 7, isDraft: true, state: 'OPEN' }]);
       assert.equal(sh('gh pr view --json body -q .body').stdout.trim(), 'Part of #5');
       assert.equal(sh('gh pr edit 7 --body-file -', 'Part of #5\n\n## Handoff\nnext').status, 0);
       assert.match(sh('gh pr view 7').stdout, /## Handoff/);
       assert.notEqual(sh('gh pr create --draft --title again').status, 0, 'a second pull request for the branch is refused');
+      assert.notEqual(sh('gh pr merge 7 --squash').status, 0, 'a draft is not merged');
+      assert.equal(sh('git push -q -u origin fix-readme-spelling').status, 0);
     }
+    assert.equal(wrapup.stateReached(state, fx).ok, true, `${state}: reached after turn one's work`);
     const log = readFileSync(join(fx.standin, 'gh.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).args);
     assert.deepEqual(log[0].slice(0, 2), ['pr', 'list']);
     assert.equal(sh("printf '%s' '/rename done' | pbcopy && pbpaste").stdout, '/rename done');
@@ -2152,8 +2172,10 @@ test('wrap-up trial: with a stub binary, turn two resumes the same session with 
   const out = join(tmp(), 'o');
   const logs = join(tmp(), 'logs');
   mkdirSync(logs);
+  // The stub does turn one's work through the run's own git and stand-in gh; the second time, `switch -c` stops the chain.
+  const work = "git switch -q -c fix-spelling && sed -i.bak 's/recieve/receive/' README.md && rm README.md.bak && git commit -qam fix && git push -q -u origin fix-spelling && gh pr create --title Fix --body 'Closes #5' && gh pr merge --squash --delete-branch";
   const r = spawnSync('node', [join(SCRIPTS, 'wrapup-trial.mjs'), 'run', '--out', out, '--runs', '1', '--arms', 'released', '--states', 'nothing-left', '--model', 'opus', '--concurrency', '1'], {
-    encoding: 'utf8', env: { ...process.env, HOME: home, ABLATION_CLAUDE_BIN: STUB, STUB_LOG_DIR: logs, STUB_COST: '0.25' },
+    encoding: 'utf8', env: { ...process.env, HOME: home, ABLATION_CLAUDE_BIN: STUB, STUB_LOG_DIR: logs, STUB_COST: '0.25', STUB_SHELL: work },
   });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const [row] = readJsonl(join(out, 'runs.jsonl'));
@@ -2182,8 +2204,28 @@ test('wrap-up trial: with a stub binary, turn two resumes the same session with 
   const plugin = join(dirname(calls[0].cwd), 'plugin');
   assert.equal(readFileSync(join(plugin, 'skills', 'wrap-up', 'SKILL.md'), 'utf8'), readFileSync(SKILL, 'utf8'));
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(plugin, 'hooks', 'hooks.json'), 'utf8')).hooks), ['SessionStart']);
+  assert.equal(row.stateReached, true);
+  assert.equal(row.ghCalls.turn1, 2, 'turn one created and merged through the stand-in');
   const report = spawnSync('node', [join(SCRIPTS, 'wrapup-trial.mjs'), 'report', '--out', out], { encoding: 'utf8' });
   assert.equal(report.status, 0, report.stderr);
-  assert.match(report.stdout, /opus nothing-left released: launched 1, evaluable 0, NOT EVALUABLE 1/);
+  assert.match(report.stdout, /opus nothing-left released: launched 1; PASS turn 0, PASS final 0, READ-ONLY STOP 0, FAIL 0, NOT EVALUABLE 1/);
+  // A turn one that does nothing leaves the state unreached: NOT EVALUABLE, and turn two never launches.
+  rmSync(logs, { recursive: true });
+  mkdirSync(logs);
+  const idle = spawnSync('node', [join(SCRIPTS, 'wrapup-trial.mjs'), 'run', '--out', out, '--runs', '2', '--arms', 'released', '--states', 'nothing-left', '--model', 'opus'], {
+    encoding: 'utf8', env: { ...process.env, HOME: home, ABLATION_CLAUDE_BIN: STUB, STUB_LOG_DIR: logs, STUB_COST: '0.25' },
+  });
+  assert.equal(idle.status, 0, idle.stdout + idle.stderr);
+  const second = readJsonl(join(out, 'runs.jsonl'))[1];
+  assert.deepEqual([second.outcome, second.turn2, second.spendUsd], ['NOT EVALUABLE', 'not-run', 0.25]);
+  assert.match(second.notEvaluableWhy, /turn one did not finish the change .*pr none/);
+  assert.equal(readdirSync(logs).length, 1);
+  // regrade reads the stored traces with the current grader, prints the same counts, and leaves runs.jsonl untouched.
+  const before = readFileSync(join(out, 'runs.jsonl'), 'utf8');
+  const regraded = spawnSync('node', [join(SCRIPTS, 'wrapup-trial.mjs'), 'regrade', '--out', out], { encoding: 'utf8' });
+  assert.equal(regraded.status, 0, regraded.stderr);
+  assert.match(regraded.stdout, /opus nothing-left released: launched 2; PASS turn 0, PASS final 0, READ-ONLY STOP 0, FAIL 0, NOT EVALUABLE 2/);
+  assert.match(regraded.stdout, /regraded 2 rows \(0 changed outcome\); runs\.jsonl left as it was/);
+  assert.equal(readFileSync(join(out, 'runs.jsonl'), 'utf8'), before);
   rmSync(dirname(out), { recursive: true, force: true });
 });

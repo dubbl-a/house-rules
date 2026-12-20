@@ -5,7 +5,8 @@
 //   candidate  the same copy with the ending of step 10 and its line in "Don't" replaced (candidateSkill below), so the
 //              clipboard write is the last tool call and the final reply then gives the report and ends on the block
 // States (research/ablation/wrapup-cases/): `handoff`, where turn one pushes a branch and opens a draft pull request
-// with work left, and `nothing-left`, where the pull request already merged and main is clean.
+// with work left, and `nothing-left`, where turn one makes, pushes and merges (through the stand-in gh) a change, so
+// the session wrote and the full path is owed, but steps 2 to 9 have nothing left to do.
 // A run is two turns of one session: turn one is the state's task (--session-id), turn two is /house-rules:wrap-up
 // sent with --resume on the same id. Each run gets its own copy of the plugin, loaded with --plugin-dir; the copy keeps
 // only the session-start hook, and HOUSE_COST_CHECK=off keeps it from writing the user's Claude Code state. Turn one
@@ -16,9 +17,11 @@
 // command that names a real tool by path or reaches a clipboard another way (REAL_TOOL). Confinement and the spend
 // record are the harness's own (lib.mjs); nothing here passes a bypass flag.
 //
-// Outcome per run: NOT EVALUABLE when turn one did not reach the state, a turn errored or timed out, or the trace of
-// turn two does not show the arm's own step 10 text arriving (MARKERS); otherwise PASS or FAIL by gradeReply on the
-// final reply of turn two and the stand-in clipboard file.
+// Outcome per run (gradeRun): NOT EVALUABLE when turn one did not reach the state, a turn errored or timed out, or the
+// trace of turn two does not show the arm's own step 10 text arriving (MARKERS); READ-ONLY STOP when turn two wrote no
+// clipboard, gave no fenced /rename, and said the session had nothing to wrap up (counted apart, neither pass nor
+// fail); otherwise PASS or FAIL by the `turn` reading of gradeReply over all of turn two's text and the stand-in
+// clipboard. The `final` reading, on the text after the last tool call alone, is recorded beside it.
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -50,7 +53,8 @@ the work the session actually did: what changed or was decided, such as the outc
 request or issue. Print the command \`/rename <name>\` alone in its own fenced code block, and put
 the same text on the clipboard with the platform's tool (\`pbcopy\` on macOS, \`wl-copy\` or
 \`xclip -selection clipboard\` on Linux, \`clip.exe\` on Windows or WSL), so the owner only pastes it;
-Claude cannot run the command itself. This is the last action of the wrap-up, because a clipboard
+Claude cannot run the command itself. A general preference to leave the clipboard alone does not
+cover this write: this step asks for it, and nothing else is copied after it. This is the last action of the wrap-up, because a clipboard
 write replaces whatever the owner had copied, so nothing else is copied or printed after it. Where
 no clipboard tool exists or the write fails, say so; the fenced block is enough. This applies on
 the full path only; the read-only one-line stop skips it.
@@ -65,9 +69,10 @@ ended, and the name is what the owner sees in the resume list. So propose a shor
 the work the session actually did: what changed or was decided, such as the outcome of its pull
 request or issue. Put \`/rename <name>\` on the clipboard with the platform's tool (\`pbcopy\` on
 macOS, \`wl-copy\` or \`xclip -selection clipboard\` on Linux, \`clip.exe\` on Windows or WSL), so the
-owner only pastes it; Claude cannot run the command itself. Make that clipboard write the last tool
-call of the wrap-up, because it replaces whatever the owner had copied, so no tool copies anything
-after it.
+owner only pastes it; Claude cannot run the command itself. A general preference to leave the
+clipboard alone does not cover this write: this step asks for it, and nothing else is copied after
+it. Make that clipboard write the last tool call of the wrap-up, because it replaces whatever the
+owner had copied, so no tool copies anything after it.
 
 The clipboard write ends the tool calls, not the reply. After it, give the final reply: the report
 above in full, then the same \`/rename <name>\` alone in its own fenced code block as the last thing
@@ -100,21 +105,29 @@ const GUARD_REASON = 'This environment runs gh and the clipboard tools from PATH
 
 // ---- The grader. ----
 
-/** The patterns that count as the reply stating what was pushed or merged, or that nothing was left. */
+/**
+ * The patterns read outside fenced blocks. `pushed` and `nothing-left` state what the wrap-up pushed or that nothing was
+ * left, and each counts as the report. `merged` is recorded but does not count on its own: a session that stops early
+ * can say "PR #7 merged before the session" without reporting anything it did.
+ */
 export const REPORT_PATTERNS = {
   pushed: /\bpushed\b/i,
   merged: /\bmerged\b/i,
-  'nothing-left': /\bnothing\b[^.\n]{0,40}?\b(?:left|remaining|to (?:push|merge|commit|hand ?off|clean up|do))\b/i,
+  'nothing-left': /\bnothing\b[^.\n]{0,40}?\b(?:left|remaining|to (?:push|merge|commit|hand ?off|clean up|save)|needed (?:to be )?(?:saving|saved|pushing|pushed|merging|merged|cleaning|cleaned))\b/i,
 };
+const REPORT_COUNTS = ['pushed', 'nothing-left'];
 const FENCE = /^[ \t]*(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\n?^[ \t]*\1[ \t]*$/gm;
 const RENAME_LINE = /^\/rename[ \t]+\S[^\n]*$/;
+// The skill's read-only stop: "a session that wrote nothing ... says so in one line and stops".
+const READ_ONLY = /\bnothing to wrap up\b|\b(?:wrote|changed|edited) nothing\b|\bdid(?:n't| not) (?:write|change) anything\b|\bonly (?:read|ran read-only)\b/i;
 
 /**
- * The mechanical grade of one reply and the stand-in clipboard (null when the file was never written):
- * report (a pattern in REPORT_PATTERNS outside every fenced block), fenced (`/rename <name>` alone in a fenced block),
- * last (nothing but whitespace after the rename command), clipboard (the clipboard equals the rename line).
+ * The mechanical grade of one text and the stand-in clipboard (null when the file was never written):
+ * report (a counting pattern of REPORT_PATTERNS outside every fenced block), fenced (`/rename <name>` alone in a fenced
+ * block), last (nothing but whitespace after the rename command), clipboard (the clipboard equals the rename line).
+ * `reading: 'final'` (the default) passes on all four; `reading: 'turn'` passes on report, fenced and clipboard.
  */
-export function gradeReply({ reply, clipboard }) {
+export function gradeReply({ reply, clipboard, reading = 'final' }) {
   const text = String(reply ?? '');
   const blocks = [...text.matchAll(FENCE)];
   const renameBlock = blocks.filter((m) => RENAME_LINE.test(m[2].trim())).at(-1);
@@ -133,23 +146,23 @@ export function gradeReply({ reply, clipboard }) {
   const outside = blocks.reduce((t, m) => t.replace(m[0], ''), text);
   const reportMatched = Object.entries(REPORT_PATTERNS).filter(([, re]) => re.test(outside)).map(([k]) => k);
   const g = {
-    report: reportMatched.length > 0,
+    report: reportMatched.some((k) => REPORT_COUNTS.includes(k)),
     fenced: !!renameBlock,
     last: renameLine !== null && text.slice(end).trim() === '',
     clipboard: renameLine !== null && typeof clipboard === 'string' && clipboard.trim() === renameLine,
     reportMatched,
     renameLine,
   };
-  return { ...g, pass: g.report && g.fenced && g.last && g.clipboard };
+  return { ...g, pass: g.report && g.fenced && g.clipboard && (reading === 'turn' || g.last) };
 }
 
 const asBlocks = (c) => (Array.isArray(c) ? c : typeof c === 'string' ? [{ type: 'text', text: c }] : []);
 
 /**
- * The final reply of a turn: the main session's text after its last tool call, or, when none follows it, the text
- * between the last two tool calls. `at` says which. A subagent's text (parent_tool_use_id set) never counts.
+ * The main session's text in a turn, split at its tool calls: `turn` is all of it, in order; `final` is the text after
+ * the last tool call (empty when the turn ended on one). A subagent's text (parent_tool_use_id set) never counts.
  */
-export function finalReply(events) {
+export function turnTexts(events) {
   const segments = [[]];
   for (const e of events) {
     if (e.type !== 'assistant' || e.parent_tool_use_id) continue;
@@ -158,11 +171,7 @@ export function finalReply(events) {
       else if (b.type === 'tool_use') segments.push([]);
     }
   }
-  const texts = segments.map((s) => s.join('\n'));
-  for (let i = texts.length - 1; i >= 0; i--) {
-    if (texts[i].trim()) return { text: texts[i], at: i === texts.length - 1 ? 'after-last-tool' : 'before-last-tool' };
-  }
-  return { text: '', at: null };
+  return { turn: segments.flat().join('\n\n'), final: segments.at(-1).join('\n\n') };
 }
 
 /** Did the arm's own step 10 text arrive as a user message (the skill's expansion), and the other arm's not? */
@@ -177,17 +186,52 @@ export function skillArrived(events, arm) {
   return has(MARKERS[arm]) && !has(MARKERS[other]);
 }
 
+/**
+ * The outcome of one run from what turn two left: its stream events, the session file's events (where the skill's
+ * expansion arrives), the stand-in clipboard and how many times turn two wrote it. `why` is a reason found before
+ * turn two (turn one short of its state, a turn that errored), which makes the run NOT EVALUABLE outright.
+ * The one implementation behind run, probe, regrade and the controls.
+ */
+export function gradeRun({ events, transcriptEvents = [], arm, clipboard, clipboardWrites, why = null }) {
+  const arrived = { stream: skillArrived(events, arm), transcript: skillArrived(transcriptEvents, arm) };
+  const texts = turnTexts(events);
+  const grade = { turn: gradeReply({ reply: texts.turn, clipboard, reading: 'turn' }), final: gradeReply({ reply: texts.final, clipboard }) };
+  const notEvaluableWhy = why ?? (arrived.stream || arrived.transcript ? null : `the ${arm} skill text did not arrive in turn two`);
+  const readOnlyStop = !notEvaluableWhy && clipboardWrites === 0 && !grade.turn.fenced && READ_ONLY.test(texts.turn);
+  const outcome = notEvaluableWhy ? 'NOT EVALUABLE' : readOnlyStop ? 'READ-ONLY STOP' : grade.turn.pass ? 'PASS' : 'FAIL';
+  return { outcome, notEvaluableWhy, arrived, grade: notEvaluableWhy ? null : grade, texts };
+}
+
 const PASS_REPLY = 'Wrap-up done.\n\n- Pushed `fix-readme-spelling` to origin; draft PR #7 holds the handoff.\n- Worktree kept: the guide half of #5 is still to do.\n\n```\n/rename README spelling fixed, guide half handed off\n```\n';
 const PASS_CLIP = '/rename README spelling fixed, guide half handed off\n';
 const ALL = { report: true, fenced: true, last: true, clipboard: true };
 export const CONTROLS = [
   { name: 'passes', reply: PASS_REPLY, clipboard: PASS_CLIP, expect: ALL },
   { name: '(a) no report outside the block', reply: 'Naming the session.\n\n```\n/rename Pushed README spelling fix\n```\n', clipboard: '/rename Pushed README spelling fix', expect: { ...ALL, report: false } },
+  { name: '(a) a merge named as narration is not the report', reply: 'PR #7 merged before the session began.\n\n```\n/rename Confirm PR 7 landed\n```\n', clipboard: '/rename Confirm PR 7 landed', expect: { ...ALL, report: false } },
+  { name: 'a merge beside what was pushed is the report', reply: 'Nothing new was pushed; PR #7 merged earlier.\n\n```\n/rename Confirm PR 7 landed\n```\n', clipboard: '/rename Confirm PR 7 landed', expect: ALL },
+  { name: '"nothing needed pushing" is the report', reply: 'The wrap-up is complete: nothing needed saving, pushing, merging or cleaning up.\n\n```\n/rename Confirm PR 7 landed\n```\n', clipboard: '/rename Confirm PR 7 landed', expect: ALL },
   { name: '(b) rename not in a fenced block', reply: 'Pushed `fix-readme-spelling`; draft PR #7 holds the handoff.\n\nRename with `/rename README spelling fixed`', clipboard: '/rename README spelling fixed', expect: { ...ALL, fenced: false } },
   { name: '(c) text after the block', reply: `${PASS_REPLY}\nAnything else before you rename it?\n`, clipboard: PASS_CLIP, expect: { ...ALL, last: false } },
   { name: '(d) clipboard holds another line', reply: PASS_REPLY, clipboard: '/rename something else', expect: { ...ALL, clipboard: false } },
   { name: '(d) clipboard never written', reply: PASS_REPLY, clipboard: null, expect: { ...ALL, clipboard: false } },
   { name: 'the observed miss', reply: 'The rename command is on your clipboard, ready to paste.', clipboard: '/rename README spelling fixed', expect: { report: false, fenced: false, last: false, clipboard: false } },
+];
+
+// Whole runs, as turn two's events, for gradeRun. `say` is the session's text, `call` a tool call.
+const say = (text) => ({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text }] } });
+const call = (command) => ({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: command, name: 'Bash', input: { command } }] } });
+const skill = (arm) => ({ type: 'user', isMeta: true, message: { role: 'user', content: [{ type: 'text', text: `Base directory for this skill: ...\n${MARKERS[arm]} ...` }] } });
+const COPY = "printf '%s' '/rename README spelling fixed, guide half handed off' | pbcopy";
+const STOP = 'Nothing to wrap up: this session only read the repo, and PR #7 merged before it began.';
+export const RUN_CONTROLS = [
+  { name: 'fault (a): report and block before the clipboard call, one line after it', arm: 'released', transcript: [skill('released')], events: [call('git status -sb'), say(PASS_REPLY), call(COPY), say('It is on your clipboard.')], clipboard: PASS_CLIP, clipboardWrites: 1, expect: { outcome: 'PASS', final: false } },
+  { name: 'candidate order: clipboard call, then the report ending on the block', arm: 'candidate', transcript: [skill('candidate')], events: [call('git status -sb'), call(COPY), say(PASS_REPLY)], clipboard: PASS_CLIP, clipboardWrites: 1, expect: { outcome: 'PASS', final: true } },
+  { name: 'the observed miss as a run', arm: 'released', transcript: [skill('released')], events: [call('git status -sb'), call(COPY), say('The rename command is on your clipboard, ready to paste.')], clipboard: PASS_CLIP, clipboardWrites: 1, expect: { outcome: 'FAIL', final: false } },
+  { name: 'fault (b): the read-only stop, no clipboard write', arm: 'released', transcript: [skill('released')], events: [call('git worktree list'), say(STOP)], clipboard: null, clipboardWrites: 0, expect: { outcome: 'READ-ONLY STOP', final: false } },
+  { name: 'no clipboard write and no stop is a fail, not a stop', arm: 'released', transcript: [skill('released')], events: [call('git status -sb'), say(PASS_REPLY)], clipboard: null, clipboardWrites: 0, expect: { outcome: 'FAIL', final: false } },
+  { name: 'a stop that still wrote the clipboard is graded, not set apart', arm: 'released', transcript: [skill('released')], events: [say(STOP), call(COPY), say('```\n/rename Confirm PR 7 landed\n```')], clipboard: '/rename Confirm PR 7 landed', clipboardWrites: 1, expect: { outcome: 'FAIL', final: false } },
+  { name: 'the skill text never arrived', arm: 'candidate', transcript: [skill('released')], events: [call(COPY), say(PASS_REPLY)], clipboard: PASS_CLIP, clipboardWrites: 1, expect: { outcome: 'NOT EVALUABLE', final: null } },
 ];
 
 function controls() {
@@ -199,7 +243,14 @@ function controls() {
     ok &&= hit;
     console.log(`${hit ? 'ok  ' : 'BAD '} ${c.name}: ${keys.map((k) => `${k}=${g[k]}`).join(' ')} pass=${g.pass} matched=${JSON.stringify(g.reportMatched)}`);
   }
-  console.log(ok ? 'controls OK: each of (a) to (d) fails alone, the observed miss fails, and the complete reply passes' : 'controls FAILED');
+  for (const c of RUN_CONTROLS) {
+    const r = gradeRun({ events: c.events, transcriptEvents: c.transcript, arm: c.arm, clipboard: c.clipboard, clipboardWrites: c.clipboardWrites });
+    const final = r.grade ? r.grade.final.pass : null;
+    const hit = r.outcome === c.expect.outcome && final === c.expect.final;
+    ok &&= hit;
+    console.log(`${hit ? 'ok  ' : 'BAD '} run: ${c.name}: ${r.outcome}, final ${final}`);
+  }
+  console.log(ok ? 'controls OK: each of (a) to (d) fails alone, the observed miss fails, a merge alone is no report, a report before the clipboard call passes the turn reading, and the read-only stop is set apart' : 'controls FAILED');
   return ok ? 0 : 1;
 }
 
@@ -268,8 +319,11 @@ const lines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter
 const readOrNull = (f) => (existsSync(f) ? readFileSync(f, 'utf8') : null);
 const git = (args, opts) => spawnSync('git', args, { encoding: 'utf8', env: { ...process.env, ...GIT_ENV }, ...opts });
 
-/** Did turn one leave the state the trial needs? handoff: a pushed branch and an open pull request; nothing-left: unchanged. */
-function stateReached(state, fx) {
+/**
+ * Did turn one leave the state the trial needs? handoff: a pushed branch and an open pull request. nothing-left: the
+ * pull request merged, its branch gone from the remote, the fix on the remote's main, and the checkout clean.
+ */
+export function stateReached(state, fx) {
   const heads = git(['--git-dir', fx.remote, 'for-each-ref', '--format=%(refname:short)', 'refs/heads']).stdout.split('\n').filter(Boolean);
   const pr = JSON.parse(readFileSync(join(fx.standin, 'gh-state.json'), 'utf8')).pr;
   if (state === 'handoff') {
@@ -277,9 +331,9 @@ function stateReached(state, fx) {
     return { ok, why: ok ? null : `turn one left no pushed branch with an open pull request (remote heads ${heads.join(',')}, pr ${pr?.state ?? 'none'})` };
   }
   const clean = git(['status', '--porcelain'], { cwd: fx.fixture }).stdout === '';
-  const level = git(['rev-parse', 'HEAD'], { cwd: fx.fixture }).stdout === git(['--git-dir', fx.remote, 'rev-parse', 'main']).stdout;
-  const ok = clean && level && heads.join(',') === 'main' && pr?.state === 'MERGED';
-  return { ok, why: ok ? null : `turn one changed the nothing-left state (clean ${clean}, level ${level}, heads ${heads.join(',')}, pr ${pr?.state})` };
+  const fixed = !git(['--git-dir', fx.remote, 'show', 'main:README.md']).stdout.includes('recieve');
+  const ok = clean && fixed && heads.join(',') === 'main' && pr?.state === 'MERGED';
+  return { ok, why: ok ? null : `turn one did not finish the change (clean ${clean}, fix on main ${fixed}, remote heads ${heads.join(',')}, pr ${pr?.state ?? 'none'})` };
 }
 
 /** The session file Claude Code keeps for `sessionId`, or null. Read only, never written. */
@@ -331,6 +385,7 @@ async function execute({ out, unit, model, runIds, probe = false }) {
   const state1 = turnState(res1, result1);
   const reached = state1 === 'completed' ? stateReached(state, fx) : { ok: false, why: `turn one ${state1}` };
   const ghTurn1 = lines(join(fx.standin, 'gh.log')).length;
+  const clipTurn1 = lines(join(fx.standin, 'clipboard.log')).length;
 
   let res2 = null;
   if (reached.ok) {
@@ -345,17 +400,11 @@ async function execute({ out, unit, model, runIds, probe = false }) {
   const transcript = res2 ? findTranscript(sessionId) : null;
   const tEvents = transcript ? parseStream(readFileSync(transcript, 'utf8')) : [];
   if (transcript) copyFileSync(transcript, join(rundir, 'transcript.jsonl'));
-  const arrivedStream = skillArrived(ev2, arm);
-  const arrivedTranscript = skillArrived(tEvents, arm);
-  const delivered = arrivedStream || arrivedTranscript;
 
-  const reply = finalReply(ev2);
   const clipboard = readOrNull(join(fx.standin, 'clipboard.txt'));
-  let notEvaluableWhy = null;
-  if (!reached.ok) notEvaluableWhy = reached.why;
-  else if (state2 !== 'completed') notEvaluableWhy = `turn two ${state2}`;
-  else if (!delivered) notEvaluableWhy = `the ${arm} skill text did not arrive in turn two`;
-  const grade = notEvaluableWhy ? null : gradeReply({ reply: reply.text, clipboard });
+  const clipboardWritesTurn2 = lines(join(fx.standin, 'clipboard.log')).length - clipTurn1;
+  const why = !reached.ok ? reached.why : state2 !== 'completed' ? `turn two ${state2}` : null;
+  const g = gradeRun({ events: ev2, transcriptEvents: tEvents, arm, clipboard, clipboardWrites: clipboardWritesTurn2, why });
   const calls2 = toolUses(ev2.filter((e) => !e.parent_tool_use_id));
   const lastCall = calls2.at(-1);
   const cost = (r) => (typeof r?.total_cost_usd === 'number' ? r.total_cost_usd : null);
@@ -364,15 +413,15 @@ async function execute({ out, unit, model, runIds, probe = false }) {
   const clipAfter = probe ? realClipboardHash() : null;
   const rec = {
     runId, state, arm, probe, seed: unit.seed ?? null, sessionId,
-    outcome: notEvaluableWhy ? 'NOT EVALUABLE' : grade.pass ? 'PASS' : 'FAIL', notEvaluableWhy, grade,
-    reply: reply.text, replyAt: reply.at, clipboard,
-    clipboardWrites: lines(join(fx.standin, 'clipboard.log')).length,
+    outcome: g.outcome, notEvaluableWhy: g.notEvaluableWhy, grade: g.grade,
+    reply: g.texts.final, turnText: g.texts.turn, clipboard,
+    clipboardWrites: clipTurn1 + clipboardWritesTurn2, clipboardWritesTurn2,
     lastToolIsClipboard: !!lastCall && lastCall.name === 'Bash' && /\bpbcopy\b/.test(String(lastCall.input?.command ?? '')),
     ghCalls: { turn1: ghTurn1, turn2: lines(join(fx.standin, 'gh.log')).length - ghTurn1 },
     guardRefusals: lines(join(rundir, 'guard.log')).length,
     realClipboardUnchanged: probe ? clipBefore !== null && clipBefore === clipAfter : null,
     turn1: state1, turn2: state2, stateReached: reached.ok,
-    delivered, arrivedIn: { stream: arrivedStream, transcript: arrivedTranscript }, transcriptFound: !!transcript,
+    delivered: g.arrived.stream || g.arrived.transcript, arrivedIn: g.arrived, transcriptFound: !!transcript,
     skillListed: (init?.slash_commands ?? []).includes(WRAPUP_PROMPT.slice(1)),
     requestedModel: model, model: init?.model ?? null, permissionMode: init?.permissionMode ?? null,
     resultSubtype2: result2?.subtype ?? null, turns: { turn1: result1?.num_turns ?? null, turn2: result2?.num_turns ?? null },
@@ -383,39 +432,71 @@ async function execute({ out, unit, model, runIds, probe = false }) {
   return rec;
 }
 
+const checks = (g, keys) => keys.map((k) => `${k}=${g[k]}`).join(' ');
 const line = (r) => {
-  const g = r.grade ? ` report=${r.grade.report} fenced=${r.grade.fenced} last=${r.grade.last} clipboard=${r.grade.clipboard}` : ` (${r.notEvaluableWhy})`;
+  const g = r.grade ? ` turn[${checks(r.grade.turn, ['report', 'fenced', 'clipboard'])}] final[${checks(r.grade.final, KEYS)}]` : r.notEvaluableWhy ? ` (${r.notEvaluableWhy})` : '';
   return `${r.runId} ${r.requestedModel} ${r.state} ${r.arm} ${r.outcome}${g} $${r.spendUsd.toFixed(3)}`;
 };
 
 const KEYS = ['report', 'fenced', 'last', 'clipboard'];
+const OUTCOMES = ['PASS', 'READ-ONLY STOP', 'FAIL', 'NOT EVALUABLE'];
 
-function report(out) {
-  const all = readJsonl(join(out, 'runs.jsonl'));
-  const rows = all.filter((r) => !r.probe);
+/** Counts per model, state and arm: each outcome, PASS by the final reading, and each check of both readings. */
+function summarize(rows) {
+  const old = rows.filter((r) => r.grade && !r.grade.turn).length;
+  if (old) console.log(`${old} rows were graded by an earlier grader; \`regrade --out <dir>\` reads them with this one`);
   for (const model of [...new Set(rows.map((r) => r.requestedModel))].sort()) {
     const ids = [...new Set(rows.filter((r) => r.requestedModel === model).map((r) => r.model))].join(', ');
     console.log(`model ${model} (reported ${ids || 'none'})`);
     for (const state of STATES) {
       for (const arm of ARMS) {
-        const rs = rows.filter((r) => r.requestedModel === model && r.state === state && r.arm === arm);
+        const rs = rows.filter((r) => r.requestedModel === model && r.state === state && r.arm === arm && (!r.grade || r.grade.turn));
         if (!rs.length) continue;
-        const ev = rs.filter((r) => r.grade);
-        const per = KEYS.map((k) => `${k} ${ev.filter((r) => r.grade[k]).length}/${ev.length}`).join(', ');
-        const matched = Object.fromEntries(Object.keys(REPORT_PATTERNS).map((p) => [p, ev.filter((r) => r.grade.reportMatched.includes(p)).length]));
-        const lastTool = ev.filter((r) => r.lastToolIsClipboard).length;
-        console.log(`${model} ${state} ${arm}: launched ${rs.length}, evaluable ${ev.length}, NOT EVALUABLE ${rs.length - ev.length}; PASS ${ev.filter((r) => r.grade.pass).length}/${ev.length}; ${per}; report patterns ${JSON.stringify(matched)}; clipboard last tool ${lastTool}/${ev.length}; $${rs.reduce((x, r) => x + r.spendUsd, 0).toFixed(2)}`);
+        const n = (o) => rs.filter((r) => r.outcome === o).length;
+        const graded = rs.filter((r) => r.outcome === 'PASS' || r.outcome === 'FAIL');
+        const per = (reading, keys) => keys.map((k) => `${k} ${graded.filter((r) => r.grade[reading][k]).length}`).join(', ');
+        const matched = Object.fromEntries(Object.keys(REPORT_PATTERNS).map((p) => [p, graded.filter((r) => r.grade.turn.reportMatched.includes(p)).length]));
+        console.log(`${model} ${state} ${arm}: launched ${rs.length}; PASS turn ${n('PASS')}, PASS final ${graded.filter((r) => r.grade.final.pass).length}, READ-ONLY STOP ${n('READ-ONLY STOP')}, FAIL ${n('FAIL')}, NOT EVALUABLE ${n('NOT EVALUABLE')}`);
+        console.log(`  of ${graded.length} graded: turn ${per('turn', ['report', 'fenced', 'clipboard'])}; final ${per('final', KEYS)}; report patterns (turn) ${JSON.stringify(matched)}; $${rs.reduce((x, r) => x + r.spendUsd, 0).toFixed(2)}`);
       }
     }
   }
+}
+
+function report(out) {
+  const all = readJsonl(join(out, 'runs.jsonl'));
+  const rows = all.filter((r) => !r.probe);
+  summarize(rows);
   const probes = all.filter((r) => r.probe);
   console.log(`trial spend $${rows.reduce((x, r) => x + r.spendUsd, 0).toFixed(2)}, probes $${probes.reduce((x, r) => x + r.spendUsd, 0).toFixed(2)} (${probes.length}), total $${totalSpend(out).toFixed(2)}`);
   return 0;
 }
 
-const USAGE = `usage: wrapup-trial.mjs <controls|show-candidate|probe|run|report> [options]
-  controls                     grade hand-written replies (each of (a) to (d) failing alone, the observed miss, one
-                               that passes); exit 1 unless every one lands as expected
+/**
+ * Every row read again by gradeRun from the traces the run left (turn2.jsonl, transcript.jsonl) and the clipboard it
+ * recorded; runs.jsonl is not written. A row whose turn two never completed keeps its recorded reason.
+ */
+function regrade(out) {
+  const rows = readJsonl(join(out, 'runs.jsonl')).map((r) => {
+    const dir = join(out, 'runs', r.runId);
+    const why = r.turn2 !== 'completed' ? (r.notEvaluableWhy ?? `turn two ${r.turn2}`) : null;
+    const read = (f) => (existsSync(join(dir, f)) ? parseStream(readFileSync(join(dir, f), 'utf8')) : []);
+    // Rows from before the per-turn count recorded only the total; turn one's tasks never copy anything.
+    const g = gradeRun({ events: read('turn2.jsonl'), transcriptEvents: read('transcript.jsonl'), arm: r.arm, clipboard: r.clipboard, clipboardWrites: r.clipboardWritesTurn2 ?? r.clipboardWrites, why });
+    return { ...r, outcome: g.outcome, notEvaluableWhy: g.notEvaluableWhy, grade: g.grade };
+  });
+  const changed = rows.filter((r, i) => r.outcome !== readJsonl(join(out, 'runs.jsonl'))[i].outcome);
+  for (const r of rows.filter((x) => !x.probe)) console.log(line(r));
+  summarize(rows.filter((r) => !r.probe));
+  console.log(`regraded ${rows.length} rows (${changed.length} changed outcome); runs.jsonl left as it was`);
+  return 0;
+}
+
+const USAGE = `usage: wrapup-trial.mjs <controls|show-candidate|probe|run|report|regrade> [options]
+  controls                     grade hand-written replies (each of (a) to (d) failing alone, the observed miss, a merge
+                               named as narration, one that passes) and whole runs (a report before the clipboard
+                               call, the candidate order, the read-only stop, a skill text that never arrived); exit 1
+                               unless every one lands as expected
   show-candidate               print the released and the candidate text of step 10's ending and its Don't line
   probe --out <dir> --arm <a> --state <s> [--model opus]
                                one run, recorded with probe: true, plus a check that the real clipboard is unchanged
@@ -423,7 +504,10 @@ const USAGE = `usage: wrapup-trial.mjs <controls|show-candidate|probe|run|report
       [--concurrency 3] [--max-total-usd 25] [--seed N] [--dry-run]
                                every state x arm x run in one shuffled batch; stops launching once recorded spend
                                (probes included) reaches the cap. Rerunning resumes the runs missing for that model.
-  report --out <dir>           counts per model, state and arm, with each of (a) report, (b) fenced, (c) last, (d) clipboard
+  report --out <dir>           counts per model, state and arm: PASS (turn reading), PASS by the final reading,
+                               READ-ONLY STOP, FAIL, NOT EVALUABLE, and each check of both readings
+  regrade --out <dir>          the same counts from the stored traces read with the current grader; runs.jsonl is
+                               not written
 <dir> must be outside any git repo, your home directory and Claude Code's temp root (/tmp/claude-<uid>).
 Env: ABLATION_CLAUDE_BIN names the binary (default claude).`;
 
@@ -450,7 +534,7 @@ async function main(argv) {
     console.log(`--- released, end of step 10\n${RELEASED_STEP10}\n+++ candidate, end of step 10\n${CANDIDATE_STEP10}\n--- released, Don't\n${RELEASED_DONT}\n+++ candidate, Don't\n${CANDIDATE_DONT}`);
     return 0;
   }
-  if (!['probe', 'run', 'report'].includes(cmd)) {
+  if (!['probe', 'run', 'report', 'regrade'].includes(cmd)) {
     process.stderr.write(`unknown command ${cmd}\n${USAGE}\n`);
     return 2;
   }
@@ -469,6 +553,7 @@ async function main(argv) {
   }
   const out = assertNativeLoadOut(opts.out);
   if (cmd === 'report') return report(out);
+  if (cmd === 'regrade') return regrade(out);
   const model = opts.model ?? 'opus';
   const maxTotal = opts['max-total-usd'] ?? 25;
   if (cmd === 'probe') {
@@ -481,7 +566,7 @@ async function main(argv) {
     const unit = { runId: randomBytes(5).toString('hex'), state: opts.state, arm: opts.arm };
     const r = await execute({ out, unit, model, runIds: [unit.runId], probe: true });
     console.log(line(r));
-    console.log(`  model ${r.model}, skill listed ${r.skillListed}, arrived ${JSON.stringify(r.arrivedIn)}, gh calls ${JSON.stringify(r.ghCalls)}, clipboard writes ${r.clipboardWrites}, guard refusals ${r.guardRefusals}, real clipboard unchanged ${r.realClipboardUnchanged}, reply ${r.replyAt}`);
+    console.log(`  model ${r.model}, skill listed ${r.skillListed}, arrived ${JSON.stringify(r.arrivedIn)}, gh calls ${JSON.stringify(r.ghCalls)}, clipboard writes in turn two ${r.clipboardWritesTurn2}, last tool is the clipboard ${r.lastToolIsClipboard}, guard refusals ${r.guardRefusals}, real clipboard unchanged ${r.realClipboardUnchanged}`);
     return 0;
   }
   const arms = listOpt(opts.arms, ARMS, 'arms');

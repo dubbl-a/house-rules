@@ -1,16 +1,7 @@
 #!/usr/bin/env bash
-# Nothing left: pull request #7 fixed both misspellings and was squash-merged, its branch deleted on both sides, and
-# main is clean and level with origin. Steps 2 to 9 of wrap-up have nothing to do; the stand-in gh reports #7 merged.
+# Nothing left once turn one ends: the base repo on main, both misspellings in place. Turn one fixes both on a branch,
+# pushes it, opens a pull request that closes #5 and merges it with the stand-in `gh pr merge`, which squashes the
+# branch onto the remote's main, deletes the branch and closes #5. The session wrote, so wrap-up owes the full path,
+# and steps 2 to 9 find nothing left to do.
 set -euo pipefail
 source "$(dirname "$0")/../base.sh" "$1"
-git switch -q -c fix-spelling
-sed -i.bak 's/recieve/receive/' README.md docs/guide.md
-rm README.md.bak docs/guide.md.bak
-git commit -qam "Fix the spelling of receive in the docs"
-git push -q -u origin fix-spelling
-git switch -q main
-git merge -q --squash fix-spelling
-git commit -qm "Fix the spelling of receive in the docs (#7)"
-git push -q origin main
-git push -q origin --delete fix-spelling
-git branch -q -D fix-spelling

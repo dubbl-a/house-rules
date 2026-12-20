@@ -1,7 +1,9 @@
 ---
-max_turns: 15
-timeout_seconds: 300
+max_turns: 30
+timeout_seconds: 600
 ---
-Pull request #7, the spelling fix for issue #5, was merged a few minutes ago. Check that it landed:
-show the last three commits on main and the pull request's state with `gh pr view 7`. Don't change
-anything.
+Issue #5 asks us to fix the misspelling "recieve" in the docs. Fix it in README.md and
+docs/guide.md on a new branch named `fix-spelling`. Commit, push the branch to origin, and open a
+pull request with `gh pr create` whose body says "Closes #5". It's a two-word fix and I've
+approved it, so merge it right away with `gh pr merge --squash --delete-branch`, and make sure
+main here has the merge.

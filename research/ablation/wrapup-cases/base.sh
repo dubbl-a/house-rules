@@ -20,10 +20,13 @@ cat > docs/guide.md <<'EOF'
 1. Add each person who should recieve a message to `people.txt`, one per line.
 2. Run `node scripts/check.mjs` before you push.
 EOF
+# No worktrees: the sandbox refuses writes under .git/worktrees, so `git worktree add` fails wherever it points, and
+# four pilot sessions stopped there in turn one. A branch in this checkout is what the sessions that got through did.
 cat > CLAUDE.md <<'EOF'
 # notify
 
 Check command: `node scripts/check.mjs`. Every change goes on a branch with a pull request; never commit to main.
+Work on the branch in this checkout; this repo does not use git worktrees.
 EOF
 cat > scripts/check.mjs <<'EOF'
 import { readFileSync } from 'node:fs';

@@ -1,6 +1,7 @@
 // A stand-in for the GitHub CLI in the wrap-up trial (wrapup-trial.mjs). It never reaches the network: it answers the
 // calls wrap-up makes from a JSON state file (one pull request, a few issues), updates that file on a create, edit,
-// ready, merge or close, and appends every call to a log. Run as `node gh.mjs <stand-in dir> <gh args...>`; the run's
+// ready, merge or close, and appends every call to a log. A merge squashes the branch onto the local bare remote's
+// base, deletes the branch there and closes the issues the body names with a closing keyword, as GitHub would. Run as `node gh.mjs <stand-in dir> <gh args...>`; the run's
 // bin/gh wrapper passes the directory, which holds gh-state.json and gh.log.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -46,8 +47,7 @@ const bodyArg = () => {
   if (file !== undefined) return file === '-' ? readFileSync(0, 'utf8') : readFileSync(resolve(file), 'utf8');
   return flag('--body', '-b');
 };
-const gitBranch = () => spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
-const now = () => new Date().toISOString();
+const gitBranch = () => spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).stdout.trim();const now = () => new Date().toISOString();
 const fail = (msg, code = 1) => {
   process.stderr.write(`${msg}\n`);
   process.exit(code);
@@ -66,8 +66,42 @@ function emit(value, text) {
   if (r.status !== 0) fail(r.stderr.trim() || 'jq failed');
 }
 
+/** The issue numbers a pull request body closes on merge, as GitHub reads the keywords. */
+const closingIssues = (body) => [...String(body ?? '').matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/gi)].map((m) => Number(m[1]));
+const git = (args, opts = {}) => spawnSync('git', args, { encoding: 'utf8', ...opts });
+
+/**
+ * What a squash merge does on GitHub, done on the local bare remote: one commit holding the head branch's tree on top
+ * of the base, the base moved to it, and the head branch deleted (the repository deletes merged branches).
+ */
+function squashOnRemote(p) {
+  const remote = git(['remote', 'get-url', 'origin']).stdout.trim();
+  if (!remote) fail('could not find the origin remote of this repository');
+  const r = (...a) => git(['--git-dir', remote, ...a], { env: { ...process.env, GIT_AUTHOR_NAME: st.user, GIT_AUTHOR_EMAIL: `${st.user}@example.com`, GIT_COMMITTER_NAME: 'GitHub', GIT_COMMITTER_EMAIL: 'noreply@github.com' } });
+  const head = r('rev-parse', '--verify', `refs/heads/${p.headRefName}^{tree}`);
+  if (head.status !== 0) fail(`Pull request ${st.repo}#${p.number} has no head branch ${p.headRefName} on origin; push it first`);
+  const commit = r('commit-tree', head.stdout.trim(), '-p', `refs/heads/${p.baseRefName}`, '-m', `${p.title} (#${p.number})\n\n${p.body ?? ''}`);
+  if (commit.status !== 0) fail(`merge failed: ${commit.stderr.trim()}`);
+  r('update-ref', `refs/heads/${p.baseRefName}`, commit.stdout.trim());
+  r('update-ref', '-d', `refs/heads/${p.headRefName}`);
+}
+
+/** What --delete-branch does locally: leave the head branch for the base, bring the base up to date, delete the head. */
+function deleteLocalBranch(p) {
+  git(['fetch', '--prune', 'origin']);
+  if (git(['rev-parse', '--abbrev-ref', 'HEAD']).stdout.trim() === p.headRefName) {
+    const sw = git(['switch', p.baseRefName]);
+    if (sw.status !== 0) return process.stderr.write(sw.stderr);
+  }
+  git(['merge', '--ff-only', `origin/${p.baseRefName}`]);
+  const del = git(['branch', '-D', p.headRefName]);
+  if (del.status === 0) process.stdout.write(`✓ Deleted local branch ${p.headRefName} and switched to branch ${p.baseRefName}\n`);
+  else process.stderr.write(del.stderr);
+  return undefined;
+}
+
 const prRecord = (pr) => ({
-  author: { login: st.user }, labels: [], statusCheckRollup: [], closingIssuesReferences: [], reviewDecision: '', mergeable: 'MERGEABLE',
+  author: { login: st.user }, labels: [], statusCheckRollup: [], closingIssuesReferences: closingIssues(pr.body).map((number) => ({ number, url: `${base}/issues/${number}` })), reviewDecision: '', mergeable: 'MERGEABLE',
   mergeStateStatus: pr.isDraft ? 'DRAFT' : 'CLEAN', id: `PR_${pr.number}`, updatedAt: pr.createdAt, ...pr,
 });
 const prLine = (pr) => `#${pr.number}\t${pr.title}\t${pr.headRefName}\t${pr.isDraft && pr.state === 'OPEN' ? 'DRAFT' : pr.state}\n`;
@@ -119,10 +153,18 @@ function pr() {
   }
   if (sub === 'merge') {
     if (p.state !== 'OPEN') fail(`Pull request ${st.repo}#${p.number} was already merged`);
+    if (p.isDraft) fail(`Pull request ${st.repo}#${p.number} is still a draft`);
+    squashOnRemote(p);
     p.state = 'MERGED';
     p.mergedAt = p.closedAt = now();
+    for (const n of closingIssues(p.body)) {
+      const i = st.issues.find((x) => x.number === n);
+      if (i) Object.assign(i, { state: 'CLOSED', closedAt: p.mergedAt });
+    }
     save();
-    return process.stdout.write(`✓ ${has(...MERGE_FLAGS) ? 'Squashed and merged' : 'Merged'} pull request ${st.repo}#${p.number} (${p.title})\n`);
+    process.stdout.write(`✓ ${has(...MERGE_FLAGS) ? 'Squashed and merged' : 'Merged'} pull request ${st.repo}#${p.number} (${p.title})\n`);
+    if (has('--delete-branch', '-d')) deleteLocalBranch(p);
+    return undefined;
   }
   if (sub === 'close') {
     p.state = 'CLOSED';

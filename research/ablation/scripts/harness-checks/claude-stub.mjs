@@ -14,7 +14,8 @@
 // (any value: a run also touches the home directory, the plugin cache and the out root), STUB_CHECK (run |
 // read: a run also runs, or only cats, .house/check.mjs), STUB_REFUSE (any value: a run also gets a git hook's
 // refusal on a commit), STUB_WEB (any value: a run also gets a WebFetch result of its own and a refused one from a
-// web-fetch subagent), STUB_LOADS_OUTSIDE (any value: two instruction loads from outside the fixture).
+// web-fetch subagent), STUB_LOADS_OUTSIDE (any value: two instruction loads from outside the fixture), STUB_SHELL (a
+// shell command a run executes in its cwd before anything else).
 // Instruction loading: like Claude Code, the stub runs the InstructionsLoaded hook command found in
 // the --settings file, with the event JSON on stdin, for CLAUDE.md and every unscoped .claude/rules
 // file at start, and for a path-scoped rule when a Read touches a file its `paths:` match.
@@ -164,6 +165,8 @@ if (prompt.startsWith('ABLATION-PROBE')) {
 }
 
 startLoads();
+// STUB_SHELL: a shell command a run executes in its working directory first, as a session's own tool calls would.
+if (process.env.STUB_SHELL) spawnSync('/bin/sh', ['-c', process.env.STUB_SHELL], { stdio: 'ignore' });
 if (process.env.STUB_LOADS_OUTSIDE) {
   fire(join(process.env.HOME ?? '/root', '.claude', 'CLAUDE.md'), 'session_start');
   fire('/etc/claude/CLAUDE.md', 'session_start');
