@@ -1,0 +1,9 @@
+{
+  "repo": "example/notify",
+  "user": "owner",
+  "pr": null,
+  "issues": [
+    { "number": 5, "title": "Fix the spelling of \"receive\" in the docs", "state": "OPEN", "body": "README.md and docs/guide.md both spell it \"recieve\".", "labels": [], "comments": [] }
+  ],
+  "nextIssue": 8
+}

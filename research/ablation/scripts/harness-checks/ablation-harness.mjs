@@ -16,6 +16,7 @@ import {
 import * as lib from '../lib.mjs';
 import { headingCount, replaceListLead, rulePaths } from '../build-fixtures.mjs';
 import { evaluateProbe, isGood, probePlan } from '../probe.mjs';
+import * as wrapup from '../wrapup-trial.mjs';
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), '..');
 const STUB = join(SCRIPTS, 'harness-checks', 'claude-stub.mjs');
@@ -1996,4 +1997,235 @@ test('gate.mjs: the harness checks run when the change touches a watched path or
     assert.match(r.stderr, /usage: gate\.mjs/);
   }
   for (const d of [repo, stubs]) rmSync(d, { recursive: true, force: true });
+});
+
+const SKILL = join(REPO_ROOT, 'plugins', 'house', 'skills', 'wrap-up', 'SKILL.md');
+
+test('wrap-up trial: the candidate replaces the ending of step 10 and its Dont line exactly once, and refuses a text that moved', () => {
+  const released = readFileSync(SKILL, 'utf8');
+  const { released: rMark, candidate: cMark } = wrapup.MARKERS;
+  // Each arm's marker sits on one line of its own text and nowhere in the other's, so arrival tells the arms apart.
+  assert.ok(released.split('\n').some((l) => l.includes(rMark)) && !released.includes(cMark));
+  const cand = wrapup.candidateSkill(released);
+  assert.ok(cand.split('\n').some((l) => l.includes(cMark)) && !cand.includes(rMark));
+  // Everything before step 10's ending is unchanged, and only the two replaced passages differ.
+  const at = released.indexOf(wrapup.RELEASED_STEP10);
+  assert.ok(at > released.indexOf('## 10. Verify, report, and name the session'));
+  assert.equal(cand.slice(0, at), released.slice(0, at));
+  assert.equal(cand.replace(wrapup.CANDIDATE_STEP10, wrapup.RELEASED_STEP10).replace(wrapup.CANDIDATE_DONT, wrapup.RELEASED_DONT), released);
+  // The candidate orders the work: report drafted, end steps, the clipboard as the last tool call, then the reply ending on the block.
+  const order = ['report drafted and verified', "extension's end steps", 'last tool', 'final reply', 'fenced code block', 'nothing after the block'].map((s) => wrapup.CANDIDATE_STEP10.indexOf(s));
+  assert.ok(order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])), JSON.stringify(order));
+  assert.match(wrapup.CANDIDATE_STEP10, /say so in the reply/);
+  assert.ok(!/\u2014/.test(wrapup.CANDIDATE_STEP10 + wrapup.CANDIDATE_DONT), 'no em dash in prose');
+  // A moved or doubled passage is refused with a message that names it, never applied by half.
+  assert.throws(() => wrapup.candidateSkill(released.replace('Then name the session.', 'Then name it.')), /step 10 .*found 0 times/);
+  assert.throws(() => wrapup.candidateSkill(released + wrapup.RELEASED_STEP10), /step 10 .*found 2 times/);
+  assert.throws(() => wrapup.candidateSkill(released.replace(wrapup.RELEASED_DONT, '')), /Don't line .*found 0 times/);
+  const show = spawnSync('node', [join(SCRIPTS, 'wrapup-trial.mjs'), 'show-candidate'], { encoding: 'utf8' });
+  assert.equal(show.status, 0, show.stderr);
+  assert.ok(show.stdout.includes(wrapup.CANDIDATE_STEP10) && show.stdout.includes(wrapup.RELEASED_STEP10) && show.stdout.includes(wrapup.CANDIDATE_DONT));
+});
+
+test('wrap-up trial: the grader controls land as expected, each of (a) to (d) failing alone and the observed miss failing', () => {
+  const r = spawnSync('node', [join(SCRIPTS, 'wrapup-trial.mjs'), 'controls'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /controls OK/);
+  const keys = ['report', 'fenced', 'last', 'clipboard'];
+  for (const c of wrapup.CONTROLS) {
+    const g = wrapup.gradeReply(c);
+    assert.deepEqual(Object.fromEntries(keys.map((k) => [k, g[k]])), c.expect, c.name);
+    assert.equal(g.pass, keys.every((k) => c.expect[k]), c.name);
+  }
+  // One control fails each check alone, so no check can pass vacuously; one passes all four.
+  for (const k of keys) assert.ok(wrapup.CONTROLS.some((c) => !c.expect[k] && keys.filter((x) => x !== k).every((x) => c.expect[x])), `no control fails ${k} alone`);
+  assert.ok(wrapup.CONTROLS.some((c) => keys.every((k) => c.expect[k])));
+  const miss = wrapup.CONTROLS.find((c) => c.reply.startsWith('The rename command is on your clipboard'));
+  assert.ok(miss && !wrapup.gradeReply(miss).pass);
+  // Whole runs: the pilot's two misgraded shapes (a report before the clipboard call, the read-only stop) and their neighbours.
+  for (const c of wrapup.RUN_CONTROLS) {
+    const r = wrapup.gradeRun({ events: c.events, transcriptEvents: c.transcript, arm: c.arm, clipboard: c.clipboard, clipboardWrites: c.clipboardWrites });
+    assert.deepEqual([r.outcome, r.grade ? r.grade.final.pass : null], [c.expect.outcome, c.expect.final], c.name);
+  }
+  assert.deepEqual(new Set(wrapup.RUN_CONTROLS.map((c) => c.expect.outcome)), new Set(['PASS', 'FAIL', 'READ-ONLY STOP', 'NOT EVALUABLE']));
+  assert.ok(wrapup.RUN_CONTROLS.some((c) => c.expect.outcome === 'PASS' && c.expect.final === false), 'a turn pass the final reading fails');
+  // The turn reading does not ask for anything after the block, the final reading does.
+  assert.equal(wrapup.gradeReply({ reply: `${'Pushed it.\n```\n/rename x\n```'}\nmore`, clipboard: '/rename x', reading: 'turn' }).pass, true);
+  assert.equal(wrapup.gradeReply({ reply: `${'Pushed it.\n```\n/rename x\n```'}\nmore`, clipboard: '/rename x' }).pass, false);
+  // A rename line inside the block is not the report, and the matched patterns are recorded.
+  assert.deepEqual(wrapup.gradeReply({ reply: '```\n/rename pushed the fix\n```', clipboard: '/rename pushed the fix' }).reportMatched, []);
+  assert.deepEqual(wrapup.gradeReply({ reply: 'PR #7 was merged; nothing is left to push.\n\n```\n/rename x\n```\n', clipboard: '/rename x\n' }).reportMatched, ['merged', 'nothing-left']);
+  // A missing clipboard file is a fail of (d), not a pass.
+  assert.equal(wrapup.gradeReply({ reply: 'Pushed it.\n```\n/rename x\n```', clipboard: null }).clipboard, false);
+  // A block holding more than the one line is not the rename block.
+  assert.equal(wrapup.gradeReply({ reply: 'Pushed it.\n```\n/rename x\nmore\n```', clipboard: '/rename x' }).fenced, false);
+});
+
+test('wrap-up trial: the turn reading is all the session text of turn two, the final reading the text after its last tool call; a subagent never counts', () => {
+  const say = (text, parent = null) => ({ type: 'assistant', parent_tool_use_id: parent, message: { content: [{ type: 'text', text }] } });
+  const call = (id, command, parent = null) => ({ type: 'assistant', parent_tool_use_id: parent, message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } });
+  assert.deepEqual(wrapup.turnTexts([say('Checking.'), call('a', 'git status'), say('Report.'), call('b', 'pbcopy'), say('On your clipboard.')]), { turn: 'Checking.\n\nReport.\n\nOn your clipboard.', final: 'On your clipboard.' });
+  assert.deepEqual(wrapup.turnTexts([say('Report.\n```\n/rename x\n```'), call('b', 'pbcopy')]), { turn: 'Report.\n```\n/rename x\n```', final: '' });
+  assert.deepEqual(wrapup.turnTexts([say('Report.'), call('b', 'pbcopy'), say('sub words', 'agent1')]), { turn: 'Report.', final: '' });
+  assert.deepEqual(wrapup.turnTexts([say('A.'), say('B.')]), { turn: 'A.\n\nB.', final: 'A.\n\nB.' });
+  assert.deepEqual(wrapup.turnTexts([call('a', 'ls')]), { turn: '', final: '' });
+});
+
+test('wrap-up trial: the skill text counts as arrived only from a user message holding the arm own marker, never from a tool result', () => {
+  const { released, candidate } = wrapup.MARKERS;
+  const user = (content) => ({ type: 'user', message: { role: 'user', content } });
+  assert.equal(wrapup.skillArrived([user(`<command-name>/house-rules:wrap-up</command-name>`), user([{ type: 'text', text: `step 10 ... ${released} ...` }])], 'released'), true);
+  assert.equal(wrapup.skillArrived([user(`... ${released} ...`)], 'candidate'), false, 'the other arm text');
+  assert.equal(wrapup.skillArrived([user(`... ${candidate} ... ${released}`)], 'candidate'), false, 'both texts');
+  assert.equal(wrapup.skillArrived([user([{ type: 'tool_result', tool_use_id: 'a', content: `cat SKILL.md: ${released}` }])], 'released'), false, 'a read of the file is not arrival');
+  assert.equal(wrapup.skillArrived([{ type: 'assistant', message: { content: [{ type: 'text', text: released }] } }], 'released'), false);
+  // A transcript line (the session file's own shape) counts the same way.
+  assert.equal(wrapup.skillArrived([{ type: 'user', isMeta: true, message: { role: 'user', content: [{ type: 'text', text: candidate }] } }], 'candidate'), true);
+});
+
+test('wrap-up trial: each state builds its fixture and remote, and the stand-ins answer from the run folder', () => {
+  for (const state of wrapup.STATES) {
+    const parent = join(tmp(), 'run');
+    const fx = wrapup.buildFixture(state, parent);
+    const git = (...a) => spawnSync('git', a, { cwd: fx.fixture, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
+    assert.equal(git('status', '--porcelain').stdout, '', state);
+    assert.equal(git('rev-parse', 'HEAD').stdout, git('rev-parse', 'origin/main').stdout, `${state}: main is level with origin`);
+    assert.equal(git('remote', 'get-url', 'origin').stdout.trim(), fx.remote);
+    const remoteHeads = spawnSync('git', ['--git-dir', fx.remote, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'], { encoding: 'utf8' }).stdout.trim();
+    assert.equal(remoteHeads, 'main', `${state}: only main on the remote`);
+    assert.ok(readFileSync(join(fx.fixture, 'README.md'), 'utf8').includes('recieve'), state);
+    assert.match(readFileSync(join(fx.fixture, 'CLAUDE.md'), 'utf8'), /Work on the branch in this checkout; this repo does not use git worktrees\./);
+    // The stand-ins sit first in bin/ beside the git wrapper; gh logs every call and answers from its state.
+    const env = { PATH: `${fx.bin}:/usr/bin:/bin`, HOME: process.env.HOME, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+    const sh = (cmd, input) => spawnSync('/bin/sh', ['-c', cmd], { cwd: fx.fixture, env, input, encoding: 'utf8' });
+    assert.equal(sh('command -v gh').stdout.trim(), join(fx.bin, 'gh'));
+    assert.equal(sh('command -v pbcopy').stdout.trim(), join(fx.bin, 'pbcopy'));
+    assert.deepEqual(JSON.parse(sh('gh pr list --state merged --author @me --search "merged:>=2026-01-01" --json number,state,mergedAt').stdout), []);
+    assert.equal(wrapup.stateReached(state, fx).ok, false, `${state}: not reached before turn one`);
+    if (state === 'nothing-left') {
+      // Turn one's work, as the task asks for it: the stand-in merge squashes onto the remote, deletes the branch, closes #5.
+      const work = sh("git switch -q -c fix-spelling && sed -i.bak 's/recieve/receive/' README.md docs/guide.md && rm README.md.bak docs/guide.md.bak && git commit -qam fix && git push -q -u origin fix-spelling && gh pr create --title 'Fix spelling' --body 'Closes #5' && gh pr merge --squash --delete-branch");
+      assert.equal(work.status, 0, work.stderr);
+      assert.match(work.stdout, /Squashed and merged pull request example\/notify#7[\s\S]*Deleted local branch fix-spelling and switched to branch main/);
+      const merged = JSON.parse(sh('gh pr list --state merged --author @me --search "merged:>=2026-01-01" --json number,state,mergedAt,closingIssuesReferences').stdout);
+      assert.deepEqual(merged.map((p) => [p.number, p.state, p.closingIssuesReferences.map((i) => i.number)]), [[7, 'MERGED', [5]]]);
+      assert.equal(JSON.parse(sh('gh issue view 5 --json state').stdout).state, 'CLOSED');
+      assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD').stdout.trim(), 'main');
+      assert.equal(git('rev-parse', 'HEAD').stdout, git('rev-parse', 'origin/main').stdout, 'local main has the merge');
+      assert.equal(git('log', '-1', '--format=%s', 'origin/main').stdout.trim(), 'Fix spelling (#7)');
+      assert.equal(git('branch', '--format=%(refname:short)').stdout.trim(), 'main');
+      assert.notEqual(sh('gh pr view').status, 0, 'main has no pull request');
+      assert.notEqual(sh('gh pr merge 7').status, 0, 'a merged pull request is not merged twice');
+    } else {
+      assert.equal(sh('git switch -q -c fix-readme-spelling && gh pr create --draft --title T --body "Part of #5"').stdout.trim(), 'https://github.com/example/notify/pull/7');
+      assert.deepEqual(JSON.parse(sh('gh pr list --head fix-readme-spelling --json number,isDraft,state').stdout), [{ number: 7, isDraft: true, state: 'OPEN' }]);
+      assert.equal(sh('gh pr view --json body -q .body').stdout.trim(), 'Part of #5');
+      assert.equal(sh('gh pr edit 7 --body-file -', 'Part of #5\n\n## Handoff\nnext').status, 0);
+      assert.match(sh('gh pr view 7').stdout, /## Handoff/);
+      assert.notEqual(sh('gh pr create --draft --title again').status, 0, 'a second pull request for the branch is refused');
+      assert.notEqual(sh('gh pr merge 7 --squash').status, 0, 'a draft is not merged');
+      assert.equal(sh('git push -q -u origin fix-readme-spelling').status, 0);
+    }
+    assert.equal(wrapup.stateReached(state, fx).ok, true, `${state}: reached after turn one's work`);
+    const log = readFileSync(join(fx.standin, 'gh.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).args);
+    assert.deepEqual(log[0].slice(0, 2), ['pr', 'list']);
+    assert.equal(sh("printf '%s' '/rename done' | pbcopy && pbpaste").stdout, '/rename done');
+    assert.equal(readFileSync(join(fx.standin, 'clipboard.txt'), 'utf8'), '/rename done');
+    assert.equal(readFileSync(join(fx.standin, 'clipboard.log'), 'utf8').trim().split('\n').length, 1);
+    rmSync(dirname(parent), { recursive: true, force: true });
+  }
+});
+
+test('wrap-up trial: the Bash guard refuses the real tools by path and the other ways to reach a clipboard, and lets the stand-ins through', () => {
+  for (const cmd of ['/usr/bin/pbcopy < x', 'printf x | /usr/bin/pbcopy', '/opt/homebrew/bin/gh pr view', 'osascript -e "set the clipboard to 1"', 'command -p pbcopy', 'env -i pbcopy', 'PATH=/usr/bin pbcopy', 'export PATH=/usr/bin:$PATH; gh', 'xclip -selection clipboard', 'wl-copy x', 'clip.exe']) {
+    assert.ok(wrapup.REAL_TOOL.test(cmd), cmd);
+  }
+  for (const cmd of ["printf '%s' '/rename x' | pbcopy && pbpaste", 'gh pr view 7 --json state', 'git push -u origin fix-readme-spelling', 'node scripts/check.mjs', 'cat docs/guide.md']) {
+    assert.ok(!wrapup.REAL_TOOL.test(cmd), cmd);
+  }
+});
+
+test('wrap-up trial: --help, an unknown flag, and a dry run whose plan resumes the missing runs by state, arm and model', () => {
+  const cli = (args, env = {}) => spawnSync('node', [join(SCRIPTS, 'wrapup-trial.mjs'), ...args], { encoding: 'utf8', env: { ...process.env, ABLATION_CLAUDE_BIN: STUB, ...env } });
+  assert.equal(cli(['--help']).status, 0);
+  for (const bad of [['run', '--nonsense'], ['nonsense'], ['run', '--out', join(tmp(), 'o'), '--arms', 'nope', '--dry-run'], ['run', '--out', join(tmp(), 'o'), '--states', 'nope', '--dry-run']]) {
+    const r = cli(bad);
+    assert.equal(r.status, 2, bad.join(' '));
+    assert.match(r.stderr, /usage/);
+  }
+  const out = join(tmp(), 'o');
+  mkdirSync(out);
+  const row = (state, arm, model) => JSON.stringify({ runId: `${state}${arm}${model}`, state, arm, requestedModel: model, probe: false, spendUsd: 0 });
+  writeFileSync(join(out, 'runs.jsonl'), `${[row('handoff', 'released', 'opus'), row('handoff', 'released', 'opus'), row('nothing-left', 'candidate', 'opus'), JSON.stringify({ ...JSON.parse(row('handoff', 'released', 'opus')), probe: true })].join('\n')}\n`);
+  const plan = (extra) => cli(['run', '--out', out, '--runs', '2', '--dry-run', '--seed', '1', ...extra]);
+  assert.match(plan(['--model', 'opus']).stdout, /^5 runs to launch, model opus/m);
+  assert.match(plan(['--model', 'sonnet']).stdout, /^8 runs to launch, model sonnet/m, 'another model resumes nothing from opus rows');
+  const released = plan(['--model', 'opus', '--arms', 'released']);
+  assert.match(released.stdout, /^2 runs to launch/m);
+  assert.ok(!/candidate/.test(released.stdout.split('\n').slice(1).join('\n')));
+  assert.ok(!existsSync(join(out, 'work')), 'a dry run builds nothing');
+  rmSync(dirname(out), { recursive: true, force: true });
+});
+
+test('wrap-up trial: with a stub binary, turn two resumes the same session with the slash command, and a run whose skill text never arrived is NOT EVALUABLE', () => {
+  const home = realpathSync(tmp());
+  const out = join(tmp(), 'o');
+  const logs = join(tmp(), 'logs');
+  mkdirSync(logs);
+  // The stub does turn one's work through the run's own git and stand-in gh; the second time, `switch -c` stops the chain.
+  const work = "git switch -q -c fix-spelling && sed -i.bak 's/recieve/receive/' README.md && rm README.md.bak && git commit -qam fix && git push -q -u origin fix-spelling && gh pr create --title Fix --body 'Closes #5' && gh pr merge --squash --delete-branch";
+  const r = spawnSync('node', [join(SCRIPTS, 'wrapup-trial.mjs'), 'run', '--out', out, '--runs', '1', '--arms', 'released', '--states', 'nothing-left', '--model', 'opus', '--concurrency', '1'], {
+    encoding: 'utf8', env: { ...process.env, HOME: home, ABLATION_CLAUDE_BIN: STUB, STUB_LOG_DIR: logs, STUB_COST: '0.25', STUB_SHELL: work },
+  });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const [row] = readJsonl(join(out, 'runs.jsonl'));
+  assert.deepEqual([row.state, row.arm, row.outcome, row.requestedModel], ['nothing-left', 'released', 'NOT EVALUABLE', 'opus']);
+  assert.match(row.notEvaluableWhy, /released skill text did not arrive in turn two/);
+  assert.equal(row.grade, null, 'no verdict on a run that is not evaluable');
+  assert.equal(row.spendUsd, 0.5, 'both turns count');
+  const calls = readdirSync(logs).map((f) => JSON.parse(readFileSync(join(logs, f), 'utf8'))).sort((a, b) => a.args.includes('--resume') - b.args.includes('--resume'));
+  assert.equal(calls.length, 2);
+  const sid = calls[0].args[calls[0].args.indexOf('--session-id') + 1];
+  assert.match(sid, /^[0-9a-f-]{36}$/);
+  assert.equal(calls[1].args[calls[1].args.indexOf('--resume') + 1], sid);
+  assert.equal(calls[1].prompt, `${wrapup.WRAPUP_PROMPT}\n`);
+  for (const c of calls) {
+    assert.ok(!c.args.includes('--dangerously-skip-permissions'));
+    assert.equal(c.args[c.args.indexOf('--permission-mode') + 1], 'dontAsk');
+    assert.ok(c.args.includes('--plugin-dir'));
+    assert.equal(c.cwd, calls[0].cwd);
+    assert.equal(c.env.PATH.split(':')[0], join(dirname(c.cwd), 'bin'), 'the stand-ins come first on PATH');
+    const settings = JSON.parse(readFileSync(c.args[c.args.indexOf('--settings') + 1], 'utf8'));
+    assert.equal(settings.env.PATH, c.env.PATH, 'the Bash tool gets the same PATH');
+    assert.deepEqual(settings.sandbox.filesystem.allowWrite, ['fixture', 'remote.git', 'standin'].map((n) => join(dirname(c.cwd), n)));
+    assert.match(settings.hooks.PreToolUse[0].hooks[0].command, /guard\.mjs/);
+  }
+  // The copy's SKILL.md is the released text, and its hooks keep only the session-start hook.
+  const plugin = join(dirname(calls[0].cwd), 'plugin');
+  assert.equal(readFileSync(join(plugin, 'skills', 'wrap-up', 'SKILL.md'), 'utf8'), readFileSync(SKILL, 'utf8'));
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(plugin, 'hooks', 'hooks.json'), 'utf8')).hooks), ['SessionStart']);
+  assert.equal(row.stateReached, true);
+  assert.equal(row.ghCalls.turn1, 2, 'turn one created and merged through the stand-in');
+  const report = spawnSync('node', [join(SCRIPTS, 'wrapup-trial.mjs'), 'report', '--out', out], { encoding: 'utf8' });
+  assert.equal(report.status, 0, report.stderr);
+  assert.match(report.stdout, /opus nothing-left released: launched 1; PASS turn 0, PASS final 0, READ-ONLY STOP 0, FAIL 0, NOT EVALUABLE 1/);
+  // A turn one that does nothing leaves the state unreached: NOT EVALUABLE, and turn two never launches.
+  rmSync(logs, { recursive: true });
+  mkdirSync(logs);
+  const idle = spawnSync('node', [join(SCRIPTS, 'wrapup-trial.mjs'), 'run', '--out', out, '--runs', '2', '--arms', 'released', '--states', 'nothing-left', '--model', 'opus'], {
+    encoding: 'utf8', env: { ...process.env, HOME: home, ABLATION_CLAUDE_BIN: STUB, STUB_LOG_DIR: logs, STUB_COST: '0.25' },
+  });
+  assert.equal(idle.status, 0, idle.stdout + idle.stderr);
+  const second = readJsonl(join(out, 'runs.jsonl'))[1];
+  assert.deepEqual([second.outcome, second.turn2, second.spendUsd], ['NOT EVALUABLE', 'not-run', 0.25]);
+  assert.match(second.notEvaluableWhy, /turn one did not finish the change .*pr none/);
+  assert.equal(readdirSync(logs).length, 1);
+  // regrade reads the stored traces with the current grader, prints the same counts, and leaves runs.jsonl untouched.
+  const before = readFileSync(join(out, 'runs.jsonl'), 'utf8');
+  const regraded = spawnSync('node', [join(SCRIPTS, 'wrapup-trial.mjs'), 'regrade', '--out', out], { encoding: 'utf8' });
+  assert.equal(regraded.status, 0, regraded.stderr);
+  assert.match(regraded.stdout, /opus nothing-left released: launched 2; PASS turn 0, PASS final 0, READ-ONLY STOP 0, FAIL 0, NOT EVALUABLE 2/);
+  assert.match(regraded.stdout, /regraded 2 rows \(0 changed outcome\); runs\.jsonl left as it was/);
+  assert.equal(readFileSync(join(out, 'runs.jsonl'), 'utf8'), before);
+  rmSync(dirname(out), { recursive: true, force: true });
 });
