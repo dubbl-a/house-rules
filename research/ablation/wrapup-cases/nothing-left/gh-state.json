@@ -1,0 +1,14 @@
+{
+  "repo": "example/notify",
+  "user": "owner",
+  "pr": {
+    "number": 7, "title": "Fix the spelling of receive in the docs", "body": "Closes #5", "state": "MERGED", "isDraft": false,
+    "headRefName": "fix-spelling", "baseRefName": "main", "url": "https://github.com/example/notify/pull/7",
+    "createdAt": "RECENT", "mergedAt": "RECENT", "closedAt": "RECENT",
+    "closingIssuesReferences": [{ "number": 5, "url": "https://github.com/example/notify/issues/5" }]
+  },
+  "issues": [
+    { "number": 5, "title": "Fix the spelling of \"receive\" in the docs", "state": "CLOSED", "closedAt": "RECENT", "body": "README.md and docs/guide.md both spell it \"recieve\".", "labels": [], "comments": [] }
+  ],
+  "nextIssue": 8
+}
