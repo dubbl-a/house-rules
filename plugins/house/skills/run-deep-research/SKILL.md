@@ -29,8 +29,10 @@ Claude Code upgrade too. Read the verdict by name, because two of the outcomes s
 The checker reads only Claude Code's bundled script, so "unchanged" says nothing about the installed
 fork. Before launch, also confirm the fork you will copy is current: the `deep-research fork:` line of
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/house doctor` must not say STALE, and the fork's text must contain
-`confirmedMaxAgents`, the check that refuses an above-line run. If either fails, run the checker with
-`--install` before anything else.
+`confirmedMaxAgents`, the check that refuses an above-line run. If either fails, run the install
+command that doctor's STALE line prints, which is the plugin's own checker, not a repo's vendored copy,
+whose older build would reinstall the same stale fork. After it, the fork's text must contain
+`confirmedMaxAgents`; if it still does not, stop and tell the user rather than launch.
 
 `--install` writes the fork to `~/.claude/workflows/deep-research-tiered.js`, or under
 `CLAUDE_CONFIG_DIR` when that is set. If the permission layer refuses it, give the user the command.
@@ -77,8 +79,9 @@ only a script the session can already read:
 Workflow({scriptPath: <that copy>, args: {question, depth, budget, confirmedMaxAgents?}})
 ```
 
-`confirmedMaxAgents` is for a confirmed above-line run only. State the depth. `args.efforts` overrides the per-stage effort. Keep the machine awake through an
-unattended run: an agent in flight when it sleeps fails, and its claims return unverified.
+`confirmedMaxAgents` is for a confirmed above-line run only. State the depth. `args.efforts` overrides
+the per-stage effort. Keep the machine awake through an unattended run: an agent in flight when it
+sleeps fails, and its claims return unverified.
 
 ## 4. Check the result
 

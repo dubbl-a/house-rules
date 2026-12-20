@@ -520,6 +520,7 @@ test('deep-research check: the verifyNote says an extension above the line needs
   const note = verifyNote({ verified: 30, total: 60, angles: 5, votes: 3, deepCeiling: 40 });
   assert.match(note, /confirmedMaxAgents/);
   assert.match(note, /above the confirmation line/);
+  assert.match(note, /up to twice that if votes are retried/);
 });
 
 test('deep-research check: pickRoundRobin takes one claim per angle in turn, each angle in its own order, up to the cap', async () => {
@@ -1107,6 +1108,7 @@ test('deep-research check: the fork and the --install message say to copy the fo
   assert.ok(!/Run by scriptPath\./.test(whenToUse), 'whenToUse still says to run the stable path directly');
   assert.match(res.stdout, /confirmedMaxAgents/, 'the install message shows the confirmation field for an above-line run (#873)');
   assert.match(whenToUse, /confirmedMaxAgents/);
+  assert.match(res.stdout, /args: \{question, depth, budget\?, confirmedMaxAgents\?\}/, 'the template carries budget, which an all-claims run needs');
 });
 
 test('deep-research check: a binary without the bundled script exits 1, not 0', () => {

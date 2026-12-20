@@ -210,7 +210,7 @@ export function verifyCap(budget, angles) {
 export function verifyNote({ verified, total, angles, votes, deepCeiling }) {
   if (verified >= total) return '';
   const n = verified < deepCeiling ? Math.min(total, deepCeiling) : total;
-  return 'Verified ' + verified + ' of ' + total + ' claims (' + angles + ' angles). To verify more of these same claims, re-run the same script copy with resumeFromRunId set to this run\'s id and the same args as this call (its question, depth, and every budget field it passed), adding budget.maxVerifyClaims: ' + n + ' (about ' + ((n - verified) * votes + 1) + ' more agents). A rerun whose upper bound is above the confirmation line needs args.confirmedMaxAgents, after the user confirms its token total; the fork\'s refusal names the number.';
+  return 'Verified ' + verified + ' of ' + total + ' claims (' + angles + ' angles). To verify more of these same claims, re-run the same script copy with resumeFromRunId set to this run\'s id and the same args as this call (its question, depth, and every budget field it passed), adding budget.maxVerifyClaims: ' + n + ' (about ' + ((n - verified) * votes + 1) + ' more agents, up to twice that if votes are retried). A rerun whose upper bound is above the confirmation line needs args.confirmedMaxAgents, after the user confirms its token total; the fork\'s refusal names the number.';
 }
 
 const SELECTION_REPLACEMENT = `${pickRoundRobin.toString()}
@@ -469,7 +469,7 @@ const unverifiedCauses = list => {
 // How a session runs the fork. The Workflow tool runs a script only from the
 // working directory, an added directory, or the session scratchpad, so the
 // stable path under ~/.claude is refused (issue #139); copy it first.
-const RUN_HINT = 'copy it into the session scratchpad and run Workflow({scriptPath: <that copy>, args: {question, depth, confirmedMaxAgents?}}), stating the depth and adding confirmedMaxAgents only for a run above a capped deep run that the user confirmed by its token total; the Workflow tool only runs a script inside the working directory, an added directory, or the scratchpad';
+const RUN_HINT = 'copy it into the session scratchpad and run Workflow({scriptPath: <that copy>, args: {question, depth, budget?, confirmedMaxAgents?}}), stating the depth and adding confirmedMaxAgents only for a run above a capped deep run that the user confirmed by its token total; the Workflow tool only runs a script inside the working directory, an added directory, or the scratchpad';
 
 const QUESTION_LINE = 'const QUESTION = (typeof args === "string" && args.trim()) || ""';
 const QUESTION_REPLACEMENT = `const QUESTION = (typeof args === "string" && args.trim()) || (typeof ARGS_OBJ.question === "string" && ARGS_OBJ.question.trim()) || ""
