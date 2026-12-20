@@ -174,9 +174,11 @@
 #      send a feature branch onto a protected one. `git push` and
 #      `git push --tags` from a feature branch are therefore refused while the
 #      floor is not armed; naming the branch or the tag is always readable.
-#      From a protected branch a refspec of a bare `HEAD` or `@` (a leading `+`
-#      allowed) is refused the same way, since it names the current branch by
-#      reference; `HEAD:<feature>` is readable and passes (#850)
+#      From a protected branch a refspec of `HEAD` or `@` in any letter case (a
+#      leading `+` allowed), or one that continues with `~`, `^` or `@{`, is
+#      refused the same way, since it names the current branch by reference;
+#      `HEAD:<feature>` and a branch such as `head-fix` are readable and pass
+#      (#850)
 #   9. a `git branch -f <protected>` quoted inside the message of a clause
 #      that also holds the word `branch`: the plumbing scan gets a second pass
 #      over text that kept -m, so that `git branch -m master old` (a rename of
@@ -1467,8 +1469,12 @@ push_decision() {
     # so from a protected checkout they move it, exactly as a push with no
     # refspec does (#850). `HEAD:<feature>` names its destination and is read
     # below.
+    # git resolves `head` on a case-insensitive filesystem, and a revision
+    # suffix (`HEAD~0`, `@^0`, `@{0}`) still names the commit; none of these
+    # can be a legal branch or tag name. A `:` means a destination is named.
     case "${tok#+}" in
-      HEAD|@)
+      *:*) ;;
+      [Hh][Ee][Aa][Dd]|@|[Hh][Ee][Aa][Dd]'~'*|[Hh][Ee][Aa][Dd]'^'*|[Hh][Ee][Aa][Dd]'@{'*|'@~'*|'@^'*|'@{'*)
         if is_protected_branch "$branch"; then
           branch_deny "Refusing a push of '$tok' from protected branch '$branch': it names the branch you are on, so it moves '$branch' (house.json at $toplevel). Name the feature branch you mean, for example: git push -u origin <feature-branch>.${arm_suffix}"
         fi ;;
