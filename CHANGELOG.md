@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Added
+
+- **`cleanup-worktree.sh` takes extra rebuildable folders from a `worktreeRebuildableFolders` slot (#861).** A repo whose second build writes to its own folder, such as `dist-<name>/`, lists each folder name under `modules.github.config.worktreeRebuildableFolders` in `house.json`, and the script then deletes it with the worktree like `dist` instead of refusing with exit 3. Names are exact, with no globs; the list is read from the main checkout, a malformed entry adds nothing and prints one stderr line, and every other ignored entry is refused as before. The exit-3 refusal now points at the slot. It reaches adopters on their next sync.
+
 ## [0.28.2] - 2026-12-17
 
 A patch release under ADR 0012: a warning in the `house disable` and `house uninstall` plans (#794), the wrap-up "To continue" section (#843) and the guard's reason text for a computed `cd` (#793), and rule text that changed in substance: five instructions that 0.28.0 cut are back and one rewind sentence is corrected, while about 540 words of introductions and anchor wording came out with no instruction changed. No rule heading is renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011). It also records the Claude Code 2.1.352 survey, which asks for no change to the package (`docs/handbook/sources/harness-survey.md`, "Addendum, 2026-12-17: Claude Code 2.1.352"). Upgrading from 0.28.1: update the plugin as before; `/house-rules:sync` rewrites every vendored rule file with the text above, so read that diff before merging it, and the guard hook and the `house` CLI come with the plugin update.

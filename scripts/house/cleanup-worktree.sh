@@ -27,7 +27,9 @@
 #      or assume-unchanged entry (which status cannot see), also refuses.
 #      An ignored entry is safe to delete when its last path segment is a
 #      rebuildable name (node_modules, dist, out, .astro, .wrangler, .vercel,
-#      __pycache__, .DS_Store), or it is a symlink (the target stays), or an
+#      __pycache__, .DS_Store) or one that house.json's github
+#      worktreeRebuildableFolders slot names (exact names, read from the main
+#      checkout), or it is a symlink (the target stays), or an
 #      empty directory, or a regular file the main checkout holds
 #      byte-identical at the same relative path (a `.env` that
 #      `.worktreeinclude` copied in). Any other ignored entry exists nowhere
@@ -147,6 +149,34 @@ resolve_kill_list() {
     fi
   fi
   printf '%s\n' node npm
+}
+
+# resolve_rebuildable_folders: house.json's github worktreeRebuildableFolders
+# slot, read from the main checkout (never the worktree being deleted, whose
+# own house.json the branch under cleanup could have edited). Prints one exact
+# folder name per line, treated like the built-in rebuildable names. An entry
+# that is not a plain name (not a string, empty, `.`, `..`, or containing `/`
+# or a newline) adds nothing, and a slot that is not an array adds nothing;
+# either prints one line on stderr. A missing slot, a malformed house.json, or
+# no jq adds nothing silently. Takes the main checkout's path.
+resolve_rebuildable_folders() {
+  local house_json="$1/house.json" raw_type names bad
+  if [[ -f "$house_json" ]] && command -v jq >/dev/null 2>&1; then
+    raw_type="$(jq -r '(.modules.github.config.worktreeRebuildableFolders // null) | type' "$house_json" 2>/dev/null || true)"
+    if [[ "$raw_type" == "array" ]]; then
+      names="$(jq -r '.modules.github.config.worktreeRebuildableFolders | .[] | select(type=="string" and . != "" and . != "." and . != ".." and (contains("/") | not) and (contains("\n") | not))' "$house_json" 2>/dev/null || true)"
+      bad="$(jq -r '.modules.github.config.worktreeRebuildableFolders | map(select((type=="string" and . != "" and . != "." and . != ".." and (contains("/") | not) and (contains("\n") | not)) | not)) | length' "$house_json" 2>/dev/null || true)"
+      if [[ -n "$names" ]]; then
+        printf '%s\n' "$names"
+      fi
+      if [[ -n "$bad" && "$bad" != "0" ]]; then
+        echo "cleanup-worktree.sh: worktreeRebuildableFolders in house.json has $bad entries that are not a plain folder name (no /, not empty, not . or ..); they are ignored" >&2
+      fi
+    elif [[ -n "$raw_type" && "$raw_type" != "null" ]]; then
+      echo "cleanup-worktree.sh: worktreeRebuildableFolders in house.json is not an array; no extra folders are treated as rebuildable" >&2
+    fi
+  fi
+  return 0
 }
 
 # sync_default_checkout: bring this checkout up to origin before anything is
@@ -398,6 +428,7 @@ fi
 # The scan goes to a temp file, not a command substitution (bash 3.2 drops the
 # NUL bytes) or a process substitution (its exit status is lost): a failed scan
 # must refuse, never read as "nothing ignored".
+extra_rebuildable="$(resolve_rebuildable_folders "$MAIN_WT")"
 ignored_all=()
 ignored_unsafe=()
 ignored_tmp="$(mktemp)"
@@ -413,6 +444,9 @@ else
     ignored_name="${ignored_name##*/}"
     case "$ignored_name" in
       node_modules|dist|out|.astro|.wrangler|.vercel|__pycache__|.DS_Store) continue ;;
+    esac
+    case $'\n'"$extra_rebuildable"$'\n' in
+      *$'\n'"$ignored_name"$'\n'*) continue ;;
     esac
     # A symlink goes without its target (a target inside the worktree is its own
     # entry); an empty directory holds nothing.
@@ -436,6 +470,7 @@ if [[ $DELETE_IGNORED -eq 0 && ${#ignored_unsafe[@]} -gt 0 ]]; then
   for ignored_path in "${ignored_unsafe[@]}"; do
     refusals+=("  $ignored_path")
   done
+  refusals+=("a folder that is rebuildable output can be named in house.json's github worktreeRebuildableFolders slot (exact folder names), and is then deleted without asking")
 fi
 
 if [[ ${#refusals[@]} -gt 0 ]]; then

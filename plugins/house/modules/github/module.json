@@ -14,7 +14,7 @@
     {"src": "files/githooks/pre-push.d/10-house-branch", "dest": ".githooks/pre-push.d/10-house-branch"},
     {"src": "files/githooks/reference-transaction.d/10-house-branch", "dest": ".githooks/reference-transaction.d/10-house-branch"}
   ],
-  "configSlots": ["actionsBudgetMinutes", "secretGlobs", {"name": "githubGlobs", "default": [".github/**", ".githooks/**", ".env.example"]}, {"name": "worktreeKillProcesses", "default": ["node", "npm"]}, {"name": "cloudArming", "default": true}],
+  "configSlots": ["actionsBudgetMinutes", "secretGlobs", {"name": "githubGlobs", "default": [".github/**", ".githooks/**", ".env.example"]}, {"name": "worktreeKillProcesses", "default": ["node", "npm"]}, "worktreeRebuildableFolders",{"name": "cloudArming", "default": true}],
   "defaultPaths": ["$githubGlobs", "$secretGlobs"],
   "atAdoption": [
     {"id": "push-protection", "step": "Turn on secret scanning push protection for this repository. If the plan refuses it (secret scanning unavailable), use the house content scanner: the `secret-scan` job in pr-checks.yml (scripts/house/scan-dist-secrets.mjs --history --rev=HEAD over the full history the checked-out commit carries) and the .githooks/pre-commit.d/25-secret-content scaffold (--staged). An existing pr-checks.yml takes the job by hand."},
