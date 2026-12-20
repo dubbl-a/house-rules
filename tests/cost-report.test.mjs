@@ -1026,12 +1026,41 @@ test('--workflow-estimate multiplies the mean workflow-agent cost at 50 past age
   assert.match(r.stdout, /50 past workflow agents/);
 });
 
-test('--workflow-estimate below 50 past agents prints no dollars and says why', () => {
+test('--workflow-estimate also prints the total tokens from the same per-agent history (#873)', () => {
+  const d = tmp();
+  // 50 agents of 100,000 tokens each: input, output, cache write and cache read all count.
+  for (let i = 0; i < 50; i++) put(d, `p/s/subagents/workflows/run/agent-${i}.jsonl`, [entry({ model: 'claude-opus-5-5', ts: ago(60), inTok: 10000, out: 20000, w5: 30000, read: 40000 })]);
+  put(d, 'p/main.jsonl', [dollars(1000)]);
+  const r = spawnSync(process.execPath, [CLI, '--dir', d, '--workflow-estimate', '7'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /about \$/, 'the dollar line stays');
+  // 7 agents x (60k without cache reads + 40k cache reads) = 420k + 280k = 700k.
+  assert.match(r.stdout, /about 420k without cache reads/);
+  assert.match(r.stdout, /plus 280k cache reads/);
+  assert.match(r.stdout, /700k in total/);
+  assert.match(r.stdout, /mean of 60k per agent without cache reads and 40k cache reads/);
+  assert.match(r.stdout, /past workflow agents of every kind/);
+  assert.match(r.stdout, /50 past workflow agents/);
+  const big = spawnSync(process.execPath, [CLI, '--dir', d, '--workflow-estimate', '1540'], { encoding: 'utf8' });
+  assert.match(big.stdout, /about 92\.4M without cache reads \([^)]*\) plus 61\.6M cache reads, 154\.0M in total/);
+});
+
+test('--workflow-estimate says so when past workflow agents recorded no tokens, never printing zero tokens (#873)', () => {
+  const d = tmp();
+  for (let i = 0; i < 50; i++) put(d, `p/s/subagents/workflows/run/agent-${i}.jsonl`, [entry({ model: 'claude-opus-5-5', ts: ago(60) })]);
+  const r = spawnSync(process.execPath, [CLI, '--dir', d, '--workflow-estimate', '7'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /no token estimate/i);
+  assert.doesNotMatch(r.stdout, /about 0/);
+});
+
+test('--workflow-estimate below 50 past agents prints no dollars and no tokens, and says why', () => {
   const d = tmp();
   workflowAgents(d, 49, 2);
   const r = spawnSync(process.execPath, [CLI, '--dir', d, '--workflow-estimate', '7'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout, /\$/);
+  assert.match(r.stdout, /no dollar or token estimate/i);
   assert.match(r.stdout, /49 past workflow agents/);
   assert.match(r.stdout, /at least 50/);
 });

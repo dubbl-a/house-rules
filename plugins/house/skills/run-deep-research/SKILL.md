@@ -26,6 +26,14 @@ Claude Code upgrade too. Read the verdict by name, because two of the outcomes s
 | bad argument, or rebuild refused | 3 | Fix the call. If the message names an anchor that no longer matches, keep the installed fork and report it. |
 | SUNSET | 2 | The bundled workflow now sets its own models: delete the fork and run the bundled one. |
 
+The checker reads only Claude Code's bundled script, so "unchanged" says nothing about the installed
+fork. Before launch, also confirm the fork you will copy is current: the `deep-research fork:` line of
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/house doctor` must not say STALE, and the fork's text must contain
+`confirmedMaxAgents`, the check that refuses an above-line run. If either fails, run the install
+command that doctor's `deep-research fork:` line prints, which is the plugin's own checker, not a repo's vendored copy,
+whose older build would reinstall the same stale fork. After it, the fork's text must contain
+`confirmedMaxAgents`; if it still does not, stop and tell the user rather than launch.
+
 `--install` writes the fork to `~/.claude/workflows/deep-research-tiered.js`, or under
 `CLAUDE_CONFIG_DIR` when that is set. If the permission layer refuses it, give the user the command.
 Leave `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` unset: each
@@ -43,14 +51,24 @@ replaces the fork's per-stage models.
   `budget.maxFetch`. A question that needs every result read sets it now, because raising it later
   costs about a new run.
 
-Ask the user for the depth and the verify setting together. Give each option its agent count and the
-estimate from `node ${CLAUDE_PLUGIN_ROOT}/scripts/house cost --workflow-estimate <agents>`, which never
-changes the option you recommend. **Launch only on the answer.**
+Ask the user for the depth and the verify setting together. Give each option its agents, its total
+tokens and its dollars, from `node ${CLAUDE_PLUGIN_ROOT}/scripts/house cost --workflow-estimate <agents>`,
+which never changes the option you recommend. An all-claims option gives both the expected figure and
+the upper bound, the fork's `at most ~N agents` figure (3041 at `maxVerifyClaims: 500`). The estimate's
+tokens are the mean of every past workflow agent on this account, so say it can run high for a
+deep-research run. **Launch only on the answer.**
 
 A run's agents number about 7, plus `maxFetch`, plus `fetchOverflow`, plus votes times the claims
-verified, and a failed lookup can add a retry. The presets come to at most about 41 (light), 102
-(standard) and 160 (deep). For all claims the number of claims is unknown before the run, so say the
-count is an estimate and what you based it on.
+verified, and a failed lookup can add a retry. The upper bound counts six angles and a rerun of every
+verify vote, so a preset comes to at most 66 (light), 178 (standard) and 281 (deep). For all claims the
+number of claims is unknown before the run, so say the count is an estimate and what you based it on.
+
+**Above the line.** The line is the upper bound of a deep run at its default verify cap (281 agents).
+A run whose upper bound is at or under it goes ahead on the normal ask. Any run above it, which is every
+all-claims run, and any batch of runs proposed together whose upper bounds sum above it, never carries
+"(Recommended)" and needs its own message, separate from picking an option, that states the token
+total (the batch's sum) and waits for a yes. Only then launch with `confirmedMaxAgents` in the args, at
+least the run's upper bound: the fork refuses an above-line run without it and says how to proceed.
 
 ## 3. Launch
 
@@ -58,11 +76,12 @@ Copy the installed fork into the session scratchpad and run the copy, because th
 only a script the session can already read:
 
 ```
-Workflow({scriptPath: <that copy>, args: {question, depth, budget}})
+Workflow({scriptPath: <that copy>, args: {question, depth, budget, confirmedMaxAgents?}})
 ```
 
-State the depth. `args.efforts` overrides the per-stage effort. Keep the machine awake through an
-unattended run: an agent in flight when it sleeps fails, and its claims return unverified.
+`confirmedMaxAgents` is for a confirmed above-line run only. State the depth. `args.efforts` overrides
+the per-stage effort. Keep the machine awake through an unattended run: an agent in flight when it
+sleeps fails, and its claims return unverified.
 
 ## 4. Check the result
 
@@ -77,7 +96,8 @@ unattended run: an agent in flight when it sleeps fails, and its claims return u
 
 A run that dropped claims returns a `verifyNote`. To extend it, pass `resumeFromRunId` with the
 original args unchanged plus the note's `budget.maxVerifyClaims`. Price it first and get the user's
-approval, because finished agents are reused only in some cases:
+approval, because finished agents are reused only in some cases. An extension whose upper bound is
+above the line needs the confirmation above, and `confirmedMaxAgents` in its args:
 
 - The same session, or one resumed with `claude --resume`, reuses them. Any other session pays for
   nearly the whole run again.
@@ -89,7 +109,9 @@ approval, because finished agents are reused only in some cases:
 ## Hazards
 
 - **Launching without asking.** A run costs real money, and the verify setting decides how much of the
-  report was checked.
+  report was checked. An ask that shows no tokens, hides an all-claims upper bound, or prices each run
+  of a batch alone lets a user approve what they have not seen: one run read 290 agents and 15.4M tokens
+  against an ask of about 310 agents, and a batch of three more was launched on one tap.
 - **Trusting a capped report as fully checked.** One run verified 8 of 42 claims and read as finished.
 - **Running the bundled name.** It looks the same and puts every agent on the session's model.
 

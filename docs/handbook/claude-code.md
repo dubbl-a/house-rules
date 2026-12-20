@@ -530,6 +530,27 @@ session checks that `unverified` is empty and `stats.claimsExtracted` equals
 `resumeFromRunId` extension stay as the fallback for a run that still dropped claims; the presets
 and the verify cap are unchanged.
 
+The ask did not show how large a run was, 2026-12-20 (#873). An all-claims run asked as "about 310
+agents, about $37" used 290 agents and 15.4M subagent tokens, its own log line said "at most ~1540
+agents" and the ask did not relay it, and three more all-claims runs were launched together on one
+approval, about 45M tokens. That 1540 was not an upper bound: it assumed five angles, and the scope
+schema allows six (`maxItems: 6`), and the retry pass reruns each verify vote that made no web lookup.
+`upperBoundAgents` in the fork now counts every `agent(` site (1 scope, 6 search, `maxFetch` plus
+`fetchOverflow` fetches, twice `maxVerifyCeiling` times votes for verify and its retries, 1 synthesis),
+which gives 66 (light), 178 (standard), 281 (deep) and 3041 for all claims at deep. The ask now states
+agents, tokens and dollars for every option, an all-claims option states its expected and upper-bound
+agent counts, and the line for a separate confirmation is the upper bound of a deep run at its default
+verify cap, `upperBoundAgents` over `DEPTH_PRESETS.deep`, so it moves with the presets. A batch is
+totalled against the same line by the session, because the fork sees one run. The fork returns an
+`error` before starting any agent when a run is above the line and `args.confirmedMaxAgents` is missing
+or below the run's upper bound; no preset or default cap changed. `--workflow-estimate` splits its
+tokens into those without cache reads and the cache reads, because it averages every workflow agent on
+the account and ran about three times the 53k per agent that run measured. A session reinstalls the
+fork with the checker's `--install` to get the check, and the skill tells it to check the installed
+fork before launch, because the checker reads only the bundled script. The checker's own default run
+does not report a stale installed fork: `house doctor` does, with logic in `plugins/house/scripts/house`
+that would have to move into a shared export, and a stale fork would need its own place in the checker's exit-code contract.
+
 A broad question spreads a fixed verify cap thin, 2026-12-14 (#741). Two `standard` runs at the
 default cap read 19 sources and extracted 73 claims, and 20 sources and 87 claims, and each
 verified 15. Fifteen claims over every sub-topic leaves each two or three and some none, so one
@@ -1471,8 +1492,8 @@ when main-thread cost reaches the larger of the limit and the p95, using the pro
 sessions and over, otherwise the account's at 20 and over, otherwise nothing. `research/token-cost/2026-11-08.md`
 holds the measurement behind p95: a flat $5 test fired in 45% of sessions on the maintainer machine, past
 $5 and over p95 in about 6%. `/house-rules:cost-advisor` runs `cost-report.mjs --advise`, which always prints the recent usage split and the patterns over and below the limit,
-and explains the largest areas, and `house cost --workflow-estimate <agents>` prints a rough list-price estimate from
-this account's past workflow agents, with no dollars below 50 past agents. Output tokens can be undercounted, and
+and explains the largest areas, and `house cost --workflow-estimate <agents>` prints a rough list-price estimate and total tokens from
+this account's past workflow agents, with neither below 50 past agents. Output tokens can be undercounted, and
 subagent usage logged by Claude Code before 2.1.307 can be a placeholder for streamed responses
 (changelog, https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md, fetched
 2026-10-21: "Fixed subagent transcripts recording placeholder token usage and an empty stop reason
