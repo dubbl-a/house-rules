@@ -88,6 +88,11 @@ function resolveRepoSlug(scriptName) {
   return undefined; // unreachable (fail() exits), keeps control-flow analysis honest
 }
 
+/** Block this thread for `ms` (the guards are synchronous). No-op for 0. */
+function sleepMs(ms) {
+  if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 /** Run `gh api <path>`, JSON-parsed. On any failure (missing gh, not authenticated, API error), fail closed. */
 function ghApiJson(scriptName, apiPath, purpose) {
   try {
@@ -284,8 +289,13 @@ export function assertCiGreen(scriptName, opts = {}) {
  * remote. See this module's header for when this substitutes for server-side
  * branch protection.
  *
+ * GitHub can take a few seconds after a squash merge to link the commit to its
+ * pull request, so an answer with no merged pull request is asked again
+ * (`retries` more times, `retryDelayMs` apart, 30 s in all by default) before
+ * refusing. A failed lookup is not retried; it still refuses at once.
+ *
  * @param {string} scriptName
- * @param {{ sha?: string, branch?: string, repo?: string }} [opts]
+ * @param {{ sha?: string, branch?: string, repo?: string, retries?: number, retryDelayMs?: number }} [opts]
  */
 export function assertPrProvenance(scriptName, opts = {}) {
   if (requireEscapeHatchReason(scriptName)) return;
@@ -302,13 +312,25 @@ export function assertPrProvenance(scriptName, opts = {}) {
     return;
   }
   process.stderr.write(`${scriptName}: ${branch} pull request requirement not found or unavailable at the remote, checking PR provenance\n`);
-  const pulls = ghApiJson(scriptName, `repos/${repo}/commits/${sha}/pulls`, 'PR provenance');
-  const result = evaluatePrProvenance(pulls);
+  const retries = opts.retries ?? 6;
+  const retryDelayMs = opts.retryDelayMs ?? 5000;
+  const lookup = () => evaluatePrProvenance(ghApiJson(scriptName, `repos/${repo}/commits/${sha}/pulls`, 'PR provenance'));
+  let result = lookup();
+  let attempts = 1;
+  while (!result.ok && attempts <= retries) {
+    if (attempts === 1) {
+      process.stderr.write(`${scriptName}: no merged pull request yet, retrying (a fresh merge can take a moment to register)\n`);
+    }
+    sleepMs(retryDelayMs);
+    result = lookup();
+    attempts += 1;
+  }
 
   if (!result.ok) {
     fail(scriptName, [
-      `refuses: ${sha.slice(0, 8)} does not belong to a merged pull request.`,
+      `refuses: ${sha.slice(0, 8)} does not belong to a merged pull request, after ${attempts} checks over ${Math.round(((attempts - 1) * retryDelayMs) / 1000)}s.`,
       ``,
+      `A fresh merge can take a moment to register with GitHub; if you just merged, run this again.`,
       `Merge via a PR, or use the escape hatch below only when you know`,
       `the state is right.`,
       ...escapeHatchLines(scriptName),
