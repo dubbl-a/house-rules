@@ -1506,7 +1506,7 @@ is in the shared laptop database, not the state the merges imply, so the rule sq
 another session's branch rather than rebasing it, and never force-cleans a checkout it does not
 own.
 
-Subagents commit and the session pushes (#131): a push from a subagent in auto mode was denied,
+A builder commits when its brief says so and the session pushes (#131): a push from a subagent in auto mode was denied,
 and the same push passed from the parent once the user asked. The mechanism is inferred, not
 verified: a subagent holds its brief and not the user's messages, so an outward action there has no
 user intent behind it. An isolated subagent's write to the main checkout was also refused, which

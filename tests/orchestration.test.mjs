@@ -259,3 +259,53 @@ test('structure: well-formed samples, including code that looks broken, pass (po
   const ok = 'Text\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n- one\n- two\n\nUse `a.- b` here.\n\n```\nx.- y\n| A |\n|---|\n```\n';
   assert.deepEqual(structureFindings('s', ok), []);
 });
+
+// Frontmatter plain scalars (#868): an agent description holding `implementation: any`
+// broke the frontmatter and passed the whole gate, since the other checks split each line
+// at its first colon and nothing parses YAML. This is a narrow check for the cases that
+// have bitten or plausibly will, not a YAML parse: the repo has no YAML parser and gains
+// none for this. It covers single-line, unquoted, top-level values; a quoted value or a
+// block scalar header (`>`, `|`) is left alone, and an indented line belongs to a block.
+const FRONTMATTER_FILES = [
+  ...readdirSync(AGENTS).filter((f) => f.endsWith('.md')).map((f) => join(AGENTS, f)),
+  ...readdirSync(join(ROOT, 'plugins/house/skills')).map((d) => join(ROOT, 'plugins/house/skills', d, 'SKILL.md')),
+];
+
+function plainScalarFindings(name, text) {
+  const out = [];
+  const end = text.startsWith('---\n') ? text.indexOf('\n---', 4) : -1;
+  if (end < 0) return [`${name}:1: no frontmatter`];
+  text.slice(4, end).split('\n').forEach((line, i) => {
+    const m = /^([A-Za-z_][\w-]*):[ \t]+(\S.*)$/.exec(line);
+    if (!m) return;
+    const [, key, value] = m;
+    if (/^["']/.test(value) || /^[>|][+-]?\d*$/.test(value)) return;
+    const at = `${name}:${i + 2}: ${key}`;
+    if (value.includes(': ')) out.push(`${at}: contains ": ", which YAML reads as a nested mapping; quote the value`);
+    if (value.includes(' #')) out.push(`${at}: contains " #", which YAML reads as a comment; quote the value`);
+    if (value.endsWith(':')) out.push(`${at}: ends with ":"; quote the value`);
+    if (/^([[\]{}>|*&!%@`]|- |\? )/.test(value)) out.push(`${at}: starts with a YAML indicator; quote the value`);
+  });
+  return out;
+}
+
+test('frontmatter: every agent and skill value that is not quoted is a valid plain scalar', () => {
+  assert.ok(FRONTMATTER_FILES.length > 5, 'no agent or skill files found: the layout changed');
+  const found = FRONTMATTER_FILES.flatMap((f) => plainScalarFindings(f, readFileSync(f, 'utf8')));
+  assert.deepEqual(found, []);
+});
+
+test('frontmatter: each check fails on a broken value (negative control)', () => {
+  const fm = (v) => `---\nname: x\ndescription: ${v}\n---\nbody\n`;
+  assert.match(plainScalarFindings('s', fm('Use for implementation: any change')).join(), /s:3: description: contains ": "/);
+  assert.match(plainScalarFindings('s', fm('Use it # later')).join(), /contains " #"/);
+  assert.match(plainScalarFindings('s', fm('Use it for:')).join(), /ends with ":"/);
+  for (const v of ['[a, b]', '> folded', '* star', '- dash', '? key', '`code` first']) {
+    assert.match(plainScalarFindings('s', fm(v)).join(), /starts with a YAML indicator/, v);
+  }
+});
+
+test('frontmatter: quoted values, block scalar headers and ordinary text pass (positive control)', () => {
+  const ok = '---\nname: x\ndescription: "Use for implementation: any change # now"\nnote: \'a: b\'\nlong: >\n  folded: text\nplain: Use it, then stop. Use `code` here.\n---\n';
+  assert.deepEqual(plainScalarFindings('s', ok), []);
+});

@@ -6,6 +6,14 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Added
+
+- **A test fails an agent or skill frontmatter value that would break YAML (#868).** `tests/orchestration.test.mjs` checks every file under `plugins/house/agents/` and every `plugins/house/skills/*/SKILL.md`: a single-line unquoted value may not contain ": " or " #", end with ":", or start with a YAML indicator. It is a narrow check, not a YAML parse, since the repo has no parser; a description holding `implementation: any` once passed the whole gate. It is a repo test and changes nothing for adopters.
+
+### Changed
+
+- **The session briefs the builder before its first edit on anything past a quick, targeted fix (#863).** The orchestration defaults now give the reason (building fills the context the session coordinates with), the trigger (before the first edit, and a file written through Bash is an edit), and the rule for rework: a confirmed must-fix on a finished build goes back to a builder as a new brief, so the fix is tested and reviewed like the build. The builder's description now says to use it proactively, and "Subagents commit" became "a builder commits when its brief says so". The text grew by 72 words, recorded as a raise in `scripts/shipped-words.json`. It reaches adopters with the plugin update; no vendored rule file changes.
+
 ### Fixed
 
 - **The deploy guard waits for a fresh merge to register before refusing (#859).** `assertPrProvenance` asked GitHub which pull request a commit belongs to and refused within seconds of a squash merge, before GitHub had linked them. When the answer holds no merged pull request it now asks again, six more times five seconds apart (about 30 seconds), and the refusal says a fresh merge can take a moment to register and how long it waited. A failed lookup still refuses at once, and an answer that stays empty still refuses. The change reaches adopters through the deployment module's `deploy-guards.mjs`, on their next `/house-rules:sync`.
