@@ -43,14 +43,23 @@ replaces the fork's per-stage models.
   `budget.maxFetch`. A question that needs every result read sets it now, because raising it later
   costs about a new run.
 
-Ask the user for the depth and the verify setting together. Give each option its agent count and the
-estimate from `node ${CLAUDE_PLUGIN_ROOT}/scripts/house cost --workflow-estimate <agents>`, which never
-changes the option you recommend. **Launch only on the answer.**
+Ask the user for the depth and the verify setting together. Give each option its agents, its total
+tokens and its dollars, from `node ${CLAUDE_PLUGIN_ROOT}/scripts/house cost --workflow-estimate <agents>`,
+which never changes the option you recommend. An all-claims option gives both the expected figure and
+the upper bound, the fork's `at most ~N agents` figure (`7 + maxFetch + fetchOverflow + ceiling x votes`,
+which is 1540 at `maxVerifyClaims: 500`). **Launch only on the answer.**
 
 A run's agents number about 7, plus `maxFetch`, plus `fetchOverflow`, plus votes times the claims
 verified, and a failed lookup can add a retry. The presets come to at most about 41 (light), 102
 (standard) and 160 (deep). For all claims the number of claims is unknown before the run, so say the
 count is an estimate and what you based it on.
+
+**Above the line.** The line is the upper bound of a deep run at its default verify cap (160 agents).
+A run with a verify cap at or under it goes ahead on the normal ask. Any run above it, which is every
+all-claims run, and any batch of runs proposed together whose upper bounds sum above it, never carries
+"(Recommended)" and needs its own message, separate from picking an option, that states the token
+total (the batch's sum) and waits for a yes. Only then launch with `confirmedMaxAgents` in the args, at
+least the run's upper bound: the fork refuses an above-line run without it and says how to proceed.
 
 ## 3. Launch
 
@@ -77,7 +86,8 @@ unattended run: an agent in flight when it sleeps fails, and its claims return u
 
 A run that dropped claims returns a `verifyNote`. To extend it, pass `resumeFromRunId` with the
 original args unchanged plus the note's `budget.maxVerifyClaims`. Price it first and get the user's
-approval, because finished agents are reused only in some cases:
+approval, because finished agents are reused only in some cases. An extension whose upper bound is
+above the line needs the confirmation above, and `confirmedMaxAgents` in its args:
 
 - The same session, or one resumed with `claude --resume`, reuses them. Any other session pays for
   nearly the whole run again.
@@ -89,7 +99,9 @@ approval, because finished agents are reused only in some cases:
 ## Hazards
 
 - **Launching without asking.** A run costs real money, and the verify setting decides how much of the
-  report was checked.
+  report was checked. An ask that shows no tokens, hides an all-claims upper bound, or prices each run
+  of a batch alone lets a user approve what they have not seen: one run read 290 agents and 15.4M tokens
+  against an ask of about 310 agents, and a batch of three more was launched on one tap.
 - **Trusting a capped report as fully checked.** One run verified 8 of 42 claims and read as finished.
 - **Running the bundled name.** It looks the same and puts every agent on the session's model.
 

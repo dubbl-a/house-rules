@@ -438,6 +438,66 @@ test('deep-research check: the rebuilt effort block applies args.efforts and rej
   assert.match(run({ efforts: { scope: null } }).error, /args\.efforts\.scope/);
 });
 
+// The budget block through the confirmation check that follows its Depth log line.
+const confirmBlock = (fork, start) => fork.slice(start, fork.indexOf('\n}\n', fork.indexOf('log("Depth: ')) + 3);
+
+// Issue #873: a run whose upper bound is above a deep run at its default verify
+// cap (160 agents) is refused before any agent is spawned unless args carry
+// confirmedMaxAgents at least that large. The block is run as the workflow
+// runtime would, so a refusal is the block's own early return.
+test('deep-research check: the rebuilt fork refuses a run above a capped deep run with no confirmation, and says how to proceed (issue #873)', async () => {
+  const { res, fork } = await rebuiltDefaultFork();
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  const start = fork.indexOf('const ARGS_OBJ');
+  const block = confirmBlock(fork, start);
+  const run = (args) => new Function('args', 'log', `${block}\nreturn { BUDGET }`)(args, () => {});
+  // All claims: 7 + 25 + 8 + 500 x 3 = 1540 at most, the figure the run's own log line prints.
+  const all = run({ question: 'q', depth: 'deep', budget: { maxVerifyClaims: 500 } });
+  assert.ok(all.error, 'an all-claims run with no confirmation is refused');
+  assert.match(all.error, /at most ~1540 agents/);
+  assert.match(all.error, /confirmedMaxAgents/);
+  assert.match(all.error, /--workflow-estimate 1540/, 'names the command that prices it');
+  assert.match(all.error, /token total/, 'names what the confirmation must state');
+  assert.match(all.error, /~160 agents/, 'names the line it is compared with');
+  assert.match(all.error, /verify cap/, 'names the other way out');
+  assert.match(all.error, /before any agent was started/i);
+  // A confirmation below the run's upper bound refuses the same way.
+  for (const confirmedMaxAgents of [1539, 160, 0, '1540', 1540.5, null]) {
+    const small = run({ question: 'q', depth: 'deep', budget: { maxVerifyClaims: 500 }, confirmedMaxAgents });
+    assert.match(small.error || '', /confirmedMaxAgents/, `confirmedMaxAgents ${JSON.stringify(confirmedMaxAgents)} is not enough`);
+  }
+  // A standard run lifted past the line by a larger verify cap is above it too.
+  assert.ok(run({ question: 'q', budget: { maxVerifyClaims: 100 } }).error, 'a large explicit cap is above the line');
+});
+
+test('deep-research check: the rebuilt fork proceeds past the confirmation check with a sufficient confirmation, and for a capped run with none (issue #873)', async () => {
+  const { res, fork } = await rebuiltDefaultFork();
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  const start = fork.indexOf('const ARGS_OBJ');
+  const block = confirmBlock(fork, start);
+  const run = (args) => new Function('args', 'log', `${block}\nreturn { BUDGET }`)(args, () => {});
+  const all = { question: 'q', depth: 'deep', budget: { maxVerifyClaims: 500 } };
+  assert.equal(run({ ...all, confirmedMaxAgents: 1540 }).error, undefined, 'exactly the upper bound is enough');
+  assert.equal(run({ ...all, confirmedMaxAgents: 5000 }).BUDGET.maxVerifyClaims, 500, 'a confirmation changes nothing about the run');
+  for (const depth of ['light', 'standard', 'deep']) assert.equal(run({ question: 'q', depth }).error, undefined, `${depth} at its default cap needs no confirmation`);
+  assert.equal(run({ question: 'q', depth: 'deep', budget: { maxVerifyClaims: 40 } }).error, undefined, 'a deep run at its own ceiling is the line, not above it');
+  assert.equal(run('a plain question string').error, undefined, 'string args run standard');
+  assert.equal(run({ question: 'q', confirmedMaxAgents: 3 }).BUDGET.maxVerifyClaims, 15, 'below the line the field is ignored');
+});
+
+test('deep-research check: the line comes from the deep preset, so it moves when the preset does (issue #873)', async () => {
+  const { fork } = await rebuiltDefaultFork();
+  const start = fork.indexOf('const ARGS_OBJ');
+  const block = confirmBlock(fork, start);
+  const wider = block.replace('maxFetch: 25, fetchOverflow: 8', 'maxFetch: 125, fetchOverflow: 8');
+  assert.notEqual(wider, block, 'the deep preset was edited');
+  const args = { question: 'q', depth: 'standard', budget: { maxVerifyClaims: 60 } };
+  assert.ok(new Function('args', 'log', `${block}\nreturn { BUDGET }`)(args, () => {}).error, 'above the line as shipped');
+  const r = new Function('args', 'log', `${wider}\nreturn { BUDGET }`)({ question: 'q', depth: 'deep' }, () => {});
+  assert.equal(r.error, undefined, 'a deep run is never above its own line');
+  assert.equal(new Function('args', 'log', `${wider}\nreturn { BUDGET }`)(args, () => {}).error, undefined, 'the same run is below the moved line');
+});
+
 test('deep-research check: pickRoundRobin takes one claim per angle in turn, each angle in its own order, up to the cap', async () => {
   const { pickRoundRobin } = await import(pathToFileURL(DR_CHECK).href);
   const claims = [

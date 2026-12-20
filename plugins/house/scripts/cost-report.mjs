@@ -19,8 +19,8 @@
 // figures, so the weekly notice can say how a row moved.
 //
 // --advise prints the pattern table (advise()) with the active limit and the
-// baseline; --workflow-estimate prices a planned workflow from this account's
-// past workflow agents. Both are read by the cost-advisor skill or a session,
+// baseline; --workflow-estimate prices a planned workflow, in dollars and total
+// tokens, from this account's past workflow agents. Both are read by the cost-advisor skill or a session,
 // never by a hook, and neither writes anything.
 import { createReadStream, readFileSync, readdirSync, statSync, mkdirSync, writeFileSync, renameSync, realpathSync, unlinkSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -231,13 +231,15 @@ function sessionBaselines(recs, sinceMs) {
 
 function workflowAgentCost(recs, sinceMs) {
   const byFile = new Map();
+  let tokens = 0;
   for (const r of recs) {
     if (!r.workflow || !(r.ts >= sinceMs) || !priceKey(r.model)) continue;
     byFile.set(r.file, (byFile.get(r.file) || 0) + costOf(r));
+    tokens += r.inTok + r.out + r.w5 + r.w1 + r.read;
   }
   let usd = 0;
   for (const v of byFile.values()) usd += v;
-  return { agents: byFile.size, usd };
+  return { agents: byFile.size, usd, tokens };
 }
 
 /** @param {{ dir?: string, sinceMs?: number, project?: string, baselineSinceMs?: number }} [opts] */
@@ -507,7 +509,7 @@ export function formatAdvice(d, sinceLabel, limit, project) {
   }
   // Two large areas have no pattern row. These notes are descriptive and live here, never in the table the notice reads.
   const notes = [];
-  if (s.workflow && s.workflow.usd > 0) notes.push('  workflows: `--workflow-estimate <agents>` gives a dollar estimate before a launch; it recommends no setting.');
+  if (s.workflow && s.workflow.usd > 0) notes.push('  workflows: `--workflow-estimate <agents>` gives a dollar and token estimate before a launch; it recommends no setting.');
   if (s.subUsd > 0) notes.push("  subagents: measured on the maintainer's transcripts only, where nothing (first-request and mid-run cache writes included) pointed to a change that leaves the work unchanged.");
   if (notes.length) L.push('', 'Areas with no pattern row:', ...notes);
   const line = (b) => (b.sessions ? `${b.sessions} sessions, p50 ${usd(b.p50)}, p90 ${usd(b.p90)}, p95 ${usd(b.p95)}` : '0 sessions');
@@ -517,10 +519,16 @@ export function formatAdvice(d, sinceLabel, limit, project) {
   return L.join('\n') + '\n';
 }
 
+// Tokens count input, output, cache writes and cache reads, so the total is how much the agents processed.
+const tok = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${Math.round(n)}`);
+
 function formatWorkflowEstimate(agents, past) {
-  if (past.agents < MIN_WORKFLOW_AGENTS) return `No dollar estimate: only ${past.agents} past workflow agents in the last ${BASELINE_DAYS} days, and an estimate needs at least ${MIN_WORKFLOW_AGENTS}.\n`;
+  if (past.agents < MIN_WORKFLOW_AGENTS) return `No dollar or token estimate: only ${past.agents} past workflow agents in the last ${BASELINE_DAYS} days, and an estimate needs at least ${MIN_WORKFLOW_AGENTS}.\n`;
   const mean = past.usd / past.agents;
-  return `Rough list-price estimate for ${agents} workflow agents: about ${usd(agents * mean)} (this account's mean of ${usd(mean)} per agent, from ${past.agents} past workflow agents over the last ${BASELINE_DAYS} days). List price, not your bill; a real run can differ widely.\n`;
+  const dollars = `Rough list-price estimate for ${agents} workflow agents: about ${usd(agents * mean)} (this account's mean of ${usd(mean)} per agent, from ${past.agents} past workflow agents over the last ${BASELINE_DAYS} days). List price, not your bill; a real run can differ widely.\n`;
+  if (!(past.tokens > 0)) return `${dollars}No token estimate: the past workflow agents recorded no token usage.\n`;
+  const perAgent = past.tokens / past.agents;
+  return `${dollars}Estimated total tokens for ${agents} workflow agents: about ${tok(agents * perAgent)} (this account's mean of ${tok(perAgent)} per agent, input, output and cache tokens, from the same ${past.agents} past agents). Tell the user this total beside the agent count and dollars.\n`;
 }
 
 const USAGE = 'usage: cost-report.mjs [--since 7d|24h|ISO] [--dir <projects dir>] [--project <substring>] [--json | --state <file> | --advise]\n       cost-report.mjs --workflow-estimate <agents> [--dir <projects dir>]\n';

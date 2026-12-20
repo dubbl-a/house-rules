@@ -13,7 +13,9 @@
 // caller picks per question: args.depth "light" | "standard" | "deep", any
 // field overridable via args.budget. It also stops verifiers refuting a
 // faithfully quoted claim for a weak source: they label it weak-source
-// instead, the tally keeps it, and the run reports the split (issue #295).
+// instead, the tally keeps it, and the run reports the split (issue #295). It
+// refuses a run above a capped deep run (every all-claims run) unless args
+// carry confirmedMaxAgents, so a user sees the size before it starts (#873).
 // This tool keeps that fork honest without
 // vendoring Anthropic's script text into a repo: it reads the script out of
 // the locally installed binary.
@@ -117,7 +119,20 @@ const VOTES_PER_CLAIM = BUDGET.votes
 const REFUTATIONS_REQUIRED = BUDGET.refutationsRequired
 const MAX_FETCH = BUDGET.maxFetch
 const MAX_VERIFY_CLAIMS = BUDGET.maxVerifyClaims
-log("Depth: " + DEPTH + " (fetch<=" + (MAX_FETCH + BUDGET.fetchOverflow) + ", verify " + MAX_VERIFY_CLAIMS + " claims or " + BUDGET.minPerAngle + " per angle, ceiling " + BUDGET.maxVerifyCeiling + ", x " + VOTES_PER_CLAIM + " votes; at most ~" + (7 + MAX_FETCH + BUDGET.fetchOverflow + BUDGET.maxVerifyCeiling * VOTES_PER_CLAIM) + " agents)")
+const upperBoundAgents = (b) => 7 + b.maxFetch + b.fetchOverflow + b.maxVerifyCeiling * b.votes
+const UPPER_BOUND_AGENTS = upperBoundAgents(BUDGET)
+log("Depth: " + DEPTH + " (fetch<=" + (MAX_FETCH + BUDGET.fetchOverflow) + ", verify " + MAX_VERIFY_CLAIMS + " claims or " + BUDGET.minPerAngle + " per angle, ceiling " + BUDGET.maxVerifyCeiling + ", x " + VOTES_PER_CLAIM + " votes; at most ~" + UPPER_BOUND_AGENTS + " agents)")
+// Per issue #873: a run whose upper bound is above a deep run at its default
+// verify cap, which is every all-claims run, needs the caller to pass the
+// user's explicit confirmation as args.confirmedMaxAgents, a number at least
+// the run's upper bound. The line is the deep preset's own upper bound, so it
+// moves when the presets do. This check sees one run: a batch of runs proposed
+// together is totalled against the same line by the skill, not here. The
+// refusal returns before any agent starts. Below the line the field is ignored.
+const CONFIRM_LINE_AGENTS = upperBoundAgents(DEPTH_PRESETS.deep)
+if (UPPER_BOUND_AGENTS > CONFIRM_LINE_AGENTS && !(Number.isInteger(ARGS_OBJ.confirmedMaxAgents) && ARGS_OBJ.confirmedMaxAgents >= UPPER_BOUND_AGENTS)) {
+  return { error: "Refused before any agent was started: this run is at most ~" + UPPER_BOUND_AGENTS + " agents (about " + (7 + MAX_FETCH + BUDGET.fetchOverflow + MAX_VERIFY_CLAIMS * VOTES_PER_CLAIM) + " if every verify slot fills), above the ~" + CONFIRM_LINE_AGENTS + " agents of a deep run at its default verify cap, so it needs the user's explicit confirmation. To proceed: price it with house cost --workflow-estimate " + UPPER_BOUND_AGENTS + ", tell the user the token total beside the agent count and dollars, get their explicit yes that names that token total, then rerun with args.confirmedMaxAgents set to at least " + UPPER_BOUND_AGENTS + ". Or bring the run under the line with a verify cap (budget.maxVerifyClaims) or a lower depth, and no confirmation is needed." }
+}
 `;
 // The fetch budget's bypass: native lets any high-relevance result through
 // once the slots are spent, so the cap is soft. The fork bounds the overshoot.
@@ -471,7 +486,7 @@ log("Efforts: scope=" + EFFORTS.scope + " search=" + EFFORTS.search + " fetch=" 
 const META = (version, sha) => `export const meta = {
   name: 'deep-research-pinned',
   description: 'Deep research harness with per-stage model pins and a depth-scaled budget: fan-out web searches, fetch sources, adversarially verify claims, synthesize a cited report.',
-  whenToUse: 'House fork of the bundled deep-research workflow (Claude Code ${version}, native body sha256 ${sha.slice(0, 12)}). To run it, ${RUN_HINT}. args: a question string, or {question, depth: "light" | "standard" | "deep", models: {scope, search, fetch, verify, synthesize}, efforts: {scope, search, fetch, verify, synthesize}, budget: {maxFetch, fetchOverflow, maxVerifyClaims, minPerAngle, maxVerifyCeiling, votes, refutationsRequired}}. Before launching, ask the user the verify setting with the depth: all claims (budget.maxVerifyClaims: 500) or a cap. A broad question spreads the verify cap thin across its sub-topics, so propose one run per topic. A run that still drops claims returns verifyNote, which says how to extend it. Retire when check-deep-research-upstream.mjs exits 2.',
+  whenToUse: 'House fork of the bundled deep-research workflow (Claude Code ${version}, native body sha256 ${sha.slice(0, 12)}). To run it, ${RUN_HINT}. args: a question string, or {question, depth: "light" | "standard" | "deep", models: {scope, search, fetch, verify, synthesize}, efforts: {scope, search, fetch, verify, synthesize}, budget: {maxFetch, fetchOverflow, maxVerifyClaims, minPerAngle, maxVerifyCeiling, votes, refutationsRequired}}. Before launching, ask the user the verify setting with the depth: all claims (budget.maxVerifyClaims: 500) or a cap. A run above a capped deep run, which is every all-claims run, is refused unless args carry confirmedMaxAgents (a number at least its upper bound of agents) after the user confirmed its token total. A broad question spreads the verify cap thin across its sub-topics, so propose one run per topic. A run that still drops claims returns verifyNote, which says how to extend it. Retire when check-deep-research-upstream.mjs exits 2.',
   phases: [{"title":"Scope","detail":"Decompose question (from args) into 5 search angles"},{"title":"Search","detail":"5 parallel WebSearch agents, one per angle"},{"title":"Fetch","detail":"URL-dedup, fetch the top sources the depth allows, extract falsifiable claims"},{"title":"Verify","detail":"Adversarial vote per claim, count and quorum set by the depth"},{"title":"Synthesize","detail":"Merge semantic dupes, rank by confidence, cite sources"}],
 }
 
