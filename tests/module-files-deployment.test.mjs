@@ -157,14 +157,28 @@ test('assert-main-at-origin: DEPLOY_FROM=any with a reason bypasses the check an
   assert.match(res.stderr, /testing the escape hatch/);
 });
 
-/** A fake `gh` on PATH: `answers` maps an api path suffix to a JSON body; any other path exits 1. */
+/**
+ * A fake `gh` on PATH: `answers` maps an api path suffix to a JSON body; any other path exits 1.
+ * A suffix whose value is `{ sequence: [...] }` answers each successive call with the next body
+ * (the last one repeats), counting calls in a file so the answers survive separate gh processes.
+ */
 function fakeGhEnv(answers) {
   const dir = mktemp('house-fake-gh-');
   const script = `#!/usr/bin/env node
+const { existsSync, readFileSync, writeFileSync } = require('node:fs');
 const answers = ${JSON.stringify(answers)};
 const p = process.argv[3];
 for (const [suffix, body] of Object.entries(answers)) {
-  if (p.endsWith(suffix)) { process.stdout.write(JSON.stringify(body)); process.exit(0); }
+  if (!p.endsWith(suffix)) continue;
+  let out = body;
+  if (body && Array.isArray(body.sequence)) {
+    const counter = ${JSON.stringify(join(dir, 'count-'))} + encodeURIComponent(suffix);
+    const n = existsSync(counter) ? Number(readFileSync(counter, 'utf8')) : 0;
+    writeFileSync(counter, String(n + 1));
+    out = body.sequence[Math.min(n, body.sequence.length - 1)];
+  }
+  process.stdout.write(JSON.stringify(out));
+  process.exit(0);
 }
 process.stderr.write('HTTP 403: Upgrade to GitHub Pro');
 process.exit(1);
@@ -173,9 +187,11 @@ process.exit(1);
   return { PATH: `${dir}:${process.env.PATH}` };
 }
 
-function runProvenance(answers) {
+// The retry delay is injected as 0 so no test waits real seconds; the production default is ~30 s in total.
+function runProvenance(answers, opts = {}) {
+  const guardOpts = { sha: 'abcdef1234567890', branch: 'main', repo: 'o/r', retryDelayMs: 0, ...opts };
   return runNode(
-    `import(${JSON.stringify(DEPLOY_GUARDS_URL)}).then((m) => { m.assertPrProvenance('t', { sha: 'abcdef1234567890', branch: 'main', repo: 'o/r' }); console.log('OK'); });`,
+    `import(${JSON.stringify(DEPLOY_GUARDS_URL)}).then((m) => { m.assertPrProvenance('t', ${JSON.stringify(guardOpts)}); console.log('OK'); });`,
     { env: fakeGhEnv(answers) },
   );
 }
@@ -220,6 +236,30 @@ test('deploy-guards: assertPrProvenance still runs the PR check when protection 
   assert.match(refused.stderr, /does not belong to a merged pull request/);
   const passed = runProvenance({ '/pulls': [{ number: 7, merged_at: '2026-01-01T00:00:00Z' }] });
   assert.equal(passed.status, 0, passed.stderr);
+});
+
+test('deploy-guards: assertPrProvenance waits for a fresh merge to register, then passes (#859)', () => {
+  const merged = { number: 7, merged_at: '2026-01-01T00:00:00Z' };
+  const res = runProvenance({ '/pulls': { sequence: [[], [], [merged]] } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /no merged pull request yet, retrying/);
+});
+
+test('deploy-guards: assertPrProvenance still refuses when the answer stays empty, and says a fresh merge can take a moment (#859)', () => {
+  const res = runProvenance({ '/pulls': [] }, { retries: 2, retryDelayMs: 10 });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /does not belong to a merged pull request/);
+  assert.match(res.stderr, /a fresh merge can take a moment to register/);
+  assert.match(res.stderr, /after 3 checks/);
+  assert.match(res.stderr, /DEPLOY_FROM=any/);
+});
+
+test('deploy-guards: assertPrProvenance does not retry a failed lookup (#859)', () => {
+  // No /pulls answer: the fake gh exits 1, which must refuse at once as before.
+  const res = runProvenance({}, { retries: 5, retryDelayMs: 1000 });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /`gh api` failed while checking PR provenance/);
+  assert.doesNotMatch(res.stderr, /retrying/);
 });
 
 const TIP = 'abcdef1234567890';
