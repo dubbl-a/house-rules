@@ -68,7 +68,7 @@ jobs:
           - { repo: aaron-personal, branch: main }
           - { repo: torrance-watch, branch: master }
           - { repo: sb-takeover, branch: master }
-          - { repo: arohi-campaign-site, branch: main }
+          - { repo: arohi-workshop, branch: main }
           - { repo: secondarrow, branch: main }
     env:
       REPO: dubbl-a/${{ matrix.repo }}
