@@ -8,7 +8,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Added
 
-- **`cleanup-worktree.sh` takes extra rebuildable folders from a `worktreeRebuildableFolders` slot (#861).** A repo whose second build writes to its own folder, such as `dist-<name>/`, lists each folder name under `modules.github.config.worktreeRebuildableFolders` in `house.json`, and the script then deletes it with the worktree like `dist` instead of refusing with exit 3. Names are exact, with no globs; the list is read from the main checkout, a malformed entry adds nothing and prints one stderr line, and every other ignored entry is refused as before. The exit-3 refusal now points at the slot. It reaches adopters on their next sync.
+- **`cleanup-worktree.sh` takes extra rebuildable folders from a `worktreeRebuildableFolders` slot (#861).** A repo whose second build writes to its own folder, such as `dist-<name>/`, lists each exact name under `modules.github.config.worktreeRebuildableFolders` in `house.json`, and the script then deletes it with the worktree like `dist` instead of refusing with exit 3. Names are matched like the built-in ones, against an ignored folder or file's last path segment, with no globs; the list is read from the main checkout, a malformed entry adds nothing and prints one stderr line, and every other ignored entry is refused as before. The exit-3 refusal now points at the slot. It reaches adopters on their next sync.
 
 ## [0.28.2] - 2026-12-17
 

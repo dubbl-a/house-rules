@@ -1287,6 +1287,58 @@ test('cleanup-worktree.sh: a malformed or path-bearing worktreeRebuildableFolder
   }
 });
 
+test('cleanup-worktree.sh: an ignored name holding a newline is not matched by its separately listed pieces', needsJq, () => {
+  const res = runCleanupWithFakeGh({
+    commit: (wt) => {
+      writeFileSync(join(wt, '.gitignore'), `${IGNORE_RULES}dist-web*/\n`);
+      execFileSync('git', ['-C', wt, 'add', '.gitignore']);
+      execFileSync('git', ['-C', wt, 'commit', '-q', '-m', 'ignore']);
+    },
+    dirty: (wt) => {
+      mkdirSync(join(wt, 'dist-web\nfoo'));
+      writeFileSync(join(wt, 'dist-web\nfoo', 'plan.md'), 'precious\n');
+    },
+    beforeWorktree: listFolders(['dist-web', 'foo']),
+  });
+  assertKept(res, /ignored files that exist nowhere else/);
+  assert.ok(existsSync(join(res.wt, 'dist-web\nfoo', 'plan.md')), 'the file must still exist');
+});
+
+test('cleanup-worktree.sh: an entry holding a NUL adds nothing and is counted as malformed', needsJq, () => {
+  const res = runCleanupWithFakeGh({ commit: commitSecondBuild, dirty: secondBuildOutput, beforeWorktree: listFolders(['dist-\u0000web']) });
+  assertKept(res, /ignored files that exist nowhere else/);
+  assert.match(res.stderr, /^ {2}dist-web\/$/m);
+  assert.match(res.stderr, /worktreeRebuildableFolders in house\.json has 1 entries/);
+});
+
+test('cleanup-worktree.sh: a listing only in the worktree house.json does not count', needsJq, () => {
+  const res = runCleanupWithFakeGh({
+    commit: (wt) => {
+      commitSecondBuild(wt);
+      writeFileSync(join(wt, 'house.json'), JSON.stringify({ modules: { github: { config: { worktreeRebuildableFolders: ['dist-web'] } } } }));
+      execFileSync('git', ['-C', wt, 'add', 'house.json']);
+      execFileSync('git', ['-C', wt, 'commit', '-q', '-m', 'list it']);
+    },
+    dirty: secondBuildOutput,
+  });
+  assertKept(res, /ignored files that exist nowhere else/);
+  assert.match(res.stderr, /^ {2}dist-web\/$/m);
+});
+
+test('cleanup-worktree.sh: a slot that is present but not an array (false, a number) prints the not-an-array line', needsJq, () => {
+  for (const value of [false, 0, '']) {
+    const res = runCleanupWithFakeGh({ commit: commitSecondBuild, dirty: secondBuildOutput, beforeWorktree: listFolders(value) });
+    assertKept(res, /ignored files that exist nowhere else/);
+    assert.match(res.stderr, /worktreeRebuildableFolders in house\.json is not an array/, JSON.stringify(value));
+  }
+});
+
+test('cleanup-worktree.sh: an explicit null slot is the same as no slot and prints nothing', needsJq, () => {
+  const res = runCleanupWithFakeGh({ commit: commitSecondBuild, dirty: secondBuildOutput, beforeWorktree: listFolders(null) });
+  assertKept(res, /ignored files that exist nowhere else/);
+  assert.doesNotMatch(res.stderr, /worktreeRebuildableFolders in house\.json/);
+});
+
 test('cleanup-worktree.sh: without a worktreeRebuildableFolders slot an unlisted second build is refused, as before', () => {
   const res = runCleanupWithFakeGh({ commit: commitSecondBuild, dirty: secondBuildOutput });
   assertKept(res, /ignored files that exist nowhere else/);
