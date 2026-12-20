@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Fixed
+
+- **The deploy guard waits for a fresh merge to register before refusing (#859).** `assertPrProvenance` asked GitHub which pull request a commit belongs to and refused within seconds of a squash merge, before GitHub had linked them. When the answer holds no merged pull request it now asks again, six more times five seconds apart (about 30 seconds), and the refusal says a fresh merge can take a moment to register and how long it waited. A failed lookup still refuses at once, and an answer that stays empty still refuses. The change reaches adopters through the deployment module's `deploy-guards.mjs`, on their next `/house-rules:sync`.
+
 ## [0.28.2] - 2026-12-17
 
 A patch release under ADR 0012: a warning in the `house disable` and `house uninstall` plans (#794), the wrap-up "To continue" section (#843) and the guard's reason text for a computed `cd` (#793), and rule text that changed in substance: five instructions that 0.28.0 cut are back and one rewind sentence is corrected, while about 540 words of introductions and anchor wording came out with no instruction changed. No rule heading is renamed and nothing the branch guard denies changed, so nothing here is the breaking class (ADR 0011). It also records the Claude Code 2.1.352 survey, which asks for no change to the package (`docs/handbook/sources/harness-survey.md`, "Addendum, 2026-12-17: Claude Code 2.1.352"). Upgrading from 0.28.1: update the plugin as before; `/house-rules:sync` rewrites every vendored rule file with the text above, so read that diff before merging it, and the guard hook and the `house` CLI come with the plugin update.
