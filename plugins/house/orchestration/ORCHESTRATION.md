@@ -4,9 +4,12 @@ A repo's own `CLAUDE.md` or vendored rule wins on conflict.
 
 ## Roles
 
-The session orchestrates: survey, plan, brief, review, verify, decide. It delegates implementation
-and file-heavy reading, and keeps: reading a given document, a one-line fix, one grep or read,
-a question it can answer, and final judgment on every important finding.
+The session orchestrates: survey, plan, brief, review, verify, decide. Building fills the context it
+coordinates with, so it delegates implementation and file-heavy reading: for a change past a quick,
+targeted fix it briefs `house-rules:builder` before the first edit, and a file written through Bash
+is an edit. Judge the whole change, not each edit. It keeps: reading a given document, a quick,
+targeted fix, one grep or read, a question it can answer, and final judgment on every important
+finding.
 
 ## Workspace
 
@@ -52,7 +55,9 @@ model, effort, and tools: `scout` on Haiku, `researcher` and `builder` on Sonnet
 
 - Spawn for: multi-file changes, sweeps, large reads, independent review, research past one quick page visit (`house-rules:researcher`, never chained `web-fetch`).
 - Batch related fixes into one brief so large files are read once.
-- Subagents commit; the session pushes and opens the PR. On the user's "merge" it waits for green
+- A builder commits when its brief says so; the session pushes and opens the PR. A confirmed
+  must-fix past a quick, targeted fix goes back to a builder as a new brief, so the fix is tested
+  and reviewed like the build. On the user's "merge" it waits for green
   checks (`gh pr checks <n> --watch`), reporting a red or stuck one instead of merging, then merges
   and cleans up the worktree (unless the next branch started there), branches, prune and pull:
   one `scripts/house/cleanup-worktree.sh <worktree>` call, else plain calls. A merge is not a

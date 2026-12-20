@@ -1,6 +1,6 @@
 ---
 name: builder
-description: Implements a change from a written brief and runs the tests. Use for multi-file code changes the orchestrating session should not make itself. Requires a brief with exact scope and a success condition.
+description: Use proactively to implement changes beyond a quick, targeted fix, such as coordinated edits across files or a feature with its tests. Works from a written brief naming the files and a checkable success condition. Runs the tests.
 model: sonnet
 effort: medium
 tools: Read, Edit, Write, Grep, Glob, Bash, NotebookEdit
