@@ -236,9 +236,11 @@ test('a failing, junk or slow issue lookup leaves the pull request lines and the
     assert.doesNotMatch(ctx, /Issue #/, name);
     assert.equal(run(graphqlBin(`issue-${name}-quiet`, answer)).stdout, '', name);
   }
+  // The override is the limit of each gh call, the pull request call included (#857), so it must leave a
+  // stub that is slow to start under load, here 0.5 s on purpose, well inside the pull request call's limit.
   const t0 = Date.now();
-  const slow = graphqlBin('issue-slow', 'exec /bin/sleep 20', PRS);
-  const r = run(slow, { env: { HOUSE_HANDOFF_POINTER_TIMEOUT_MS: '300' } });
+  const slow = stubBin('issue-slow', `if [ "$1" = api ]; then exec /bin/sleep 20; fi\n/bin/sleep 0.5\n${listing(PRS)}`);
+  const r = run(slow, { env: { HOUSE_HANDOFF_POINTER_TIMEOUT_MS: '2000' } });
   assert.equal(r.status, 0);
   assert.match(ctxOf(r), /PR #41/);
   assert.ok(Date.now() - t0 < 5000, 'returned before the 5 s hook timeout');
