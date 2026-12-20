@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-20
+
+A breaking-class release under ADR 0012 (below 1.0 the breaking class of ADR 0011 takes the minor): the branch guard now refuses a push of `HEAD` or `@` from a protected branch while the floor is unarmed (#850), which widens its deny set, and the deep-research fork now refuses a run above a capped deep run without explicit confirmation (#873), which stops a run it used to start. It also ships `house cost --workflow-estimate` token output (#873), a frontmatter YAML test (#868), the `worktreeRebuildableFolders` slot (#861), the builder-briefing orchestration text (#863), a wrap-up clipboard step reworded (#858), and the deploy guard's wait for a fresh merge (#859). Upgrading from 0.28.2: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and the wrap-up skill's naming step text changed.
+
 ### Added
 
 - **`house cost --workflow-estimate <agents>` prints the estimated total tokens too (#873).** A second line gives the tokens without cache reads (input, output, cache writes), the cache reads, and their total, from the same 30-day per-agent history the dollars use, with the mean per agent and a note that the mean covers every kind of workflow agent, so it can run high for a deep-research run. With 50 past workflow agents or more but no token usage recorded it says there is no token estimate instead of printing zero, and below 50 its refusal line now reads "No dollar or token estimate". The dollar line is unchanged. It reaches adopters with the plugin update.
