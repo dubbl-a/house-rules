@@ -804,6 +804,47 @@ git -C "$m" checkout -q master
 expect_deny "unarmed: a feature-branch push from master is remapped all the same" \
   "$(mk_payload "git push origin feat/m" "$m")" "remote.origin.push"
 
+# #899: push.default=upstream (`tracking` is its old spelling) sends a branch
+# named with no destination to branch.<name>.merge. git leaves HEAD, @ and a
+# `+` spelling alone, so they stay allowed.
+p="$TMP_ROOT/unarmed-upstream"; new_repo "$p"; adopt "$p"
+git -C "$p" checkout -q -b feat/p
+git -C "$p" config branch.feat/p.merge refs/heads/master
+git -C "$p" config branch.feat/n.merge refs/heads/feat/n
+for _pd in upstream tracking; do
+  git -C "$p" config push.default "$_pd"
+  for _s in 'origin feat/p' '-u origin feat/p' 'origin heads/feat/p' 'origin refs/heads/feat/p' \
+    'origin feat/n feat/p' 'other feat/p 2>&1'; do
+    expect_deny "unarmed: push $_s under push.default=$_pd follows the upstream onto master" \
+      "$(mk_payload "git push $_s" "$p")" "branch.feat/p.merge"
+  done
+done
+for _s in 'origin feat/p:feat/p' 'origin feat/n' 'origin HEAD' 'origin @' 'origin +feat/p' 'origin v1'; do
+  expect_allow "unarmed: push $_s under push.default=upstream is not remapped to master" \
+    "$(mk_payload "git push $_s" "$p")"
+done
+git -C "$p" config push.default simple
+expect_allow "unarmed: push.default=simple leaves a named branch alone" \
+  "$(mk_payload "git push origin feat/p" "$p")"
+
+# #899: a redirection is not a refspec, so it cannot stand in for one.
+q="$TMP_ROOT/unarmed-redirect"; new_repo "$q"; adopt "$q"
+for _s in 'origin 2>&1' 'origin > out.log' 'origin >out.log' 'origin 2>/dev/null' \
+  'origin >& out.log' 'origin >| out.log' 'origin >> out.log 2>&1' '> out.log'; do
+  expect_deny "unarmed: push $_s from master names no refspec" \
+    "$(mk_payload "git push $_s" "$q")" "no refspec"
+done
+expect_deny "unarmed: a redirection in the remote's place leaves the refspec read" \
+  "$(mk_payload "git push >x master" "$q")" "protected branch"
+for _s in 'origin v1 2>&1' 'origin feat/q > out.log' '-u origin feat/q 2>/dev/null'; do
+  expect_allow "unarmed: push $_s from master names its refspec" \
+    "$(mk_payload "git push $_s" "$q")"
+done
+git -C "$q" checkout -q -b feat/q
+git -C "$q" config push.default current
+expect_allow "unarmed: a redirected bare push under push.default=current" \
+  "$(mk_payload "git push origin 2>&1" "$q")"
+
 # H1 (round-2 N1): send-pack is a push that pre-push never sees. Unarmed, the
 # push grammar reads it exactly like a push.
 expect_deny "unarmed: send-pack onto master is read like a push" \
@@ -1308,6 +1349,39 @@ expect_allow "a computed cd before a read-only git verb is not our business" \
   "$(mk_payload "cd \$W && git status" "$r")"
 expect_allow "a literal cd into a feature-branch worktree still resolves there" \
   "$(mk_payload "cd $rw && $_c -m x" "$r")"
+# #899: the clause split frees a substitution's words, so the "verb" after
+# `-C $(...)` is one of them. Unarmed, the refusal names the target instead.
+for _s in "git -C \$(pwd) $_verb -m x" "git -C \"\$(pwd)\" push origin feat/y"; do
+  expect_deny "$_s names the computed target" \
+    "$(mk_payload "$_s" "$r")" "computed git target ('\$(...)')"
+done
+
+# ── #911: a message spanning lines is not stripped ───────────────────────
+# So the word `git` in it reads as a second git command, which must not file
+# the commit before it under the payload cwd as well.
+_nl=$'\n'
+expect_allow "#911: git log in a two-line message leaves the commit in its -C worktree" \
+  "$(mk_payload "git -C $rw $_verb -q -m \"read the git log${_nl}more\"" "$r")"
+expect_deny "#911: a commit behind a later git in one clause is still read in the payload cwd" \
+  "$(mk_payload "git -C $rw status \$($_c -m x)" "$r")" "needs a PR"
+expect_deny "#911: a computed cd still names itself on a later git in the clause" \
+  "$(mk_payload "cd \$W && git -C $rw status \$($_c -m x)" "$r")" "computed git target ('\$W')"
+git -C "$r" worktree add "$TMP_ROOT/strip-main" -b main master >/dev/null 2>&1
+expect_deny "#911: git checkout -b in a message does not count as a branch created" \
+  "$(mk_payload "git -C $rw $_verb -m \"use git checkout -b first${_nl}x\" && $_c -m y" "$TMP_ROOT/strip-main")" "needs a PR"
+expect_deny "#911 known false refusal (ADR 0013): the message's first line names git commit" \
+  "$(mk_payload "git -C $rw $_verb -m \"fix git $_verb refusals${_nl}more\"" "$r")" "needs a PR"
+ma="$TMP_ROOT/multiline-armed"; new_repo "$ma"; adopt "$ma"; install_floor "$ma"
+git -C "$ma" worktree add "$ma-wt" -b feat/m >/dev/null 2>&1
+arm_hookspath "$ma"
+if [[ -n "$GIT_NEW_DIR" ]]; then
+  HOOK_PATH_PREFIX="$GIT_NEW_DIR"
+  expect_allow "#911 armed: a two-line message saying git identity, committed and pushed by -C" \
+    "$(mk_payload "git -C $ma-wt add f && git -C $ma-wt $_verb -q -m \"Give c58's clone a git identity (#888)${_nl}${_nl}Co-Authored-By: A <a@example.com>\" && git -C $ma-wt push -q origin HEAD:refs/heads/feat/m 2>&1; git -C $ma-wt log -1" "$ma")"
+  HOOK_PATH_PREFIX=''
+else
+  skip "#911 armed case" "no git >= 2.28 on this box, so the hook reads every floor as unarmed"
+fi
 
 # ── the verb walk: a global option is stepped over ────────────────────────
 expect_deny "git --no-pager commit on master still denies" \

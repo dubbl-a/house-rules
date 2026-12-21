@@ -141,6 +141,18 @@ typed, so a push naming a local symbolic ref under `refs/heads` that points at a
 is allowed and git moves the protected branch (#875). Armed, `pre-push` sees the resolved
 destination.
 
+Three more, each reproduced against the hook. A push config given inline, as in
+`git -c push.default=upstream push origin <branch>`, is not read, since the guard reads the
+repository's config; unarmed, git can move a protected branch (#899). The clause split frees the
+words of a `$(...)` after `-C`, so the verb behind it is not read as that command's verb: unarmed
+the guard refuses on one of the substitution's words, unless that word is a git command, as in
+`git -C $(git rev-parse --show-toplevel) commit`, which is allowed; armed, the floor decides.
+Reading it needs the split to keep where a substitution ends (#899). And a quoted message that
+spans lines is not stripped, so a line of it naming `git commit` is refused as a commit in the
+payload cwd, even when the real commit is aimed elsewhere with `-C <path>`. That is a false
+refusal; a message file passed with `-F` avoids it. Stripping across lines needs quote-aware
+parsing, and removing too much hides a real command (#911).
+
 ### Confirmation
 
 `tests/githooks/run.sh` runs real commits and real pushes against a bare remote and fixture repos,

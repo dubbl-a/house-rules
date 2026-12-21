@@ -176,7 +176,10 @@
 #      floor is not armed; naming the branch or the tag is readable, except
 #      that where any `remote.<name>.push` is set a refspec with no `:` is
 #      refused from any branch and to any remote, `HEAD` and tags included,
-#      and `<src>:<dst>` passes (#875).
+#      and `<src>:<dst>` passes (#875). Under `push.default=upstream` (or
+#      `tracking`) a refspec with no `:` whose branch tracks a protected branch
+#      is refused too, and a redirection or its target never counts as a
+#      refspec (#899).
 #      From a protected branch a refspec of `HEAD` or `@` in any letter case (a
 #      leading `+` allowed), or one that continues with `~`, `^` or `@{`, is
 #      refused the same way, since it names the current branch by reference;
@@ -922,11 +925,11 @@ compose_path() {
 # target instead of the payload cwd's repo. It changes the reason only.
 CD_COMPUTED=''
 collect_candidates() {
-  local text="$1" dir='' clause toks i n tok cdir cdv='' ccv
+  local text="$1" dir='' clause toks i n tok cdir cdv='' ccv part later
   split_clauses "$text"
   while IFS= read -r clause; do
     clause_tokens "$clause"
-    n="${#toks[@]}"; i=0
+    n="${#toks[@]}"; i=0; later=0
     while [[ "$i" -lt "$n" ]]; do
       tok="${toks[$i]}"; i=$((i + 1))
       case "$tok" in
@@ -948,6 +951,12 @@ collect_candidates() {
         git|*/git) ;;
         *) continue ;;
       esac
+      # A later git files the clause from itself on, behind a `:`. The words
+      # before it are filed under their own directory, and reading them again
+      # under this one took `git -C <wt> commit -m "... git ..."` for a commit
+      # in the payload cwd (#911).
+      if [[ "$later" -eq 0 ]]; then part="$clause"; later=1
+      else part=": ${toks[*]:$((i - 1))}"; fi
       cdir="$dir"; ccv="$cdv"
       while [[ "$i" -lt "$n" ]]; do
         tok="${toks[$i]}"
@@ -963,8 +972,8 @@ collect_candidates() {
           *) break ;;
         esac
       done
-      CANDIDATES+="${cdir}${US}${clause}"$'\n'
-      [[ -z "$ccv" ]] || CD_COMPUTED+="${clause}${US}${ccv}"$'\n'
+      CANDIDATES+="${cdir}${US}${part}"$'\n'
+      [[ -z "$ccv" ]] || CD_COMPUTED+="${part}${US}${ccv}"$'\n'
       # Walk on: a second git in this clause is its own command.
     done
   done <<<"$CLAUSES"
@@ -1393,6 +1402,13 @@ commit_decision() {
 # no floor there is nothing behind it.
 unreadable_deny() {
   local what="a computed git verb"
+  # After `-C $(...)` the clause split has freed the substitution's words, so
+  # the "verb" read is one of them: name the target instead (#899).
+  # shellcheck disable=SC2016 # a regex: the `$` is the literal one
+  local sub='(^|[[:space:]])-C[[:space:]]+[^[:space:]]*\$([[:space:]]|$)'
+  if [[ "${clause:-}" =~ $sub ]]; then
+    deny "Refusing a git command with a computed git target ('\$(...)'): this hook cannot tell which checkout it lands in or which verb it runs, and the git-hook floor that would decide is not enforcing the policy in this checkout. Use a literal path, or run the command from that checkout.${arm_suffix}"
+  fi
   if [[ -n "${1:-}" ]]; then what="the git verb '$1', which is not one of git's own commands (an alias, or a typo)"; fi
   deny "Refusing $what: this hook cannot tell what it does to a protected branch, and the git-hook floor that would decide is not enforcing the policy in this checkout. Aliases are never resolved here by design.${arm_suffix}"
 }
@@ -1446,10 +1462,12 @@ history_decision() {
 # what moves, as is a bare `HEAD` or `@`, which names that branch by reference.
 # A tag push, and a feature-branch push from a protected checkout,
 # are therefore allowed: the release flow needs the first and the sync agents
-# need the second. The exception is a repo with any `remote.<name>.push` set,
-# where a refspec with no `:` is refused (#875).
+# need the second. The exceptions are refspecs with no `:`: all of them in a
+# repo with any `remote.<name>.push` set (#875), and under
+# `push.default=upstream` one whose branch tracks a protected branch (#899).
 push_decision() {
-  local tok part refspecs='' nrefs=0 remote_seen=0 skip_next=0
+  local tok part refspecs='' remote_seen=0 skip_next=0
+  local word nwords=0 target_next=0 bare='' rp pd up
   while IFS= read -r tok; do
     [[ -n "$tok" ]] || continue
     if [[ "$skip_next" -eq 1 ]]; then skip_next=0; continue; fi
@@ -1463,8 +1481,24 @@ push_decision() {
       -o|--push-option) skip_next=1; continue ;;
       -*) continue ;;
     esac
+    # git receives neither a redirection nor its target (#899): `word` is what
+    # is left of the token, for the count and the no-destination checks. The
+    # refspec checks below still read every token.
+    word="$tok"
+    if [[ "$target_next" -eq 1 ]]; then
+      word=''; target_next=0
+    else
+      case "$tok" in
+        *[\<\>]*)
+          case "$tok" in *[\<\>]|*[\<\>]\&) target_next=1 ;; esac # the target is the next word
+          word="${tok%%[<>]*}"
+          case "$word" in *[!0-9]*) ;; *) word='' ;; esac ;; # nothing, or a descriptor
+      esac
+    fi
+    [[ -z "$word" ]] || nwords=$((nwords + 1))
     if [[ "$remote_seen" -eq 0 ]]; then remote_seen=1; continue; fi
-    refspecs+="$tok"$'\n'; nrefs=$((nrefs + 1))
+    refspecs+="$tok"$'\n'
+    case "$word" in ''|*:*) ;; *) bare+="$word"$'\n' ;; esac
   done <<<"$GV_ARGS"
   while IFS= read -r tok; do
     [[ -n "$tok" ]] || continue
@@ -1497,29 +1531,29 @@ push_decision() {
     done
   done <<<"$refspecs"
   # git sends a refspec with no `:` wherever `remote.<name>.push` maps its
-  # source, from any branch (#875). A redirection is not a refspec. send-pack
-  # reads no such config.
-  local rp bare='' redirect_next=0
-  while IFS= read -r tok; do
-    [[ -n "$tok" && "$GV_VERB" == push ]] || continue
-    if [[ "$redirect_next" -eq 1 ]]; then redirect_next=0; continue; fi
-    case "$tok" in
-      *[\<\>]*)
-        case "$tok" in *[\<\>]) redirect_next=1 ;; esac # the target is the next word
-        tok="${tok%%[<>]*}"
-        case "$tok" in *[!0-9]*) ;; *) continue ;; esac ;; # nothing, or a descriptor
-    esac
-    case "$tok" in *:*) ;; *) bare="$tok"; break ;; esac
-  done <<<"$refspecs"
-  if [[ -n "$bare" ]]; then
+  # source, from any branch (#875), and failing that, under
+  # `push.default=upstream` (`tracking` is its old name), to the source
+  # branch's `branch.<name>.merge` (#899). send-pack reads no such config.
+  if [[ -n "$bare" && "$GV_VERB" == push ]]; then
     rp=$(trap - ERR; git "${git_dir_arg[@]}" config --get-regexp '^remote\..*\.push$' 2>/dev/null | head -1 || true)
-    # Any remote's key counts, whichever remote is named: `--repo` and other
-    # separate-value flags hide which one is pushed to.
-    if [[ -n "$rp" ]]; then
-      branch_deny "Refusing a push of '$bare' with no destination: ${rp%% *} is set, so git can send it to the branch that config names, a protected one included (house.json at $toplevel). Name the destination as <branch>:<branch> (a tag as <tag>:<tag>; delete with git push <remote> :<branch>).${arm_suffix}"
-    fi
+    pd=$(trap - ERR; git "${git_dir_arg[@]}" config --get push.default 2>/dev/null || true)
+    while IFS= read -r tok; do
+      [[ -n "$tok" ]] || continue
+      # Any remote's key counts, whichever remote is named: `--repo` and other
+      # separate-value flags hide which one is pushed to.
+      if [[ -n "$rp" ]]; then
+        branch_deny "Refusing a push of '$tok' with no destination: ${rp%% *} is set, so git can send it to the branch that config names, a protected one included (house.json at $toplevel). Name the destination as <branch>:<branch> (a tag as <tag>:<tag>; delete with git push <remote> :<branch>).${arm_suffix}"
+      fi
+      case "$pd" in upstream|tracking) ;; *) continue ;; esac
+      part="${tok#refs/heads/}"; part="${part#heads/}"
+      up=$(trap - ERR; git "${git_dir_arg[@]}" config --get "branch.$part.merge" 2>/dev/null || true)
+      up="${up#refs/heads/}"
+      if [[ -n "$up" ]] && is_protected_branch "$up"; then
+        branch_deny "Refusing a push of '$tok' with no destination: push.default=$pd sends it where branch.$part.merge says, protected branch '$up' (house.json at $toplevel). Name the destination as <branch>:<branch>.${arm_suffix}"
+      fi
+    done <<<"$bare"
   fi
-  [[ "$nrefs" -eq 0 ]] || return 0
+  [[ "$nwords" -le 1 ]] || return 0
   if is_protected_branch "$branch"; then
     branch_deny "Refusing a push with no refspec from protected branch '$branch': push.default and remote.*.push decide what moves, and this hook cannot read them (house.json at $toplevel). Name the branch or tag you mean.${arm_suffix}"
   fi
@@ -1531,7 +1565,6 @@ push_decision() {
   # what moves in a way this hook can read. Unset is refused with them: git
   # before 2.0 defaulted to `matching` (every same-named branch, master
   # included) and 2.x defaults to `simple`, which follows the upstream.
-  local pd up
   rp=$(trap - ERR; git "${git_dir_arg[@]}" config --get-regexp '^remote\..*\.push$' 2>/dev/null | head -1 || true)
   if [[ -n "$rp" ]]; then
     branch_deny "Refusing a push with no refspec: ${rp%% *} is set, so the config decides which branch moves and this hook cannot tell it is not a protected one (house.json at $toplevel). Name the branch and its destination, as <branch>:<branch>.${arm_suffix}"
@@ -1738,6 +1771,9 @@ run_branch_scans() {
   split_clauses "$CAND_TEXT"
   while IFS= read -r clause; do
     n=$((n + 1))
+    # A later git's part (collect_candidates) can be message text, so a
+    # branch it names is not one this call creates (#911).
+    case "$clause" in ': '*) continue ;; esac
     git_split "$clause" || continue
     case "$GV_VERB" in
       checkout|switch)
