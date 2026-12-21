@@ -1,0 +1,104 @@
+import '../tmp-sandbox.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { sandbox, run, houseJson } from './helpers.mjs';
+
+// ADR 0026: when root CLAUDE.md imports AGENTS.md, the three checks that read
+// the root file by the name CLAUDE.md (rules table, TODO scan, length budget)
+// also read AGENTS.md outside the house-managed block. Each runs through the
+// real checker entry point; a crash prints no JSON, so every caller fails on it.
+const IMPORT = '# Repo\n\n@AGENTS.md\n';
+const NO_IMPORT = '# Repo\n\nSee AGENTS.md.\n';
+const BEGIN = '<!-- house-managed:begin v0.0.0 DO NOT EDIT between these markers -->';
+const END = '<!-- house-managed:end -->';
+const block = (...lines) => [BEGIN, ...lines, END].join('\n');
+const rule = (...globs) => `---\npaths:\n${globs.map((g) => `  - "${g}"`).join('\n')}\n---\n\n# Rule\n`;
+const STALE_ROW = '| `.claude/rules/house/docs.md` | `old/**` | docs |';
+const base = { '.claude/rules/house/docs.md': rule('README.md', 'docs/**'), 'README.md': 'x\n', 'docs/a.md': 'x\n' };
+const lines = (n) => Array.from({ length: n }, (_, i) => `Line ${i + 1}.`);
+
+const parsed = (dir, only) => {
+  const { json, out } = run(dir, [`--only=${only}`, '--json']);
+  assert.notEqual(json, null, `checker output did not parse: ${out}`);
+  return json;
+};
+const findings = (dir, only, kind) => parsed(dir, only).findings.filter((f) => f.kind === kind);
+const lengthWarnings = (dir) => parsed(dir, 'lengths').warnings.filter((w) => w.path === 'CLAUDE.md');
+const withLimits = (limits) => houseJson({ modules: { docs: { enabled: true, config: { lengthLimits: limits } } } });
+
+test('agents import: a stale rules-table row in AGENTS.md is reported under AGENTS.md and its line', () => {
+  const dir = sandbox({ ...base, 'CLAUDE.md': IMPORT, 'AGENTS.md': `# Agents\n\n${STALE_ROW}\n`, 'house.json': houseJson({}) });
+  const f = findings(dir, 'drift', 'rules table');
+  assert.equal(f.length, 1);
+  assert.equal(f[0].path, 'AGENTS.md');
+  assert.equal(f[0].line, 3);
+});
+
+test('agents import: the same row is not scanned when CLAUDE.md does not import AGENTS.md', () => {
+  const dir = sandbox({ ...base, 'CLAUDE.md': NO_IMPORT, 'AGENTS.md': `# Agents\n\n${STALE_ROW}\n`, 'house.json': houseJson({}) });
+  assert.equal(findings(dir, 'drift', 'rules table').length, 0);
+});
+
+test('agents import: a TODO line in AGENTS.md is reported under AGENTS.md and its line', () => {
+  const dir = sandbox({ 'CLAUDE.md': IMPORT, 'AGENTS.md': '# Agents\n\nTODO: fill in\n', 'house.json': houseJson({}) });
+  const f = findings(dir, 'todo', 'todo');
+  assert.equal(f.length, 1);
+  assert.equal(f[0].path, 'AGENTS.md');
+  assert.equal(f[0].line, 3);
+});
+
+test('agents import: a TODO line in AGENTS.md is not scanned without the import', () => {
+  const dir = sandbox({ 'CLAUDE.md': NO_IMPORT, 'AGENTS.md': '# Agents\n\nTODO: fill in\n', 'house.json': houseJson({}) });
+  assert.equal(findings(dir, 'todo', 'todo').length, 0);
+});
+
+test('agents import: lines in AGENTS.md count toward the CLAUDE.md budget and the warning names both files', () => {
+  const dir = sandbox({ 'CLAUDE.md': IMPORT, 'AGENTS.md': `${lines(30).join('\n')}\n`, 'house.json': withLimits({ 'CLAUDE.md': 20 }) });
+  const w = lengthWarnings(dir);
+  assert.equal(w.length, 1);
+  assert.match(w[0].message, /over the 20-line limit/);
+  assert.match(w[0].message, /30 in AGENTS\.md outside the house-managed block/);
+});
+
+test('agents import: the same AGENTS.md is not counted without the import', () => {
+  const dir = sandbox({ 'CLAUDE.md': NO_IMPORT, 'AGENTS.md': `${lines(30).join('\n')}\n`, 'house.json': withLimits({ 'CLAUDE.md': 20 }) });
+  assert.equal(lengthWarnings(dir).length, 0);
+});
+
+test('agents import: the managed block is not counted, and an AGENTS.md limit of its own is not double-reported', () => {
+  const agents = `${lines(5).join('\n')}\n\n${block(...lines(60))}\n`;
+  const small = sandbox({ 'CLAUDE.md': IMPORT, 'AGENTS.md': agents, 'house.json': withLimits({ 'CLAUDE.md': 20 }) });
+  assert.equal(lengthWarnings(small).length, 0, 'a 60-line block must not count against CLAUDE.md');
+  const bigger = sandbox({ 'CLAUDE.md': IMPORT, 'AGENTS.md': `${lines(30).join('\n')}\n\n${block(...lines(60))}\n`, 'house.json': withLimits({ 'CLAUDE.md': 20 }) });
+  assert.match(lengthWarnings(bigger)[0].message, /31 in AGENTS\.md outside the house-managed block/, 'own lines count, block lines do not');
+  const own = sandbox({ 'CLAUDE.md': IMPORT, 'AGENTS.md': `${lines(30).join('\n')}\n`, 'house.json': withLimits({ 'CLAUDE.md': 20, 'AGENTS.md': 100 }) });
+  assert.equal(lengthWarnings(own).length, 0, 'an AGENTS.md with its own limit is measured there');
+  const over = parsed(sandbox({ 'CLAUDE.md': IMPORT, 'AGENTS.md': `${lines(30).join('\n')}\n`, 'house.json': withLimits({ 'CLAUDE.md': 20, 'AGENTS.md': 10 }) }), 'lengths');
+  assert.equal(over.findings.filter((f) => f.path === 'AGENTS.md').length, 1, 'the AGENTS.md entry still fires');
+  assert.equal(over.warnings.filter((w) => w.path === 'CLAUDE.md').length, 0);
+});
+
+test('agents import: a glob limit that covers AGENTS.md measures it once, as an exact key does', () => {
+  const files = { 'CLAUDE.md': IMPORT, 'AGENTS.md': `${lines(30).join('\n')}\n` };
+  const roomy = parsed(sandbox({ ...files, 'house.json': withLimits({ 'CLAUDE.md': 20, '*.md': 100 }) }), 'lengths');
+  assert.equal(roomy.warnings.filter((w) => w.path === 'CLAUDE.md').length, 0, 'the glob measures AGENTS.md, so CLAUDE.md does not count it');
+  const tight = parsed(sandbox({ ...files, 'house.json': withLimits({ 'CLAUDE.md': 20, '*.md': 10 }) }), 'lengths');
+  assert.equal(tight.findings.filter((f) => f.path === 'AGENTS.md').length, 1, 'the glob still fires on AGENTS.md');
+  assert.equal(tight.warnings.filter((w) => w.path === 'CLAUDE.md').length, 0);
+});
+
+test('agents import: a TODO or stale row inside the managed block is not reported', () => {
+  // The same two lines outside the block are the positive control: they are reported.
+  const agents = `# Agents\n\nTODO: mine\n${STALE_ROW}\n\n${block('TODO: generated', STALE_ROW)}\n`;
+  const dir = sandbox({ ...base, 'CLAUDE.md': IMPORT, 'AGENTS.md': agents, 'house.json': houseJson({}) });
+  assert.deepEqual(findings(dir, 'todo', 'todo').map((f) => f.line), [3]);
+  assert.deepEqual(findings(dir, 'drift', 'rules table').map((f) => f.line), [4]);
+});
+
+test('agents import: the dot-slash form imports, and a fence or code span does not', () => {
+  const agents = '# Agents\n\nTODO: x\n';
+  const dotSlash = sandbox({ 'CLAUDE.md': '# Repo\n\n@./AGENTS.md\n', 'AGENTS.md': agents, 'house.json': houseJson({}) });
+  assert.equal(findings(dotSlash, 'todo', 'todo').length, 1);
+  const quoted = sandbox({ 'CLAUDE.md': '# Repo\n\nWrite `@AGENTS.md` to import.\n\n```\n@AGENTS.md\n```\n', 'AGENTS.md': agents, 'house.json': houseJson({}) });
+  assert.equal(findings(quoted, 'todo', 'todo').length, 0);
+});

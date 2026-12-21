@@ -2322,6 +2322,32 @@ test('targets: dropping codex and gemini removes the block, restores the adopter
   assert.ok(!existsSync(join(repoB, 'AGENTS.md')), 'nothing but the block was there, so the file goes');
 });
 
+// ADR 0026: the block sends another agent to `--coload-for` always, and to
+// `--floor-status` only where render vendors the floor for a "pr" repo; with no
+// floor that command prints NOT ARMED on every machine.
+test('targets: the block names --floor-status only where render vendors the git-hook floor', () => {
+  const COLOAD = /run `node \.house\/check\.mjs --coload-for <repo-relative path>` and read every rule file it lists/;
+  const FLOOR = /`node \.house\/check\.mjs --floor-status`; if it prints `floor: NOT ARMED`, tell the user before you commit\./;
+  const blockFor = (fx, policy, modules) => {
+    const repo = buildTargetRepo({ 'README.md': '# hi\n' });
+    writeHouseJson(repo, { ...BASE_HOUSE_JSON, branchPolicy: policy, targets: ['claude-code', 'codex'], modules });
+    const r = runCli(fx.cliPath, ['render', '--repo', repo, '--apply']);
+    assert.equal(r.code, 0, r.out + r.err);
+    return readFileSync(join(repo, 'AGENTS.md'), 'utf8');
+  };
+  const floorFx = buildFloorFixture();
+  const github = { github: { enabled: true, config: {} } };
+  const withFloor = blockFor(floorFx, 'pr', github);
+  assert.match(withFloor, FLOOR, 'a pr repo that vendors the floor gets the sentence');
+  assert.match(withFloor, COLOAD);
+  const direct = blockFor(floorFx, 'direct', github);
+  assert.doesNotMatch(direct, /--floor-status/, 'a direct repo has no floor to arm');
+  assert.match(direct, COLOAD);
+  const noFloor = blockFor(buildTargetsFixture(), 'pr', { 'claude-code': { enabled: true, config: {} }, alpha: { enabled: true, config: {} } });
+  assert.doesNotMatch(noFloor, /--floor-status/, 'no github module, no floor');
+  assert.match(noFloor, COLOAD);
+});
+
 test('targets: a hand edit inside the block is refused and --force-managed AGENTS.md restores it; an edit outside is never refused', () => {
   const { cliPath } = buildTargetsFixture();
   const repo = targetsRepo({ 'AGENTS.md': '# Ours\n' });

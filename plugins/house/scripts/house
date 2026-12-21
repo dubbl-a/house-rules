@@ -1153,7 +1153,12 @@ function agentsBlock(raw) {
 
 // The block's lines, begin marker to end marker, built from the rule plan so
 // "Applies to" is exactly the pruned `paths:` render wrote into each rule.
-function buildAgentsBlock(plan, pluginVersion) {
+//
+// `floor` is true when this render vendors the git-hook floor for a "pr" repo.
+// Only then does the block send an agent to `--floor-status`: with no floor
+// vendored, that command prints NOT ARMED on every machine, and the line would
+// tell the agent to report a state the repo can never leave.
+function buildAgentsBlock(plan, pluginVersion, floor) {
   const byModule = new Map();
   for (const p of plan) {
     if (p.target.kind !== 'rule' || p.target.module === 'claude-code') continue;
@@ -1164,7 +1169,8 @@ function buildAgentsBlock(plan, pluginVersion) {
     '## House rules',
     '',
     'These rules live in `.claude/rules/house/`. Claude Code loads them automatically by path.',
-    'Other agents: before editing a file matching a module\'s globs, read that module\'s rule file.',
+    'Other agents: before editing a file, run `node .house/check.mjs --coload-for <repo-relative path>` and read every rule file it lists, repo-authored ones included.'
+      + (floor ? ' Before your first commit, run `node .house/check.mjs --floor-status`; if it prints `floor: NOT ARMED`, tell the user before you commit.' : ''),
   ];
   for (const [mod, rules] of byModule) {
     const globs = [...new Set(rules.flatMap((r) => r.globs))];
@@ -1271,8 +1277,8 @@ function markerProblemLines(problems) {
 // block body alone: create, restore (locked but gone), clean, clean-forced,
 // or refuse. `content` is the whole new AGENTS.md, spliced into what is on
 // disk now, so the adopter's text is carried through untouched.
-function planAgentsBlock(repoRoot, plan, pluginVersion, priorLock, forceManagedPath) {
-  const { lines: blockLines, body } = buildAgentsBlock(plan, pluginVersion);
+function planAgentsBlock(repoRoot, plan, pluginVersion, priorLock, forceManagedPath, floor) {
+  const { lines: blockLines, body } = buildAgentsBlock(plan, pluginVersion, floor);
   const lockHash = sha256Hex(body);
   const priorEntry = priorLock.get(AGENTS_MD);
   const priorSep = priorEntry && typeof priorEntry.sep === 'string' ? priorEntry.sep : '';
@@ -1926,7 +1932,10 @@ function buildRenderPlan(repoRoot, houseData, modules, pluginVersion, forceManag
   // ADR 0015: last, because the block is built from the rule entries above.
   const targets = houseTargets(houseData);
   let blockRemoval = null;
-  if (wantsAgentsBlock(targets)) plan.push(planAgentsBlock(repoRoot, plan, pluginVersion, priorLock, forceManagedPath));
+  // The same default doctor applies: an absent branchPolicy reads as "pr".
+  const floor = (typeof houseData.branchPolicy === 'string' ? houseData.branchPolicy : 'pr') === 'pr'
+    && plan.some((p) => p.target.path === `${GIT_HOOK_DIR}/pre-commit`);
+  if (wantsAgentsBlock(targets)) plan.push(planAgentsBlock(repoRoot, plan, pluginVersion, priorLock, forceManagedPath, floor));
   else blockRemoval = planAgentsBlockRemoval(repoRoot, priorLock, forceManagedPath);
 
   return { plan, skips, moduleWarnings, available, droppedDefaults, blockRemoval, targets, modulePaths };

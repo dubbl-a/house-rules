@@ -1,8 +1,19 @@
+# house
+
+This repo IS the conventions package; it dogfoods itself. `house.json` and `.claude/rules/house/` are self-adopted: the vendored rule files under `.claude/rules/house/` are the source of truth for working in this repo, not `plugins/house/modules/` directly. Run `npm run check:house` before pushing; `npm run verify` chains the full local gate. When render refuses vendored files whose source changed after merging `main`, `node plugins/house/scripts/house render --from-source --apply --repo .` re-renders every managed file from source (it works only from this checkout's own CLI, and sweeps no orphans). No em dashes in prose. Branch + PR for every change. A brief for a change to a shipped default or to vendored rule text names the adopters in `.github/workflows/adopter-preflight.yml` as what the builder measures, synced copies outside the originals, since this repo alone is not the population the change ships to.
+
+- Never merge a PR that bumps `plugins/house/.claude-plugin/plugin.json` without the owner's yes to that release by name. Merging it publishes a release; a general "merge" does not cover it. Before merging it, also ask whether to hold the adopter sync; once the merge lands the sync cannot be reliably stopped.
+- This repo is public. Keep adopters' private script and command names, and what each adopter is for, out of commits, issues and PRs. Search the whole branch diff and its commit messages before pushing.
+- File an issue right away for any finding this session will not fix, in the repo it belongs to, after searching for an existing one.
+- Write rule text as the risk it guards against plus a default, never an arbitrary count, cap or "only"; add a hook, hold or warning only for a very expensive or wasteful action.
+- Take the recommended or documented option by default; accept a deviation only with a stated reason, and act on Anthropic's published guidance without asking for a second source.
+- When a change fixes this repo's own gate, tests or tooling, say how it reaches adopters, and express any limit as a share of the machine.
+
 <!-- house-managed:begin v0.29.0 DO NOT EDIT between these markers: house render rewrites it; text outside them is yours. Propose upstream, or house render --force-managed AGENTS.md -->
 ## House rules
 
 These rules live in `.claude/rules/house/`. Claude Code loads them automatically by path.
-Other agents: before editing a file matching a module's globs, read that module's rule file.
+Other agents: before editing a file, run `node .house/check.mjs --coload-for <repo-relative path>` and read every rule file it lists, repo-authored ones included. Before your first commit, run `node .house/check.mjs --floor-status`; if it prints `floor: NOT ARMED`, tell the user before you commit.
 
 ### docs
 Applies to: `CLAUDE.md`, `README.md`, `CHANGELOG.md`, `.claude/rules/**`, `.claude/skills/**`, `.claude/commands/**`, `docs/**`
