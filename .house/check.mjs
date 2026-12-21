@@ -4321,12 +4321,19 @@ function checkGuardFloor(ctx, d) {
   // committed state), so the verdict stands, but the cause is a missing stage and
   // sending the reader to re-render would be false.
   const unstaged = missing.filter((p) => existsSync(join(ctx.repoRoot, p)));
+  // ADR 0027: the floor is vendored and armed under either policy, and what it
+  // is for differs: under "pr" its branch guard, under "direct" its other hooks.
+  const pr = d.branchPolicy === 'pr';
+  const lead = pr ? 'branchPolicy is "pr"' : `branchPolicy is "${d.branchPolicy}" with the github module on`;
+  const purpose = pr
+    ? 'Those hooks are what refuses a commit or a push on a protected branch when no session is watching (ADR 0013)'
+    : 'Under this policy their branch guard stands down, but their dispatchers are what run the secrets hooks under `.githooks/pre-commit.d/` (ADR 0027)';
   if (missing.length && present.length === 0 && unstaged.length) {
     absent('.githooks',
-      `branchPolicy is "pr" and the git-hook floor is rendered on disk but not staged: ${unstaged.map((p) => `\`${p}\``).join(', ')} ${unstaged.length === 1 ? 'is' : 'are'} missing from the index, so a commit or CI would not carry the floor. Run \`git add .githooks/\` and commit it.`);
+      `${lead} and the git-hook floor is rendered on disk but not staged: ${unstaged.map((p) => `\`${p}\``).join(', ')} ${unstaged.length === 1 ? 'is' : 'are'} missing from the index, so a commit or CI would not carry the floor. Run \`git add .githooks/\` and commit it.`);
   } else if (missing.length && present.length === 0) {
     absent('.githooks',
-      `branchPolicy is "pr" but the git-hook floor is not vendored here: ${missing.map((p) => `\`${p}\``).join(', ')} ${missing.length === 1 ? 'is' : 'are'} missing from the index. Those hooks are what refuses a commit or a push on a protected branch when no session is watching (ADR 0013), and a repo rendered before the floor shipped has none of them. Run \`house render --apply\` to vendor them, then arm them once per clone: \`git config core.hooksPath "$(pwd)/.githooks"\` (render and every session start arm them too; \`house doctor\` reports whether this clone is armed).`);
+      `${lead} but the git-hook floor is not vendored here: ${missing.map((p) => `\`${p}\``).join(', ')} ${missing.length === 1 ? 'is' : 'are'} missing from the index. ${purpose}, and a repo rendered before the floor shipped has none of them. Run \`house render --apply\` to vendor them, then arm them once per clone: \`git config core.hooksPath "$(pwd)/.githooks"\` (render and every session start arm them too; \`house doctor\` reports whether this clone is armed).`);
   } else if (missing.length) {
     findings.push(mk('guard', '.githooks', null, 'floor',
       `the git-hook floor is vendored here but incomplete: ${missing.map((p) => `\`${p}\``).join(', ')} ${missing.length === 1 ? 'is' : 'are'} missing from the index while the rest of the floor is present. One render writes all ${GUARD_FLOOR_FILES.length} files, so this repo had them and lost some. Each one is load-bearing: \`house-lib.sh\` is sourced by all three guards, which exit non-zero when the source fails, so a missing library fails every commit closed; a missing \`.d/10-house-branch\` leaves that path silently open. Restore them with \`house render --apply\` and commit the result.`));
@@ -4491,7 +4498,16 @@ function checkGuard(ctx) {
   const d = ctx.house.data;
   if (!isPlainObject(d)) return { findings: [], warnings };
   const tgt = checkTargets(ctx, d);
-  if (d.branchPolicy !== 'pr') return { findings: tgt.findings, warnings, info: tgt.info };
+  if (d.branchPolicy !== 'pr') {
+    // ADR 0027: under "direct" the session verdicts have nothing to guard, but
+    // the floor is still armed for its other hooks (the secrets scaffolds among
+    // them), so a vendored floor is held to the same integrity checks. With the
+    // github module off there is no floor and nothing to say.
+    const github = isPlainObject(d.modules) ? d.modules.github : undefined;
+    if (isPlainObject(github) && github.enabled === false) return { findings: tgt.findings, warnings, info: tgt.info };
+    const floor = checkGuardFloor(ctx, d);
+    return { findings: [...tgt.findings, ...floor.findings], warnings: [...warnings, ...floor.warnings], info: tgt.info };
+  }
   const hookPath = join(ctx.repoRoot, '.claude', 'hooks', 'no-direct-master.sh');
   const repoHook = localGuardHookIsSubstantive(ctx.repoRoot);
   const stubHook = !repoHook && existsSync(hookPath);

@@ -1154,8 +1154,8 @@ function agentsBlock(raw) {
 // The block's lines, begin marker to end marker, built from the rule plan so
 // "Applies to" is exactly the pruned `paths:` render wrote into each rule.
 //
-// `floor` is true when this render vendors the git-hook floor for a "pr" repo.
-// Only then does the block send an agent to `--floor-status`: with no floor
+// `floor` is true when this render vendors the git-hook floor, under either
+// branch policy (ADR 0027). Only then does the block send an agent to `--floor-status`: with no floor
 // vendored, that command prints NOT ARMED on every machine, and the line would
 // tell the agent to report a state the repo can never leave.
 function buildAgentsBlock(plan, pluginVersion, floor) {
@@ -1932,9 +1932,9 @@ function buildRenderPlan(repoRoot, houseData, modules, pluginVersion, forceManag
   // ADR 0015: last, because the block is built from the rule entries above.
   const targets = houseTargets(houseData);
   let blockRemoval = null;
-  // The same default doctor applies: an absent branchPolicy reads as "pr".
-  const floor = (typeof houseData.branchPolicy === 'string' ? houseData.branchPolicy : 'pr') === 'pr'
-    && plan.some((p) => p.target.path === `${GIT_HOOK_DIR}/pre-commit`);
+  // ADR 0027: the floor is armed whatever the branch policy, since under
+  // "direct" it still runs the secrets hooks, so vendoring it is the test.
+  const floor = plan.some((p) => p.target.path === `${GIT_HOOK_DIR}/pre-commit`);
   if (wantsAgentsBlock(targets)) plan.push(planAgentsBlock(repoRoot, plan, pluginVersion, priorLock, forceManagedPath, floor));
   else blockRemoval = planAgentsBlockRemoval(repoRoot, priorLock, forceManagedPath);
 
@@ -3498,7 +3498,7 @@ function disableConsequenceLines(repoRoot, houseData, byName, toDisable, removed
     const rules = own.filter((r) => r.path.startsWith(VENDORED_RULE_PREFIX));
     if (rules.length) lines.push(`  ${n}: ${rules.length} rule file(s) stop loading in a session${wantsAgentsBlock(houseTargets(houseData)) ? ', and leave the AGENTS.md block' : ''}`);
     if (own.some((r) => isGitHookDest(r.path))) {
-      lines.push(`  ${n}: the vendored git-hook floor files are removed, so the branch policy is no longer enforced by git hooks in this repo; only a session-time hook or a server-side ruleset still refuses a commit or push to a protected branch`);
+      lines.push(`  ${n}: the vendored git-hook floor files are removed, so the branch policy is no longer enforced by git hooks in this repo, and the floor's other hooks (the secrets hooks under .githooks/pre-commit.d/ among them) stop running under either branch policy; only a session-time hook or a server-side ruleset still refuses a commit or push to a protected branch`);
     }
     if (n === 'github' && houseData.branchPolicy === 'pr') {
       lines.push(`  ${n}: the checker's guard family warns that branchPolicy is "pr" with the github module off, and doctor reports the git-hook floor as not rendered here`);
@@ -4179,7 +4179,6 @@ function cmdUninstall(args) {
   const ruleCount = removals.filter((r) => r.path.startsWith(VENDORED_RULE_PREFIX) && r.path !== RULES_LIST).length;
   const workflowCallers = callers.filter((c) => c.startsWith('.github/'));
   const configLeft = houseExists && !removeConfig;
-  const policy = isPlainObject(houseData) && typeof houseData.branchPolicy === 'string' ? houseData.branchPolicy : 'pr';
   const githubOff = isPlainObject(houseData) && isPlainObject(houseData.modules) && isPlainObject(houseData.modules.github) && houseData.modules.github.enabled === false;
   console.log('\nWhat stops:');
   if (ruleCount) console.log(`  ${ruleCount} rule file(s) stop loading in Claude Code sessions here`);
@@ -4192,14 +4191,15 @@ function cmdUninstall(args) {
   if (removals.some((r) => isGitHookDest(r.path))) console.log('  git-hook floor: its files go, so git stops refusing a commit or push to a protected branch in this clone, and in every clone once this is merged; a server-side ruleset, where the repo has one, still refuses');
   if (removeConfig) console.log('  house.json goes: once that is committed, the branch guard and the session-start hook read this repo as not adopted (below)');
   for (const line of uninstallGuardLines(repoRoot, removeConfig)) console.log(line);
-  // plugins/house/hooks/arm-git-hooks.sh reads house.json from the working
-  // tree, never HEAD, and is silent when there is none or the github module is off.
+  // plugins/house/hooks/arm-git-hooks.sh reads house.json at HEAD, the working
+  // tree only when HEAD has none, as the floor's hooks do (ADR 0027), whatever
+  // the branch policy, and is silent when there is none or the github module is off.
   if (!configLeft) {
-    console.log('  session start: the arming hook reads house.json from the working tree, so with it gone it prints nothing here, committed or not. A session started on a branch that still has house.json and the floor (the protected branch until this merges) arms core.hooksPath again; after the merge nothing there records the floor as house\'s, so unset it yourself in that checkout (`git config --unset core.hooksPath`).');
-  } else if (policy === 'pr' && !githubOff) {
-    console.log('  session start: while the plugin is installed and house.json says "pr", its arming hook prints "house: git-hook floor not rendered here" with a render command at each session start here; running it re-adopts');
+    console.log('  session start: the arming hook reads house.json at HEAD (the working tree only when HEAD has none), so once this removal is committed it prints nothing here; until then it reads the committed house.json and prints "house: git-hook floor not rendered here" with a render command. A session started on a branch that still has house.json and the floor (the protected branch until this merges) arms core.hooksPath again; after the merge nothing there records the floor as house\'s, so unset it yourself in that checkout (`git config --unset core.hooksPath`).');
+  } else if (!githubOff) {
+    console.log('  session start: while the plugin is installed and house.json leaves the github module on, its arming hook prints "house: git-hook floor not rendered here" with a render command at each session start here, under either branch policy; running it re-adopts');
   } else {
-    console.log('  session start: the arming hook prints nothing here, since house.json does not ask for the floor');
+    console.log('  session start: the arming hook prints nothing here, since house.json turns off the github module that ships the floor');
   }
 
   // Only a tracked file with no change since the last commit comes back from
@@ -4374,8 +4374,10 @@ function gitHookFloorLines(probe, houseData, repoRoot) {
   }
   if (probe === null) return ['git-hook floor: unknown (the plugin\'s hooks/arm-git-hooks.sh could not be run here)'];
   const lines = [];
+  // ADR 0027: applicable means adopted, whatever the branch policy; the floor
+  // runs its other hooks (the secrets scaffolds among them) under "direct" too.
   if (!probe.applicable) {
-    lines.push('git-hook floor: not applicable (no house.json at this root, or branchPolicy is not "pr")');
+    lines.push('git-hook floor: not applicable (no readable house.json at this root, committed or in the working tree)');
     return lines;
   }
   if (!probe.rendered) {
@@ -4405,6 +4407,10 @@ function gitHookFloorLines(probe, houseData, repoRoot) {
     lines.push('git-hook floor: NOT armed -- core.hooksPath is unset, and it is shared with the main checkout, so arm it there (this is a linked worktree); every worktree then inherits it');
   } else {
     lines.push('git-hook floor: NOT armed -- core.hooksPath is unset in this clone; run `house render --apply` (or start a session here) to arm it');
+  }
+  // The policy as the probe read it, from HEAD:house.json like the hooks.
+  if (probe.branchPolicy === 'direct') {
+    lines.push('  branchPolicy direct: the floor\'s branch guard stands down, and the rest of the floor (the secrets hooks under .githooks/pre-commit.d/ among them) still runs when armed');
   }
   if (arr(probe.foreignHooks).length) {
     lines.push(`  foreign hooks in this clone's .git/hooks (arming would silently disable them, so it is refused): ${probe.foreignHooks.join(', ')}`);

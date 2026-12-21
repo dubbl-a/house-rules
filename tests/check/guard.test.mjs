@@ -223,9 +223,39 @@ test('guard floor: the github module off is one warning, and the missing files a
   assert.equal(floorFindings(json).length, 0);
 });
 
-test('guard floor: branchPolicy direct reports nothing at all, floor or otherwise', () => {
-  const dir = sandbox({ 'house.json': houseJson({ branchPolicy: 'direct', deviations: [{ kind: 'branch-policy', what: 'x', why: 'y', decided: '2026-08-25' }] }) });
-  const { code, json } = run(dir, ['--only=guard', '--json']);
+// ADR 0027: under direct the session verdicts have nothing to guard, but the
+// floor is still armed for its other hooks, so it is held to the same checks.
+// This replaced "branchPolicy direct reports nothing at all, floor or otherwise".
+test('guard floor: branchPolicy direct with a vendored floor is silent', () => {
+  const direct = houseJson({ branchPolicy: 'direct', deviations: [{ kind: 'branch-policy', what: 'x', why: 'y', decided: '2026-08-25' }] });
+  const { code, json } = run(floorSandbox(direct), ['--only=guard', '--json']);
+  assert.equal(code, 0);
+  assert.equal((json.findings || []).filter((f) => f.family === 'guard').length, 0);
+  assert.equal((json.warnings || []).filter((x) => x.family === 'guard').length, 0);
+});
+
+test('guard floor: branchPolicy direct with no floor is one floor warning naming the secrets hooks, and no session-guard warning', () => {
+  const direct = houseJson({ branchPolicy: 'direct', deviations: [{ kind: 'branch-policy', what: 'x', why: 'y', decided: '2026-08-25' }] });
+  const { code, json } = run(sandbox({ 'house.json': direct }), ['--only=guard', '--json']);
+  assert.equal(code, 0);
+  assert.equal(guardWarnings(json).length, 0, JSON.stringify(json.warnings));
+  assert.equal(floorFindings(json).length, 0);
+  const w = floorWarnings(json);
+  assert.equal(w.length, 1, JSON.stringify(w));
+  assert.match(w[0].message, /branchPolicy is "direct" with the github module on but the git-hook floor is not vendored here/);
+  assert.match(w[0].message, /secrets hooks/);
+});
+
+test('guard floor: branchPolicy direct with a damaged floor is a FINDING, as under pr', () => {
+  const direct = houseJson({ branchPolicy: 'direct', deviations: [{ kind: 'branch-policy', what: 'x', why: 'y', decided: '2026-08-25' }] });
+  const { code, json } = run(floorSandbox(direct, { omit: ['.githooks/house-lib.sh'] }), ['--only=guard', '--json']);
+  assert.equal(code, 1);
+  assert.equal(floorFindings(json).length, 1, JSON.stringify(json.findings));
+});
+
+test('guard floor: branchPolicy direct with the github module off reports nothing', () => {
+  const direct = houseJson({ branchPolicy: 'direct', modules: { github: { enabled: false } }, deviations: [{ kind: 'branch-policy', what: 'x', why: 'y', decided: '2026-08-25' }] });
+  const { code, json } = run(sandbox({ 'house.json': direct }), ['--only=guard', '--json']);
   assert.equal(code, 0);
   assert.equal((json.findings || []).filter((f) => f.family === 'guard').length, 0);
   assert.equal((json.warnings || []).filter((x) => x.family === 'guard').length, 0);

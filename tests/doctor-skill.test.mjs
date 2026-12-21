@@ -103,6 +103,7 @@ const CATALOGUE = [
   { re: /^git-hook floor: NOT armed -- core\.hooksPath is \S+( \(.+?\))?, which is not this repo's \.githooks; /, under: FLOOR, doc: 'NOT armed -- core.hooksPath is <other>' },
   { re: /^git-hook floor: not rendered here \(missing: /, under: FLOOR, doc: 'not rendered here (missing: <paths>)' },
   { re: /^git-hook floor: not applicable \(/, under: FLOOR, doc: 'not applicable' },
+  { re: /^ {2}branchPolicy direct: the floor's branch guard stands down, /, under: FLOOR, doc: "branchPolicy direct: the floor's branch guard stands down" },
   { re: /^ {2}foreign hooks in this clone's \.git\/hooks \(/, under: FLOOR, doc: "foreign hooks in this clone's .git/hooks" },
   { re: /^ {2}not executable \(git silently ignores a hook without the bit\): /, under: FLOOR, doc: 'not executable' },
   { re: /^ {2}reference-transaction: supported by git \S+ \(>= 2\.28\)$/, under: FLOOR, doc: 'reference-transaction: supported by git <version> (>= 2.28)' },

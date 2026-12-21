@@ -148,6 +148,20 @@ EOF
   return 0
 }
 
+# house_manifest_strict <why>: sets the policy a guard applies when the commit
+# that should carry it cannot be read and nothing trustworthy stands in for it:
+# `pr`, the default protected pair, no carve-outs. Never HEAD or the working
+# tree, which are what a session controls. Names <why> in HOUSE_MANIFEST_SOURCE.
+house_manifest_strict() {
+  local nl='
+'
+  HOUSE_POLICY="pr"
+  HOUSE_PROTECTED="master${nl}main${nl}"
+  HOUSE_CARVEOUTS=""
+  HOUSE_MANIFEST_SOURCE="the strict default ($1)"
+  return 0
+}
+
 # house_branch: prints the current branch name. A detached HEAD prints nothing
 # and returns 1 (there is no branch to protect, so guards exit 0 on it).
 house_branch() {

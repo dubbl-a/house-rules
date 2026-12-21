@@ -13,6 +13,10 @@
 # A fast-forward `git pull` on main therefore passes. A local merge commit on
 # main does not. See ADR 0013 and issue #58.
 #
+# Whether a branch is protected, and under which policy, is read from that
+# branch's own commit, not from HEAD, so what is checked out has no say over
+# another branch's policy. See ADR 0027.
+#
 # Arguments: <state>, one of prepared|committed|aborted. Only `prepared` can
 # still refuse, so the other two exit immediately.
 # Stdin:     <old-sha> <new-sha> <ref>, one line per ref in the transaction.
@@ -46,11 +50,43 @@ top=$(house_toplevel) || exit 0
 # shellcheck disable=SC2034 # read by house_refuse in house-lib.sh
 HOUSE_TOPLEVEL="$top"
 
+# The policy that governs a branch is the one that branch already carries:
+# each protected ref is judged by `<its current commit>:house.json`, read in the
+# loop below, never by HEAD's. HEAD is whatever is checked out, so reading it
+# let a feature branch that commits `branchPolicy: direct` (or drops house.json)
+# stand this guard down for a move of master made from that branch. A weaker
+# policy now takes effect once it is on the protected branch itself, which is
+# the PR the policy asks for. See ADR 0027.
+#
+# Where the ref's own commit has no house.json (the branch has not adopted
+# house), the read falls back to HEAD and then the working tree, as every
+# other reader does, and with none anywhere fails open (ADR 0002). Neither
+# fallback can grant more than failing open already would.
+#
+# One-entry cache, keyed on the commit read: a commit on the checked-out branch
+# reads HEAD once below and again for the ref it moves, which is HEAD's commit.
+CACHED_REV=""
+CACHED_RC=0
+CACHED_VALID=1
+read_policy_at() { # <commit-or-empty>
+  local rev="$1"
+  if [ "$CACHED_VALID" -eq 0 ] && [ "$rev" = "$CACHED_REV" ]; then
+    return "$CACHED_RC"
+  fi
+  CACHED_REV="$rev"
+  CACHED_RC=0
+  CACHED_VALID=0
+  house_manifest_read "$top" "$rev" HEAD || CACHED_RC=$?
+  return "$CACHED_RC"
+}
+
+# HEAD's manifest is read up front for one answer only: one that exists and
+# cannot be read (bad JSON, no jq or node) refuses every branch move, the
+# fail-closed posture this hook has always had, so a worktree add under a PATH
+# with no JSON reader still leaves no branch behind. Its policy decides nothing.
 rc=0
-house_manifest_read "$top" || rc=$?
-[ "$rc" -eq 1 ] && exit 0
+read_policy_at "$(git rev-parse --verify --quiet HEAD 2>/dev/null)" || rc=$?
 [ "$rc" -eq 2 ] && exit 1
-[ "$HOUSE_POLICY" = "pr" ] || exit 0
 
 is_zero_sha() {
   case "$1" in
@@ -121,6 +157,23 @@ EOF
   return 1
 }
 
+# Every local branch's current value, read in one call: pack-refs and gc hand
+# this hook every branch at once with no old value stated, and a git process
+# per line would make them cost one per branch. current_of sets `cur` to the
+# ref's commit, or to nothing when the ref does not exist yet. Refnames cannot
+# hold a space or a newline, so the lookup cannot match across entries.
+heads="$nl$(git for-each-ref --format='%(refname) %(objectname)' refs/heads/ 2>/dev/null)$nl"
+current_of() { # <ref>
+  local rest
+  cur=""
+  case "$heads" in
+    *"$nl$1 "*) ;;
+    *) return 0 ;;
+  esac
+  rest="${heads#*"$nl$1 "}"
+  cur="${rest%%"$nl"*}"
+}
+
 refused=()
 refused_n=0
 
@@ -136,7 +189,6 @@ while IFS= read -r line; do
     *) continue ;;
   esac
   branch="${ref#refs/heads/}"
-  house_is_protected "$branch" || continue
 
   # Deleting the branch locally is not moving it onto work the remote has
   # never seen; `git branch -D master` lands here.
@@ -147,7 +199,9 @@ while IFS= read -r line; do
   # `git update-ref refs/heads/master <sha>` on an existing master arrives
   # looking exactly like a creation. In the `prepared` state the ref still
   # reads its old value, so asking git is the fact and the sha is the guess.
-  cur=$(git rev-parse --verify --quiet "$ref" 2>/dev/null) || cur=""
+  # A ref being created has no commit of its own to carry a policy, and
+  # creating it moves nothing, so it is allowed before any policy is read.
+  current_of "$ref"
   [ -z "$cur" ] && continue
   is_zero_sha "$old_sha" && old_sha="$cur"
 
@@ -159,6 +213,15 @@ while IFS= read -r line; do
   # `git branch -f <branch> <branch>`.
   [ "$new_sha" = "$cur" ] && continue
   [ "$new_sha" = "$old_sha" ] && continue
+
+  # The policy, the protected list and the carve-outs this ref answers to are
+  # the ones its current commit carries (see the top of this file).
+  rc=0
+  read_policy_at "$cur" || rc=$?
+  [ "$rc" -eq 1 ] && continue
+  [ "$rc" -eq 2 ] && exit 1
+  [ "$HOUSE_POLICY" = "pr" ] || continue
+  house_is_protected "$branch" || continue
 
   published_in_this_transaction "$branch" "$new_sha" && continue
 

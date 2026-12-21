@@ -23,6 +23,9 @@ SCRIPT_PATH="${BASH_SOURCE[0]:-$0}"
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 SRC="$REPO_ROOT/plugins/house/modules/github/files/githooks"
+# The arming script and the secrets scaffold render writes beside the guard.
+ARM="$REPO_ROOT/plugins/house/hooks/arm-git-hooks.sh"
+SECRETS_SCAFFOLD="$REPO_ROOT/plugins/house/templates/pre-commit.d/20-secrets"
 
 if [[ ! -d "$SRC" ]]; then
   echo "FATAL: vendored hooks not found at $SRC" >&2
@@ -226,18 +229,42 @@ new_adopted_repo() {
   arm "$dir"
 }
 
-# advance_remote <dir> <clone-dir> -- lands a commit on origin/master the way a
-# merged PR would: through a second clone that never has the floor armed.
-advance_remote() {
+# clone_of <dir> <clone-dir> [git clone args...] -- a clone of <dir>'s bare
+# origin with the identity every fixture needs, and no floor armed.
+clone_of() {
   local dir="$1" clone="$2"
-  git clone -q "$dir.git" "$clone"
+  shift 2
+  git clone -q "$@" "$dir.git" "$clone"
   git -C "$clone" config user.email test@example.com
   git -C "$clone" config user.name "House Floor Test"
   git -C "$clone" config commit.gpgsign false
-  echo "from elsewhere" >"$clone/src/remote.js"
+}
+
+# advance_remote <dir> <clone-dir> [path] -- lands a commit on origin/master the
+# way a merged PR would: through a second clone that never has the floor armed.
+advance_remote() {
+  local dir="$1" clone="$2" path="${3:-src/remote.js}"
+  clone_of "$dir" "$clone"
+  echo "from elsewhere" >"$clone/$path"
   git -C "$clone" add -A
   git -C "$clone" commit -q -m "work landed through a PR"
   git -C "$clone" push -q origin master
+}
+
+# land_policy <dir> <clone-dir> <policy> -- lands a house.json with <policy> on
+# origin/master the way a merged PR would, through a second clone.
+land_policy() {
+  local dir="$1" clone="$2"
+  clone_of "$dir" "$clone"
+  write_manifest "$clone" "$3"
+  git -C "$clone" add house.json
+  git -C "$clone" commit -q -m "branchPolicy $3, merged through a PR"
+  git -C "$clone" push -q origin master
+}
+
+# same_dir <a> <b> -- true when both name the same existing directory.
+same_dir() {
+  [[ -d "$1" && -d "$2" && "$(cd "$1" && pwd -P)" == "$(cd "$2" && pwd -P)" ]]
 }
 
 # stage <dir> <path> <content>
@@ -903,6 +930,196 @@ arm "$r"
 stage "$r" "src/a.js" "first commit ever"
 expect_refused "before the first commit the working-tree house.json is read" \
   "needs a PR" "$r" commit -m "initial"
+
+# --- 9b. the policy comes from the ref it governs (ADR 0027) -----------------
+echo "-- policy from the governed ref --"
+
+# reference-transaction used to read the policy from HEAD, so a feature branch
+# that committed `direct` stood the guard down for a move of master made from
+# that branch. The protected branch's own commit is the policy that governs it.
+if [[ "$RT_SUPPORTED" -eq 1 ]]; then
+  r="$TMP_ROOT/c33"; new_adopted_repo "$r" pr
+  git -C "$r" checkout -q -b feat/x
+  write_manifest "$r" direct
+  git -C "$r" add house.json
+  git -C "$r" commit -q -m "a direct policy on a feature branch"
+  stage "$r" "src/u.js" "unpublished"
+  git -C "$r" commit -q -m "unpublished"
+  unpublished=$(git -C "$r" rev-parse HEAD)
+  expect_refused "c33: a direct policy committed on HEAD does not let master move to an unpublished commit" \
+    "no remote has" "$r" update-ref refs/heads/master "$unpublished"
+
+  # The same from a HEAD with no house.json at all: "not adopted on this
+  # branch" is not "not adopted on master".
+  r="$TMP_ROOT/c34"; new_adopted_repo "$r" pr
+  git -C "$r" checkout -q -b feat/x
+  git -C "$r" rm -q house.json
+  git -C "$r" commit -q -m "no manifest on this branch"
+  stage "$r" "src/u.js" "unpublished"
+  git -C "$r" commit -q -m "unpublished"
+  unpublished=$(git -C "$r" rev-parse HEAD)
+  expect_refused "c34: a HEAD with no house.json does not let master move to an unpublished commit" \
+    "no remote has" "$r" update-ref refs/heads/master "$unpublished"
+
+  # The legitimate route: `direct` lands on master through a PR, and from then
+  # on master's own commit says so.
+  r="$TMP_ROOT/c38"; new_adopted_repo "$r" pr
+  land_policy "$r" "$TMP_ROOT/c38-clone" direct
+  expect_ok "c38: a fast-forward pull brings a merged direct policy onto master" \
+    "$r" pull -q --ff-only
+  stage "$r" "src/a.js" "direct is on master now"
+  expect_ok "c38: once direct is on master, a commit on master passes" \
+    "$r" commit -m "direct on master"
+else
+  for label in \
+    "c33: a direct policy committed on HEAD does not let master move to an unpublished commit" \
+    "c34: a HEAD with no house.json does not let master move to an unpublished commit" \
+    "c38: a fast-forward pull brings a merged direct policy onto master" \
+    "c38: once direct is on master, a commit on master passes"
+  do
+    skip "$label" "$RT_WHY"
+  done
+fi
+
+# pre-push used to fall back to HEAD when the remote's commit was not in this
+# clone. That commit is what the remote runs, so its stand-in is this clone's
+# last sight of it (refs/remotes/<remote>/<branch>), and with none, the strict
+# default; never HEAD.
+r="$TMP_ROOT/c35"; new_adopted_repo "$r" pr
+git -C "$r" checkout -q -b feat/x
+write_manifest "$r" direct
+git -C "$r" add house.json
+git -C "$r" commit -q -m "a direct policy on a feature branch"
+advance_remote "$r" "$TMP_ROOT/c35-clone"
+expect_refused "c35: a remote commit this clone lacks is judged by origin/master's policy, not HEAD's" \
+  "is not in this clone" "$r" push --force origin feat/x:master
+
+r="$TMP_ROOT/c36"; new_adopted_repo "$r" pr
+git -C "$r" checkout -q -b feat/x
+write_manifest "$r" direct
+git -C "$r" add house.json
+git -C "$r" commit -q -m "a direct policy on a feature branch"
+advance_remote "$r" "$TMP_ROOT/c36-clone"
+unguarded "$r" update-ref -d refs/remotes/origin/master
+expect_refused "c36: with no remote-tracking ref either, the strict default refuses" \
+  "is not in this clone" "$r" push --force origin feat/x:master
+
+# The positive control: the remote's policy as this clone last saw it is
+# `direct`, landed through a PR, so the same push over a commit this clone
+# lacks is allowed.
+r="$TMP_ROOT/c37"; new_adopted_repo "$r" pr
+land_policy "$r" "$TMP_ROOT/c37-clone" direct
+git -C "$r" fetch -q origin
+git -C "$r" checkout -q -b feat/x origin/master
+stage "$r" "src/f.js" "feature work"
+git -C "$r" commit -q -m "feature work"
+advance_remote "$r" "$TMP_ROOT/c37-clone2" "src/again.js"
+expect_ok "c37: origin/master's merged direct policy governs a push over a commit this clone lacks" \
+  "$r" push -q --force origin feat/x:master
+
+# --- 9c. the ordinary clones stay green ---------------------------------------
+echo "-- fresh, shallow and offline clones --"
+
+r="$TMP_ROOT/c39"; new_adopted_repo "$r" pr
+fresh="$TMP_ROOT/c39-fresh"
+clone_of "$r" "$fresh"
+bash "$ARM" --repo "$fresh" >/dev/null 2>&1
+if same_dir "$(git -C "$fresh" config --get core.hooksPath)" "$fresh/.githooks"; then
+  pass "c39: a fresh clone of a pr repo is armed by the arming script"
+else
+  fail "c39: a fresh clone of a pr repo is armed by the arming script" \
+    "core.hooksPath is [$(git -C "$fresh" config --get core.hooksPath)]"
+fi
+stage "$fresh" "src/a.js" "on master"
+expect_refused "c39: a fresh clone refuses a commit on master" "needs a PR" \
+  "$fresh" commit -m "on master"
+git -C "$fresh" checkout -q -b feat/x
+expect_ok "c39: a fresh clone commits on a feature branch" "$fresh" commit -m "feature"
+expect_ok "c39: a fresh clone pushes a feature branch" "$fresh" push -q origin feat/x
+
+r="$TMP_ROOT/c40"; new_adopted_repo "$r" pr
+advance_remote "$r" "$TMP_ROOT/c40-clone"
+shallow="$TMP_ROOT/c40-shallow"
+clone_of "$r" "$shallow" --depth 1 --no-local
+arm "$shallow"
+stage "$shallow" "src/a.js" "on master"
+expect_refused "c40: a shallow clone refuses a commit on master" "needs a PR" \
+  "$shallow" commit -m "on master"
+git -C "$shallow" checkout -q -b feat/x
+expect_ok "c40: a shallow clone commits on a feature branch" "$shallow" commit -m "feature"
+expect_ok "c40: a shallow clone pushes a feature branch" "$shallow" push -q origin feat/x
+git -C "$shallow" checkout -q master
+advance_remote "$r" "$TMP_ROOT/c40-clone2" "src/again.js"
+run_git "$shallow" pull -q --ff-only
+if [[ "$RUN_CODE" -ne 0 ]]; then
+  fail "c40: a shallow clone fast-forwards master from the remote" "exit $RUN_CODE: $RUN_OUT"
+elif [[ ! -f "$shallow/src/again.js" ]]; then
+  fail "c40: a shallow clone fast-forwards master from the remote" "the pull moved nothing"
+else
+  pass "c40: a shallow clone fast-forwards master from the remote"
+fi
+
+# No hook fetches: with the remote unreachable every answer comes from the
+# refs this clone already has.
+r="$TMP_ROOT/c41"; new_adopted_repo "$r" pr
+git -C "$r" remote set-url origin "$TMP_ROOT/c41-gone.git"
+git -C "$r" checkout -q -b feat/x
+stage "$r" "src/f.js" "feature work"
+expect_ok "c41: offline, a commit on a feature branch passes" "$r" commit -m "feature"
+git -C "$r" checkout -q master
+echo "local only" >"$r/src/local.js"
+unguarded "$r" add -A
+unguarded "$r" commit -m "unpushed work on master"
+expect_ok "c41: offline, master resets to origin/master" "$r" reset -q --hard origin/master
+stage "$r" "src/a.js" "on master"
+expect_refused "c41: offline, a commit on master is still refused" "needs a PR" \
+  "$r" commit -m "on master"
+
+# --- 9d. the floor is armed under any policy (ADR 0027) -----------------------
+echo "-- arming under branchPolicy direct --"
+
+# The floor's dispatchers also run the secrets scaffolds render writes beside
+# the branch guard. The arming script armed only a pr repo, so under direct the
+# secrets backstop never ran. Now it arms, the secrets hook refuses, and the
+# branch guard still stands down.
+r="$TMP_ROOT/c42"; new_adopted_repo "$r" direct
+disarm "$r"
+cp "$SECRETS_SCAFFOLD" "$r/.githooks/pre-commit.d/20-secrets"
+chmod +x "$r/.githooks/pre-commit.d/20-secrets"
+git -C "$r" add .githooks/pre-commit.d/20-secrets
+git -C "$r" commit -q -m "the secrets scaffold"
+bash "$ARM" --repo "$r" >/dev/null 2>&1
+if same_dir "$(git -C "$r" config --get core.hooksPath)" "$r/.githooks"; then
+  pass "c42: branchPolicy direct: the arming script arms the floor"
+else
+  fail "c42: branchPolicy direct: the arming script arms the floor" \
+    "core.hooksPath is [$(git -C "$r" config --get core.hooksPath)]"
+fi
+stage "$r" ".env" "TOKEN=not-a-real-one"
+expect_refused "c42: branchPolicy direct: 20-secrets refuses a staged .env" \
+  "secrets or sensitive data" "$r" commit -m "a secret"
+git -C "$r" rm -q --cached .env
+rm -f "$r/.env"
+stage "$r" "src/a.js" "direct policy"
+expect_ok "c42: branchPolicy direct: a commit on master still passes" "$r" commit -m "direct"
+
+# Applicability comes from the committed house.json, as the hooks read it: an
+# uncommitted edit to direct in a fresh clone no longer leaves it unarmed while
+# the committed pr policy still governs every commit.
+r="$TMP_ROOT/c43"; new_adopted_repo "$r" pr
+fresh="$TMP_ROOT/c43-fresh"
+clone_of "$r" "$fresh"
+write_manifest "$fresh" direct
+bash "$ARM" --repo "$fresh" >/dev/null 2>&1
+if same_dir "$(git -C "$fresh" config --get core.hooksPath)" "$fresh/.githooks"; then
+  pass "c43: an uncommitted direct in a fresh clone does not stop arming"
+else
+  fail "c43: an uncommitted direct in a fresh clone does not stop arming" \
+    "core.hooksPath is [$(git -C "$fresh" config --get core.hooksPath)]"
+fi
+stage "$fresh" "src/a.js" "on master"
+expect_refused "c43: the committed pr policy still refuses a commit on master" "needs a PR" \
+  "$fresh" commit -m "on master"
 
 # --- 10. escapes and machine state -------------------------------------------
 echo "-- escapes --"

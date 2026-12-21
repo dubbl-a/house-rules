@@ -2192,6 +2192,29 @@ test('#58 doctor reports the git-hook floor in every state, in text and as gitHo
   assert.equal(JSON.parse(runCli(cliPath, ['doctor', '--repo', plain, '--json']).out).gitHookFloor.applicable, false);
 });
 
+// ADR 0027: arming no longer depends on the branch policy. Under direct the
+// floor's branch guard stands down by itself, and the secrets hooks the same
+// dispatchers run are what arming is for.
+test('ADR 0027: render arms a direct repo, and doctor says the branch guard stands down while the floor runs', () => {
+  const { cliPath } = buildFloorFixture();
+  const repo = buildTargetRepo();
+  writeHouseJson(repo, { ...BASE_HOUSE_JSON, branchPolicy: 'direct', modules: { github: { enabled: true, config: {} } } });
+  assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
+  assert.equal(gitConfigGet(repo, 'core.hooksPath'), floorDir(repo), 'render arms the floor under direct');
+  const d = runCli(cliPath, ['doctor', '--repo', repo]);
+  assert.match(d.out, /effective branch guard: NONE \(branchPolicy direct\)/);
+  assert.match(d.out, /git-hook floor: armed \(core\.hooksPath=/);
+  assert.match(d.out, /branchPolicy direct: the floor's branch guard stands down, and the rest of the floor .* still runs when armed/);
+  const dj = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out);
+  assert.equal(dj.gitHookFloor.applicable, true);
+  assert.equal(dj.gitHookFloor.branchPolicy, 'direct');
+  assert.equal(dj.gitHookFloor.armed, true);
+  // The pr repo gets no such line (negative control).
+  const pr = buildFloorRepo();
+  assert.equal(runCli(cliPath, ['render', '--repo', pr, '--apply']).code, 0);
+  assert.doesNotMatch(runCli(cliPath, ['doctor', '--repo', pr]).out, /branchPolicy direct: /);
+});
+
 test('#58 init: the wiring block names the once-per-clone arming command', () => {
   const { cliPath } = buildFloorFixture();
   const repo = buildTargetRepo();
@@ -2323,8 +2346,8 @@ test('targets: dropping codex and gemini removes the block, restores the adopter
 });
 
 // ADR 0026: the block sends another agent to `--coload-for` always, and to
-// `--floor-status` only where render vendors the floor for a "pr" repo; with no
-// floor that command prints NOT ARMED on every machine.
+// `--floor-status` only where render vendors the floor, under either policy
+// (ADR 0027); with no floor that command prints NOT ARMED on every machine.
 test('targets: the block names --floor-status only where render vendors the git-hook floor', () => {
   const COLOAD = /run `node \.house\/check\.mjs --coload-for <repo-relative path>` and read every rule file it lists/;
   const FLOOR = /`node \.house\/check\.mjs --floor-status`; if it prints `floor: NOT ARMED`, tell the user before you commit\./;
@@ -2340,8 +2363,9 @@ test('targets: the block names --floor-status only where render vendors the git-
   const withFloor = blockFor(floorFx, 'pr', github);
   assert.match(withFloor, FLOOR, 'a pr repo that vendors the floor gets the sentence');
   assert.match(withFloor, COLOAD);
+  // ADR 0027: a direct repo is armed too, for the floor's secrets hooks.
   const direct = blockFor(floorFx, 'direct', github);
-  assert.doesNotMatch(direct, /--floor-status/, 'a direct repo has no floor to arm');
+  assert.match(direct, FLOOR, 'a direct repo that vendors the floor gets the sentence');
   assert.match(direct, COLOAD);
   const noFloor = blockFor(buildTargetsFixture(), 'pr', { 'claude-code': { enabled: true, config: {} }, alpha: { enabled: true, config: {} } });
   assert.doesNotMatch(noFloor, /--floor-status/, 'no github module, no floor');

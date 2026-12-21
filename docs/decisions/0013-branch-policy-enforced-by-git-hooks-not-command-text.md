@@ -5,6 +5,8 @@ date: 2026-09-20
 
 # Branch policy enforced by git hooks, not command text
 
+> Amended by [0027](0027-the-floor-reads-the-policy-from-the-ref-it-governs-and-arms-under-any-policy.md) on 2026-12-20: "Policy is read from HEAD" below did not hold for `reference-transaction` and for `pre-push` when the remote's commit is missing, where a weaker policy on HEAD took effect before any PR. Each now reads the policy from the ref it governs, and the floor is armed whatever the branch policy.
+
 ## Context and problem statement
 
 PR #57 shipped the current PreToolUse hook after eight review rounds, five each finding a new
