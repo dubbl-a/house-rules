@@ -173,7 +173,10 @@
 #      push.default, `upstream`, `matching`, or an upstream on master can all
 #      send a feature branch onto a protected one. `git push` and
 #      `git push --tags` from a feature branch are therefore refused while the
-#      floor is not armed; naming the branch or the tag is always readable.
+#      floor is not armed; naming the branch or the tag is readable, except
+#      that where any `remote.<name>.push` is set a refspec with no `:` is
+#      refused from any branch and to any remote, `HEAD` and tags included,
+#      and `<src>:<dst>` passes (#875).
 #      From a protected branch a refspec of `HEAD` or `@` in any letter case (a
 #      leading `+` allowed), or one that continues with `~`, `^` or `@{`, is
 #      refused the same way, since it names the current branch by reference;
@@ -1359,11 +1362,14 @@ set_arm_suffix() {
 # that target, as dir_target_scan does for `git -C $d`: the branch and config
 # just read are the payload cwd's, not the checkout the command lands in.
 branch_deny() {
-  local ent
+  local ent target
   if [[ -n "$CD_COMPUTED" ]]; then
     while IFS= read -r ent; do
       if [[ -n "$ent" && "${ent%"$US"*}" == "$clause" ]]; then
-        deny "Refusing 'git $GV_VERB' with a computed git target ('${ent##*"$US"}'): this hook cannot tell which checkout it lands in, and a directory the shell builds has no floor it can verify. Use a literal path, or run the command from that checkout."
+        target="${ent##*"$US"}"
+        # The clause split turned `$(` into `$ `: say it was a substitution.
+        case "$target" in *'$') target+='(...)' ;; esac
+        deny "Refusing 'git $GV_VERB' with a computed git target ('$target'): this hook cannot tell which checkout it lands in, and a directory the shell builds has no floor it can verify. Use a literal path, or run the command from that checkout."
       fi
     done <<<"$CD_COMPUTED"
   fi
@@ -1440,7 +1446,8 @@ history_decision() {
 # what moves, as is a bare `HEAD` or `@`, which names that branch by reference.
 # A tag push, and a feature-branch push from a protected checkout,
 # are therefore allowed: the release flow needs the first and the sync agents
-# need the second.
+# need the second. The exception is a repo with any `remote.<name>.push` set,
+# where a refspec with no `:` is refused (#875).
 push_decision() {
   local tok part refspecs='' nrefs=0 remote_seen=0 skip_next=0
   while IFS= read -r tok; do
@@ -1489,6 +1496,29 @@ push_decision() {
       fi
     done
   done <<<"$refspecs"
+  # git sends a refspec with no `:` wherever `remote.<name>.push` maps its
+  # source, from any branch (#875). A redirection is not a refspec. send-pack
+  # reads no such config.
+  local rp bare='' redirect_next=0
+  while IFS= read -r tok; do
+    [[ -n "$tok" && "$GV_VERB" == push ]] || continue
+    if [[ "$redirect_next" -eq 1 ]]; then redirect_next=0; continue; fi
+    case "$tok" in
+      *[\<\>]*)
+        case "$tok" in *[\<\>]) redirect_next=1 ;; esac # the target is the next word
+        tok="${tok%%[<>]*}"
+        case "$tok" in *[!0-9]*) ;; *) continue ;; esac ;; # nothing, or a descriptor
+    esac
+    case "$tok" in *:*) ;; *) bare="$tok"; break ;; esac
+  done <<<"$refspecs"
+  if [[ -n "$bare" ]]; then
+    rp=$(trap - ERR; git "${git_dir_arg[@]}" config --get-regexp '^remote\..*\.push$' 2>/dev/null | head -1 || true)
+    # Any remote's key counts, whichever remote is named: `--repo` and other
+    # separate-value flags hide which one is pushed to.
+    if [[ -n "$rp" ]]; then
+      branch_deny "Refusing a push of '$bare' with no destination: ${rp%% *} is set, so git can send it to the branch that config names, a protected one included (house.json at $toplevel). Name the destination as <branch>:<branch> (a tag as <tag>:<tag>; delete with git push <remote> :<branch>).${arm_suffix}"
+    fi
+  fi
   [[ "$nrefs" -eq 0 ]] || return 0
   if is_protected_branch "$branch"; then
     branch_deny "Refusing a push with no refspec from protected branch '$branch': push.default and remote.*.push decide what moves, and this hook cannot read them (house.json at $toplevel). Name the branch or tag you mean.${arm_suffix}"
@@ -1501,10 +1531,10 @@ push_decision() {
   # what moves in a way this hook can read. Unset is refused with them: git
   # before 2.0 defaulted to `matching` (every same-named branch, master
   # included) and 2.x defaults to `simple`, which follows the upstream.
-  local pd up rp
+  local pd up
   rp=$(trap - ERR; git "${git_dir_arg[@]}" config --get-regexp '^remote\..*\.push$' 2>/dev/null | head -1 || true)
   if [[ -n "$rp" ]]; then
-    branch_deny "Refusing a push with no refspec: ${rp%% *} is set, so the config decides which branch moves and this hook cannot tell it is not a protected one (house.json at $toplevel). Name the branch or tag you mean.${arm_suffix}"
+    branch_deny "Refusing a push with no refspec: ${rp%% *} is set, so the config decides which branch moves and this hook cannot tell it is not a protected one (house.json at $toplevel). Name the branch and its destination, as <branch>:<branch>.${arm_suffix}"
   fi
   up=$(trap - ERR; git "${git_dir_arg[@]}" config --get "branch.$branch.merge" 2>/dev/null || true)
   up="${up#refs/heads/}"
