@@ -140,10 +140,9 @@ skeptics per duplicate-or-conflict claim, and two synthesis agents.
 
 ## Hazards
 
-- **Most findings are attribution, not substance.** The largest re-survey so far found no
-  duplicates and no conflicts, but did find 27 rewords where a rule claimed a native floor the docs
-  do not state. Before any rule says the harness does something, the fact has to exist in the bank
-  or on a fetched page.
+- **Most findings are attribution, not substance.** The usual defect is a rule claiming a native
+  floor the docs do not state, not a true duplicate or conflict. Before any rule says the harness
+  does something, the fact has to exist in the bank or on a fetched page.
 - **Skeptics see only duplicates and conflicts.** A complement's proposed reword reaches the
   report without being verified, and it can overstate the harness as easily as the old text did.
   Send a refuter to check each reword against the banked facts before it ships.
@@ -160,10 +159,10 @@ skeptics per duplicate-or-conflict claim, and two synthesis agents.
 - **The branch guard reads command text.** Write PR bodies and commit messages that mention git
   verbs near branch names with the Write tool, then pass them with `--body-file` or `-F`.
 - **An addendum is checked against main as it stood.** A mechanism or plan added afterwards is never
-  compared with it: 2.1.304's resume warning was marked no impact, then G1 (PR #320) shipped
-  overlapping it. Before building a hook, rule, or skill, read the addenda since the last full
-  re-survey for native overlap.
-- **Subagents do not commit.** The session commits and pushes whatever an agent prepared.
+  compared with it, so a release change marked no impact can overlap a mechanism shipped later.
+  Before building a hook, rule, or skill, read the addenda since the last full re-survey for
+  native overlap.
+- **A subagent commits only when its brief says so.** The session pushes and opens the pull request.
 
 ## When an edit here takes effect
 
