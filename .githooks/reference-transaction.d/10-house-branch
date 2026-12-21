@@ -59,8 +59,10 @@ HOUSE_TOPLEVEL="$top"
 # the PR the policy asks for. See ADR 0027.
 #
 # HEAD's reading (HEAD, then the working tree, as every other reader reads it)
-# is taken once, up front, and has two uses. A manifest there that exists and
-# cannot be read (bad JSON, no jq or node) refuses every branch move, the
+# is taken once, up front, and has three uses. Its protectedBranches are added
+# to every moved ref's own, so HEAD can widen what is protected but never
+# loosen the policy. A manifest there that exists and cannot be read (bad
+# JSON, no jq or node) refuses every branch move, the
 # fail-closed posture this hook has always had, so a worktree add under a PATH
 # with no JSON reader still leaves no branch behind. And it is the fallback for
 # a moved ref whose own commit has no house.json (that branch never adopted
@@ -275,11 +277,15 @@ while [ "$i" -lt "$moved_n" ]; do
 
   # The policy, the protected list and the carve-outs this ref answers to are
   # the ones its current commit carries (see the top of this file), with HEAD's
-  # reading where that commit has none or it cannot be read.
+  # reading where that commit has none or it cannot be read. HEAD may still ADD
+  # protected names, never change the policy: a long-lived branch whose tip
+  # predates the commit that protected it is protected all the same.
   rc=0
   if [ -z "$blob" ] || [ "$blob" = "$head_blob" ]; then
     use_head_reading || rc=$?
-  elif ! read_blob "$blob" "${m_cur[$((i - 1))]}"; then
+  elif read_blob "$blob" "${m_cur[$((i - 1))]}"; then
+    [ "$head_rc" -eq 0 ] && HOUSE_PROTECTED="$HOUSE_PROTECTED$nl$HEAD_PROTECTED"
+  else
     rc=0
     use_head_reading || rc=$?
   fi

@@ -61,7 +61,9 @@ can only be as strict as failing open or stricter.
   move, which keeps the fail-closed refusal of a worktree add with no JSON reader. Where the moved
   ref's commit has no `house.json` (that branch never adopted house) or one that cannot be read,
   HEAD's reading decides, so in those two cases the hook answers exactly as it did at 58ab581,
-  never looser and never stricter; with no manifest anywhere it fails open (ADR 0002). The cost
+  never looser and never stricter; with no manifest anywhere it fails open (ADR 0002). HEAD's
+  `protectedBranches` are added to the moved ref's own, so a long-lived branch whose tip predates
+  the commit that protected it stays protected; HEAD can add names, never change the policy. The cost
   stays linear in the transaction, since pack-refs and gc hand the hook every branch with no old
   value stated: one `git for-each-ref` joined against the transaction in one `awk` pass gives each
   line its current value, lines that move nothing drop out with no git call, one
@@ -90,10 +92,8 @@ What changes for a `"pr"` repo, whose protected branch commits `"pr"`: its hooks
 so only branch moves and pushes decided from a checked-out branch whose `house.json` differs from
 the protected branch's change. From a branch that is weaker (`"direct"`, no `house.json`, a name
 dropped), `reference-transaction` now refuses moving the protected branch onto a commit no remote
-has, and `pre-push` refuses a push over a remote commit the clone lacks. From a branch that is
-stricter, `reference-transaction` follows the moved branch's own commit, so a name only the
-checked-out branch adds to `protectedBranches` is no longer protected when another branch is moved
-locally; `pre-push` still honors it in the strict default. What changes for a repo on `"direct"` with the github module on: it is now armed, so its
+has, and `pre-push` refuses a push over a remote commit the clone lacks. From a branch that lists
+more `protectedBranches`, both hooks still protect those names, as before. What changes for a repo on `"direct"` with the github module on: it is now armed, so its
 `20-secrets` and `25-secret-content` scaffolds refuse what they match, and its branch guard needs
 `jq` or `node` on git's `PATH` like a `"pr"` repo's. Class under ADR 0011: tightening what the
 branch guard denies is the breaking class, so below 1.0 this takes the minor (ADR 0012).
@@ -141,7 +141,9 @@ clone green. c24, the working-tree edit, is unchanged. Cases that failed on the 
 this change and pass now: c44 and c45 (the strict default refuses a force push over, and a delete
 of, a `release` that HEAD's `protectedBranches` lists, through a URL and through a remote never
 fetched), c46 (an unprotected branch whose own `house.json` is unreadable moves from a readable
-HEAD; from an unreadable HEAD every move is still refused), c47 (a child repo whose `house.json`
+HEAD; from an unreadable HEAD every move is still refused), c49 (a `release` only HEAD's
+`protectedBranches` lists cannot move onto an unmerged commit, and a `"direct"` HEAD does not
+loosen a branch whose own commit says `"pr"`), c47 (a child repo whose `house.json`
 is committed but deleted from the working tree is armed), and c48 (a pack-refs-shaped and a
 move-shaped transaction of 400 branches cost a small multiple of 100, a ratio of CPU time so the
 check holds on any machine). `tests/check/guard.test.mjs` and `tests/cli-house.test.mjs` pin the
