@@ -13,7 +13,7 @@ This repo IS the conventions package; it dogfoods itself. `house.json` and `.cla
 ## House rules
 
 These rules live in `.claude/rules/house/`. Claude Code loads them automatically by path.
-Other agents: before editing a file, run `node .house/check.mjs --coload-for <repo-relative path>` and read every rule file it lists, repo-authored ones included. Before your first commit, run `node .house/check.mjs --floor-status`; if it prints `floor: NOT ARMED`, tell the user before you commit.
+Other agents: before editing a file or reviewing a change to it, run `node .house/check.mjs --coload-for <repo-relative path>` and read every rule file it lists, repo-authored ones included; to review a plan that names no files, search `.claude/rules/` by topic. Before your first commit, run `node .house/check.mjs --floor-status`; if it prints `floor: NOT ARMED`, tell the user before you commit.
 
 ### docs
 Applies to: `CLAUDE.md`, `AGENTS.md`, `README.md`, `CHANGELOG.md`, `.claude/rules/**`, `.claude/skills/**`, `.claude/commands/**`, `docs/**`
