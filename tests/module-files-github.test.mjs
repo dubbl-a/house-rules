@@ -761,7 +761,9 @@ test('cleanup-worktree.sh: reports head-branch deletion off and hands a refused 
 // #882: `listPr` picks the answer to the merged-PR list (`gh pr list --state
 // merged`): 'none', 'other' (merged at HEAD under `commitRef`), 'stale' (merged,
 // but at another head), 'fail' (gh errors after printing the 'other' line).
-function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', listPr = 'none', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false, failIgnoredScan = false } = {}) {
+// #915: `prHead` returns the sha the branch lookup's 'merged' and the commit
+// lookup's 'other' answer as the merged PR's head, in place of the worktree HEAD.
+function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', listPr = 'none', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false, failIgnoredScan = false, prHead } = {}) {
   const priorHash = process.env.GIT_DEFAULT_HASH;
   if (sha256) process.env.GIT_DEFAULT_HASH = 'sha256';
   let made;
@@ -791,14 +793,15 @@ function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, oth
     execFileSync('git', ['-C', work, 'push', '-q', 'origin', `${other}:refs/heads/feat/x`]);
   }
   const head = execFileSync('git', ['-C', wt, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const mergedHead = prHead ? prHead({ wt, origin }) : head;
   if (dirty) dirty(wt);
   // Lines are the shape the script's --jq prints: STATE SHA, and STATE SHA REF for the commit lookup.
-  const prLines = { merged: `MERGED ${head}`, open: `OPEN ${head}`, stale: `MERGED ${'0'.repeat(40)}`, spaced: `MERGED ${head} `, none: '', fail: '' }[pr];
+  const prLines = { merged: `MERGED ${mergedHead}`, open: `OPEN ${head}`, stale: `MERGED ${'0'.repeat(40)}`, spaced: `MERGED ${head} `, none: '', fail: '' }[pr];
   const commitLines = {
     none: '',
     fail: '',
     body: '{"message":"No commit found for SHA","status":"422"}',
-    other: `MERGED ${head} ${commitRef}`,
+    other: `MERGED ${mergedHead} ${commitRef}`,
     stale: `MERGED ${'0'.repeat(40)} ${commitRef}`,
   }[commitPr];
   const commitFails = commitPr === 'fail' || commitPr === 'body';
@@ -1088,8 +1091,58 @@ test('cleanup-worktree.sh: a 64-hex sha from the commit lookup is accepted in a 
   assert.doesNotMatch(ghLog(res), /api -X DELETE/);
 });
 
-test('cleanup-worktree.sh: a commit-lookup PR merged at a different head than the worktree HEAD is refused', () => {
-  assertKept(runCleanupWithFakeGh({ pr: 'none', commitPr: 'stale' }), /differs from the merged PR head/);
+test('cleanup-worktree.sh: a commit-lookup PR merged at a head this clone does not hold is refused, saying so', () => {
+  const res = runCleanupWithFakeGh({ pr: 'none', commitPr: 'stale' });
+  assertKept(res, /differs from the merged PR head 0{40}: that commit is not in this clone, so the two cannot be compared \(fetch it with: git fetch origin 0{40}, then re-run\)/);
+  assert.doesNotMatch(res.stderr, /after the merge/);
+});
+
+// #915: a branch merged into another branch that shipped as one PR. HEAD is an
+// ancestor of that PR's head, so every commit in the worktree was in the PR.
+const headOfChild = (dir, parent) => execFileSync('git', ['-C', dir, 'commit-tree', '-p', parent, '-m', 'integration', `${parent}^{tree}`], { encoding: 'utf8', env: GIT_TEST_ENV }).trim();
+const descendantHead = ({ wt }) => headOfChild(wt, headOf(wt));
+
+function assertRemovedAsAncestor(res, ref) {
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  assert.ok(!existsSync(res.wt), 'the worktree must be gone');
+  assert.ok(!res.branchPresent, 'the local branch must be gone');
+  assert.ok(res.stdout.includes(`note: local HEAD is an ancestor of the merged PR head (head ref ${ref}); no remote branch is deleted`), res.stdout);
+  assert.doesNotMatch(ghLog(res), /api -X DELETE/);
+}
+
+test('cleanup-worktree.sh: HEAD inside a merged PR found by commit is removed, noted, and no remote branch is deleted', () => {
+  const res = runCleanupWithFakeGh({ commit: commitFile, prHead: descendantHead, pr: 'none', commitPr: 'other', commitRef: 'integration', ghDeletes: true });
+  assertRemovedAsAncestor(res, 'integration');
+});
+
+test('cleanup-worktree.sh: HEAD behind a merged PR found by the branch name is removed, and the remote branch stays', () => {
+  const res = runCleanupWithFakeGh({ commit: commitFile, prHead: descendantHead, pushBranch: true, ghDeletes: true });
+  assertRemovedAsAncestor(res, 'feat/x');
+  assert.match(originBranches(res), /feat\/x/);
+});
+
+test('cleanup-worktree.sh: every merged head is compared, so one missing locally does not hide a later one holding HEAD', () => {
+  const res = runCleanupWithFakeGh({ commit: commitFile, prHead: descendantHead, pr: 'stale', commitPr: 'other', commitRef: 'integration' });
+  assertRemovedAsAncestor(res, 'integration');
+});
+
+// The head is on origin only, and the clone is set up to download a missing
+// object on demand, so a comparison that allowed that would pass, not refuse.
+test('cleanup-worktree.sh: a merged PR head held only by origin is refused and not downloaded', () => {
+  let remoteHead;
+  const res = runCleanupWithFakeGh({
+    prHead: ({ wt, origin }) => {
+      remoteHead = headOfChild(origin, headOf(wt));
+      execFileSync('git', ['-C', origin, 'config', 'uploadpack.allowAnySHA1InWant', 'true']);
+      for (const [key, value] of [['core.repositoryformatversion', '1'], ['extensions.partialClone', 'origin'], ['remote.origin.promisor', 'true']]) {
+        execFileSync('git', ['-C', wt, 'config', key, value]);
+      }
+      return remoteHead;
+    },
+  });
+  assertKept(res, new RegExp(`merged PR head ${remoteHead}: that commit is not in this clone`));
+  const held = spawnSync('git', ['-C', res.work, 'cat-file', '-e', remoteHead], { env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } });
+  assert.notEqual(held.status, 0, 'the head commit must not have been downloaded');
 });
 
 test('cleanup-worktree.sh: a failing commit lookup adds no evidence, so a branch with no PR is still refused', () => {
@@ -1152,7 +1205,7 @@ test('cleanup-worktree.sh: no PR for the branch is refused with exit 3', () => {
 });
 
 test('cleanup-worktree.sh: local commits after the merged PR head are refused', () => {
-  assertKept(runCleanupWithFakeGh({ dirty: commitFile }), /differs from the merged PR head/);
+  assertKept(runCleanupWithFakeGh({ dirty: commitFile }), /differs from the merged PR head [0-9a-f]+ and is not an ancestor of it: .*commits made after the merge/);
 });
 
 test('cleanup-worktree.sh: a modified tracked file is refused', () => {

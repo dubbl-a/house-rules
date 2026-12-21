@@ -4,7 +4,8 @@
 # Refuses first, removes second. Before anything is killed or removed it
 # checks, and prints every failing reason to stderr, one per line:
 #   a. the branch's PR is MERGED and its head commit equals the worktree's
-#      HEAD, read from `gh pr list --head <branch> --state all` (merge
+#      HEAD, or has it as an ancestor (a branch merged into another that
+#      shipped as one PR), read from `gh pr list --head <branch> --state all` (merge
 #      detection in git lies under squash merging, so the platform is the
 #      source of truth) and, because a branch may be pushed under another
 #      name (`git push origin HEAD:<name>`), also from the PRs GitHub lists
@@ -14,7 +15,10 @@
 #      GitHub's commit-to-PR association can lag a merge, a third reads the
 #      list of merged PRs (`gh pr list --state merged`) and keeps only an
 #      entry whose head is HEAD exactly, on the same adds-evidence-only terms.
-#      Only an exact match from the branch lookup
+#      When no merged PR is at HEAD, every merged head from the first two
+#      lookups is tested with `git merge-base --is-ancestor`; a head commit this
+#      clone does not hold cannot be compared, so it refuses (nothing is fetched
+#      to get it). Only an exact match from the branch lookup
 #      (MERGED at HEAD) or --allow-unmerged sets head_pass, the one thing
 #      that lets step 4 delete a remote branch. When the commit lookup or the
 #      merged list alone passes the check, or the branch lookup does not match exactly, the
@@ -22,7 +26,7 @@
 #      deleted (a note names the PR's head ref), since a worktree can sit at
 #      the tip of a ref (`develop`) that is not its own, and a remote branch
 #      of the local name may hold other commits. No PR, only OPEN or CLOSED PRs, local
-#      commits made after the merge, or a missing or failing `gh pr list` all
+#      commits no merged PR holds, or a missing or failing `gh pr list` all
 #      refuse, since the state cannot be verified. --allow-unmerged skips this
 #      check only, for work a person has decided is abandoned;
 #   b. nothing local would be lost: `git status --porcelain` shows no
@@ -59,7 +63,8 @@
 #   4. delete the remote branch of that same name via `gh api`, never a
 #      differently named ref, and only when head_pass is set (an exact
 #      branch-lookup match or --allow-unmerged); a check a that passed only
-#      through the commit lookup or the merged list skips this step (a direct-push-block hook can
+#      through the commit lookup, the merged list or an ancestor of a merged
+#      head skips this step (a direct-push-block hook can
 #      intercept `git push origin --delete` when it runs from the default
 #      branch, so this uses the GitHub API instead, which such a hook
 #      does not intercept; the harness's auto-mode classifier can still
@@ -340,8 +345,9 @@ refusals=()
 # reaches a message. A third, run only when neither found a merge at HEAD,
 # reads the PR objects from the list of merged PRs rather than the
 # commit-to-PR association, keeps only entries at HEAD, and adds evidence on
-# the same terms. A pass that only one of those two provides proves nothing about any
-# remote branch: a worktree created at `develop`'s tip matches a PR from
+# the same terms. With no merged PR at HEAD, a merged head that has HEAD as an
+# ancestor passes too. A pass that only one of those two, or an ancestor, provides
+# proves nothing about any remote branch: a worktree created at `develop`'s tip matches a PR from
 # `develop`, and a remote branch named $BRANCH may hold other commits behind
 # an open PR. So the remote step runs only when head_pass=1, set on the exact
 # branch-lookup match (MERGED at HEAD) or by --allow-unmerged; any other pass
@@ -349,6 +355,7 @@ refusals=()
 # a note.
 head_pass=0
 commit_ref=""
+ancestor_ref=""
 if [[ $ALLOW_UNMERGED -eq 1 ]]; then
   head_pass=1
 else
@@ -380,7 +387,26 @@ else
       found_states="$(printf '%s\n' "$all_lines" | awk 'NF {print $1}' | sort -u | tr '\n' ' ')"
       refusals+=("no merged PR for $BRANCH or for commit $local_head (PR states found: ${found_states:-none})")
     elif ! grep -qFx "$local_head" <<<"$merged_heads"; then
-      refusals+=("local HEAD $local_head differs from the merged PR head $(printf '%s\n' "$merged_heads" | head -n 1): commits were made after the merge")
+      missing_head=""
+      while read -r pr_state pr_head pr_ref; do
+        [[ "$pr_state" == "MERGED" ]] || continue
+        # 0: ancestor, 1: not one, anything else: the commit is not here.
+        # GIT_NO_LAZY_FETCH keeps a partial clone from downloading it.
+        ancestor_status=0
+        GIT_NO_LAZY_FETCH=1 git -C "$ABS_WT" merge-base --is-ancestor "$local_head" "$pr_head" >/dev/null 2>&1 || ancestor_status=$?
+        if [[ $ancestor_status -eq 0 ]]; then
+          # A branch-lookup line carries no ref: its head ref is $BRANCH.
+          ancestor_ref="${pr_ref:-$BRANCH}"
+          break
+        elif [[ $ancestor_status -ne 1 ]]; then
+          missing_head="$pr_head"
+        fi
+      done <<<"$all_lines"
+      if [[ -z "$ancestor_ref" && -n "$missing_head" ]]; then
+        refusals+=("local HEAD $local_head differs from the merged PR head $missing_head: that commit is not in this clone, so the two cannot be compared (fetch it with: git fetch origin $missing_head, then re-run)")
+      elif [[ -z "$ancestor_ref" ]]; then
+        refusals+=("local HEAD $local_head differs from the merged PR head $(printf '%s\n' "$merged_heads" | head -n 1) and is not an ancestor of it: it holds commits that PR head does not, such as commits made after the merge")
+      fi
     elif grep -qFx "MERGED $local_head" <<<"$pr_lines"; then
       head_pass=1
     else
@@ -506,7 +532,9 @@ if [[ ${#refusals[@]} -gt 0 ]]; then
 fi
 
 if [[ $head_pass -eq 0 ]]; then
-  if [[ -n "$commit_ref" ]]; then
+  if [[ -n "$ancestor_ref" ]]; then
+    echo "→ note: local HEAD is an ancestor of the merged PR head (head ref $ancestor_ref); no remote branch is deleted"
+  elif [[ -n "$commit_ref" ]]; then
     echo "→ note: the merged PR was found by commit, not by branch name (head ref $commit_ref); no remote branch is deleted"
   else
     echo "→ note: no exact branch-name match for a PR merged at HEAD; no remote branch is deleted"
