@@ -75,9 +75,9 @@
       "upstream": "github.com/YawLabs/ctxlint",
       "relationship": "BORROW",
       "remote": "https://github.com/YawLabs/ctxlint",
-      "ref": { "tag": "v0.31.0" },
-      "sha": "2431065e3fba944f7a069da996d0be2b9e288bca",
-      "consulted": "2026-12-14",
+      "ref": { "tag": "v0.31.2" },
+      "sha": "3b25e0504f559eff2a42ec2e0e5a4dad8f2dddc8",
+      "consulted": "2026-12-21",
       "paths": ["README.md", "src/"],
       "recheck": "re-evaluate on a minor release while it is 0.x (a major after 1.0) if it gains docs-drift-ignore support or comment stripping"
     },
@@ -106,8 +106,8 @@
       "relationship": "BORROW",
       "remote": "https://github.com/FlorianBruniaux/claude-code-ultimate-guide",
       "ref": { "branch": "main" },
-      "sha": "04561c2b62ddf71305b3d93c2b5125c5b4c18e43",
-      "consulted": "2026-12-14",
+      "sha": "e403971f36c78cac1e22ce270be03865b9492c96",
+      "consulted": "2026-12-21",
       "paths": ["guide/ultimate-guide.md"],
       "recheck": "re-read the model-tier section on a Claude Code major"
     },
