@@ -154,7 +154,13 @@ joined=$(
     sep == 0 { if ($0 == "--") { sep = 1; next } cur[$2] = $1; next }
     NF == 3 && index($3, "refs/heads/") == 1 { print $1, $2, $3, (($3 in cur) ? cur[$3] : "-") }
   '
-)
+) || {
+  # An `awk` that is missing or fails leaves this list empty or short, and a
+  # line never read is a line never refused.
+  printf 'house reference-transaction: `awk` failed while reading the branch moves, so it is likely missing or failing on PATH=%s; refusing rather than guessing.\n' "${PATH:-}" >&2
+  printf 'house reference-transaction: put a working awk in one of those folders, or run the git command from your own shell.\n' >&2
+  exit 1
+}
 
 # The cheap pass: every line that does not move an existing branch is dropped
 # here, with no git call and no manifest read. What is left moves a branch.

@@ -1153,6 +1153,31 @@ if [[ "$RT_SUPPORTED" -eq 1 ]]; then
   unguarded "$treeless" checkout -q bare-dev
   expect_refused "c58: offline and treeless, a HEAD with no house.json does not fail a branch open" \
     "no remote has" "$treeless" branch -f master bare-dev
+  # pre-push asks for every remote commit's manifest in one git process, which
+  # dies on the first one it cannot fetch: the later lines are still read.
+  label="c58: offline, one unfetched house.json does not hide the readable one of a later push line"
+  run_git "$partial" push --force "$TMP_ROOT/c58-other.git" dev:refs/heads/master dev:refs/heads/rel
+  if [[ "$RUN_CODE" -ne 0 && "$RUN_OUT" == *"refs/heads/rel ("* ]]; then
+    pass "$label"
+  else
+    fail "$label" "expected rel to be named in a refusal: $RUN_OUT"
+  fi
+
+  # A transaction the hook never read is one it never refused, so an `awk`
+  # that fails must refuse the move, not allow it (#904). Here awk exits 1 and
+  # master, which a working hook protects, is moved onto unpublished work.
+  r="$TMP_ROOT/c59"; new_adopted_repo "$r" pr
+  git -C "$r" branch -q feat/y master
+  git -C "$r" checkout -q -b feat/x
+  stage "$r" "src/x.js" "unpublished"
+  git -C "$r" commit -q -m "unpublished"
+  mkdir -p "$TMP_ROOT/c59-bin"
+  printf '#!/bin/sh\nexit 1\n' >"$TMP_ROOT/c59-bin/awk"
+  chmod +x "$TMP_ROOT/c59-bin/awk"
+  expect_ok "c59: with a working awk, the unprotected move is allowed" \
+    "$r" branch -f feat/y feat/x
+  PATH="$TMP_ROOT/c59-bin:$PATH" expect_refused "c59: with an awk that fails, the hook refuses rather than allow a move it did not read" \
+    "refusing rather than guessing" "$r" branch -f master feat/x
 
   # Cost. pack-refs and gc hand this hook every branch at once with no old
   # value stated, a transaction can move many branches, and a fetch into a
@@ -1261,6 +1286,9 @@ else
     "c58: offline, a HEAD whose own house.json was never fetched refuses rather than read as not adopted" \
     "c58: offline and treeless, a branch whose tree was never fetched is not judged by a direct HEAD" \
     "c58: offline and treeless, a HEAD with no house.json does not fail a branch open" \
+    "c58: offline, one unfetched house.json does not hide the readable one of a later push line" \
+    "c59: with a working awk, the unprotected move is allowed" \
+    "c59: with an awk that fails, the hook refuses rather than allow a move it did not read" \
     "c48: a pack-shaped transaction costs in proportion to its lines, start-up cost aside" \
     "c48: a move-shaped transaction costs in proportion to its lines, start-up cost aside" \
     "c48: a mixed-shaped transaction costs in proportion to its lines, start-up cost aside" \
@@ -1415,6 +1443,86 @@ unguarded "$r" commit -m "direct, protecting only master"
 unguarded "$r" update-ref refs/remotes/up/main feat/d
 expect_refused "c54: a leftover tracking ref for a name that is not a configured remote does not stand in" \
   "is not in this clone" "$r" push --force up feat/d:refs/heads/main
+
+# One push of many branches starts no more git processes than a push of one of
+# each (#904): the pre-push guard is run directly, as git hands it the lines,
+# with a `git` on PATH that counts its calls. Each update line's remote commit
+# differs and carries the same house.json.
+r="$TMP_ROOT/c61"; new_adopted_repo "$r" pr
+git -C "$r" checkout -q -b feat/x
+c61_zero=0000000000000000000000000000000000000000
+c61_shas=()
+for i in 1 2 3 4 5 6 7 8; do
+  git -C "$r" commit -q --allow-empty -m "c61 $i"
+  c61_shas[i]=$(git -C "$r" rev-parse HEAD)
+done
+c61_head=${c61_shas[8]}
+mkdir -p "$TMP_ROOT/c61-bin"
+printf '#!/bin/sh\necho x >>"%s"\nexec "%s" "$@"\n' "$TMP_ROOT/c61.log" "$(command -v git)" >"$TMP_ROOT/c61-bin/git"
+chmod +x "$TMP_ROOT/c61-bin/git"
+# c61_push <lines-file>: sets RUN_CODE, RUN_OUT and c61_calls.
+c61_push() {
+  : >"$TMP_ROOT/c61.log"
+  RUN_OUT=$(cd "$r" && PATH="$TMP_ROOT/c61-bin:$PATH" bash .githooks/pre-push.d/10-house-branch origin "$r.git" <"$1" 2>&1)
+  RUN_CODE=$?
+  c61_calls=$(grep -c x "$TMP_ROOT/c61.log")
+}
+for kind in "creating" "updating"; do
+  : >"$TMP_ROOT/c61.in"
+  for i in 1 2 3 4 5 6 7 8; do
+    old=$c61_zero
+    [[ "$kind" == updating ]] && old=${c61_shas[i]}
+    printf 'refs/heads/feat/x %s refs/heads/b%s %s\n' "$c61_head" "$i" "$old" >>"$TMP_ROOT/c61.in"
+  done
+  head -n 1 "$TMP_ROOT/c61.in" >"$TMP_ROOT/c61.one"
+  c61_push "$TMP_ROOT/c61.one"
+  one_code=$RUN_CODE one_calls=$c61_calls
+  c61_push "$TMP_ROOT/c61.in"
+  label="c61: $kind 8 branches starts as many git processes as $kind 1"
+  if [[ "$one_code" -ne 0 || "$RUN_CODE" -ne 0 ]]; then
+    fail "$label" "the hook refused: $RUN_OUT"
+  elif [[ "$one_calls" -eq 0 || "$c61_calls" -ne "$one_calls" ]]; then
+    fail "$label" "1 line took $one_calls git calls, 8 took $c61_calls"
+  else
+    pass "$label"
+  fi
+done
+
+# One push, many answers: each line is still decided by its own remote commit,
+# whatever lines sit around it. rel's says pr and protects rel; x1's says
+# direct; held's is a commit this clone lacks; gone is deleted; new1 and a tag
+# are created.
+r="$TMP_ROOT/c62"; new_adopted_repo "$r" pr
+for b in rel x1; do
+  git -C "$r" checkout -q -b "$b" master
+  policy="pr"
+  [[ "$b" == x1 ]] && policy="direct"
+  printf '{"branchPolicy": "%s", "protectedBranches": ["main", "rel", "x1"], "carveOuts": []}\n' "$policy" >"$r/house.json"
+  unguarded "$r" add house.json
+  unguarded "$r" commit -m "$b manifest"
+done
+unguarded "$r" push -q origin rel x1 master:held master:gone
+unguarded "$r" fetch -q origin
+clone_of "$r" "$TMP_ROOT/c62-clone"
+git -C "$TMP_ROOT/c62-clone" checkout -q -b held origin/held
+echo "held work" >"$TMP_ROOT/c62-clone/src/held.js"
+git -C "$TMP_ROOT/c62-clone" add -A
+git -C "$TMP_ROOT/c62-clone" commit -q -m "held work"
+git -C "$TMP_ROOT/c62-clone" push -q origin held
+git -C "$r" checkout -q -b feat/x master
+printf '{"branchPolicy": "pr", "protectedBranches": ["main", "held", "gone"], "carveOuts": []}\n' >"$r/house.json"
+git -C "$r" add house.json
+git -C "$r" commit -q -m "protect held and gone"
+unguarded "$r" tag v1
+run_git "$r" push --force origin refs/tags/v1 :gone feat/x:refs/heads/new1 \
+  feat/x:refs/heads/x1 feat/x:refs/heads/held feat/x:refs/heads/rel feat/x:refs/heads/master
+label="c62: a push of many refs decides each branch by its own remote commit"
+named=$(printf '%s\n' "$RUN_OUT" | sed -n 's,^  refs/heads/\([^ ]*\) (.*,\1,p' | sort | tr '\n' ' ')
+if [[ "$RUN_CODE" -ne 0 && "$named" == "gone held master rel " ]]; then
+  pass "$label"
+else
+  fail "$label" "the refusals named: $named -- $RUN_OUT"
+fi
 
 fi
 if part_on 3; then
@@ -1680,6 +1788,61 @@ if command -v jq >/dev/null 2>&1; then
   fi
 else
   skip "c47: a child repo whose house.json is committed but deleted from the working tree is armed" \
+    "jq is not on PATH, and the session-start path needs it to read the payload"
+fi
+
+# An offline partial clone whose HEAD house.json was never fetched: the hooks
+# refuse there rather than read the working tree, so arming must neither read
+# the working tree in its place nor read the repo as not adopted (#904).
+r="$TMP_ROOT/c60"; new_adopted_repo "$r" pr
+git -C "$r.git" config uploadpack.allowFilter true
+parent="$TMP_ROOT/c60-parent"
+mkdir -p "$parent"
+# A HEAD that has no house.json stays unarmed, partial clone or not.
+new_adopted_repo "$TMP_ROOT/c60n" none
+git -C "$TMP_ROOT/c60n.git" config uploadpack.allowFilter true
+git clone -q --no-checkout --filter=blob:none "file://$TMP_ROOT/c60n.git" "$TMP_ROOT/c60-none" 2>/dev/null
+git clone -q --no-checkout --filter=blob:none "file://$r.git" "$parent/blobless" 2>/dev/null
+git clone -q --no-checkout --filter=blob:none "file://$r.git" "$TMP_ROOT/c60-off" 2>/dev/null
+git clone -q --no-checkout --filter=tree:0 "file://$r.git" "$TMP_ROOT/c60-treeless" 2>/dev/null
+for c in "$parent/blobless" "$TMP_ROOT/c60-off" "$TMP_ROOT/c60-treeless" "$TMP_ROOT/c60-none"; do
+  install_floor "$c"
+done
+# The working tree turns the github module off; it is not the policy.
+printf '{"modules": {"github": {"enabled": false}}}\n' >"$TMP_ROOT/c60-off/house.json"
+mv "$r.git" "$TMP_ROOT/c60-gone.git"
+mv "$TMP_ROOT/c60n.git" "$TMP_ROOT/c60n-gone.git"
+for c in "$parent/blobless" "$TMP_ROOT/c60-off" "$TMP_ROOT/c60-treeless"; do
+  if git -C "$c" cat-file -e HEAD:house.json 2>/dev/null; then
+    fail "c60: fixture" "HEAD:house.json is readable offline in $c, so nothing below tests an unread policy"
+  fi
+done
+for c in "off:a working tree that turns the github module off" "treeless:a treeless clone"; do
+  label="c60: an unread HEAD house.json still arms, with ${c#*:}"
+  bash "$ARM" --repo "$TMP_ROOT/c60-${c%%:*}" >/dev/null 2>&1
+  if same_dir "$(git -C "$TMP_ROOT/c60-${c%%:*}" config --get core.hooksPath)" "$TMP_ROOT/c60-${c%%:*}/.githooks"; then
+    pass "$label"
+  else
+    fail "$label" "core.hooksPath is [$(git -C "$TMP_ROOT/c60-${c%%:*}" config --get core.hooksPath)]"
+  fi
+done
+bash "$ARM" --repo "$TMP_ROOT/c60-none" >/dev/null 2>&1
+if [[ -z "$(git -C "$TMP_ROOT/c60-none" config --get core.hooksPath)" ]]; then
+  pass "c60: a partial clone whose HEAD has no house.json is not armed"
+else
+  fail "c60: a partial clone whose HEAD has no house.json is not armed" \
+    "core.hooksPath is [$(git -C "$TMP_ROOT/c60-none" config --get core.hooksPath)]"
+fi
+if command -v jq >/dev/null 2>&1; then
+  printf '{"cwd": "%s"}\n' "$parent" | bash "$ARM" >/dev/null 2>&1
+  if same_dir "$(git -C "$parent/blobless" config --get core.hooksPath)" "$parent/blobless/.githooks"; then
+    pass "c60: a child repo with an unread HEAD house.json is armed"
+  else
+    fail "c60: a child repo with an unread HEAD house.json is armed" \
+      "core.hooksPath is [$(git -C "$parent/blobless" config --get core.hooksPath)]"
+  fi
+else
+  skip "c60: a child repo with an unread HEAD house.json is armed" \
     "jq is not on PATH, and the session-start path needs it to read the payload"
 fi
 
