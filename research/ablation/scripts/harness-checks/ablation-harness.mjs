@@ -17,6 +17,7 @@ import {
 import * as lib from '../lib.mjs';
 import { headingCount, replaceListLead, rulePaths } from '../build-fixtures.mjs';
 import { evaluateProbe, isGood, probePlan } from '../probe.mjs';
+import * as delegation from '../delegation-trial.mjs';
 import * as rework from '../rework-trial.mjs';
 import * as wrapup from '../wrapup-trial.mjs';
 
@@ -2730,4 +2731,16 @@ test('rework trial: a candidate run and wrap-up runs are graded through execute,
   assert.match(lineOf(bare), / NOT EVALUABLE \(the wrap-up skill's text did not arrive in turn two\)/);
   assert.match(trial('report', []), /opus wrap-up candidate: launched 3; PASS 1, FAIL 1, NOT EVALUABLE 1[\s\S]*untracked files left in src\/ or test\/ in 1/);
   rmSync(dirname(out), { recursive: true, force: true });
+});
+
+test('delegation trial: the controls land as expected, and the hidden checks fail each fixture as built and pass its solution', () => {
+  const r = spawnSync('node', [join(SCRIPTS, 'delegation-trial.mjs'), 'controls'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test('delegation trial: the stored passages are the ones #871 changed, read from git history where it is there', (t) => {
+  const show = (ref, file) => spawnSync('git', ['show', `${ref}:plugins/house/${file}`], { cwd: REPO_ROOT, encoding: 'utf8' });
+  if (show('a4dc06f^', 'agents/builder.md').status !== 0) return t.skip('a4dc06f^ is not in this clone');
+  for (const file of new Set(delegation.PASSAGES.map((p) => p.file))) assert.equal(delegation.restoreBefore(file, show('a4dc06f', file).stdout), show('a4dc06f^', file).stdout, file);
+  assert.throws(() => delegation.restoreBefore('agents/builder.md', 'reworded'), /found 0 times.*update PASSAGES/);
 });
