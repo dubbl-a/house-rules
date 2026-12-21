@@ -15,6 +15,8 @@ This repo IS the conventions package; it dogfoods itself. `house.json` and `.cla
 These rules live in `.claude/rules/house/`. Claude Code loads them automatically by path.
 Other agents: before editing a file or reviewing a change to it, run `node .house/check.mjs --coload-for <repo-relative path>` and read every rule file it lists, repo-authored ones included; to review a plan that names no files, search `.claude/rules/` by topic. Before your first commit, run `node .house/check.mjs --floor-status`; if it prints `floor: NOT ARMED`, tell the user before you commit.
 
+Other agents, where your host can spawn agents: this repo explicitly asks for delegation on a substantive multi-file change. Before the first edit, spawn a worker to implement it from a written brief; when it finishes, spawn a fresh agent that did not write it to review the diff against the request. You decide and verify. Make a quick, targeted edit yourself, and hand over the rest if it grows past that. If you cannot spawn agents, say so in your report.
+
 ### docs
 Applies to: `CLAUDE.md`, `AGENTS.md`, `README.md`, `CHANGELOG.md`, `.claude/rules/**`, `.claude/skills/**`, `docs/**`
 Full text: `.claude/rules/house/docs.md`

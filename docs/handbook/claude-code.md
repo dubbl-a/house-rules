@@ -288,6 +288,32 @@ editing a file, and, where render vendors the git-hook floor for a `branchPolicy
 `--floor-status` before its first commit and tell the user if it prints `floor: NOT ARMED`; neither
 is verified to be followed, which is the same gap as the routing table's.
 
+The block also asks other agents to delegate (issue #895). Codex's own instructions tell it not to
+spawn sub-agents unless the user, an `AGENTS.md`, or a skill explicitly asks, and a multi-file change
+had been built and checked by one agent. The paragraph asks for a worker to implement a substantive
+multi-file change from a written brief and a fresh agent that did not write it to review the diff, and
+keeps a quick, targeted edit inline. It opens "Other agents" because Claude Code reads the same text
+through the `@AGENTS.md` import. It was run on 2026-12-21 with codex-cli 0.179.0 (`codex exec`,
+gpt-6.2-sol at medium effort), each run in its own repo, with no prompt naming agents or review:
+
+- Multi-file change in a small synthetic adopter, block without the paragraph: delegated in 0 of 3.
+- The same change with the paragraph: a builder spawned before the first edit and a separate reviewer
+  after the builder's last edit, in 3 of 3.
+- A multi-file change in a scratch clone of this repo: 0 of 1. The paragraph was in context and Codex
+  made the four-file change itself without mentioning delegation.
+- A one-line edit: stayed inline in 3 of 3.
+- An edit that reaches more files than its prompt names: builder and reviewer in 3 of 3. Each builder
+  was spawned before the first edit, so handing over work that grows mid-edit was not exercised. In
+  one of the three the parent made a further small edit after the review.
+
+Limits: each reviewer inherited the parent's conversation, which is Codex's default for a spawned
+agent, so it had not written the code but did not start from a clean context. Delegated runs of the
+multi-file change used about twice the input tokens of inline ones, 0.68 to 0.77 million against 0.19
+to 0.37 million. All runs were on one machine, with its user-level `AGENTS.md`, MCP servers and an
+installed copy of this plugin, and each project marked untrusted for the run. Not run: the Codex app
+or TUI, another model or effort level, Gemini CLI. It is a request to the model, and nothing enforces
+it.
+
 `.codex-plugin/plugin.json` is the manifest. Codex 0.164.0 source tries a root `plugin.json` only if it
 carries an Agent Plugins schema, then `.codex-plugin/plugin.json`, then `.claude-plugin/plugin.json`,
 then `.cursor-plugin/plugin.json`. Before this manifest existed, Codex loaded the Claude Code one,

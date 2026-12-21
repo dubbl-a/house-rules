@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Added
+
+- **The `AGENTS.md` block asks other agents to delegate a multi-file change (#895).** Codex spawns sub-agents only when asked, by the user or by an `AGENTS.md` or skill, so it built and checked multi-file work alone. The block now asks, where the host can spawn agents, for a worker to implement a substantive multi-file change from a written brief and a fresh agent to review the diff, with a quick, targeted edit staying inline. On codex-cli 0.179.0 it delegated in 3 of 4 multi-file runs (0 of 3 without the paragraph) and kept a one-line edit inline in 3 of 3, at about twice the input tokens where it delegated; the handbook's "Adopting on Codex" holds the run and its limits. It reaches a repo that targets `codex` or `gemini` on its next `/house-rules:sync`.
+
 ## [0.31.0] - 2026-12-21
 
 A breaking-class release under ADR 0012 (below 1.0 the breaking class of ADR 0011 takes the minor): the branch guard and the git-hook floor refuse pushes and branch moves they used to allow, which widens their deny sets. With the floor unarmed, the guard refuses a push with an option that takes a value, such as `-o ci.skip` (#913, #916), and a push with no destination where git's own config could send it to a protected branch (#875, #899); the floor refuses a branch move whose policy it could not read (#888, #904, #913, #916). It also prices Opus 5.6 and Sonnet 5.6 in `house cost` and the idle-prompt hold. Upgrading from 0.30.2: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and brings the new hook text, the arming and cleanup scripts, the checker and two reworded rules.
