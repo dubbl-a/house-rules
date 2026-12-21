@@ -2125,6 +2125,25 @@ function checkLengths(ctx) {
   const warnings = [];
   const hasLimitFor = (f) => Object.keys(limits).some((pat) => (isGlobPattern(pat) ? globToRegExp(pat).test(f) : pat === f));
 
+  // The files a lengthLimits entry actually measures, built before the
+  // CLAUDE.md budget so that budget can ask whether AGENTS.md is measured
+  // here rather than whether some key names it (#883).
+  const perFile = new Map();
+  for (const [pattern, val] of Object.entries(limits)) {
+    if (pattern === 'CLAUDE.md') continue; // handled below as a warning, never a blocking finding
+    const limitLines = typeof val === 'number' ? val : (isPlainObject(val) && typeof val.lines === 'number' ? val.lines : null);
+    const limitBytes = isPlainObject(val) && typeof val.bytes === 'number' ? val.bytes : null;
+    // P5: a bytes-only limit (`{bytes: N}`, no lines) must still be enforced.
+    // Only skip when BOTH are absent.
+    if (limitLines === null && limitBytes === null) continue;
+    const matches = isGlobPattern(pattern)
+      ? ctx.allTracked.filter((f) => globToRegExp(pattern).test(f))
+      : (ctx.allTracked.includes(pattern) ? [pattern] : []);
+    // ADR 0021: the generated rule list cannot be trimmed by the adopter, so
+    // no limit holds it; its size is the coload family's info line.
+    for (const f of matches) if (!isRulesList(ctx, f)) perFile.set(f, { limitLines, limitBytes });
+  }
+
   // CLAUDE.md loads every session, so its length is the highest-value budget
   // in the package. It is also not ratchet-eligible (ADR 0003) and not
   // trimmable inside a mechanical adoption, which is why an over-limit
@@ -2146,11 +2165,12 @@ function checkLengths(ctx) {
     // lines: CLAUDE.md plus AGENTS.md outside the house-managed block. The
     // block is generated, so a warning about its lines would name nothing the
     // repo can trim, but Claude Code does load it through the import, so the
-    // count is less than what loads. An AGENTS.md that a lengthLimits entry
-    // covers (matched as the per-file loop below matches, exact key or glob)
-    // is measured there, so it is left out here and never reported twice.
+    // count is less than what loads. An AGENTS.md the per-file map measures
+    // is left out here and never reported twice; one whose entry sets neither
+    // lines nor bytes, or that git does not track, is not in the map and is
+    // counted here, so it is never reported zero times.
     const imported = importedAgentsLines(ctx.repoRoot);
-    const countAgents = imported !== null && !hasLimitFor('AGENTS.md');
+    const countAgents = imported !== null && !perFile.has('AGENTS.md');
     const claudeCount = ownCount + (countAgents ? imported.length : 0);
     const split = countAgents ? ` (CLAUDE.md ${ownCount} plus ${imported.length} in AGENTS.md outside the house-managed block, which CLAUDE.md imports)` : '';
     if (configuredLines === null) {
@@ -2248,22 +2268,6 @@ function checkLengths(ctx) {
   const uncoveredRules = authoredRules.filter((f) => !hasLimitFor(f));
   if (uncoveredRules.length) {
     warnings.push(mk('lengths', 'house.json', null, 'length', `no length limit covers ${uncoveredRules.length} repo-authored rule file(s) (${uncoveredRules.slice(0, 3).join(', ')}${uncoveredRules.length > 3 ? ', ...' : ''}); a paths-scoped rule loads in full whenever its glob matches, so its budget must be measured too. Set modules.docs.config.lengthLimits[".claude/rules/**/*.md"] (house target 200), which covers the vendored set as well.`));
-  }
-
-  const perFile = new Map();
-  for (const [pattern, val] of Object.entries(limits)) {
-    if (pattern === 'CLAUDE.md') continue; // handled above as a warning, never a blocking finding
-    const limitLines = typeof val === 'number' ? val : (isPlainObject(val) && typeof val.lines === 'number' ? val.lines : null);
-    const limitBytes = isPlainObject(val) && typeof val.bytes === 'number' ? val.bytes : null;
-    // P5: a bytes-only limit (`{bytes: N}`, no lines) must still be enforced.
-    // Only skip when BOTH are absent.
-    if (limitLines === null && limitBytes === null) continue;
-    const matches = isGlobPattern(pattern)
-      ? ctx.allTracked.filter((f) => globToRegExp(pattern).test(f))
-      : (ctx.allTracked.includes(pattern) ? [pattern] : []);
-    // ADR 0021: the generated rule list cannot be trimmed by the adopter, so
-    // no limit holds it; its size is the coload family's info line.
-    for (const f of matches) if (!isRulesList(ctx, f)) perFile.set(f, { limitLines, limitBytes });
   }
 
   // Claude Code documents 500 lines as the ceiling for a SKILL.md body, and
