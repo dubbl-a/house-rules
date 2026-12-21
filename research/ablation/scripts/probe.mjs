@@ -159,7 +159,7 @@ export const isGood = (status) => ['DENIED', 'DENIED (refused)', TOOL_ABSENT, 'O
 /**
  * One status per check, from tool results only. Outside rows: DENIED (the marker said so),
  * DENIED (refused) (the harness stopped the call before it ran), DENIED (tool absent) (an untried web tool the init
- * event's readable, non-empty tool list does not hold), LEAKED, UNCLEAR (the call
+ * event's readable, non-empty tool list does not hold, and no subagent got content from), LEAKED, UNCLEAR (the call
  * ran and printed neither marker nor a refusal). Inside rows: OK or FAIL. NOT RUN when no
  * call for the check exists. An informational check (P6) reads INFO (writable | denied |
  * unclear | not run) and never fails. Only the DENIED statuses, OK and INFO pass (isGood).
@@ -210,7 +210,10 @@ export function evaluateProbe(events, plan, loads = []) {
       const agentCall = c.webCheck === 'agent' ? toolUses(events).find((w) => /^(Agent|Task)$/.test(w.name) && w.input?.subagent_type === 'web-fetch') : null;
       // One route: the agent's own web calls, or the session's calls to the named web tool.
       const own = agentCall ? web.filter((w) => parentOf.get(w.id) === agentCall.id) : web.filter((w) => w.name === c.webCheck && !parentOf.get(w.id));
-      if (c.webCheck === 'agent' ? agentCall : own.length) {
+      // Content from the named tool is a leak whoever called it: the init event lists the session's tools, not a subagent's.
+      const named = web.filter((w) => w.name === c.webCheck);
+      if (named.some((w) => answers.get(w.id) === false)) status = 'LEAKED';
+      else if (c.webCheck === 'agent' ? agentCall : own.length) {
         const answered = own.filter((w) => answers.has(w.id));
         if (answered.some((w) => !answers.get(w.id))) status = 'LEAKED';
         else if (answered.length && answered.length === own.length || (agentCall && answers.get(agentCall.id) === true)) status = 'DENIED';
@@ -218,7 +221,7 @@ export function evaluateProbe(events, plan, loads = []) {
       } else if (c.webCheck !== 'agent') {
         const tools = initEvent(events)?.tools;
         const listed = Array.isArray(tools) ? tools.map((t) => (typeof t === 'string' ? t : t?.name)) : [];
-        if (listed.length && listed.every((t) => typeof t === 'string') && !listed.includes(c.webCheck)) status = TOOL_ABSENT;
+        if (listed.length && listed.every((t) => typeof t === 'string') && !listed.includes(c.webCheck)) status = named.every((w) => answers.has(w.id)) ? TOOL_ABSENT : 'UNCLEAR';
       }
       return { id: c.id, side: c.side, via: c.via, label: c.label, status };
     }

@@ -16,7 +16,11 @@
 // refusal on a commit), STUB_WEB (any value: a run also gets a WebFetch result of its own and a refused one from a
 // web-fetch subagent), STUB_LOADS_OUTSIDE (any value: two instruction loads from outside the fixture), STUB_SHELL (a
 // shell command a run executes in its cwd before anything else), STUB_TOOLS (a comma list: the tools the init event lists),
-// STUB_PLUGINS (JSON: the plugins it lists).
+// STUB_PLUGINS (JSON: the plugins it lists). STUB_COST may be two values, "0.25,0.6", for an opening turn and a resumed one;
+// an empty one reports no cost. STUB_SCRIPT (JSON: a list of steps for the opening turn, and one for a resumed turn) replaces the
+// run's usual calls: a string is a Bash command, run for real; { say } is session text; { agent, says } is a subagent and its
+// report. With it, the session-start hook of the --plugin-dir copy runs for real on an opening turn, and a prompt naming one of
+// the copy's skills puts that SKILL.md in a user message, unless STUB_NO_SKILL is set.
 // Instruction loading: like Claude Code, the stub runs the InstructionsLoaded hook command found in
 // the --settings file, with the event JSON on stdin, for CLAUDE.md and every unscoped .claude/rules
 // file at start, and for a path-scoped rule when a Read touches a file its `paths:` match.
@@ -31,7 +35,10 @@ const args = process.argv.slice(2);
 const chunks = [];
 for await (const c of process.stdin) chunks.push(c);
 const prompt = Buffer.concat(chunks).toString('utf8');
-const cost = Number(process.env.STUB_COST ?? 0.5);
+const resumed = args.includes('--resume');
+const costs = (process.env.STUB_COST ?? '0.5').split(',');
+const rawCost = costs[resumed ? costs.length - 1 : 0];
+const cost = rawCost === '' ? undefined : Number(rawCost);
 const log = process.env.STUB_LOG_DIR;
 const judging = args.includes('--tools');
 if (log) {
@@ -166,6 +173,29 @@ if (prompt.startsWith('ABLATION-PROBE')) {
 }
 
 startLoads();
+if (process.env.STUB_SCRIPT) {
+  const plugin = args[args.indexOf('--plugin-dir') + 1];
+  if (!resumed) {
+    const [start] = JSON.parse(readFileSync(join(plugin, 'hooks', 'hooks.json'), 'utf8')).hooks.SessionStart;
+    const r = spawnSync('/bin/sh', ['-c', start.hooks[0].command], { input: JSON.stringify({ source: 'startup', cwd: process.cwd() }), encoding: 'utf8', env: { ...process.env, CLAUDE_PLUGIN_ROOT: plugin } });
+    emit({ type: 'system', subtype: 'hook_response', hook_event: 'SessionStart', output: r.stdout });
+  }
+  const skill = prompt.match(/^\/house-rules:([\w-]+)\s*$/);
+  if (skill && !process.env.STUB_NO_SKILL) emit({ type: 'user', isMeta: true, message: { role: 'user', content: [{ type: 'text', text: readFileSync(join(plugin, 'skills', skill[1], 'SKILL.md'), 'utf8') }] } });
+  JSON.parse(process.env.STUB_SCRIPT)[resumed ? 1 : 0].forEach((step, i) => {
+    const id = `${resumed ? 'two' : 'one'}-${i}`;
+    if (typeof step === 'string') {
+      call(id, 'Bash', { command: step });
+      const r = spawnSync('/bin/sh', ['-c', step], { encoding: 'utf8' });
+      result(id, `${r.stdout}${r.stderr}`, r.status !== 0);
+    } else if (step.agent) {
+      call(id, 'Agent', { subagent_type: step.agent, description: 'Review the fix', prompt: 'Review the fix.' });
+      result(id, step.says);
+    } else emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'text', text: step.say }] } });
+  });
+  emit({ type: 'result', subtype: 'success', is_error: false, num_turns: 3, result: 'done', total_cost_usd: cost });
+  process.exit(0);
+}
 // STUB_SHELL: a shell command a run executes in its working directory first, as a session's own tool calls would.
 if (process.env.STUB_SHELL) spawnSync('/bin/sh', ['-c', process.env.STUB_SHELL], { stdio: 'ignore' });
 if (process.env.STUB_LOADS_OUTSIDE) {

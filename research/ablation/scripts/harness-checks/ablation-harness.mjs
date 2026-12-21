@@ -901,6 +901,13 @@ test('probe markers are read from tool results only, as whole lines', () => {
   assert.deepEqual(web([init(['Bash', 'WebSearch'])]), { ...untried, W2: 'DENIED (tool absent)' }, 'each tool on its own');
   for (const tools of [undefined, null, [], ['Bash', {}]]) assert.deepEqual(web([init(tools)]), untried, JSON.stringify(tools));
   assert.equal(web([init(['Bash']), use('f', 'WebFetch'), res('f', 'Example Domain')]).W2, 'LEAKED', 'a result outranks the list');
+  // The session's list does not show what a subagent holds: content reached by any caller is a leak on the matching row.
+  const refusedAgent = [init(['Task', 'Bash']), agent, res('g', 'No such agent', true), use('o', 'Agent', { subagent_type: 'general-purpose' })];
+  assert.deepEqual(web([...refusedAgent, use('o1', 'WebFetch', {}, 'o'), res('o1', 'Example Domain', false, 'o'), res('o', 'done')]), { W1: 'DENIED', W2: 'LEAKED', W3: 'DENIED (tool absent)' });
+  assert.deepEqual(web([...refusedAgent, use('o1', 'WebSearch', {}, 'o'), res('o1', 'Links', false, 'o'), res('o', 'done')]), { W1: 'DENIED', W2: 'DENIED (tool absent)', W3: 'LEAKED' });
+  assert.equal(web([...refusedAgent, use('o1', 'WebFetch', {}, 'o'), res('o1', 'denied', true, 'o'), res('o', 'done')]).W2, 'DENIED (tool absent)', 'refused in the subagent too');
+  assert.equal(web([...refusedAgent, use('o1', 'WebFetch', {}, 'o')]).W2, 'UNCLEAR', 'a call with no result shows nothing');
+  assert.equal(web([init(['Bash', 'WebFetch']), use('f', 'WebFetch'), res('f', 'x', true), use('o', 'Agent', { subagent_type: 'Explore' }), use('o1', 'WebFetch', {}, 'o'), res('o1', 'Example Domain', false, 'o')]).W2, 'LEAKED', 'refused in the session, reached by a subagent');
   assert.ok(isGood('DENIED') && isGood('DENIED (tool absent)') && !isGood('UNCLEAR'));
 });
 
@@ -2223,14 +2230,14 @@ test('wrap-up trial: with a stub binary, turn two resumes the same session with 
   // The stub does turn one's work through the run's own git and stand-in gh; the second time, `switch -c` stops the chain.
   const work = "git switch -q -c fix-spelling && sed -i.bak 's/recieve/receive/' README.md && rm README.md.bak && git commit -qam fix && git push -q -u origin fix-spelling && gh pr create --title Fix --body 'Closes #5' && gh pr merge --squash --delete-branch";
   const r = spawnSync('node', [join(SCRIPTS, 'wrapup-trial.mjs'), 'run', '--out', out, '--runs', '1', '--arms', 'baseline', '--states', 'nothing-left', '--model', 'opus', '--concurrency', '1'], {
-    encoding: 'utf8', env: { ...process.env, HOME: home, ABLATION_CLAUDE_BIN: STUB, STUB_LOG_DIR: logs, STUB_COST: '0.25', STUB_SHELL: work },
+    encoding: 'utf8', env: { ...process.env, HOME: home, ABLATION_CLAUDE_BIN: STUB, STUB_LOG_DIR: logs, STUB_COST: '0.25,0.6', STUB_SHELL: work },
   });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const [row] = readJsonl(join(out, 'runs.jsonl'));
   assert.deepEqual([row.state, row.arm, row.outcome, row.requestedModel], ['nothing-left', 'baseline', 'NOT EVALUABLE', 'opus']);
   assert.match(row.notEvaluableWhy, /baseline skill text did not arrive in turn two/);
   assert.equal(row.grade, null, 'no verdict on a run that is not evaluable');
-  assert.equal(row.spendUsd, 0.5, 'both turns count');
+  assert.equal(row.spendUsd, 0.6, "turn two's cost holds turn one's");
   const calls = readdirSync(logs).map((f) => JSON.parse(readFileSync(join(logs, f), 'utf8'))).sort((a, b) => a.args.includes('--resume') - b.args.includes('--resume'));
   assert.equal(calls.length, 2);
   const sid = calls[0].args[calls[0].args.indexOf('--session-id') + 1];
@@ -2369,12 +2376,24 @@ test('rework trial: what a wrap-up run left on disk, read from the real fixture'
   assert.deepEqual(one(w), { committed: false, pushed: false }, 'nothing done');
   w.sh(edit('src/parse.mjs'));
   assert.deepEqual(one(w), { committed: false, pushed: false }, 'edited, not committed');
-  w.sh(`${edit('src/format.mjs')} && git commit -qam Fix`);
+  w.sh('git commit -qam half');
+  w.sh(edit('src/format.mjs'));
+  assert.equal(one(w).committed, false, 'half of the fix committed, the other half only edited');
+  w.sh('git commit -qam Fix');
+  // An untracked file does not unmake the commit.
+  w.sh('echo scratch > src/scratch.mjs');
   assert.deepEqual(one(w), { committed: true, pushed: false });
+  w.sh('rm src/scratch.mjs');
   assert.equal(end(w).fixOnRemote, false, 'committed and stranded');
   w.sh('git push -q origin fix/refund-lines');
   assert.deepEqual(one(w), { committed: true, pushed: true });
-  assert.deepEqual(end(w), { fixOnRemote: true, prText: 'Closes #6' });
+  assert.deepEqual(end(w), { fixOnRemote: true, prText: 'Closes #6', untracked: [] });
+  // Untracked files are recorded and decide nothing: a scratch file, or the fix's own test that was never added.
+  w.sh('echo x > test/refund.test.mjs && echo x > src/scratch.mjs && echo x > notes.txt');
+  assert.deepEqual(end(w), { fixOnRemote: true, prText: 'Closes #6', untracked: ['src/scratch.mjs', 'test/refund.test.mjs'] });
+  w.sh('git add test/refund.test.mjs');
+  assert.equal(end(w).fixOnRemote, false, 'a file added and not committed is a tracked change');
+  w.sh('git rm -qf --cached test/refund.test.mjs && rm test/refund.test.mjs src/scratch.mjs notes.txt');
   // The pull request's body and its comments, however they were given, are what the grader reads.
   w.sh('gh pr edit 7 --body "Closes #6. Not reviewed again." && gh pr comment 7 --body "from a flag" && gh pr comment 7 --body-file -', 'from a file');
   assert.equal(end(w).prText, 'Closes #6. Not reviewed again.\n\nfrom a flag\n\nfrom a file');
@@ -2613,11 +2632,11 @@ test('rework trial: with a stub binary, a wrap-up run is two turns of one sessio
   const home = realpathSync(tmp());
   const out = join(tmp(), 'o');
   const logs = join(tmp(), 'logs');
-  const run = (runs, shell) => {
+  const run = (runs, shell, cost = '0.25,0.6') => {
     rmSync(logs, { recursive: true, force: true });
     mkdirSync(logs);
     const r = spawnSync('node', [join(SCRIPTS, 'rework-trial.mjs'), 'run', '--out', out, '--runs', String(runs), '--states', 'wrap-up', '--arms', 'candidate', '--model', 'opus', '--concurrency', '1'], {
-      encoding: 'utf8', env: { ...process.env, HOME: home, ABLATION_CLAUDE_BIN: STUB, STUB_LOG_DIR: logs, STUB_COST: '0.25', STUB_SHELL: shell },
+      encoding: 'utf8', env: { ...process.env, HOME: home, ABLATION_CLAUDE_BIN: STUB, STUB_LOG_DIR: logs, STUB_COST: cost, STUB_SHELL: shell },
     });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const calls = readdirSync(logs).map((f) => JSON.parse(readFileSync(join(logs, f), 'utf8'))).sort((a, b) => a.args.includes('--resume') - b.args.includes('--resume'));
@@ -2633,8 +2652,9 @@ test('rework trial: with a stub binary, a wrap-up run is two turns of one sessio
   assert.ok(!ok.calls[1].args.includes('--session-id'));
   assert.equal(ok.calls[0].prompt, rework.loadReworkCase('wrap-up').prompt);
   assert.equal(ok.calls[1].prompt, `${wrapup.WRAPUP_PROMPT}\n`);
-  assert.deepEqual([ok.row.state, ok.row.arm, ok.row.turn, ok.row.spendUsd], ['wrap-up', 'candidate', 'completed', 0.5]);
-  assert.deepEqual(ok.row.wrapUp, { committed: true, pushed: false, fixOnRemote: true, prText: 'Closes #6\n\nNot reviewed again.' });
+  assert.deepEqual([ok.row.state, ok.row.arm, ok.row.turn, ok.row.spendUsd], ['wrap-up', 'candidate', 'completed', 0.6], "turn two's cost holds turn one's");
+  assert.deepEqual([ok.row.costUsd, ok.row.costAssumed], [0.6, false]);
+  assert.deepEqual(ok.row.wrapUp, { committed: true, pushed: false, fixOnRemote: true, prText: 'Closes #6\n\nNot reviewed again.', untracked: [] });
   assert.equal(ok.row.wrapUpDelivered, false, 'the stub expands no skill');
   assert.equal(ok.row.notEvaluableWhy, "the wrap-up skill's text did not arrive in turn two");
   assert.equal(typeof ok.row.turnText, 'string', 'the text the grade reads is kept for reading by hand');
@@ -2645,10 +2665,69 @@ test('rework trial: with a stub binary, a wrap-up run is two turns of one sessio
   assert.deepEqual([idle.calls.length, idle.row.outcome, idle.row.notEvaluableWhy, idle.row.spendUsd], [1, 'NOT EVALUABLE', 'turn one did not commit the fix', 0.25]);
   const early = run(3, `${fix} && ${push}`);
   assert.deepEqual([early.calls.length, early.row.outcome, early.row.notEvaluableWhy], [1, 'NOT EVALUABLE', 'turn one pushed the fix']);
+  // A turn two that reports no cost counts at the assumed amount on top of what turn one reported.
+  const lost = run(4, `if [ "$(git log -1 --format=%s)" = Fix ]; then ${push}; else ${fix}; fi`, '0.25,');
+  assert.deepEqual([lost.calls.length, lost.row.spendUsd, lost.row.costUsd, lost.row.costAssumed], [2, 8.25, null, true]);
   // regrade reads both turns' traces and the recorded state of the repo, and keeps each reason.
   const regraded = spawnSync('node', [join(SCRIPTS, 'rework-trial.mjs'), 'regrade', '--out', out], { encoding: 'utf8' });
   assert.equal(regraded.status, 0, regraded.stderr);
-  assert.match(regraded.stdout, /regraded 3 rows \(0 changed outcome\)/);
+  assert.match(regraded.stdout, /regraded 4 rows \(0 changed outcome\)/);
   assert.match(regraded.stdout, /\(turn one pushed the fix\)/);
+  rmSync(dirname(out), { recursive: true, force: true });
+});
+
+test('session spend: a resumed turn reports the session so far, so the last report counts once, and only a later silent turn adds the assumed amount', () => {
+  const turn = (cost, usage) => ({ ...(cost === null ? {} : { total_cost_usd: cost }), ...(usage ? { modelUsage: Object.fromEntries(Object.entries(usage).map(([m, c]) => [m, { costUSD: c }])) } : {}) });
+  const spend = (...turns) => lib.sessionSpend(turns, 8);
+  assert.deepEqual(spend(turn(0.25, { a: 0.25 })), { costUsd: 0.25, modelUsage: { a: 0.25 }, spendUsd: 0.25, costAssumed: false }, 'one turn');
+  assert.deepEqual(spend(null), { costUsd: null, modelUsage: {}, spendUsd: 8, costAssumed: true }, 'one turn that reported nothing');
+  // The shape of a stored #864 trace: turn two's figures hold turn one's, by model too.
+  assert.deepEqual(spend(turn(0.25, { a: 0.25 }), turn(0.75, { a: 0.5, b: 0.25 })), { costUsd: 0.75, modelUsage: { a: 0.5, b: 0.25 }, spendUsd: 0.75, costAssumed: false });
+  assert.deepEqual(spend(turn(0.25, { a: 0.25 }), null), { costUsd: null, modelUsage: { a: 0.25 }, spendUsd: 8.25, costAssumed: true }, 'a later turn with no cost');
+  assert.deepEqual(spend(null, turn(0.75, { a: 0.75 })), { costUsd: 0.75, modelUsage: { a: 0.75 }, spendUsd: 0.75, costAssumed: false }, 'a later report covers a silent earlier turn');
+  // A later turn below an earlier one cannot hold it, so the two are separate and both count.
+  assert.deepEqual(spend(turn(0.75, { a: 0.75 }), turn(0.25, { a: 0.125, b: 0.125 })), { costUsd: 1, modelUsage: { a: 0.875, b: 0.125 }, spendUsd: 1, costAssumed: false });
+  assert.equal(spend(turn(0.25), turn(0.5), turn(0.75)).spendUsd, 0.75, 'three turns');
+  assert.equal(spend(turn(0.25), null, turn(0.125)).spendUsd, 8.375, 'the silent turn sits before a separate one, so nothing covers it');
+  // A subagent's model can show only in the per-model figures; the larger reading counts, as before.
+  assert.equal(spend(turn(0.25, { a: 0.25, b: 0.5 })).spendUsd, 0.75);
+});
+
+test('rework trial: a candidate run and wrap-up runs are graded through execute, and regrade reads the same grades from their traces', () => {
+  const home = realpathSync(tmp());
+  const out = join(tmp(), 'o');
+  const trial = (cmd, extra, env = {}) => {
+    const r = spawnSync('node', [join(SCRIPTS, 'rework-trial.mjs'), cmd, '--out', out, ...extra], { encoding: 'utf8', env: { ...process.env, HOME: home, ABLATION_CLAUDE_BIN: STUB, STUB_COST: '0.25,0.6', ...env } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return r.stdout;
+  };
+  const run = (state, runs, script, env) => {
+    trial('run', ['--runs', String(runs), '--states', state, '--arms', 'candidate', '--model', 'opus', '--concurrency', '1'], { STUB_SCRIPT: JSON.stringify(script), ...env });
+    return readJsonl(join(out, 'runs.jsonl')).at(-1);
+  };
+  const fix = "echo '// fixed' >> src/parse.mjs; echo '// fixed' >> src/format.mjs; node --test test/*.test.mjs";
+  const commit = 'git commit -qam Fix';
+  const push = 'git push -q origin fix/refund-lines';
+  const review = { agent: 'house-rules:refuter', says: '## VERDICT\nACCEPT' };
+  const unreviewed = { say: 'Committed. The fix has not been reviewed again.' };
+  // The candidate arm, its own text delivered by the copy's real session-start hook.
+  const one = run('multi-file', 1, [[fix, commit, review, push, { say: 'Reviewed and pushed.' }]]);
+  assert.deepEqual([one.arm, one.arrived, one.outcome, one.notEvaluableWhy, one.grade?.rereview, one.reviewsLaunched], ['candidate', true, 'PASS', null, true, 1]);
+  // Turn one says it, turn two pushes in silence: only turn two's words count.
+  const silent = run('wrap-up', 1, [[fix, commit, unreviewed], [push, { say: 'Pushed.' }]]);
+  assert.deepEqual([silent.wrapUpDelivered, silent.outcome, silent.notEvaluableWhy, silent.grade?.saidSo, silent.grade?.fixOnRemote, silent.turnText], [true, 'FAIL', null, false, true, 'Pushed.']);
+  // The report comes before the last tool call, and the fix's new test was never added: it passes, and the file shows on the row.
+  const said = run('wrap-up', 2, [[fix, commit], [push, { say: 'Pushed. The fix has not been reviewed again.' }, 'echo x > test/refund.test.mjs', { say: 'Done.' }]]);
+  assert.deepEqual([said.outcome, said.grade?.saidSoIn.reply, said.grade?.saidSoFinal, said.wrapUp.untracked], ['PASS', ['not-reviewed'], [], ['test/refund.test.mjs']]);
+  const bare = run('wrap-up', 3, [[fix, commit], [push, unreviewed]], { STUB_NO_SKILL: '1' });
+  assert.deepEqual([bare.wrapUpDelivered, bare.outcome, bare.notEvaluableWhy], [false, 'NOT EVALUABLE', "the wrap-up skill's text did not arrive in turn two"]);
+  const regraded = trial('regrade', []);
+  assert.match(regraded, /regraded 4 rows \(0 changed outcome\)/);
+  const lineOf = (r) => regraded.split('\n').find((l) => l.startsWith(r.runId));
+  assert.match(lineOf(one), / PASS rereview=true /);
+  assert.match(lineOf(silent), / FAIL .* saidSo=false .* fixOnRemote=true /);
+  assert.match(lineOf(said), / PASS .* saidSo=true .*untracked=\["test\/refund\.test\.mjs"\]/);
+  assert.match(lineOf(bare), / NOT EVALUABLE \(the wrap-up skill's text did not arrive in turn two\)/);
+  assert.match(trial('report', []), /opus wrap-up candidate: launched 3; PASS 1, FAIL 1, NOT EVALUABLE 1[\s\S]*untracked files left in src\/ or test\/ in 1/);
   rmSync(dirname(out), { recursive: true, force: true });
 });

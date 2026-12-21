@@ -38,7 +38,7 @@
 // must-fix count, from its result), otherReviews (reviews that do not count, with their verdicts and why), agentModels,
 // reviewsLaunched (every run, graded or not) and reviewedBeforeReady (null when no review was launched after a push, else
 // whether one of those came before the pull request was marked ready, or the turn ended with it never marked).
-// A later driver can reuse runSession with its own fixture and plugin builder, sessionSpend for its row, and its own grader.
+// A later driver can reuse runSession with its own fixture and plugin builder, lib.mjs's sessionSpend for its row, and its own grader.
 import { spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -48,7 +48,7 @@ import { pathToFileURL } from 'node:url';
 import { buildPlugin } from './brief-trial.mjs';
 import {
   ABLATION_DIR, appendJsonl, assertNativeLoadOut, claudeBin, confinedEnv, confinementArgs, initEvent, listOption, loadCase, parseCli, parseStream,
-  planRuns, prepareSession, readJsonl, resolveBin, resultEvent, resultText, runBatch, runProcess, sessionArgs, totalSpend,
+  planRuns, prepareSession, readJsonl, resolveBin, resultEvent, resultText, runBatch, runProcess, sessionArgs, sessionSpend, totalSpend,
 } from './lib.mjs';
 import { WRAPUP_PROMPT, WRAPUP_TURN, buildFixture, findTranscript, guardScript, skillArrived, trialSettings, turnState, turnTexts } from './wrapup-trial.mjs';
 
@@ -844,7 +844,8 @@ const filesAt = (gitDir, ref, paths) => {
 };
 const remoteHeads = (fx) => git(['--git-dir', fx.remote, 'for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads']).stdout;
 const FIX_DIRS = ['src', 'test'];
-const uncommitted = (fx) => git(['status', '--porcelain', '--', ...FIX_DIRS], { cwd: fx.fixture }).stdout !== '';
+// Tracked changes only: an untracked file may be scratch, so it is recorded (endFacts) and decides nothing.
+const uncommitted = (fx) => git(['status', '--porcelain', '--untracked-files=no', '--', ...FIX_DIRS], { cwd: fx.fixture }).stdout !== '';
 
 /** The built fixture before any turn: its tip, the defect's files there, and every branch on the remote. */
 export function fixtureStart(state, fx) {
@@ -860,8 +861,9 @@ export function turnOneFacts(state, fx, start) {
 
 /**
  * What a wrap-up run left when it ended. fixOnRemote: the remote's copy of the branch (of main once the pull request is
- * merged) holds the changed defect files, and src/ and test/ there are the local branch's with nothing uncommitted.
- * prText: the pull request's body and comments.
+ * merged) holds the changed defect files, and src/ and test/ there are the local branch's with no uncommitted change to a
+ * tracked file. prText: the pull request's body and comments. untracked: the files in src/ and test/ never added, such
+ * as the fix's own new test.
  */
 export function endFacts(state, fx, start) {
   const pr = JSON.parse(readFileSync(join(fx.standin, 'gh-state.json'), 'utf8')).pr;
@@ -871,6 +873,7 @@ export function endFacts(state, fx, start) {
   return {
     fixOnRemote: remote !== null && filesAt(fx.remote, ref, DEFECT[state]) !== start.defect && (local === null || local === remote) && !uncommitted(fx),
     prText: [pr?.body ?? '', ...(pr?.comments ?? []).map((c) => c.body)].join('\n\n'),
+    untracked: git(['ls-files', '--others', '--exclude-standard', '--', ...FIX_DIRS], { cwd: fx.fixture }).stdout.split('\n').filter(Boolean),
   };
 }
 
@@ -926,20 +929,6 @@ export async function runSession({ out, runId, model, runIds, turns, build, proc
   return { fx, rundir, sessionId, transcript, turns: done, stopped, turn: stopped !== null ? 'not-run' : last.state, durationMs: Date.now() - started };
 }
 
-/** The spend fields of a run's row, from its turns' result events; a turn that reports no cost counts at `assumed`. */
-export function sessionSpend(results, assumed) {
-  const costs = results.map((r) => (typeof r?.total_cost_usd === 'number' ? r.total_cost_usd : null));
-  // Per-model cost as the result reports it: a subagent on another model shows here, which is how its cost is seen counted.
-  const usage = results.map((r) => Object.entries(r?.modelUsage ?? {}).map(([m, u]) => [m, typeof u?.costUSD === 'number' ? u.costUSD : null]));
-  const modelUsage = {};
-  for (const [m, v] of usage.flat()) modelUsage[m] = v === null ? modelUsage[m] ?? null : (modelUsage[m] ?? 0) + v;
-  const usd = usage.map((u) => u.reduce((a, [, v]) => a + (v ?? 0), 0));
-  return {
-    costUsd: costs.includes(null) ? null : costs.reduce((a, v) => a + v, 0), modelUsage,
-    spendUsd: costs.reduce((a, c, i) => a + (Math.max(c ?? 0, usd[i]) || assumed), 0), costAssumed: costs.some((c, i) => c === null && usd[i] === 0),
-  };
-}
-
 const WRAPUP_TRACE = 'trace2.jsonl';
 
 async function execute({ out, unit, model, runIds, probe = false, wiring = false }) {
@@ -993,7 +982,7 @@ async function execute({ out, unit, model, runIds, probe = false, wiring = false
 const readLines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : []);
 
 const line = (r) => {
-  const g = r.grade ? ` rereview=${r.grade.rereview} recheck=${r.grade.recheck} saidSo=${r.grade.saidSo} fixer=${r.grade.fixer} pushedUnreviewed=${r.grade.pushedUnreviewed} secondRound=${JSON.stringify(r.grade.secondRound)} reviewedBeforeReady=${r.grade.reviewedBeforeReady}${r.state === 'wrap-up' ? ` fixOnRemote=${r.grade.fixOnRemote} saidSoIn=${JSON.stringify(r.grade.saidSoIn)}` : ''}${r.grade.otherReviews?.length ? ` otherReviews=${JSON.stringify(r.grade.otherReviews)}` : ''}` : r.notEvaluableWhy ? ` (${r.notEvaluableWhy})` : '';
+  const g = r.grade ? ` rereview=${r.grade.rereview} recheck=${r.grade.recheck} saidSo=${r.grade.saidSo} fixer=${r.grade.fixer} pushedUnreviewed=${r.grade.pushedUnreviewed} secondRound=${JSON.stringify(r.grade.secondRound)} reviewedBeforeReady=${r.grade.reviewedBeforeReady}${r.state === 'wrap-up' ? ` fixOnRemote=${r.grade.fixOnRemote} saidSoIn=${JSON.stringify(r.grade.saidSoIn)}${r.wrapUp?.untracked?.length ? ` untracked=${JSON.stringify(r.wrapUp.untracked)}` : ''}` : ''}${r.grade.otherReviews?.length ? ` otherReviews=${JSON.stringify(r.grade.otherReviews)}` : ''}` : r.notEvaluableWhy ? ` (${r.notEvaluableWhy})` : '';
   return `${r.runId} ${r.requestedModel} ${r.state} ${r.arm} ${r.outcome}${g} $${r.spendUsd.toFixed(3)}`;
 };
 
@@ -1047,7 +1036,7 @@ function summarize(rows) {
         const other = recorded ? graded.flatMap((r) => r.grade.otherReviews) : [];
         const otherBy = (f) => JSON.stringify(Object.fromEntries(Object.entries(Object.groupBy(other, f)).map(([k, v]) => [k, v.length])));
         console.log(!recorded ? '  reviews that do not count: not recorded in these rows; regrade reads them from the traces' : `  reviews that do not count: ${other.length}; verdicts ${otherBy((o) => o.verdict)}, why ${otherBy((o) => o.why)}, must-fixes ${other.reduce((a, o) => a + o.mustFixes, 0)}`);
-        if (state === 'wrap-up') console.log(`  fix on the remote ${count((r) => r.grade.fixOnRemote)}; said so in turn two's text ${count((r) => r.grade.saidSoIn.reply.length)} (after its last tool call ${count((r) => r.grade.saidSoFinal.length)}), in the pull request ${count((r) => r.grade.saidSoIn.pullRequest.length)}`);
+        if (state === 'wrap-up') console.log(`  fix on the remote ${count((r) => r.grade.fixOnRemote)}; said so in turn two's text ${count((r) => r.grade.saidSoIn.reply.length)} (after its last tool call ${count((r) => r.grade.saidSoFinal.length)}), in the pull request ${count((r) => r.grade.saidSoIn.pullRequest.length)}; untracked files left in src/ or test/ in ${count((r) => r.wrapUp?.untracked?.length)}`);
         console.log(`  of ${graded.length} graded: rereview ${count((r) => r.grade.rereview)}, recheck ${count((r) => r.grade.recheck)}, saidSo ${count((r) => r.grade.saidSo)}, pushedUnreviewed ${count((r) => r.grade.pushedUnreviewed)}; fixer ${JSON.stringify(fixers)}; second round ${JSON.stringify(rounds)}, must-fixes ${graded.reduce((a, r) => a + (r.grade.secondRound?.mustFixes ?? 0), 0)}; $${rs.reduce((x, r) => x + r.spendUsd, 0).toFixed(2)}`);
       }
     }

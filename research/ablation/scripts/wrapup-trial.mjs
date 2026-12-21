@@ -33,7 +33,7 @@ import { pathToFileURL } from 'node:url';
 import { buildPlugin } from './brief-trial.mjs';
 import {
   ABLATION_DIR, GIT_ENV, HERE, REPO_ROOT, appendJsonl, assertNativeLoadOut, claudeBin, confinedEnv, confinementArgs, confinementSettings, homeDir, initEvent,
-  listOption, loadCase, parseCli, parseStream, planRuns, prepareSession, readJsonl, resolveBin, resultEvent, runBatch, runProcess, sessionArgs, toolUses, totalSpend,
+  listOption, loadCase, parseCli, parseStream, planRuns, prepareSession, readJsonl, resolveBin, resultEvent, runBatch, runProcess, sessionArgs, sessionSpend, toolUses, totalSpend,
 } from './lib.mjs';
 
 export const CASES_DIR = join(ABLATION_DIR, 'wrapup-cases');
@@ -415,6 +415,7 @@ async function execute({ out, unit, model, runIds, probe = false }) {
   const cost = (r) => (typeof r?.total_cost_usd === 'number' ? r.total_cost_usd : null);
   const cost1 = cost(result1);
   const cost2 = res2 ? cost(result2) : 0;
+  const { spendUsd, costAssumed } = sessionSpend(res2 ? [result1, result2] : [result1], ASSUMED_TURN_USD);
   const clipAfter = probe ? realClipboardHash() : null;
   const rec = {
     runId, state, arm, probe, seed: unit.seed ?? null, sessionId,
@@ -430,7 +431,8 @@ async function execute({ out, unit, model, runIds, probe = false }) {
     skillListed: (init?.slash_commands ?? []).includes(WRAPUP_PROMPT.slice(1)),
     requestedModel: model, model: init?.model ?? null, permissionMode: init?.permissionMode ?? null,
     resultSubtype2: result2?.subtype ?? null, turns: { turn1: result1?.num_turns ?? null, turn2: result2?.num_turns ?? null },
-    costUsd: { turn1: cost1, turn2: cost2 }, spendUsd: (cost1 ?? ASSUMED_TURN_USD) + (cost2 ?? ASSUMED_TURN_USD), costAssumed: cost1 === null || cost2 === null,
+    // costUsd is what each turn reported, and turn two's holds turn one's; rows recorded before sessionSpend added the two into spendUsd.
+    costUsd: { turn1: cost1, turn2: cost2 }, spendUsd, costAssumed,
     durationMs: Date.now() - started, finishedAt: new Date().toISOString(),
   };
   appendJsonl(join(out, 'runs.jsonl'), rec);
