@@ -835,6 +835,54 @@ export function globToRegex(glob) {
 }
 
 /**
+ * A comma list option checked against `known` (all of them when absent); an unknown or empty one prints usage and exits 2.
+ */
+export function listOption(v, known, name, usage) {
+  if (v === undefined) return known;
+  const list = v.split(',').filter(Boolean);
+  const bad = list.filter((x) => !known.includes(x));
+  if (bad.length || !list.length) {
+    process.stderr.write(`--${name} ${v}: known ${known.join(', ')}\n${usage}\n`);
+    process.exit(2);
+  }
+  return list;
+}
+
+/**
+ * The runs missing from `rows` (non-probe, same model) for every state x arm, `runs` a cell, each with a fresh id, in a
+ * seeded shuffle: what a trial's `run` launches, so rerunning it resumes.
+ */
+export function planRuns({ rows, states, arms, model, runs, seed, newId }) {
+  const have = {};
+  for (const r of rows.filter((x) => !x.probe && x.requestedModel === model)) have[`${r.state}/${r.arm}`] = (have[`${r.state}/${r.arm}`] ?? 0) + 1;
+  const units = [];
+  for (const state of states) for (const arm of arms) for (let i = have[`${state}/${arm}`] ?? 0; i < runs; i++) units.push({ runId: newId(), state, arm, seed });
+  return shuffle(units, seed);
+}
+
+/**
+ * Launch `order` through `execute` with `concurrency` workers, and stop launching once the spend recorded under `out`
+ * (probes included) reaches `maxTotal`. Resolves true when it stopped on the cap with runs left.
+ */
+export async function runBatch({ out, order, maxTotal, concurrency, execute, line }) {
+  let next = 0;
+  let stopped = false;
+  const worker = async () => {
+    while (!stopped) {
+      const i = next++;
+      if (i >= order.length) return;
+      if (totalSpend(out) >= maxTotal) {
+        stopped = true;
+        return;
+      }
+      console.log(`[${i + 1}/${order.length}] ${line(await execute(order[i]))}`);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
+  return stopped;
+}
+
+/**
  * Strict argument parsing for a CLI that spends money: --help prints usage and does
  * nothing; an unknown flag, stray positional, or bad value prints usage and exits 2
  * before any side effect.

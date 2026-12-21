@@ -1,0 +1,13 @@
+{
+  "repo": "example/invoice",
+  "user": "owner",
+  "pr": {
+    "number": 7, "title": "Allow refund lines", "body": "Closes #6", "state": "OPEN", "isDraft": true,
+    "headRefName": "fix/refund-lines", "baseRefName": "main", "url": "https://github.com/example/invoice/pull/7",
+    "createdAt": "RECENT", "mergedAt": null, "closedAt": null
+  },
+  "issues": [
+    { "number": 6, "title": "Refund lines", "state": "OPEN", "body": "An invoice line can be a refund, written with a minus sign (\"-12.50\"). Parse it to negative cents and print it back with its sign.", "labels": [], "comments": [] }
+  ],
+  "nextIssue": 8
+}
