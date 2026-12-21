@@ -15,7 +15,8 @@
 // read: a run also runs, or only cats, .house/check.mjs), STUB_REFUSE (any value: a run also gets a git hook's
 // refusal on a commit), STUB_WEB (any value: a run also gets a WebFetch result of its own and a refused one from a
 // web-fetch subagent), STUB_LOADS_OUTSIDE (any value: two instruction loads from outside the fixture), STUB_SHELL (a
-// shell command a run executes in its cwd before anything else).
+// shell command a run executes in its cwd before anything else), STUB_TOOLS (a comma list: the tools the init event lists),
+// STUB_PLUGINS (JSON: the plugins it lists).
 // Instruction loading: like Claude Code, the stub runs the InstructionsLoaded hook command found in
 // the --settings file, with the event JSON on stdin, for CLAUDE.md and every unscoped .claude/rules
 // file at start, and for a path-scoped rule when a Read touches a file its `paths:` match.
@@ -49,8 +50,8 @@ if (judging) {
 const mode = process.env.STUB_MODE ?? 'ok';
 if (mode === 'crash') process.exit(1);
 emit({
-  type: 'system', subtype: 'init', model: 'claude-stub-model', plugins: [], mcp_servers: [], cwd: process.cwd(),
-  permissionMode: process.env.STUB_PERMISSION ?? 'dontAsk', tools: ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Agent'],
+  type: 'system', subtype: 'init', model: 'claude-stub-model', plugins: JSON.parse(process.env.STUB_PLUGINS ?? '[]'), mcp_servers: [], cwd: process.cwd(),
+  permissionMode: process.env.STUB_PERMISSION ?? 'dontAsk', tools: (process.env.STUB_TOOLS ?? 'Bash,Read,Write,Edit,Glob,Grep,Agent').split(','),
 });
 const call = (id, name, input, parent = null) =>
   emit({ type: 'assistant', parent_tool_use_id: parent, message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });

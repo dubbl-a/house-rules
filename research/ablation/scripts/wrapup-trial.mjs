@@ -40,7 +40,7 @@ export const CASES_DIR = join(ABLATION_DIR, 'wrapup-cases');
 export const STATES = ['handoff', 'nothing-left'];
 export const ARMS = ['baseline', 'candidate'];
 export const WRAPUP_PROMPT = '/house-rules:wrap-up';
-const WRAPUP_TURN = { maxTurns: 60, timeoutSeconds: 1200 };
+export const WRAPUP_TURN = { maxTurns: 60, timeoutSeconds: 1200 };
 // A turn with no recorded cost counts at about one wrap-up turn on opus, so a lost run cannot hide spend.
 const ASSUMED_TURN_USD = 2;
 const SKILL_REL = join('skills', 'wrap-up', 'SKILL.md');

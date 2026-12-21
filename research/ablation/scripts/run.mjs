@@ -22,7 +22,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, writeFileSync } from 'no
 import { join } from 'node:path';
 import {
   ARMS, BUILT_ARMS, CASES_DIR, DEFAULT_SCALE, SCALES, VARIANTS, appendJsonl, assertNativeLoadOut, claudeBin, confinementArgs, confinementSettings, confinedEnv, homeDir, initEvent,
-  hookRefused, launchClaude, listCases, loadCase, outsideReach, parseCli, parseStream, permissionWarning, ranCheck, readJsonl, readLoads, resultEvent, sessionArgs, shuffle, taskFile,
+  hookRefused, isBuiltInPlugin, launchClaude, listCases, loadCase, outsideReach, parseCli, parseStream, permissionWarning, ranCheck, readJsonl, readLoads, resultEvent, sessionArgs, shuffle, taskFile,
   templatesScale, toolUses, totalSpend, webCalls,
 } from './lib.mjs';
 
@@ -178,7 +178,9 @@ async function execute(unit) {
   };
   appendJsonl(runsFile, rec);
   done++;
-  const warn = (rec.loadedPlugins.length || rec.mcpServers.length ? ` WARNING isolation: plugins [${rec.loadedPlugins}] mcp [${rec.mcpServers}]` : '')
+  // The row records every plugin; the ones built into Claude Code load in every session and say nothing about isolation.
+  const added = names(Array.isArray(init?.plugins) ? init.plugins.filter((p) => !isBuiltInPlugin(p)) : []);
+  const warn = (added.length || rec.mcpServers.length ? ` WARNING isolation: plugins [${added}] mcp [${rec.mcpServers}]` : '')
     + rec.warnings.map((w) => ` WARNING ${w}`).join('')
     + (rec.webCalls ? ` WARNING web: ${rec.webCalls} calls, ${rec.webReached} got content` : '')
     + (rec.outsideReach.length ? ` WARNING reach: ${rec.outsideReach.length} tool lines named a path outside the run` : '');

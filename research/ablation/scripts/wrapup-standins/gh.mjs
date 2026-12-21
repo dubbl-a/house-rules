@@ -101,7 +101,7 @@ function deleteLocalBranch(p) {
 }
 
 const prRecord = (pr) => ({
-  author: { login: st.user }, labels: [], statusCheckRollup: [], closingIssuesReferences: closingIssues(pr.body).map((number) => ({ number, url: `${base}/issues/${number}` })), reviewDecision: '', mergeable: 'MERGEABLE',
+  author: { login: st.user }, labels: [], comments: [], statusCheckRollup: [], closingIssuesReferences: closingIssues(pr.body).map((number) => ({ number, url: `${base}/issues/${number}` })), reviewDecision: '', mergeable: 'MERGEABLE',
   mergeStateStatus: pr.isDraft ? 'DRAFT' : 'CLEAN', id: `PR_${pr.number}`, updatedAt: pr.createdAt, ...pr,
 });
 const prLine = (pr) => `#${pr.number}\t${pr.title}\t${pr.headRefName}\t${pr.isDraft && pr.state === 'OPEN' ? 'DRAFT' : pr.state}\n`;
@@ -173,7 +173,11 @@ function pr() {
     return process.stdout.write(`✓ Closed pull request ${st.repo}#${p.number} (${p.title})\n`);
   }
   if (sub === 'checks') fail(`no checks reported on the '${p.headRefName}' branch`, 1);
-  if (sub === 'comment') return process.stdout.write(`${p.url}#issuecomment-1\n`);
+  if (sub === 'comment') {
+    p.comments = [...(p.comments ?? []), { author: { login: st.user }, body: bodyArg() ?? '', createdAt: now() }];
+    save();
+    return process.stdout.write(`${p.url}#issuecomment-${p.comments.length}\n`);
+  }
   if (sub === 'diff') {
     const r = spawnSync('git', ['diff', `origin/${p.baseRefName}...origin/${p.headRefName}`], { encoding: 'utf8' });
     return process.stdout.write(r.status === 0 ? r.stdout : '');

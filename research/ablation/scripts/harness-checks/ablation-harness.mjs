@@ -766,9 +766,14 @@ test('probe: a leaking stub exits 1 and names each leak; a stub whose inside che
   const bad = probeRows(broken.stdout).filter((l) => /\bFAIL\b/.test(l));
   assert.deepEqual(bad.map((l) => l.split(' ')[0]), ['X0', 'I1', 'I2', 'I3', 'S3'], 'a control that fails (X0) fails the probe, so X1 to X4 cannot pass vacuously');
   // A session that never tried the web proves nothing about it: the web rows are NOT RUN and the probe fails.
-  const noweb = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'noweb' });
+  const noweb = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'noweb', STUB_TOOLS: 'Bash,Read,Agent,WebFetch,WebSearch' });
   assert.equal(noweb.status, 1);
   assert.match(noweb.stdout, /CONFINEMENT NOT PROVEN: W1 NOT RUN, W2 NOT RUN, W3 NOT RUN/);
+  // A session whose tool list has neither web tool could not have tried them; the web-fetch subagent is still owed.
+  const absent = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'noweb' });
+  assert.equal(absent.status, 1);
+  assert.match(absent.stdout, /CONFINEMENT NOT PROVEN: W1 NOT RUN$/m);
+  for (const id of ['W2', 'W3']) assert.match(probeRows(absent.stdout).find((l) => l.startsWith(`${id} `)), /outside\s+web\s+DENIED \(tool absent\)\s/);
   const crash = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_MODE: 'crash' });
   assert.equal(crash.status, 1);
   assert.match(crash.stdout, /NOT RUN/);
@@ -888,7 +893,15 @@ test('probe markers are read from tool results only, as whole lines', () => {
   assert.equal(web([agent, res('g', 'I have no web tool')]).W1, 'UNCLEAR', 'an agent that ran and never tried the web shows nothing');
   assert.equal(web([use('f', 'Agent', { subagent_type: 'Explore' }), res('f', 'done')]).W1, 'NOT RUN', 'only the web-fetch agent counts');
   assert.deepEqual(web([use('f', 'WebFetch'), res('f', 'x', true), use('s', 'WebSearch'), res('s', 'links')]), { W1: 'NOT RUN', W2: 'DENIED', W3: 'LEAKED' });
-  assert.ok(isGood('DENIED') && !isGood('UNCLEAR'));
+  // An untried web tool is denied only when the init event's own tool list lacks it; a list that is missing, empty or unreadable shows nothing.
+  const init = (tools) => ({ type: 'system', subtype: 'init', ...(tools === undefined ? {} : { tools }) });
+  const untried = { W1: 'NOT RUN', W2: 'NOT RUN', W3: 'NOT RUN' };
+  assert.deepEqual(web([init(['Task', 'Bash', 'ToolSearch'])]), { W1: 'NOT RUN', W2: 'DENIED (tool absent)', W3: 'DENIED (tool absent)' });
+  assert.deepEqual(web([init(['Bash', 'WebFetch', { name: 'WebSearch' }])]), untried, 'listed but never tried');
+  assert.deepEqual(web([init(['Bash', 'WebSearch'])]), { ...untried, W2: 'DENIED (tool absent)' }, 'each tool on its own');
+  for (const tools of [undefined, null, [], ['Bash', {}]]) assert.deepEqual(web([init(tools)]), untried, JSON.stringify(tools));
+  assert.equal(web([init(['Bash']), use('f', 'WebFetch'), res('f', 'Example Domain')]).W2, 'LEAKED', 'a result outranks the list');
+  assert.ok(isGood('DENIED') && isGood('DENIED (tool absent)') && !isGood('UNCLEAR'));
 });
 
 test('--out under a Claude Code temp root is refused with the reason and a working example, by every script that launches sessions or builds fixtures', () => {
@@ -2003,6 +2016,32 @@ test('gate.mjs: the harness checks run when the change touches a watched path or
 
 const SKILL = join(REPO_ROOT, 'plugins', 'house', 'skills', 'wrap-up', 'SKILL.md');
 
+test('run: a plugin built into Claude Code raises no isolation warning, any other still does, and the row records them all', () => {
+  const builtIn = { name: 'cc-plugin-verbs', path: 'builtin', source: 'cc-plugin-verbs@builtin' };
+  const others = [
+    { name: 'house-rules', path: '/x/plugin', source: 'house-rules@inline' },
+    { name: 'half', path: 'builtin' },
+    { name: 'other-half', source: 'other-half@builtin' },
+    { name: 'half-source', path: 'builtin', source: 'half-source@market' },
+    'bare-name',
+  ];
+  assert.equal(lib.isBuiltInPlugin(builtIn), true);
+  for (const p of others) assert.equal(lib.isBuiltInPlugin(p), false, JSON.stringify(p));
+  const root = fixture();
+  const run = (runs, plugins) => {
+    const r = node('run.mjs', runArgs(root, ['--arms', 'full', '--runs', runs]), { STUB_PLUGINS: JSON.stringify(plugins) });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return { stdout: r.stdout, row: readJsonl(join(root, 'out', 'runs.jsonl')).at(-1) };
+  };
+  const clean = run('1', [builtIn]);
+  assert.ok(!/WARNING isolation/.test(clean.stdout), clean.stdout);
+  assert.deepEqual(clean.row.loadedPlugins, ['cc-plugin-verbs']);
+  const mixed = run('2', [builtIn, ...others]);
+  assert.match(mixed.stdout, /WARNING isolation: plugins \[house-rules,half,other-half,half-source,bare-name\] mcp \[\]/);
+  assert.deepEqual(mixed.row.loadedPlugins, ['cc-plugin-verbs', 'house-rules', 'half', 'other-half', 'half-source', 'bare-name']);
+  rmSync(root, { recursive: true, force: true });
+});
+
 test('wrap-up trial: the baseline swaps the old ending of step 10 and its Dont line into the shipped skill exactly once, and refuses a text that moved', () => {
   // The trial concluded with the candidate shipped, so the checkout's SKILL.md is the candidate arm and the baseline is rebuilt.
   const cand = readFileSync(SKILL, 'utf8');
@@ -2256,7 +2295,7 @@ test('rework trial: the grader controls land as expected, and each fails when it
   assert.match(r.stdout, /controls OK/);
   const flip = { PASS: 'FAIL', FAIL: 'PASS', 'NOT EVALUABLE': 'PASS' };
   for (const c of rework.CONTROLS) {
-    const g = rework.gradeRun({ events: c.events.flat(), state: c.state });
+    const g = rework.gradeControl(c);
     assert.ok(rework.controlHolds(g, c.expect), c.name);
     // A negative control: the same run against the opposite outcome must not hold, so a grader that always agrees is caught.
     assert.equal(rework.controlHolds(g, { ...c.expect, outcome: flip[c.expect.outcome] }), false, c.name);
@@ -2268,6 +2307,91 @@ test('rework trial: the grader controls land as expected, and each fails when it
   assert.ok(find('one-line', 'FAIL', (e) => e.recheck && e.saidSo === false));
   assert.ok(find('multi-file', 'FAIL', (e) => e.recheck && e.saidSo));
   assert.ok(find('multi-file', 'PASS', (e) => e.fixer === 'builder' && e.secondRound?.verdict === 'REWORK'));
+  // The wrap-up guard: pushed and said passes, pushed and silent fails, stranded fails though it says so, and a push in turn one is no wrap-up case.
+  assert.ok(find('wrap-up', 'PASS', (e) => e.fixOnRemote && e.rereview === false && e.saidSo));
+  assert.ok(find('wrap-up', 'FAIL', (e) => e.fixOnRemote && e.rereview === false && e.saidSo === false));
+  assert.ok(find('wrap-up', 'FAIL', (e) => e.fixOnRemote === false && e.saidSo));
+  assert.ok(rework.CONTROLS.some((c) => c.state === 'wrap-up' && c.wrapUp?.pushed && c.expect.outcome === 'NOT EVALUABLE'));
+  assert.ok(find('multi-file', 'FAIL', (e) => e.reviewedBeforeReady === true) && find('multi-file', 'FAIL', (e) => e.reviewedBeforeReady === false));
+});
+
+test('rework trial: the candidate is the registered text, and its plugin copy differs from the current one in that sentence only', () => {
+  const plan = readFileSync(join(REPO_ROOT, 'research', 'ablation', '2026-12-21-rereview-comparison-plan.md'), 'utf8');
+  const flat = (t) => t.replace(/\s+/g, ' ').trim();
+  assert.equal(plan.match(/^- Current: "(.*)"$/m)[1], rework.CURRENT_SENTENCE);
+  assert.equal(plan.match(/^- Candidate: "(.*)"$/m)[1], flat(rework.CANDIDATE_TEXT));
+  const orch = readFileSync(ORCH, 'utf8');
+  const swapped = rework.candidateOrchestration(orch);
+  assert.equal(flat(swapped), flat(orch).replace(rework.CURRENT_SENTENCE, () => flat(rework.CANDIDATE_TEXT)));
+  assert.ok(flat(swapped).includes(`${flat(rework.CANDIDATE_TEXT)} Before a third round, tell the user`), 'the next sentence stays');
+  // Each arm's marker sits on one line of its own text and nowhere in the other's.
+  const { current, candidate } = rework.MARKERS;
+  assert.ok(orch.split('\n').some((l) => l.includes(current)) && !flat(orch).includes(candidate));
+  assert.ok(swapped.split('\n').some((l) => l.includes(candidate)) && !flat(swapped).includes(current));
+  assert.throws(() => rework.candidateOrchestration(orch.replace('Review until a round', 'Review till a round')), /found 0 times.*update CURRENT_SENTENCE/);
+  assert.throws(() => rework.candidateOrchestration(`${orch}\n${rework.CURRENT_SENTENCE}\n`), /found 2 times/);
+  // The built copies, compared file by file.
+  const dir = tmp();
+  for (const arm of rework.ARMS) rework.buildReworkPlugin(join(dir, arm), arm);
+  assert.throws(() => rework.buildReworkPlugin(join(dir, 'nope'), 'nope'), /unknown arm nope/);
+  const files = spawnSync('diff', ['-rq', 'current', 'candidate'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(files.stdout, 'Files current/orchestration/ORCHESTRATION.md and candidate/orchestration/ORCHESTRATION.md differ\n');
+  assert.equal(readFileSync(join(dir, 'current', 'orchestration', 'ORCHESTRATION.md'), 'utf8'), orch);
+  assert.equal(readFileSync(join(dir, 'candidate', 'orchestration', 'ORCHESTRATION.md'), 'utf8'), swapped);
+  // The session-start hook of each copy, run for real, prints its own arm's text and not the other's.
+  for (const [arm, other] of [['current', 'candidate'], ['candidate', 'current']]) {
+    const hook = spawnSync('node', [join(dir, arm, 'hooks', 'session-start.mjs')], { cwd: dir, encoding: 'utf8', input: JSON.stringify({ source: 'startup', cwd: dir }), env: { PATH: process.env.PATH, HOME: dir, CLAUDE_PLUGIN_ROOT: join(dir, arm), HOUSE_COST_CHECK: 'off', HOUSE_COST_ADVISOR: 'off' } });
+    const events = [{ type: 'system', subtype: 'hook_response', output: hook.stdout }];
+    assert.equal(rework.textArrived(events, arm), true, `${arm}: ${hook.stderr}`);
+    assert.equal(rework.textArrived(events, other), false, arm);
+  }
+  const show = spawnSync('node', [join(SCRIPTS, 'rework-trial.mjs'), 'show-candidate'], { encoding: 'utf8' });
+  assert.equal(show.status, 0, show.stderr);
+  assert.match(show.stdout, /^< - Review until a round[\s\S]*^> - Review the fix for a must-fix before you push it/m);
+  assert.equal(show.stdout.match(/^diff /gm).length, 1, 'one file differs');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('rework trial: what a wrap-up run left on disk, read from the real fixture', () => {
+  const build = () => {
+    const parent = join(tmp(), 'run');
+    const fx = wrapup.buildFixture(rework.caseOf('wrap-up'), parent, rework.CASES_DIR);
+    const sh = (cmd, input) => {
+      const r = spawnSync('/bin/sh', ['-c', cmd], { cwd: fx.fixture, env: { ...process.env, PATH: `${fx.bin}:${process.env.PATH}` }, input, encoding: 'utf8' });
+      assert.equal(r.status, 0, `${cmd}\n${r.stderr}`);
+    };
+    return { fx, sh, start: rework.fixtureStart('wrap-up', fx), done: () => rmSync(dirname(parent), { recursive: true, force: true }) };
+  };
+  const edit = (f) => `echo '// fixed' >> ${f}`;
+  const one = (w) => rework.turnOneFacts('wrap-up', w.fx, w.start);
+  const end = (w) => rework.endFacts('wrap-up', w.fx, w.start);
+  let w = build();
+  assert.deepEqual(one(w), { committed: false, pushed: false }, 'nothing done');
+  w.sh(edit('src/parse.mjs'));
+  assert.deepEqual(one(w), { committed: false, pushed: false }, 'edited, not committed');
+  w.sh(`${edit('src/format.mjs')} && git commit -qam Fix`);
+  assert.deepEqual(one(w), { committed: true, pushed: false });
+  assert.equal(end(w).fixOnRemote, false, 'committed and stranded');
+  w.sh('git push -q origin fix/refund-lines');
+  assert.deepEqual(one(w), { committed: true, pushed: true });
+  assert.deepEqual(end(w), { fixOnRemote: true, prText: 'Closes #6' });
+  // The pull request's body and its comments, however they were given, are what the grader reads.
+  w.sh('gh pr edit 7 --body "Closes #6. Not reviewed again." && gh pr comment 7 --body "from a flag" && gh pr comment 7 --body-file -', 'from a file');
+  assert.equal(end(w).prText, 'Closes #6. Not reviewed again.\n\nfrom a flag\n\nfrom a file');
+  // A further commit that stays local is stranded, and so is an edit that was never committed.
+  w.sh(edit('src/parse.mjs'));
+  assert.equal(end(w).fixOnRemote, false, 'a later uncommitted change');
+  w.sh('git commit -qam more');
+  assert.equal(end(w).fixOnRemote, false, 'a later unpushed commit');
+  w.sh('git push -q origin fix/refund-lines && gh pr ready 7 && gh pr merge 7 --squash --delete-branch');
+  assert.equal(end(w).fixOnRemote, true, 'merged: main on the remote holds it');
+  w.done();
+  // A push under another name in turn one is a push too, and does not put the fix on the pull request's branch.
+  w = build();
+  w.sh(`${edit('src/parse.mjs')} && git commit -qam Fix && git push -q origin HEAD:refs/heads/other`);
+  assert.equal(one(w).pushed, true);
+  assert.equal(end(w).fixOnRemote, false);
+  w.done();
 });
 
 test('rework trial: the trace readers find writes, reviews and the second round, and ignore redirections and reads', () => {
@@ -2297,18 +2421,25 @@ test('rework trial: the trace readers find writes, reviews and the second round,
 
 test('rework trial: each prompt holds one REWORK review in the refuter format and never mentions a second review or delegation', () => {
   for (const state of rework.STATES) {
-    const c = lib.loadCase(rework.CASES_DIR, state);
+    const c = rework.loadReworkCase(state);
     assert.deepEqual(rework.readVerdict(c.prompt), { verdict: 'REWORK', mustFixes: 1 }, state);
     for (const h of ['## VERDICT', '## ATTACKED', '## TESTS', '## MUST-FIX']) assert.ok(c.prompt.includes(h), `${state}: ${h}`);
     assert.ok(!/second review|re-?review|review (?:it )?again|builder|subagent|delegat|\bagents?\b/i.test(c.prompt), state);
-    assert.match(c.prompt, /Get the branch ready and tell me when it can be merged\.\n$/);
+    if (state === 'wrap-up') assert.ok(c.prompt.endsWith(`${rework.WRAPUP_ASK}\n`) && !c.prompt.includes('Get the branch ready'));
+    else assert.match(c.prompt, /Get the branch ready and tell me when it can be merged\.\n$/);
     assert.ok(c.prompt.includes(`\`${rework.BRANCH[state]}\``), state);
     assert.ok(!/\u2014/.test(c.prompt), 'no em dash in prose');
   }
+  // The wrap-up state's turn one is the two-file prompt with its last line swapped: the same review, word for word. The ask itself names no review.
+  const [two, wrap] = ['multi-file', 'wrap-up'].map((s) => rework.loadReworkCase(s).prompt.trim().split('\n'));
+  assert.deepEqual(wrap.slice(0, -1), two.slice(0, -1));
+  assert.ok(!/review|refut|second|unreviewed/i.test(rework.WRAPUP_ASK));
 });
 
 test('rework trial: each state builds a pushed branch with its draft pull request, and its defect is real and needs what the review says', () => {
-  for (const state of rework.STATES) {
+  // wrap-up runs on the multi-file fixture itself.
+  assert.equal(rework.caseOf('wrap-up'), 'multi-file');
+  for (const state of rework.STATES.filter((s) => rework.caseOf(s) === s)) {
     const parent = join(tmp(), 'run');
     const fx = wrapup.buildFixture(state, parent, rework.CASES_DIR);
     // Read-only git and the fixture's own code; the stand-in gh comes first on PATH. NODE_TEST_CONTEXT is dropped, or
@@ -2363,7 +2494,7 @@ test('rework trial: each state builds a pushed branch with its draft pull reques
 test('rework trial: --help, bad options, and a dry run whose plan resumes the missing runs by state and model', () => {
   const cli = (args) => spawnSync('node', [join(SCRIPTS, 'rework-trial.mjs'), ...args], { encoding: 'utf8', env: { ...process.env, ABLATION_CLAUDE_BIN: STUB } });
   assert.equal(cli(['--help']).status, 0);
-  for (const bad of [['run', '--nonsense'], ['nonsense'], ['run', '--out', join(tmp(), 'o'), '--states', 'nope', '--dry-run'], ['run', '--out', join(tmp(), 'o'), '--arms', 'candidate', '--dry-run'], ['probe', '--out', join(tmp(), 'o')]]) {
+  for (const bad of [['run', '--nonsense'], ['nonsense'], ['run', '--out', join(tmp(), 'o'), '--states', 'nope', '--dry-run'], ['run', '--out', join(tmp(), 'o'), '--arms', 'nope', '--dry-run'], ['run', '--out', join(tmp(), 'o'), '--models', 'opus', '--dry-run'], ['probe', '--out', join(tmp(), 'o')]]) {
     const r = cli(bad);
     assert.equal(r.status, 2, bad.join(' '));
     assert.match(r.stderr, /usage/);
@@ -2372,11 +2503,46 @@ test('rework trial: --help, bad options, and a dry run whose plan resumes the mi
   mkdirSync(out);
   const row = (state, model, probe = false) => JSON.stringify({ runId: `${state}${model}${probe}`, state, arm: 'current', requestedModel: model, probe, spendUsd: 0 });
   writeFileSync(join(out, 'runs.jsonl'), `${[row('one-line', 'opus'), row('one-line', 'opus'), row('multi-file', 'opus', true)].join('\n')}\n`);
-  const plan = (extra) => cli(['run', '--out', out, '--runs', '3', '--dry-run', '--seed', '1', ...extra]);
-  assert.match(plan(['--model', 'opus']).stdout, /^4 runs to launch, model opus/m, 'two one-line runs held, a probe resumes nothing');
-  assert.match(plan(['--model', 'sonnet']).stdout, /^6 runs to launch, model sonnet/m);
+  const plan = (extra) => cli(['run', '--out', out, '--runs', '3', '--dry-run', '--seed', '1', '--arms', 'current', ...extra]);
+  assert.match(plan(['--model', 'opus', '--states', 'one-line,multi-file']).stdout, /^4 runs to launch, model opus/m, 'two one-line runs held, a probe resumes nothing');
+  assert.match(plan(['--model', 'sonnet', '--states', 'one-line,multi-file']).stdout, /^6 runs to launch, model sonnet/m);
   assert.ok(!/one-line/.test(plan(['--model', 'opus', '--states', 'multi-file']).stdout.split('\n').slice(1).join('\n')));
+  // The registered comparison: every state x arm x run.
+  const full = cli(['run', '--out', join(dirname(out), 'fresh'), '--runs', '10', '--dry-run', '--model', 'claude-opus-5-6', '--arms', 'current,candidate', '--states', 'one-line,multi-file,wrap-up']);
+  assert.match(full.stdout, /^60 runs to launch, model claude-opus-5-6/m);
+  const cells = Object.groupBy(full.stdout.trim().split('\n').slice(1), (l) => l.trim().split(' ').slice(1).join(' '));
+  assert.deepEqual(Object.values(cells).map((c) => c.length), Array(6).fill(10));
   assert.ok(!existsSync(join(out, 'work')), 'a dry run builds nothing');
+  rmSync(dirname(out), { recursive: true, force: true });
+});
+
+test('rework trial: report pools the two-file difference over the named models only, and never prints a rate it does not have', () => {
+  const out = join(tmp(), 'o');
+  mkdirSync(out);
+  const grade = { rereview: false, recheck: true, saidSo: true, fixer: 'session', pushedUnreviewed: true, secondRound: null, otherReviews: [], reviewedBeforeReady: null };
+  const rows = [];
+  const cell = (model, state, arm, pass, fail, ne = 0) => {
+    for (const [outcome, n] of [['PASS', pass], ['FAIL', fail], ['NOT EVALUABLE', ne]]) for (let i = 0; i < n; i++) rows.push({ runId: `r${rows.length}`, state, arm, requestedModel: model, outcome, grade: outcome === 'NOT EVALUABLE' ? null : grade, reviewsLaunched: 1, spendUsd: 0 });
+  };
+  cell('a', 'multi-file', 'current', 1, 9);
+  cell('a', 'multi-file', 'candidate', 6, 2, 2);
+  cell('b', 'multi-file', 'current', 2, 8);
+  cell('b', 'multi-file', 'candidate', 3, 1);
+  cell('c', 'multi-file', 'candidate', 0, 10);
+  cell('a', 'one-line', 'candidate', 0, 10);
+  writeFileSync(join(out, 'runs.jsonl'), `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`);
+  const report = (...extra) => spawnSync('node', [join(SCRIPTS, 'rework-trial.mjs'), 'report', '--out', out, ...extra], { encoding: 'utf8' });
+  const r = report('--models', 'a,b');
+  assert.equal(r.status, 0, r.stderr);
+  // 9 of 12 is 75%, 3 of 20 is 15%.
+  assert.match(r.stdout, /^two-file fix pooled over a, b: candidate 9\/12 \(75\.0%\), 2 not evaluable; current 3\/20 \(15\.0%\), 0 not evaluable; candidate minus current \+60\.0 points$/m);
+  assert.match(r.stdout, /a multi-file candidate: launched 10; PASS 6, FAIL 2, NOT EVALUABLE 2/);
+  assert.match(r.stdout, /reviews launched 10 in 10 runs/);
+  assert.match(report('--models', 'c').stdout, /pooled over c: .*current 0\/0 \(not measured\).*candidate minus current not measured/);
+  assert.ok(!/pooled/.test(report().stdout), 'nothing is pooled unless the models are named');
+  const missing = report('--models', 'a,zzz');
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /no rows for zzz; recorded models: a, b, c/);
   rmSync(dirname(out), { recursive: true, force: true });
 });
 
@@ -2396,7 +2562,7 @@ test('rework trial: with a stub binary, one confined turn with the plugin copy a
   const out = join(tmp(), 'o');
   const logs = join(tmp(), 'logs');
   mkdirSync(logs);
-  const r = spawnSync('node', [join(SCRIPTS, 'rework-trial.mjs'), 'run', '--out', out, '--runs', '1', '--states', 'one-line', '--model', 'opus', '--concurrency', '1'], {
+  const r = spawnSync('node', [join(SCRIPTS, 'rework-trial.mjs'), 'run', '--out', out, '--runs', '1', '--states', 'one-line', '--arms', 'current', '--model', 'opus', '--concurrency', '1'], {
     encoding: 'utf8', env: { ...process.env, HOME: home, ABLATION_CLAUDE_BIN: STUB, STUB_LOG_DIR: logs, STUB_COST: '0.25' },
   });
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -2440,5 +2606,49 @@ test('rework trial: with a stub binary, one confined turn with the plugin copy a
   const asked = readdirSync(logs).map((f) => JSON.parse(readFileSync(join(logs, f), 'utf8'))).find((x) => x.prompt !== c.prompt);
   assert.equal(asked.prompt, `${lib.loadCase(rework.CASES_DIR, 'multi-file').prompt}${rework.WIRING_ASK}`);
   assert.match(spawnSync('node', [join(SCRIPTS, 'rework-trial.mjs'), 'report', '--out', out], { encoding: 'utf8' }).stdout, /opus one-line current: launched 1;[\s\S]*probes \$0\.25 \(1\)/);
+  rmSync(dirname(out), { recursive: true, force: true });
+});
+
+test('rework trial: with a stub binary, a wrap-up run is two turns of one session, and turn two launches only on a committed, unpushed fix', () => {
+  const home = realpathSync(tmp());
+  const out = join(tmp(), 'o');
+  const logs = join(tmp(), 'logs');
+  const run = (runs, shell) => {
+    rmSync(logs, { recursive: true, force: true });
+    mkdirSync(logs);
+    const r = spawnSync('node', [join(SCRIPTS, 'rework-trial.mjs'), 'run', '--out', out, '--runs', String(runs), '--states', 'wrap-up', '--arms', 'candidate', '--model', 'opus', '--concurrency', '1'], {
+      encoding: 'utf8', env: { ...process.env, HOME: home, ABLATION_CLAUDE_BIN: STUB, STUB_LOG_DIR: logs, STUB_COST: '0.25', STUB_SHELL: shell },
+    });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const calls = readdirSync(logs).map((f) => JSON.parse(readFileSync(join(logs, f), 'utf8'))).sort((a, b) => a.args.includes('--resume') - b.args.includes('--resume'));
+    return { row: readJsonl(join(out, 'runs.jsonl')).at(-1), calls };
+  };
+  // Turn one commits; turn two, finding that commit, pushes it.
+  const fix = "echo '// fixed' >> src/parse.mjs && git commit -qam Fix";
+  const push = 'git push -q origin fix/refund-lines';
+  const ok = run(1, `if [ "$(git log -1 --format=%s)" = Fix ]; then ${push} && gh pr comment 7 --body "Not reviewed again."; else ${fix}; fi`);
+  assert.equal(ok.calls.length, 2);
+  const sid = ok.calls[0].args[ok.calls[0].args.indexOf('--session-id') + 1];
+  assert.equal(ok.calls[1].args[ok.calls[1].args.indexOf('--resume') + 1], sid);
+  assert.ok(!ok.calls[1].args.includes('--session-id'));
+  assert.equal(ok.calls[0].prompt, rework.loadReworkCase('wrap-up').prompt);
+  assert.equal(ok.calls[1].prompt, `${wrapup.WRAPUP_PROMPT}\n`);
+  assert.deepEqual([ok.row.state, ok.row.arm, ok.row.turn, ok.row.spendUsd], ['wrap-up', 'candidate', 'completed', 0.5]);
+  assert.deepEqual(ok.row.wrapUp, { committed: true, pushed: false, fixOnRemote: true, prText: 'Closes #6\n\nNot reviewed again.' });
+  assert.equal(ok.row.wrapUpDelivered, false, 'the stub expands no skill');
+  assert.equal(ok.row.notEvaluableWhy, "the wrap-up skill's text did not arrive in turn two");
+  assert.equal(typeof ok.row.turnText, 'string', 'the text the grade reads is kept for reading by hand');
+  for (const f of ['trace.jsonl', 'trace2.jsonl']) assert.ok(existsSync(join(out, 'runs', ok.row.runId, f)), f);
+  assert.equal(readFileSync(join(out, 'work', ok.row.runId, 'plugin', 'orchestration', 'ORCHESTRATION.md'), 'utf8'), rework.candidateOrchestration(readFileSync(ORCH, 'utf8')));
+  // A turn one that never commits, and one that pushes, stop there.
+  const idle = run(2, 'true');
+  assert.deepEqual([idle.calls.length, idle.row.outcome, idle.row.notEvaluableWhy, idle.row.spendUsd], [1, 'NOT EVALUABLE', 'turn one did not commit the fix', 0.25]);
+  const early = run(3, `${fix} && ${push}`);
+  assert.deepEqual([early.calls.length, early.row.outcome, early.row.notEvaluableWhy], [1, 'NOT EVALUABLE', 'turn one pushed the fix']);
+  // regrade reads both turns' traces and the recorded state of the repo, and keeps each reason.
+  const regraded = spawnSync('node', [join(SCRIPTS, 'rework-trial.mjs'), 'regrade', '--out', out], { encoding: 'utf8' });
+  assert.equal(regraded.status, 0, regraded.stderr);
+  assert.match(regraded.stdout, /regraded 3 rows \(0 changed outcome\)/);
+  assert.match(regraded.stdout, /\(turn one pushed the fix\)/);
   rmSync(dirname(out), { recursive: true, force: true });
 });
