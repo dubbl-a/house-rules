@@ -262,6 +262,33 @@ land_policy() {
   git -C "$clone" push -q origin master
 }
 
+# cpu_mark <var> -- sets <var> to the CPU milliseconds (user + system) of every
+# child this shell has waited for, as tests/hooks/run.sh measures its hook: CPU,
+# not wall time, because the parts of this file run side by side.
+cpu_mark() {
+  local _tu _ts _x _m _cpu=0 _f="$TMP_ROOT/.times" LC_ALL=C
+  times >"$_f"
+  { read -r _x; read -r _tu _ts; } <"$_f"
+  for _x in "$_tu" "$_ts"; do # each "<m>m<s>.<mmm>s"
+    _m=${_x%%m*}; _x=${_x#*m}; _x=${_x%s}
+    _cpu=$((_cpu + (10#$_m * 60 + 10#${_x%.*}) * 1000 + 10#${_x#*.}))
+  done
+  printf -v "$1" '%s' "$_cpu"
+}
+
+# rt_cpu <dir> <input-file> <var> -- runs the reference-transaction guard
+# directly on <input-file>, as git hands it a `prepared` transaction, and sets
+# <var> to the CPU milliseconds it took. Fails the run if the hook refuses.
+rt_cpu() {
+  local dir="$1" input="$2" _a _b
+  cpu_mark _a
+  (cd "$dir" && HOUSE_GITHOOKS_DIR="$dir/.githooks" \
+    bash "$dir/.githooks/reference-transaction.d/10-house-branch" prepared <"$input" >/dev/null 2>&1)
+  RUN_CODE=$?
+  cpu_mark _b
+  printf -v "$3" '%s' "$((_b - _a))"
+}
+
 # same_dir <a> <b> -- true when both name the same existing directory.
 same_dir() {
   [[ -d "$1" && -d "$2" && "$(cd "$1" && pwd -P)" == "$(cd "$2" && pwd -P)" ]]
@@ -875,6 +902,126 @@ else
     "no remote has" "$r" update-ref refs/heads/master "$unpublished"
 fi
 
+# --- 8b. reference-transaction: a moved ref's unreadable manifest, and cost ---
+echo "-- reference-transaction: fallback and cost (ADR 0027) --"
+
+if [[ "$RT_SUPPORTED" -eq 1 ]]; then
+  # A moved branch whose own house.json cannot be read is judged by HEAD's
+  # reading, as before ADR 0027: from a readable HEAD, moving an unprotected
+  # branch is allowed. Only an unreadable HEAD refuses every branch move.
+  r="$TMP_ROOT/c46"; new_adopted_repo "$r" pr
+  git -C "$r" checkout -q -b feat/bad
+  write_manifest "$r" malformed
+  unguarded "$r" add house.json
+  unguarded "$r" commit -m "an unreadable manifest on a feature branch"
+  # Leaving an unreadable HEAD is itself a branch-moving transaction the floor
+  # refuses, so the fixture moves with the floor off.
+  unguarded "$r" checkout -q -f master
+  expect_ok "c46: from a readable HEAD, an unprotected branch with an unreadable house.json moves" \
+    "$r" branch -f feat/bad master
+  git -C "$r" checkout -q -b feat/bad2
+  write_manifest "$r" malformed
+  unguarded "$r" add house.json
+  unguarded "$r" commit -m "another unreadable manifest"
+  unguarded "$r" branch -q feat/other master
+  expect_refused "c46: from an unreadable HEAD, every branch move is still refused" \
+    "house.json" "$r" branch -f feat/other feat/bad2
+
+  # Cost. pack-refs and gc hand this hook every branch at once with no old
+  # value stated, and a transaction can move many branches. The hook must stay
+  # linear in the number of lines: a lookup that scanned the whole ref list per
+  # line made 500 branches take over a minute in bash 3.2. The limit is a RATIO
+  # of the 400-line cost to the 100-line cost, not a number of seconds, so it
+  # holds on a slow runner and beside the other parts of this file: linear work
+  # plus a fixed start-up cost gives well under 4x, quadratic work about 16x.
+  # The 100-line cost is floored at 10 ms of CPU so timer granularity on a fast
+  # machine cannot turn noise into a large ratio.
+  r="$TMP_ROOT/c48"; new_adopted_repo "$r" pr
+  seed=$(git -C "$r" rev-parse master)
+  git -C "$r" checkout -q -b feat/x
+  stage "$r" "src/x.js" "unpublished"
+  git -C "$r" commit -q -m "unpublished"
+  moved_to=$(git -C "$r" rev-parse HEAD)
+  : >"$TMP_ROOT/c48.mk"
+  for ((n = 1; n < 400; n++)); do printf 'create refs/heads/b%d %s\n' "$n" "$seed" >>"$TMP_ROOT/c48.mk"; done
+  unguarded "$r" update-ref --stdin <"$TMP_ROOT/c48.mk"
+  zero=0000000000000000000000000000000000000000
+  git -C "$r" for-each-ref --format="$zero %(objectname) %(refname)" 'refs/heads/b*' >"$TMP_ROOT/c48.pack400"
+  git -C "$r" for-each-ref --format="%(objectname) $moved_to %(refname)" 'refs/heads/b*' >"$TMP_ROOT/c48.move400"
+  head -n 100 "$TMP_ROOT/c48.pack400" >"$TMP_ROOT/c48.pack100"
+  head -n 100 "$TMP_ROOT/c48.move400" >"$TMP_ROOT/c48.move100"
+  t100=0 # set by rt_cpu through printf -v, which shellcheck cannot follow
+  t400=0
+  for shape in pack move; do
+    label="c48: a $shape-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one"
+    rt_cpu "$r" "$TMP_ROOT/c48.${shape}100" t100
+    rc100=$RUN_CODE
+    rt_cpu "$r" "$TMP_ROOT/c48.${shape}400" t400
+    rc400=$RUN_CODE
+    floor100=$t100
+    [[ "$floor100" -lt 10 ]] && floor100=10
+    if [[ "$rc100" -ne 0 || "$rc400" -ne 0 ]]; then
+      fail "$label" "the hook refused unprotected branches (exit $rc100 and $rc400)"
+    elif [[ "$t400" -gt $((6 * floor100)) ]]; then
+      fail "$label" "100 lines took ${t100} ms CPU and 400 took ${t400} ms, more than 6x"
+    else
+      pass "$label (${t100} ms and ${t400} ms CPU)"
+    fi
+  done
+else
+  for label in \
+    "c46: from a readable HEAD, an unprotected branch with an unreadable house.json moves" \
+    "c46: from an unreadable HEAD, every branch move is still refused" \
+    "c48: a pack-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one" \
+    "c48: a move-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one"
+  do
+    skip "$label" "$RT_WHY"
+  done
+fi
+
+# --- 8c. pre-push: the strict default keeps HEAD's protected names (ADR 0027) --
+echo "-- pre-push: strict default and protected names --"
+
+# A repo protecting `release` as well. When the remote's release commit is not
+# in this clone and no remote-tracking ref stands in (a push to a URL, or to a
+# remote never fetched), the strict default applies, and it must still protect
+# every name HEAD's house.json protects, as reading HEAD outright did.
+r="$TMP_ROOT/c44"; new_adopted_repo "$r" pr
+printf '{"branchPolicy": "pr", "protectedBranches": ["main", "release"], "carveOuts": []}\n' >"$r/house.json"
+unguarded "$r" add house.json
+unguarded "$r" commit -m "protect release too"
+unguarded "$r" push -q origin master
+clone_of "$r" "$TMP_ROOT/c44-clone"
+git -C "$TMP_ROOT/c44-clone" checkout -q -b release
+echo "release work" >"$TMP_ROOT/c44-clone/src/release.js"
+git -C "$TMP_ROOT/c44-clone" add -A
+git -C "$TMP_ROOT/c44-clone" commit -q -m "release work"
+git -C "$TMP_ROOT/c44-clone" push -q origin release
+release_sha=$(git -C "$TMP_ROOT/c44-clone" rev-parse release)
+# Each case starts from the remote's release on that unfetched commit and no
+# remote-tracking ref for it, so a push a broken hook let through (which moves
+# both) cannot make the next case pass.
+reset_release() {
+  git -C "$r.git" update-ref refs/heads/release "$release_sha"
+  unguarded "$r" update-ref -d refs/remotes/other/release
+}
+git -C "$r" checkout -q -b feat/x
+stage "$r" "src/f.js" "feature work"
+git -C "$r" commit -q -m "feature work"
+reset_release
+expect_refused "c44: a force push to a URL over a release commit this clone lacks is refused" \
+  "is not in this clone" "$r" push --force "$r.git" feat/x:refs/heads/release
+reset_release
+expect_refused "c44: deleting release through a URL is refused" \
+  "deleting a protected branch" "$r" push "$r.git" --delete release
+git -C "$r" remote add other "$r.git"
+reset_release
+expect_refused "c45: a force push to a remote never fetched over a release commit this clone lacks is refused" \
+  "is not in this clone" "$r" push --force other feat/x:refs/heads/release
+reset_release
+expect_refused "c45: deleting release through a remote never fetched is refused" \
+  "deleting a protected branch" "$r" push other --delete release
+
 fi
 if part_on 3; then
 # --- 9. the policy is read from HEAD, not from the working tree --------------
@@ -1120,6 +1267,27 @@ fi
 stage "$fresh" "src/a.js" "on master"
 expect_refused "c43: the committed pr policy still refuses a commit on master" "needs a PR" \
   "$fresh" commit -m "on master"
+
+# A session started above several clones arms each house repo under it. Which
+# child counts is read the same HEAD-first way: a manifest that is committed
+# but deleted from the working tree still makes the child a house repo.
+parent="$TMP_ROOT/c47-parent"
+mkdir -p "$parent"
+r="$parent/child"; new_adopted_repo "$r" pr
+disarm "$r"
+rm -f "$r/house.json"
+if command -v jq >/dev/null 2>&1; then
+  printf '{"cwd": "%s"}\n' "$parent" | bash "$ARM" >/dev/null 2>&1
+  if same_dir "$(git -C "$r" config --get core.hooksPath)" "$r/.githooks"; then
+    pass "c47: a child repo whose house.json is committed but deleted from the working tree is armed"
+  else
+    fail "c47: a child repo whose house.json is committed but deleted from the working tree is armed" \
+      "core.hooksPath is [$(git -C "$r" config --get core.hooksPath)]"
+  fi
+else
+  skip "c47: a child repo whose house.json is committed but deleted from the working tree is armed" \
+    "jq is not on PATH, and the session-start path needs it to read the payload"
+fi
 
 # --- 10. escapes and machine state -------------------------------------------
 echo "-- escapes --"

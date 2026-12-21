@@ -58,35 +58,55 @@ HOUSE_TOPLEVEL="$top"
 # policy now takes effect once it is on the protected branch itself, which is
 # the PR the policy asks for. See ADR 0027.
 #
-# Where the ref's own commit has no house.json (the branch has not adopted
-# house), the read falls back to HEAD and then the working tree, as every
-# other reader does, and with none anywhere fails open (ADR 0002). Neither
-# fallback can grant more than failing open already would.
-#
-# One-entry cache, keyed on the commit read: a commit on the checked-out branch
-# reads HEAD once below and again for the ref it moves, which is HEAD's commit.
-CACHED_REV=""
-CACHED_RC=0
-CACHED_VALID=1
-read_policy_at() { # <commit-or-empty>
-  local rev="$1"
-  if [ "$CACHED_VALID" -eq 0 ] && [ "$rev" = "$CACHED_REV" ]; then
-    return "$CACHED_RC"
-  fi
-  CACHED_REV="$rev"
-  CACHED_RC=0
-  CACHED_VALID=0
-  house_manifest_read "$top" "$rev" HEAD || CACHED_RC=$?
-  return "$CACHED_RC"
-}
-
-# HEAD's manifest is read up front for one answer only: one that exists and
+# HEAD's reading (HEAD, then the working tree, as every other reader reads it)
+# is taken once, up front, and has two uses. A manifest there that exists and
 # cannot be read (bad JSON, no jq or node) refuses every branch move, the
 # fail-closed posture this hook has always had, so a worktree add under a PATH
-# with no JSON reader still leaves no branch behind. Its policy decides nothing.
-rc=0
-read_policy_at "$(git rev-parse --verify --quiet HEAD 2>/dev/null)" || rc=$?
-[ "$rc" -eq 2 ] && exit 1
+# with no JSON reader still leaves no branch behind. And it is the fallback for
+# a moved ref whose own commit has no house.json (that branch never adopted
+# house) or one that cannot be read: 58ab581 read HEAD for every ref, so in
+# those two cases this hook decides exactly as it did then, never looser and
+# never stricter. With no manifest anywhere it fails open (ADR 0002).
+head_rc=0
+house_manifest_read "$top" || head_rc=$?
+[ "$head_rc" -eq 2 ] && exit 1
+HEAD_POLICY="$HOUSE_POLICY"
+HEAD_PROTECTED="$HOUSE_PROTECTED"
+HEAD_CARVEOUTS="$HOUSE_CARVEOUTS"
+use_head_reading() {
+  HOUSE_POLICY="$HEAD_POLICY"
+  HOUSE_PROTECTED="$HEAD_PROTECTED"
+  HOUSE_CARVEOUTS="$HEAD_CARVEOUTS"
+  return "$head_rc"
+}
+
+# read_blob <blob> <commit>: parses a house.json blob the batch below resolved.
+# One-entry cache keyed on the blob, since the branches a transaction moves
+# usually share a manifest. Its refusal text is not printed: an unreadable
+# blob here falls back to HEAD's reading, which is what decides.
+CACHED_BLOB=""
+CACHED_RC=0
+CACHED_POLICY=""
+CACHED_PROTECTED=""
+CACHED_CARVEOUTS=""
+read_blob() {
+  local json
+  if [ "$1" != "$CACHED_BLOB" ]; then
+    # shellcheck disable=SC2034 # read by house_manifest_parse in house-lib.sh
+    HOUSE_MANIFEST_SOURCE="$2:house.json"
+    json=$(git --no-replace-objects cat-file blob "$1" 2>/dev/null </dev/null)
+    CACHED_RC=0
+    house_manifest_parse "$json" 2>/dev/null || CACHED_RC=$?
+    CACHED_BLOB="$1"
+    CACHED_POLICY="$HOUSE_POLICY"
+    CACHED_PROTECTED="$HOUSE_PROTECTED"
+    CACHED_CARVEOUTS="$HOUSE_CARVEOUTS"
+  fi
+  HOUSE_POLICY="$CACHED_POLICY"
+  HOUSE_PROTECTED="$CACHED_PROTECTED"
+  HOUSE_CARVEOUTS="$CACHED_CARVEOUTS"
+  return "$CACHED_RC"
+}
 
 is_zero_sha() {
   case "$1" in
@@ -157,38 +177,35 @@ EOF
   return 1
 }
 
-# Every local branch's current value, read in one call: pack-refs and gc hand
-# this hook every branch at once with no old value stated, and a git process
-# per line would make them cost one per branch. current_of sets `cur` to the
-# ref's commit, or to nothing when the ref does not exist yet. Refnames cannot
-# hold a space or a newline, so the lookup cannot match across entries.
-heads="$nl$(git for-each-ref --format='%(refname) %(objectname)' refs/heads/ 2>/dev/null)$nl"
-current_of() { # <ref>
-  local rest
-  cur=""
-  case "$heads" in
-    *"$nl$1 "*) ;;
-    *) return 0 ;;
-  esac
-  rest="${heads#*"$nl$1 "}"
-  cur="${rest%%"$nl"*}"
-}
+# Every branch line's current value, resolved in ONE pass: a single
+# `for-each-ref` joined against the transaction in awk. pack-refs and gc hand
+# this hook every branch at once with no old value stated, so a git process per
+# line, or a lookup that scans the whole ref list per line (quadratic in bash
+# 3.2), would stall them in a repo with many branches. Each output line is
+# "<old> <new> <ref> <current>", with `-` for a ref that does not exist yet.
+# Refnames cannot hold a space, so the fields cannot run together.
+joined=$(
+  {
+    git for-each-ref --format='%(objectname) %(refname)' refs/heads/ 2>/dev/null
+    printf '%s\n' '--'
+    printf '%s\n' "$lines"
+  } | awk '
+    sep == 0 { if ($0 == "--") { sep = 1; next } cur[$2] = $1; next }
+    NF == 3 && index($3, "refs/heads/") == 1 { print $1, $2, $3, (($3 in cur) ? cur[$3] : "-") }
+  '
+)
 
-refused=()
-refused_n=0
-
-while IFS= read -r line; do
-  [ -z "$line" ] && continue
-  old_sha="${line%% *}"
-  rest="${line#* }"
-  new_sha="${rest%% *}"
-  ref="${rest#* }"
-
-  case "$ref" in
-    refs/heads/*) ;;
-    *) continue ;;
-  esac
-  branch="${ref#refs/heads/}"
+# The cheap pass: every line that does not move an existing branch is dropped
+# here, with no git call and no manifest read. What is left moves a branch.
+# Collected with explicit counters, because bash 3.2 under `set -u` treats
+# ${#a[@]} on an empty array as unbound.
+m_old=()
+m_new=()
+m_ref=()
+m_cur=()
+moved_n=0
+while read -r old_sha new_sha ref cur; do
+  [ -z "${ref:-}" ] && continue
 
   # Deleting the branch locally is not moving it onto work the remote has
   # never seen; `git branch -D master` lands here.
@@ -201,8 +218,7 @@ while IFS= read -r line; do
   # reads its old value, so asking git is the fact and the sha is the guess.
   # A ref being created has no commit of its own to carry a policy, and
   # creating it moves nothing, so it is allowed before any policy is read.
-  current_of "$ref"
-  [ -z "$cur" ] && continue
+  [ "$cur" = "-" ] && continue
   is_zero_sha "$old_sha" && old_sha="$cur"
 
   # A transaction that rewrites the ref to the value it already has does not
@@ -214,12 +230,60 @@ while IFS= read -r line; do
   [ "$new_sha" = "$cur" ] && continue
   [ "$new_sha" = "$old_sha" ] && continue
 
+  m_old[moved_n]="$old_sha"
+  m_new[moved_n]="$new_sha"
+  m_ref[moved_n]="$ref"
+  m_cur[moved_n]="$cur"
+  moved_n=$((moved_n + 1))
+done <<EOF
+$joined
+EOF
+[ "$moved_n" -eq 0 ] && exit 0
+
+# The manifest blob of every moved ref's current commit, and HEAD's, in ONE
+# `cat-file --batch-check`, so a transaction moving many branches costs one git
+# process here and a manifest parse per distinct blob, not per line. A ref
+# whose blob is HEAD's reuses HEAD's reading. --no-replace-objects for the
+# reason house_manifest_read gives.
+head_blob=""
+m_blob=()
+blob_i=-1
+while read -r b_type b_name; do
+  b=""
+  [ "${b_type:-}" = "blob" ] && b="$b_name"
+  if [ "$blob_i" -lt 0 ]; then
+    head_blob="$b"
+  else
+    m_blob[blob_i]="$b"
+  fi
+  blob_i=$((blob_i + 1))
+done <<EOF
+$({ printf '%s\n' 'HEAD:house.json'; printf '%s:house.json\n' "${m_cur[@]}"; } | git --no-replace-objects cat-file --batch-check='%(objecttype) %(objectname)' 2>/dev/null)
+EOF
+
+refused=()
+refused_n=0
+
+i=0
+while [ "$i" -lt "$moved_n" ]; do
+  old_sha="${m_old[$i]}"
+  new_sha="${m_new[$i]}"
+  ref="${m_ref[$i]}"
+  blob="${m_blob[$i]:-}"
+  i=$((i + 1))
+  branch="${ref#refs/heads/}"
+
   # The policy, the protected list and the carve-outs this ref answers to are
-  # the ones its current commit carries (see the top of this file).
+  # the ones its current commit carries (see the top of this file), with HEAD's
+  # reading where that commit has none or it cannot be read.
   rc=0
-  read_policy_at "$cur" || rc=$?
-  [ "$rc" -eq 1 ] && continue
-  [ "$rc" -eq 2 ] && exit 1
+  if [ -z "$blob" ] || [ "$blob" = "$head_blob" ]; then
+    use_head_reading || rc=$?
+  elif ! read_blob "$blob" "${m_cur[$((i - 1))]}"; then
+    rc=0
+    use_head_reading || rc=$?
+  fi
+  [ "$rc" -eq 0 ] || continue
   [ "$HOUSE_POLICY" = "pr" ] || continue
   house_is_protected "$branch" || continue
 
@@ -237,9 +301,7 @@ while IFS= read -r line; do
 
   refused[refused_n]="$ref -> $new_sha"
   refused_n=$((refused_n + 1))
-done <<EOF
-$lines
-EOF
+done
 
 [ "$refused_n" -eq 0 ] && exit 0
 

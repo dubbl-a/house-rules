@@ -2215,6 +2215,41 @@ test('ADR 0027: render arms a direct repo, and doctor says the branch guard stan
   assert.doesNotMatch(runCli(cliPath, ['doctor', '--repo', pr]).out, /branchPolicy direct: /);
 });
 
+// ADR 0027: doctor's floor line and the arming script read the github module
+// switch from the same place, house.json at HEAD (the working tree only when
+// HEAD has none), so an uncommitted edit cannot make them disagree. Each state
+// is fed to both, and both must give the same answer.
+test('ADR 0027: doctor and the arming script agree on the github switch when HEAD and the working tree differ', () => {
+  const fx = buildFloorFixture();
+  const arm = join(fx.dir, 'hooks', 'arm-git-hooks.sh');
+  const armFresh = (repo) => {
+    spawnSync('git', ['-C', repo, 'config', '--unset', 'core.hooksPath']);
+    spawnSync('bash', [arm, '--repo', repo], { encoding: 'utf8' });
+    return gitConfigGet(repo, 'core.hooksPath') === floorDir(repo);
+  };
+  // writeHouseJson commits; these edits must stay in the working tree.
+  const editWorkingTree = (repo, data) => writeFileSync(join(repo, 'house.json'), `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  const floorLine = (repo) => runCli(fx.cliPath, ['doctor', '--repo', repo]).out.split('\n').find((l) => l.startsWith('git-hook floor:')) || '';
+  const githubOn = { ...BASE_HOUSE_JSON, modules: { github: { enabled: true, config: {} } } };
+  const githubOff = { ...BASE_HOUSE_JSON, modules: { github: { enabled: false, config: {} } } };
+
+  // On at HEAD, off in the working tree: both read on.
+  const onAtHead = buildTargetRepo();
+  writeHouseJson(onAtHead, githubOn);
+  assert.equal(runCli(fx.cliPath, ['render', '--repo', onAtHead, '--apply']).code, 0);
+  commitAll(onAtHead, 'adopt with the github module on');
+  editWorkingTree(onAtHead, githubOff);
+  assert.equal(armFresh(onAtHead), true, 'arming reads HEAD, where the module is on');
+  assert.doesNotMatch(floorLine(onAtHead), /^git-hook floor: off/, 'doctor must read HEAD too');
+
+  // Off at HEAD, on in the working tree: both read off.
+  const offAtHead = buildTargetRepo();
+  writeHouseJson(offAtHead, githubOff);
+  editWorkingTree(offAtHead, githubOn);
+  assert.equal(armFresh(offAtHead), false, 'arming reads HEAD, where the module is off');
+  assert.match(floorLine(offAtHead), /^git-hook floor: off/, 'doctor must read HEAD too');
+});
+
 test('#58 init: the wiring block names the once-per-clone arming command', () => {
   const { cliPath } = buildFloorFixture();
   const repo = buildTargetRepo();

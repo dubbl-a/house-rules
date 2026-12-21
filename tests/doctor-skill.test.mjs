@@ -460,7 +460,11 @@ function driveDoctor() {
   chmodSync(join(floor, '.git/hooks/pre-commit'), 0o755);
   doctor('floor moved repo, foreign hooks', floor);
   rmSync(join(floor, '.git/hooks/pre-commit'));
+  // Committed, because doctor reads the github switch at HEAD, as arming does
+  // (ADR 0027). The dead hooksPath means no hook runs on this commit.
   editHouse(floor, (h) => { h.modules.github.enabled = false; });
+  git(floor, 'add', 'house.json');
+  git(floor, 'commit', '-q', '-m', 'github off');
   doctor('floor off, dead hooksPath', floor);
   git(floor, 'config', '--unset', 'core.hooksPath');
   doctor('floor off', floor);

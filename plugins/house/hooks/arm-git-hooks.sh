@@ -223,8 +223,11 @@ read_github_off() {
 # it with --repo, so each child prints at most its own one line and the parent
 # prints nothing extra. A child qualifies only when it is a real directory (not
 # a symlink), has a `.git` entry (a directory, or a file for a worktree or
-# submodule) and a house.json at its top; those are shell tests, run before any
-# git, so a folder of many plain directories stays cheap. One level, sorted glob
+# submodule) and a house.json, read as read_manifest reads it (HEAD first, the
+# working tree only when HEAD has none), so a manifest that is committed but
+# deleted from the working tree still counts (ADR 0027). The first two are
+# shell tests, run before any git, so a folder of many plain directories stays
+# cheap; only a child with a `.git` costs a git call. One level, sorted glob
 # order, at most 32 qualifying children: SessionStart has a 10 second timeout in
 # hooks.json, and each child run costs a handful of git calls.
 arm_children() {
@@ -234,7 +237,7 @@ arm_children() {
     [ -L "$child" ] && continue
     [ -d "$child" ] || continue
     [ -e "$child/.git" ] || continue
-    [ -f "$child/house.json" ] || continue
+    read_manifest "$child" >/dev/null || continue
     [ "$n" -ge 32 ] && break
     n=$((n + 1))
     bash "$self" --repo "$child" </dev/null
@@ -273,7 +276,7 @@ if [ -z "$TOPLEVEL" ]; then
   fi
   # Not a git repository (or a bare one): nothing to arm, nothing to report.
   if [ "$PROBE" = "1" ] && [ "$JSON" = "1" ]; then
-    printf '{"applicable": false, "branchPolicy": null, "rendered": false, "missing": [], "linkedWorktree": false, "hooksPath": null, "hooksPathScope": null, "hooksPathDead": false, "armed": false, "foreignHooks": [], "nonExecutable": [], "gitVersion": %s, "referenceTransactionSupported": %s}\n' \
+    printf '{"applicable": false, "branchPolicy": null, "githubOff": false, "rendered": false, "missing": [], "linkedWorktree": false, "hooksPath": null, "hooksPathScope": null, "hooksPathDead": false, "armed": false, "foreignHooks": [], "nonExecutable": [], "gitVersion": %s, "referenceTransactionSupported": %s}\n' \
       "$(json_string_or_null "$GIT_VERSION")" "$(json_bool "$REF_TXN_SUPPORTED")"
   fi
   exit 0
@@ -427,9 +430,10 @@ if [ "$PROBE" = "1" ]; then
     # MISSING, FOREIGN and NON_EXEC are space-separated lists; the splitting is
     # the point.
     # shellcheck disable=SC2086
-    printf '{"applicable": %s, "branchPolicy": %s, "rendered": %s, "missing": %s, "linkedWorktree": %s, "hooksPath": %s, "hooksPathScope": %s, "hooksPathDead": %s, "armed": %s, "foreignHooks": %s, "nonExecutable": %s, "gitVersion": %s, "referenceTransactionSupported": %s}\n' \
+    printf '{"applicable": %s, "branchPolicy": %s, "githubOff": %s, "rendered": %s, "missing": %s, "linkedWorktree": %s, "hooksPath": %s, "hooksPathScope": %s, "hooksPathDead": %s, "armed": %s, "foreignHooks": %s, "nonExecutable": %s, "gitVersion": %s, "referenceTransactionSupported": %s}\n' \
       "$(json_bool "$APPLICABLE")" \
       "$(json_string_or_null "$POLICY")" \
+      "$(json_bool "$GITHUB_OFF")" \
       "$(json_bool "$RENDERED")" \
       "$(json_array $MISSING)" \
       "$(json_bool "$LINKED")" \

@@ -54,38 +54,49 @@ Chosen option: "B", because it closes all three defects with local reads only, a
 can only be as strict as failing open or stricter.
 
 * **`reference-transaction`** reads, for each `refs/heads/*` line that moves a branch, the
-  `house.json` at that ref's current commit (`read_policy_at "$cur"`), and decides policy,
-  `protectedBranches` and `carveOuts` from it. HEAD's policy decides nothing. A ref being created
-  has no commit of its own and moves nothing, so it is allowed before any read, as before. Where
-  the ref's commit has no `house.json` (that branch never adopted house), the read falls back to
-  HEAD and then the working tree, and with none fails open (ADR 0002): a fallback can only refuse
-  what failing open would allow, never the reverse. HEAD's manifest is still read once up front
-  for one answer: one that exists and cannot be read (bad JSON, no `jq` or `node`) refuses every
-  branch move, which keeps the existing fail-closed refusal of a worktree add with no JSON reader.
-  Local branch values come from one `git for-each-ref`, since pack-refs hands the hook every branch
-  with no old value stated.
+  `house.json` at that ref's current commit, and decides policy, `protectedBranches` and
+  `carveOuts` from it. A ref being created has no commit of its own and moves nothing, so it is
+  allowed before any read, as before. HEAD's reading (HEAD, then the working tree) is taken once up
+  front: one that exists and cannot be read (bad JSON, no `jq` or `node`) refuses every branch
+  move, which keeps the fail-closed refusal of a worktree add with no JSON reader. Where the moved
+  ref's commit has no `house.json` (that branch never adopted house) or one that cannot be read,
+  HEAD's reading decides, so in those two cases the hook answers exactly as it did at 58ab581,
+  never looser and never stricter; with no manifest anywhere it fails open (ADR 0002). The cost
+  stays linear in the transaction, since pack-refs and gc hand the hook every branch with no old
+  value stated: one `git for-each-ref` joined against the transaction in one `awk` pass gives each
+  line its current value, lines that move nothing drop out with no git call, one
+  `git cat-file --batch-check` names every remaining ref's manifest blob, and a blob is parsed once
+  however many refs share it (`use_head_reading`, `read_blob`).
 * **`pre-push`** keeps its fast path: a remote commit the clone has is read with HEAD as the
   fallback when it has no `house.json`. When the clone lacks that commit, the policy comes from
   `refs/remotes/<remote>/<branch>` read on its own, and when that ref is missing or has no
-  `house.json`, from `house_manifest_strict`: `"pr"`, `master` and `main`, no carve-outs. Never
-  HEAD, never the working tree. A push that names a URL has no such ref, so it gets the default.
-  The refusal message is unchanged.
+  `house.json`, from `house_manifest_strict`: `"pr"`, no carve-outs, and `master` and `main` plus
+  every name HEAD's `protectedBranches` lists (the working tree's when HEAD has none). HEAD can only
+  add names there, never loosen the policy. A push that names a URL has no such ref, so it gets the
+  default. The refusal message is unchanged.
 * **Arming** (`arm-git-hooks.sh`) reads `house.json` as the hooks do, `HEAD:house.json` with the
   working tree only when HEAD has none, and arms when it is a readable object and the github module
-  is on, whatever `branchPolicy` says. Under `"direct"` every `10-house-branch` guard stands down by
-  itself, as it always has, and the secrets hooks run. Every reader follows: the probe adds
-  `branchPolicy`; `house doctor` keeps `effective branch guard: NONE (branchPolicy direct)` and adds
-  a floor line saying the branch guard stands down while the rest of the floor runs; render's
-  `AGENTS.md` block names `--floor-status` wherever it vendors the floor; and the checker's guard
-  family holds a `"direct"` repo's floor to the same integrity checks, warning when it is absent.
+  is on, whatever `branchPolicy` says. A session started above several clones picks each child repo
+  by the same read, so a manifest committed but deleted from the working tree still counts. Under
+  `"direct"` every `10-house-branch` guard stands down by itself, as it always has, and the secrets
+  hooks run. Every reader follows: the probe adds `branchPolicy` and `githubOff`; `house doctor`
+  takes the github switch from the probe, so its floor line and arming read the same commit, keeps
+  `effective branch guard: NONE (branchPolicy direct)`, and adds a floor line saying the branch
+  guard stands down while the rest of the floor runs; render's `AGENTS.md` block names
+  `--floor-status` wherever it vendors the floor; and the checker's guard family holds a
+  `"direct"` repo's floor to the same integrity checks, warning when it is absent.
 
-What this tightens, and for whom: from a checked-out branch whose `house.json` is weaker than the
-protected branch's, `reference-transaction` now refuses moving the protected branch onto a commit
-no remote has, and `pre-push` refuses a push over a remote commit the clone lacks. A repo on
-`"direct"` with the github module on is now armed, so its `20-secrets` and `25-secret-content`
-scaffolds refuse what they match, and its branch guard needs `jq` or `node` on git's `PATH` like a
-`"pr"` repo's. Class under ADR 0011: tightening what the branch guard denies is the breaking class,
-so below 1.0 this takes the minor (ADR 0012).
+What changes for a `"pr"` repo, whose protected branch commits `"pr"`: its hooks were already armed,
+so only branch moves and pushes decided from a checked-out branch whose `house.json` differs from
+the protected branch's change. From a branch that is weaker (`"direct"`, no `house.json`, a name
+dropped), `reference-transaction` now refuses moving the protected branch onto a commit no remote
+has, and `pre-push` refuses a push over a remote commit the clone lacks. From a branch that is
+stricter, `reference-transaction` follows the moved branch's own commit, so a name only the
+checked-out branch adds to `protectedBranches` is no longer protected when another branch is moved
+locally; `pre-push` still honors it in the strict default. What changes for a repo on `"direct"` with the github module on: it is now armed, so its
+`20-secrets` and `25-secret-content` scaffolds refuse what they match, and its branch guard needs
+`jq` or `node` on git's `PATH` like a `"pr"` repo's. Class under ADR 0011: tightening what the
+branch guard denies is the breaking class, so below 1.0 this takes the minor (ADR 0012).
 
 ### Consequences
 
@@ -98,12 +109,18 @@ so below 1.0 this takes the minor (ADR 0012).
   forged-ref residue reaches it too: a clone that writes `refs/remotes/origin/main` by hand can make
   the stand-in say `"direct"`. The PreToolUse hook's disable list refuses that write, and the
   remote's branch protection is the ceiling, as for `reference-transaction`.
-* Bad, because the strict default protects only `master` and `main`, so a repo protecting another
-  name gets no refusal for it when the remote's commit is missing and nothing stands in for it.
+* Bad, because the strict default learns a protected name beyond `master` and `main` only from
+  HEAD or the working tree, so a name the remote's branch protects and no local manifest lists gets
+  no refusal there.
 * Bad, because a `"direct"` repo now meets the floor's fail-closed reads: a `house.json` that does
   not parse, or a `PATH` with neither `jq` nor `node`, refuses its commits where before nothing ran.
-* Bad, because `reference-transaction` now reads a manifest for a moved non-protected branch whose
-  commit is not HEAD's, one more `jq` or `node` run for that line.
+* Bad, because `reference-transaction` now parses one more manifest for each distinct `house.json`
+  among the moved branches' commits that differs from HEAD's, one `jq` or `node` run per blob.
+
+Residue: a remote-tracking ref is only as current as the last fetch. When the remote's commit is
+missing and `refs/remotes/<remote>/<branch>` still points at a commit whose `house.json` says
+`"direct"`, `pre-push` decides from that, even after the remote has moved to `"pr"`. Only a fetch
+could know better, and no hook fetches; the remote's branch protection covers it.
 
 Residue restated, unchanged by this record: the floor still reads `refs/remotes/*` as proof the
 remote has a commit, so a forged remote-tracking ref lets it accept a local protected branch moved
@@ -120,8 +137,16 @@ without a remote-tracking ref), c42 (a `"direct"` repo arms, `20-secrets` refuse
 and a commit on `master` passes) and c43 (an uncommitted `"direct"` in a fresh clone still arms,
 and the committed `"pr"` still refuses). c37 and c38 are the positive controls (a `"direct"` policy
 merged through a PR governs both hooks), and c39 to c41 keep a fresh, a shallow and an offline
-clone green. c24, the working-tree edit, is unchanged. `tests/check/guard.test.mjs` and
-`tests/cli-house.test.mjs` pin the checker, render and doctor readings.
+clone green. c24, the working-tree edit, is unchanged. Cases that failed on the first version of
+this change and pass now: c44 and c45 (the strict default refuses a force push over, and a delete
+of, a `release` that HEAD's `protectedBranches` lists, through a URL and through a remote never
+fetched), c46 (an unprotected branch whose own `house.json` is unreadable moves from a readable
+HEAD; from an unreadable HEAD every move is still refused), c47 (a child repo whose `house.json`
+is committed but deleted from the working tree is armed), and c48 (a pack-refs-shaped and a
+move-shaped transaction of 400 branches cost a small multiple of 100, a ratio of CPU time so the
+check holds on any machine). `tests/check/guard.test.mjs` and `tests/cli-house.test.mjs` pin the
+checker, render and doctor readings, including doctor and arming agreeing on the github switch
+when HEAD and the working tree differ.
 
 ## Pros and cons of the options
 

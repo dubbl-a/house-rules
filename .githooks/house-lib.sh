@@ -77,10 +77,8 @@ house_toplevel() {
 #      PreToolUse hook takes when jq is missing. The message is already on
 #      stderr when this returns.
 house_manifest_read() {
-  local top="$1" rev json raw rc line nl found
+  local top="$1" rev json found
   shift
-  nl='
-'
   HOUSE_POLICY=""
   HOUSE_PROTECTED=""
   HOUSE_CARVEOUTS=""
@@ -105,7 +103,19 @@ house_manifest_read() {
     json=$(cat "$top/house.json" 2>/dev/null) || json=""
     HOUSE_MANIFEST_SOURCE="$top/house.json"
   fi
+  house_manifest_parse "$json"
+}
 
+# house_manifest_parse <json>: the parsing half of house_manifest_read, for a
+# caller that already holds the manifest text (and has set
+# HOUSE_MANIFEST_SOURCE). Returns 0 or 2, as house_manifest_read does.
+house_manifest_parse() {
+  local json="$1" raw rc line nl
+  nl='
+'
+  HOUSE_POLICY=""
+  HOUSE_PROTECTED=""
+  HOUSE_CARVEOUTS=""
   rc=0
   if command -v jq >/dev/null 2>&1; then
     raw=$(printf '%s\n' "$json" | jq -r '
@@ -148,15 +158,18 @@ EOF
   return 0
 }
 
-# house_manifest_strict <why>: sets the policy a guard applies when the commit
-# that should carry it cannot be read and nothing trustworthy stands in for it:
-# `pr`, the default protected pair, no carve-outs. Never HEAD or the working
-# tree, which are what a session controls. Names <why> in HOUSE_MANIFEST_SOURCE.
+# house_manifest_strict <why> [extra protected, newline list]: sets the policy a
+# guard applies when the commit that should carry it cannot be read and nothing
+# trustworthy stands in for it: `pr`, no carve-outs, and the default protected
+# pair plus any extra names. The caller may pass the names HEAD (or the working
+# tree) protects: those can only ADD to what is protected, and nothing a
+# session controls can set the policy looser than `pr` here. Names <why> in
+# HOUSE_MANIFEST_SOURCE.
 house_manifest_strict() {
   local nl='
 '
   HOUSE_POLICY="pr"
-  HOUSE_PROTECTED="master${nl}main${nl}"
+  HOUSE_PROTECTED="master${nl}main${nl}${2:-}"
   HOUSE_CARVEOUTS=""
   HOUSE_MANIFEST_SOURCE="the strict default ($1)"
   return 0

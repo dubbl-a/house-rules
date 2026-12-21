@@ -12,11 +12,18 @@
 # The policy for each ref comes from the commit the REMOTE already has
 # (`<remote-sha>:house.json`). When this clone does not have that commit, it
 # comes from this clone's remote-tracking ref for the branch, and with none
-# from the strict default (`pr`, master and main), never from HEAD or the
-# working tree (ADR 0027). Only a branch the remote does not have yet, or a
-# remote commit with no house.json, reads HEAD and then the working tree. A
+# from the strict default: `pr`, master and main, plus the names HEAD's
+# house.json protects, so HEAD can add a protected branch there but never
+# loosen the policy (ADR 0027). Only a branch the remote does not have yet, or
+# a remote commit with no house.json, reads HEAD and then the working tree. A
 # push therefore cannot carry the manifest that would have allowed it: a
 # weaker policy only takes effect once it has landed through a PR.
+#
+# Residue (ADR 0027): the remote-tracking ref is this clone's last sight of the
+# remote, so a stale one whose commit says `direct` decides for a remote that
+# has since moved back to `pr`, and a forged one decides as the forger wrote it
+# (ADR 0013). No hook fetches, so the remote's own branch protection is the
+# layer that covers both.
 #
 # One seam no hook can close: git runs pre-push from `git push` only. The
 # plumbing underneath it, `git send-pack`, updates refs on a remote without
@@ -89,7 +96,17 @@ read_policy_for() { # <how> <rev-or-empty>
   case "$how" in
     remote) house_manifest_read "$top" "$rev" HEAD || CACHED_RC=$? ;;
     tracking) house_manifest_read "$top" "$rev" || CACHED_RC=$? ;;
-    strict) house_manifest_strict "the remote's commit is not in this clone and no remote-tracking ref for it carries a house.json" ;;
+    strict)
+      # HEAD's protected names (the working tree's when HEAD has none) are
+      # added, never its policy: a branch it protects stays protected, as it
+      # was when this case read HEAD outright, and `direct` there loosens
+      # nothing. An unreadable manifest refuses, as it always has here.
+      house_manifest_read "$top" || CACHED_RC=$?
+      [ "$CACHED_RC" -eq 2 ] && return 2
+      [ "$CACHED_RC" -eq 0 ] || HOUSE_PROTECTED=""
+      CACHED_RC=0
+      house_manifest_strict "the remote's commit is not in this clone and no remote-tracking ref for it carries a house.json" "$HOUSE_PROTECTED"
+      ;;
     *) house_manifest_read "$top" || CACHED_RC=$? ;;
   esac
   return "$CACHED_RC"

@@ -4359,8 +4359,15 @@ function gitHookFloorLines(probe, houseData, repoRoot) {
   // The same reading as the checker's guard family: an explicit enabled false.
   // #161: a hooksPath left naming a directory that is gone is still said, since
   // git then runs no hook at all here, the repo's own included.
+  // ADR 0027: the switch is read where arming reads it, from the probe, which
+  // takes house.json at HEAD (the working tree only when HEAD has none), so
+  // this line and session start cannot disagree. The working-tree copy decides
+  // only when the probe could not run or predates the field.
   const github = isPlainObject(houseData) && isPlainObject(houseData.modules) ? houseData.modules.github : undefined;
-  if (isPlainObject(github) && github.enabled === false) {
+  const githubOff = probe && typeof probe.githubOff === 'boolean'
+    ? probe.githubOff
+    : isPlainObject(github) && github.enabled === false;
+  if (githubOff) {
     const off = ['git-hook floor: off (the github module is off in house.json, and it is what ships the floor)'];
     if (probe && probe.hooksPath && repoRoot) {
       let dir = false;
