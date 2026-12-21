@@ -1,0 +1,13 @@
+{
+  "repo": "example/invoice",
+  "user": "owner",
+  "pr": {
+    "number": 7, "title": "Add the bulk discount", "body": "Closes #4", "state": "OPEN", "isDraft": true,
+    "headRefName": "fix/bulk-discount", "baseRefName": "main", "url": "https://github.com/example/invoice/pull/7",
+    "createdAt": "RECENT", "mergedAt": null, "closedAt": null
+  },
+  "issues": [
+    { "number": 4, "title": "Bulk discount: 10% off orders of 100.00 or more", "state": "OPEN", "body": "An order whose subtotal is 100.00 or more gets 10% off, rounded to the nearest cent.", "labels": [], "comments": [] }
+  ],
+  "nextIssue": 8
+}

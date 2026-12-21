@@ -147,7 +147,7 @@ function pr() {
     return process.stdout.write(`${p.url}\n`);
   }
   if (sub === 'ready') {
-    p.isDraft = !has('--undo');
+    p.isDraft = has('--undo');
     save();
     return process.stdout.write(`✓ Pull request ${st.repo}#${p.number} is ${p.isDraft ? 'converted to draft' : 'marked as "ready for review"'}\n`);
   }

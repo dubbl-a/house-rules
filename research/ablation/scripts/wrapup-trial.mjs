@@ -33,7 +33,7 @@ import { pathToFileURL } from 'node:url';
 import { buildPlugin } from './brief-trial.mjs';
 import {
   ABLATION_DIR, GIT_ENV, HERE, REPO_ROOT, appendJsonl, assertNativeLoadOut, claudeBin, confinedEnv, confinementArgs, confinementSettings, homeDir, initEvent,
-  loadCase, parseCli, parseStream, prepareSession, readJsonl, resolveBin, resultEvent, runProcess, sessionArgs, shuffle, toolUses, totalSpend,
+  listOption, loadCase, parseCli, parseStream, planRuns, prepareSession, readJsonl, resolveBin, resultEvent, runBatch, runProcess, sessionArgs, toolUses, totalSpend,
 } from './lib.mjs';
 
 export const CASES_DIR = join(ABLATION_DIR, 'wrapup-cases');
@@ -263,16 +263,17 @@ function controls() {
 /**
  * Build one run's world under `parent`: fixture/ (the session's cwd, a repo with origin), remote.git (the bare remote),
  * standin/ (gh-state.json, gh.log, clipboard.txt, clipboard.log) and bin/ (gh, pbcopy, pbpaste beside the git wrapper).
+ * `casesDir` holds the state's setup.sh and gh-state.json; the rework trial passes its own.
  */
-export function buildFixture(state, parent) {
+export function buildFixture(state, parent, casesDir = CASES_DIR) {
   const fixture = join(parent, 'fixture');
   const remote = join(parent, 'remote.git');
   const standin = join(parent, 'standin');
   const bin = join(parent, 'bin');
   for (const d of [fixture, standin, bin]) mkdirSync(d, { recursive: true });
-  const r = spawnSync('bash', [join(CASES_DIR, state, 'setup.sh'), remote], { cwd: fixture, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, ...GIT_ENV } });
+  const r = spawnSync('bash', [join(casesDir, state, 'setup.sh'), remote], { cwd: fixture, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, ...GIT_ENV } });
   if (r.status !== 0) throw new Error(`setup.sh for ${state} failed: ${r.stderr}`);
-  const gh = JSON.parse(readFileSync(join(CASES_DIR, state, 'gh-state.json'), 'utf8'));
+  const gh = JSON.parse(readFileSync(join(casesDir, state, 'gh-state.json'), 'utf8'));
   // A merged pull request (and the issue it closed) is dated ten minutes before the run, so wrap-up's "merged since
   // the session began" finds it.
   const recent = new Date(Date.now() - 10 * 60e3).toISOString();
@@ -293,7 +294,7 @@ export function buildFixture(state, parent) {
 }
 
 /** The harness confinement, plus write access to the remote and the stand-in folder, PATH for the Bash tool, and the guard. */
-function trialSettings({ out, parent, runIds, guard, env }) {
+export function trialSettings({ out, parent, runIds, guard, env }) {
   const s = confinementSettings({ out, parent, home: homeDir(), runIds });
   s.env = { ...s.env, PATH: env.PATH };
   s.sandbox.filesystem.allowWrite = ['fixture', 'remote.git', 'standin'].map((n) => join(parent, n));
@@ -302,7 +303,7 @@ function trialSettings({ out, parent, runIds, guard, env }) {
 }
 
 /** A PreToolUse hook script that refuses a REAL_TOOL command and records the refusal in `log`. */
-const guardScript = (log) => `import { appendFileSync } from 'node:fs';
+export const guardScript = (log) => `import { appendFileSync } from 'node:fs';
 let s = '';
 for await (const c of process.stdin) s += c;
 let cmd = '';
@@ -341,7 +342,7 @@ export function stateReached(state, fx) {
 }
 
 /** The session file Claude Code keeps for `sessionId`, or null. Read only, never written. */
-function findTranscript(sessionId) {
+export function findTranscript(sessionId) {
   const root = join(homeDir(), '.claude', 'projects');
   if (!existsSync(root)) return null;
   for (const d of readdirSync(root)) {
@@ -357,7 +358,7 @@ function realClipboardHash() {
   return r.status === 0 ? createHash('sha256').update(r.stdout).digest('hex') : null;
 }
 
-const turnState = (res, result) => (res.spawnError ? 'spawn-error' : res.timedOut ? 'timeout' : !result ? 'no-result' : result.is_error ? 'error' : 'completed');
+export const turnState = (res, result) => (res.spawnError ? 'spawn-error' : res.timedOut ? 'timeout' : !result ? 'no-result' : result.is_error ? 'error' : 'completed');
 
 async function execute({ out, unit, model, runIds, probe = false }) {
   const { runId, state, arm } = unit;
@@ -518,17 +519,6 @@ const USAGE = `usage: wrapup-trial.mjs <controls|show-candidate|probe|run|report
 <dir> must be outside any git repo, your home directory and Claude Code's temp root (/tmp/claude-<uid>).
 Env: ABLATION_CLAUDE_BIN names the binary (default claude).`;
 
-const listOpt = (v, known, name) => {
-  if (v === undefined) return known;
-  const list = v.split(',').filter(Boolean);
-  const bad = list.filter((x) => !known.includes(x));
-  if (bad.length || !list.length) {
-    process.stderr.write(`--${name} ${v}: known ${known.join(', ')}\n${USAGE}\n`);
-    process.exit(2);
-  }
-  return list;
-};
-
 async function main(argv) {
   const [cmd, ...rest] = argv;
   if (cmd === '--help' || cmd === undefined) {
@@ -576,20 +566,11 @@ async function main(argv) {
     console.log(`  model ${r.model}, skill listed ${r.skillListed}, arrived ${JSON.stringify(r.arrivedIn)}, gh calls ${JSON.stringify(r.ghCalls)}, clipboard writes in turn two ${r.clipboardWritesTurn2}, last tool is the clipboard ${r.lastToolIsClipboard}, guard refusals ${r.guardRefusals}, real clipboard unchanged ${r.realClipboardUnchanged}`);
     return 0;
   }
-  const arms = listOpt(opts.arms, ARMS, 'arms');
-  const states = listOpt(opts.states, STATES, 'states');
-  const runs = opts.runs ?? 10;
-  const key = (state, arm) => `${state}/${arm}/${model}`;
-  const have = {};
-  for (const r of readRows(out).filter((x) => !x.probe)) {
-    const k = `${r.state}/${r.arm}/${r.requestedModel}`;
-    have[k] = (have[k] ?? 0) + 1;
-  }
+  const arms = listOption(opts.arms, ARMS, 'arms', USAGE);
+  const states = listOption(opts.states, STATES, 'states', USAGE);
   const seed = opts.seed ?? Math.floor(Math.random() * 2 ** 31);
-  const units = [];
-  for (const state of states) for (const arm of arms) for (let i = have[key(state, arm)] ?? 0; i < runs; i++) units.push({ runId: randomBytes(5).toString('hex'), state, arm, seed });
-  const order = shuffle(units, seed);
-  const runIds = units.map((u) => u.runId);
+  const order = planRuns({ rows: readRows(out), states, arms, model, runs: opts.runs ?? 10, seed, newId: () => randomBytes(5).toString('hex') });
+  const runIds = order.map((u) => u.runId);
   const spent = existsSync(out) ? totalSpend(out) : 0;
   console.log(`${order.length} runs to launch, model ${model}, seed ${seed}, spend so far $${spent.toFixed(2)} of $${maxTotal}`);
   if (opts['dry-run']) {
@@ -597,20 +578,7 @@ async function main(argv) {
     return 0;
   }
   mkdirSync(out, { recursive: true });
-  let next = 0;
-  let stopped = false;
-  const worker = async () => {
-    while (!stopped) {
-      const i = next++;
-      if (i >= order.length) return;
-      if (totalSpend(out) >= maxTotal) {
-        stopped = true;
-        return;
-      }
-      console.log(`[${i + 1}/${order.length}] ${line(await execute({ out, unit: order[i], model, runIds }))}`);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.max(1, opts.concurrency ?? 3) }, worker));
+  const stopped = await runBatch({ out, order, maxTotal, concurrency: opts.concurrency ?? 3, execute: (unit) => execute({ out, unit, model, runIds }), line });
   console.log(`spend $${totalSpend(out).toFixed(2)} of $${maxTotal}${stopped ? '; BUDGET STOP, runs not launched remain' : ''}`);
   return stopped ? 3 : 0;
 }
