@@ -136,7 +136,8 @@ differs from it, is not recoverable from git as it is, so `--apply` needs `--kee
 `--discard-untracked-config`: ask which, never choose for them. A hand-edited managed file is
 refused by name and nothing is deleted: leave resolving it to the person. With `.house/lock.json`
 missing or unreadable nothing proves which files render wrote, so uninstall deletes nothing and
-lists them: offer `house render --apply` to rebuild the lock, then uninstall again. If the apply is denied by a permission check, do not retry or route
+lists them: offer `house render --apply` to rebuild the lock, then uninstall again (a lock that is
+not JSON, render refuses: restore it from a commit or delete it first). If the apply is denied by a permission check, do not retry or route
 around it: tell the person that a blocked action can be retried with manual approval from
 `/permissions`, and give them the exact command and the directory to run it in. A rerun finishes a
 run that stopped part way, with or without `house.json`.

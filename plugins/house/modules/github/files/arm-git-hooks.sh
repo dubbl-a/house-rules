@@ -14,10 +14,11 @@
 #   3. `house doctor` runs it with --probe --json and prints what it reports.
 #
 # Which repos it arms: any with a readable house.json, read from HEAD as the
-# hooks read it (the working tree only before the first commit), and the
-# github module on, whatever the branch policy. Under `direct` the branch guard
-# stands down by itself and the rest of the floor, the secrets hooks included,
-# still runs (ADR 0027).
+# hooks read it (the working tree only when HEAD has none), and the github
+# module on, whatever the branch policy. Under `direct` the branch guard stands
+# down by itself and the rest of the floor, the secrets hooks included, still
+# runs (ADR 0027). A HEAD house.json that cannot be read (a partial clone that
+# never fetched it, offline) arms too: the hooks refuse there.
 #
 # Contract: never exits non-zero, never blocks, never overwrites somebody
 # else's hooksPath, and never arms a repo whose own .git/hooks already holds a
@@ -165,9 +166,18 @@ version_ge_2_28() {
 # working-tree file (a repo that adopted house before its first commit). Read
 # the same way here so that arming and the hooks cannot disagree about whether
 # the repo is adopted: an uncommitted edit is not the policy (ADR 0027).
-# Prints the manifest and returns 0, or returns 1 when there is none.
+# Prints the manifest and returns 0, returns 1 when there is none, or prints
+# nothing and returns 2 when HEAD's cannot be read, where the working tree does
+# not stand in for it.
 read_manifest() {
+  local found=0
   git -C "$1" --no-replace-objects cat-file blob HEAD:house.json 2>/dev/null </dev/null && return 0
+  # rev-parse exits 1 only when HEAD's commit has no such path: a blob it can
+  # name, or a tree it cannot read, is a manifest that was never fetched.
+  if git -C "$1" --no-replace-objects rev-parse --verify --quiet 'HEAD^{commit}' >/dev/null 2>&1 </dev/null; then
+    git -C "$1" --no-replace-objects rev-parse --verify --quiet HEAD:house.json >/dev/null 2>&1 </dev/null || found=$?
+    [ "$found" -eq 1 ] || return 2
+  fi
   [ -f "$1/house.json" ] || return 1
   cat "$1/house.json" 2>/dev/null
 }
@@ -231,13 +241,15 @@ read_github_off() {
 # order, at most 32 qualifying children: SessionStart has a 10 second timeout in
 # hooks.json, and each child run costs a handful of git calls.
 arm_children() {
-  local dir="${1%/}" child n=0 self
+  local dir="${1%/}" child n=0 self found
   self="$SELF_DIR/$(basename "$0")"
   for child in "$dir"/*; do
     [ -L "$child" ] && continue
     [ -d "$child" ] || continue
     [ -e "$child/.git" ] || continue
-    read_manifest "$child" >/dev/null || continue
+    found=0
+    read_manifest "$child" >/dev/null || found=$?
+    [ "$found" -eq 1 ] && continue
     [ "$n" -ge 32 ] && break
     n=$((n + 1))
     bash "$self" --repo "$child" </dev/null
@@ -294,7 +306,13 @@ FLOOR_DIR="$TOPLEVEL/.githooks"
 APPLICABLE=0
 POLICY=""
 GITHUB_OFF=""
-if MANIFEST=$(read_manifest "$TOPLEVEL"); then
+MANIFEST_RC=0
+MANIFEST=$(read_manifest "$TOPLEVEL") || MANIFEST_RC=$?
+if [ "$MANIFEST_RC" -eq 2 ]; then
+  # Unread, so neither its policy nor its github switch is known: arm, and let
+  # the hooks give their own refusal (ADR 0027).
+  APPLICABLE=1
+elif [ "$MANIFEST_RC" -eq 0 ]; then
   if printf '%s\n' "$MANIFEST" | manifest_is_object; then
     APPLICABLE=1
     POLICY=$(printf '%s\n' "$MANIFEST" | read_branch_policy)
@@ -459,6 +477,10 @@ fi
 # The module that ships the floor is off: no render advice (it would not bring
 # the floor back) and no arming. Session start says nothing.
 [ "$GITHUB_OFF" = "1" ] && exit 0
+
+# An unread HEAD does not show the repo adopted house: with no floor checked
+# out, say nothing.
+[ "$MANIFEST_RC" -eq 2 ] && [ ! -d "$FLOOR_DIR" ] && exit 0
 
 if [ "$RENDERED" != "1" ]; then
   # The CLI sits beside this script only in the plugin. The github module's

@@ -52,7 +52,15 @@ unchanged, and it combines with --heading-swap. The text is recorded in fixtures
 const HOUSE_CLI = join(REPO_ROOT, 'plugins', 'house', 'scripts', 'house');
 const LIST_FILE = '.claude/rules/house/all-rules.md';
 const LIST_OPENING = 'Each line is a rule this repo follows. The full text is in `.claude/rules/house/`.';
-const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+// Auto maintenance is off because a commit starts it detached, and it was still
+// repacking a template's .git while cpSync copied that template (#909).
+const GIT_ENV = {
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CONFIG_COUNT: '1',
+  GIT_CONFIG_KEY_0: 'maintenance.auto',
+  GIT_CONFIG_VALUE_0: 'false',
+};
 
 // Per case: the rule heading the case targets, and the extra render config the full arm
 // needs. A module whose path slot is empty (data-pipelines, deployment, testing, llm-output)

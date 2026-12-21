@@ -73,12 +73,13 @@ house_toplevel() {
 #   1  no house.json anywhere: the repo has not adopted house, fail open
 #   2  refuse: the manifest exists but cannot be read (bad JSON, unexpected
 #      shape, no JSON reader on PATH, or a blob a partial clone never fetched
-#      and cannot fetch now). Existence signals adoption, so
+#      and cannot fetch now), or the tree that would name it was never
+#      fetched. Existence signals adoption, so
 #      unreadable policy denies rather than guesses, the same posture the
 #      PreToolUse hook takes when jq is missing. The message is already on
 #      stderr when this returns.
 house_manifest_read() {
-  local top="$1" rev json found
+  local top="$1" rev json found named
   shift
   HOUSE_POLICY=""
   HOUSE_PROTECTED=""
@@ -98,11 +99,15 @@ house_manifest_read() {
       break
     }
     json=""
-    # git can name a blob it cannot read: a partial clone that never fetched
-    # it, offline. That manifest exists, so it is unreadable, not absent.
-    if git -C "$top" --no-replace-objects rev-parse --verify --quiet "$rev:house.json" >/dev/null 2>&1 </dev/null; then
+    # A partial clone that never fetched it, offline: git can name a blob it
+    # cannot read, or cannot read the tree that would name it. Either is
+    # unreadable, not absent: rev-parse exits 1 only when the commit has no
+    # such path, and a rev that is no commit has no manifest to read.
+    named=0
+    git -C "$top" --no-replace-objects rev-parse --verify --quiet "$rev:house.json" >/dev/null 2>&1 </dev/null || named=$?
+    if [ "$named" -ne 1 ] && git -C "$top" --no-replace-objects rev-parse --verify --quiet "$rev^{commit}" >/dev/null 2>&1 </dev/null; then
       HOUSE_MANIFEST_SOURCE="$rev:house.json"
-      printf 'house: %s exists and its content cannot be read here.\n' "$HOUSE_MANIFEST_SOURCE" >&2
+      printf 'house: %s cannot be read here, so it is not known to be absent.\n' "$HOUSE_MANIFEST_SOURCE" >&2
       printf 'house: refusing rather than guessing; in a partial clone, reconnect to the remote and run git cat-file blob %s to fetch it.\n' "$HOUSE_MANIFEST_SOURCE" >&2
       return 2
     fi
