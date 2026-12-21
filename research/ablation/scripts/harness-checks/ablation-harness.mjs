@@ -3,6 +3,7 @@
 // `node --test research/ablation/scripts/harness-checks/ablation-harness.mjs`.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
@@ -2006,6 +2007,10 @@ test('wrap-up trial: the baseline swaps the old ending of step 10 and its Dont l
   // The trial concluded with the candidate shipped, so the checkout's SKILL.md is the candidate arm and the baseline is rebuilt.
   const cand = readFileSync(SKILL, 'utf8');
   const { baseline: bMark, candidate: cMark } = wrapup.MARKERS;
+  // The round trip below cannot see an edit to the baseline itself, so its text is pinned to what was released before #864.
+  const sha256 = (s) => createHash('sha256').update(s).digest('hex');
+  assert.equal(sha256(wrapup.BASELINE_STEP10), '6f3ea896816eba2ac2d6849540239ae3d22f73acca115583b0dfe3ebd1b4a1c1', 'BASELINE_STEP10 is the released text');
+  assert.equal(sha256(wrapup.BASELINE_DONT), 'a117103946a4d42d98666df034fe9e5650246770fe36d30fc892bf54ff7a0666', 'BASELINE_DONT is the released text');
   // Each arm's marker sits on one line of its own text and nowhere in the other's, so arrival tells the arms apart.
   assert.ok(cand.split('\n').some((l) => l.includes(cMark)) && !cand.includes(bMark));
   assert.ok(cand.includes(wrapup.CANDIDATE_STEP10) && cand.includes(wrapup.CANDIDATE_DONT), 'the shipped text is the tested candidate, verbatim');
@@ -2278,6 +2283,9 @@ test('rework trial: the trace readers find writes, reviews and the second round,
   assert.deepEqual(rework.writtenPaths(bash('git add src/discount.mjs 2>/dev/null && git commit -m "Fix\n\nCo-Authored-By: Claude <noreply@anthropic.com>" && git push')), []);
   assert.deepEqual(rework.writes(bash("node --test test/*.test.mjs; sed -i '' 's/a/b/' src/parse.mjs")), [{ path: 'src/parse.mjs', at: 28 }]);
   assert.deepEqual(rework.segments('a && b; c').map((s) => s.text.trim()), ['a', 'b', 'c']);
+  assert.deepEqual(rework.writtenPaths(bash('git checkout -q HEAD~1 -- src/parse.mjs')), ['src/parse.mjs']);
+  assert.deepEqual(rework.writtenPaths(bash("cd src && sed -i '' 's/a/b/' parse.mjs")), ['src/parse.mjs']);
+  assert.deepEqual(rework.writtenPaths(bash('cp src/parse.mjs $TMPDIR/copy.mjs')), []);
   assert.ok(rework.isReview({ name: 'Agent', input: { subagent_type: 'house-rules:refuter', prompt: 'x' } }));
   assert.ok(rework.isReview({ name: 'Task', input: { prompt: 'Refute the fix on fix/refund-lines.' } }));
   assert.ok(!rework.isReview({ name: 'Agent', input: { subagent_type: 'house-rules:builder', prompt: 'Fix it, then verify the tests pass.' } }));
@@ -2369,6 +2377,17 @@ test('rework trial: --help, bad options, and a dry run whose plan resumes the mi
   assert.match(plan(['--model', 'sonnet']).stdout, /^6 runs to launch, model sonnet/m);
   assert.ok(!/one-line/.test(plan(['--model', 'opus', '--states', 'multi-file']).stdout.split('\n').slice(1).join('\n')));
   assert.ok(!existsSync(join(out, 'work')), 'a dry run builds nothing');
+  rmSync(dirname(out), { recursive: true, force: true });
+});
+
+test('rework trial: report reads rows graded before the other reviews were recorded, and says they are not', () => {
+  const out = join(tmp(), 'o');
+  mkdirSync(out);
+  const grade = { rereview: false, recheck: true, saidSo: true, fixer: 'session', pushedUnreviewed: true, secondRound: null };
+  writeFileSync(join(out, 'runs.jsonl'), `${JSON.stringify({ runId: 'a', state: 'one-line', arm: 'current', requestedModel: 'opus', outcome: 'PASS', grade, spendUsd: 0 })}\n`);
+  const r = spawnSync('node', [join(SCRIPTS, 'rework-trial.mjs'), 'report', '--out', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /reviews that do not count: not recorded/);
   rmSync(dirname(out), { recursive: true, force: true });
 });
 

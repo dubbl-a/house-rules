@@ -1,7 +1,7 @@
 # Triage routine prompt
 
 The copy of record of the prompt the claude.ai routine "house-rules harness triage" runs when
-`.github/workflows/harness-watch.yml` fires it. The live routine runs Opus 5.5 in the default cloud
+`.github/workflows/harness-watch.yml` fires it. The live routine runs Opus 5.6 in the default cloud
 environment, with this repository as its only source, the tools Bash, Read, Write, Edit, Glob,
 Grep, WebFetch, WebSearch, and Agent, and a Gmail connector limited to its send tool. The live prompt names
 the maintainer's real address where this copy says `<maintainer address>`. Change the live

@@ -120,6 +120,9 @@ test('the full path ends by naming the session: a /rename command, copied as the
   assert.match(SKILL, /clipboard write the last tool call of the wrap-up/, 'the clipboard write is the last tool call, since it replaces what was copied');
   assert.match(SKILL, /The clipboard write ends the tool calls, not the reply\./, 'the report and the block still come after it, in the final reply');
   assert.match(SKILL, /A reply that only says the command is on the clipboard\s+has dropped the report/, 'a reply with no report is named as a miss');
+  assert.match(SKILL, /the report above in full/, 'the final reply repeats the whole report');
+  assert.match(SKILL, /nothing after the block/, 'the fenced block ends the reply');
+  assert.match(SKILL, /A general preference to leave the clipboard alone does not cover this write/, 'the step asks for the write, so the preference does not stop it');
   assert.match(SKILL, /the read-only one-line stop skips it/, 'the read-only stop does not name the session');
 });
 
