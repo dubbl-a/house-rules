@@ -147,11 +147,15 @@ repository's config; unarmed, git can move a protected branch (#899). The clause
 words of a `$(...)` after `-C`, so the verb behind it is not read as that command's verb: unarmed
 the guard refuses on one of the substitution's words, unless that word is a git command, as in
 `git -C $(git rev-parse --show-toplevel) commit`, which is allowed; armed, the floor decides.
-Reading it needs the split to keep where a substitution ends (#899). And a quoted message that
-spans lines is not stripped, so a line of it naming `git commit` is refused as a commit in the
-payload cwd, even when the real commit is aimed elsewhere with `-C <path>`. That is a false
-refusal; a message file passed with `-F` avoids it. Stripping across lines needs quote-aware
-parsing, and removing too much hides a real command (#911).
+Reading it needs the split to keep where a substitution ends (#899). And a `-m` message that
+spans lines, with the word `git` on the commit's own line, on a commit aimed with `-C <path>`, is
+refused as a commit in the payload cwd when that is on a protected branch. That is a false
+refusal; a message file passed with `-F`, or a message without that word, avoids it. A later
+message line naming `git commit` is refused the same way. Listed, not fixed: stripping across
+lines needs quote-aware parsing, where removing too much hides a real command, and the second
+reading of the clause, in the later `git`'s directory, carries real refusals, such as a commit
+after a subshell or computed `cd` whose `$(git -C <protected checkout> ...)` is the only thing
+naming that checkout (#911).
 
 ### Confirmation
 

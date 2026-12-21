@@ -178,8 +178,8 @@
 #      refused from any branch and to any remote, `HEAD` and tags included,
 #      and `<src>:<dst>` passes (#875). Under `push.default=upstream` (or
 #      `tracking`) a refspec with no `:` whose branch tracks a protected branch
-#      is refused too, and a redirection or its target never counts as a
-#      refspec (#899).
+#      is refused too (a delete and `tag <name>` pass that check), and a
+#      redirection or its target never counts as a refspec (#899).
 #      From a protected branch a refspec of `HEAD` or `@` in any letter case (a
 #      leading `+` allowed), or one that continues with `~`, `^` or `@{`, is
 #      refused the same way, since it names the current branch by reference;
@@ -925,11 +925,11 @@ compose_path() {
 # target instead of the payload cwd's repo. It changes the reason only.
 CD_COMPUTED=''
 collect_candidates() {
-  local text="$1" dir='' clause toks i n tok cdir cdv='' ccv part later
+  local text="$1" dir='' clause toks i n tok cdir cdv='' ccv
   split_clauses "$text"
   while IFS= read -r clause; do
     clause_tokens "$clause"
-    n="${#toks[@]}"; i=0; later=0
+    n="${#toks[@]}"; i=0
     while [[ "$i" -lt "$n" ]]; do
       tok="${toks[$i]}"; i=$((i + 1))
       case "$tok" in
@@ -951,12 +951,6 @@ collect_candidates() {
         git|*/git) ;;
         *) continue ;;
       esac
-      # A later git files the clause from itself on, behind a `:`. The words
-      # before it are filed under their own directory, and reading them again
-      # under this one took `git -C <wt> commit -m "... git ..."` for a commit
-      # in the payload cwd (#911).
-      if [[ "$later" -eq 0 ]]; then part="$clause"; later=1
-      else part=": ${toks[*]:$((i - 1))}"; fi
       cdir="$dir"; ccv="$cdv"
       while [[ "$i" -lt "$n" ]]; do
         tok="${toks[$i]}"
@@ -972,8 +966,8 @@ collect_candidates() {
           *) break ;;
         esac
       done
-      CANDIDATES+="${cdir}${US}${part}"$'\n'
-      [[ -z "$ccv" ]] || CD_COMPUTED+="${part}${US}${ccv}"$'\n'
+      CANDIDATES+="${cdir}${US}${clause}"$'\n'
+      [[ -z "$ccv" ]] || CD_COMPUTED+="${clause}${US}${ccv}"$'\n'
       # Walk on: a second git in this clause is its own command.
     done
   done <<<"$CLAUSES"
@@ -1467,7 +1461,7 @@ history_decision() {
 # `push.default=upstream` one whose branch tracks a protected branch (#899).
 push_decision() {
   local tok part refspecs='' remote_seen=0 skip_next=0
-  local word nwords=0 target_next=0 bare='' rp pd up
+  local word nwords=0 target_next=0 bare='' rp pd up deleting=0 tag_next=0
   while IFS= read -r tok; do
     [[ -n "$tok" ]] || continue
     if [[ "$skip_next" -eq 1 ]]; then skip_next=0; continue; fi
@@ -1479,6 +1473,8 @@ push_decision() {
       # are `=`-joined, and treating them as separate would swallow the token
       # after them, which could be the protected branch itself.
       -o|--push-option) skip_next=1; continue ;;
+      -d|--delete) deleting=1; continue ;;
+      --no-d*) deleting=0; continue ;;
       -*) continue ;;
     esac
     # git receives neither a redirection nor its target (#899): `word` is what
@@ -1545,6 +1541,10 @@ push_decision() {
         branch_deny "Refusing a push of '$tok' with no destination: ${rp%% *} is set, so git can send it to the branch that config names, a protected one included (house.json at $toplevel). Name the destination as <branch>:<branch> (a tag as <tag>:<tag>; delete with git push <remote> :<branch>).${arm_suffix}"
       fi
       case "$pd" in upstream|tracking) ;; *) continue ;; esac
+      # A delete, and `tag <name>`, send no branch anywhere (#899).
+      [[ "$deleting" -eq 0 ]] || continue
+      if [[ "$tag_next" -eq 1 ]]; then tag_next=0; continue; fi
+      if [[ "$tok" == tag ]]; then tag_next=1; continue; fi
       part="${tok#refs/heads/}"; part="${part#heads/}"
       up=$(trap - ERR; git "${git_dir_arg[@]}" config --get "branch.$part.merge" 2>/dev/null || true)
       up="${up#refs/heads/}"
@@ -1771,9 +1771,6 @@ run_branch_scans() {
   split_clauses "$CAND_TEXT"
   while IFS= read -r clause; do
     n=$((n + 1))
-    # A later git's part (collect_candidates) can be message text, so a
-    # branch it names is not one this call creates (#911).
-    case "$clause" in ': '*) continue ;; esac
     git_split "$clause" || continue
     case "$GV_VERB" in
       checkout|switch)

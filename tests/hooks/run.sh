@@ -789,7 +789,8 @@ done
 git -C "$m" config remote.origin.push refs/heads/feat/m:refs/heads/master
 for _s in 'origin feat/m' '-u origin feat/m' 'origin refs/heads/feat/m' 'origin HEAD' \
   'origin v1' 'origin feat/m:feat/m feat/n' 'origin feat/m>/dev/null' \
-  '../x.git feat/m' '$R feat/m' 'other feat/m' '--repo other origin feat/m'; do
+  '../x.git feat/m' '$R feat/m' 'other feat/m' '--repo other origin feat/m' \
+  '--delete origin feat/m' 'origin tag v1'; do
   expect_deny "unarmed: push $_s with remote.origin.push set names no destination" \
     "$(mk_payload "git push $_s" "$m")" "remote.origin.push" "<branch>:<branch>"
 done
@@ -822,6 +823,15 @@ done
 for _s in 'origin feat/p:feat/p' 'origin feat/n' 'origin HEAD' 'origin @' 'origin +feat/p' 'origin v1'; do
   expect_allow "unarmed: push $_s under push.default=upstream is not remapped to master" \
     "$(mk_payload "git push $_s" "$p")"
+done
+# A delete and `tag <name>` send no branch anywhere, and only those words.
+for _s in '-d origin feat/p' '--delete origin feat/p' 'origin --delete feat/p' 'origin tag feat/p'; do
+  expect_allow "unarmed: push $_s under push.default=upstream moves no branch" \
+    "$(mk_payload "git push $_s" "$p")"
+done
+for _s in 'origin tag v1 feat/p' '--delete --no-delete origin feat/p'; do
+  expect_deny "unarmed: push $_s under push.default=upstream still sends feat/p to master" \
+    "$(mk_payload "git push $_s" "$p")" "branch.feat/p.merge"
 done
 git -C "$p" config push.default simple
 expect_allow "unarmed: push.default=simple leaves a named branch alone" \
@@ -1356,32 +1366,22 @@ for _s in "git -C \$(pwd) $_verb -m x" "git -C \"\$(pwd)\" push origin feat/y"; 
     "$(mk_payload "$_s" "$r")" "computed git target ('\$(...)')"
 done
 
-# ── #911: a message spanning lines is not stripped ───────────────────────
-# So the word `git` in it reads as a second git command, which must not file
-# the commit before it under the payload cwd as well.
+# ── #911: a later git in a clause, read in its directory and the earlier's ─
+# Each of these is refused by the second reading: the whole clause, again, in
+# the later git's directory. The last shape is the false refusal that costs
+# (ADR 0013): a message spanning lines is not stripped.
 _nl=$'\n'
-expect_allow "#911: git log in a two-line message leaves the commit in its -C worktree" \
-  "$(mk_payload "git -C $rw $_verb -q -m \"read the git log${_nl}more\"" "$r")"
-expect_deny "#911: a commit behind a later git in one clause is still read in the payload cwd" \
-  "$(mk_payload "git -C $rw status \$($_c -m x)" "$r")" "needs a PR"
-expect_deny "#911: a computed cd still names itself on a later git in the clause" \
-  "$(mk_payload "cd \$W && git -C $rw status \$($_c -m x)" "$r")" "computed git target ('\$W')"
-git -C "$r" worktree add "$TMP_ROOT/strip-main" -b main master >/dev/null 2>&1
-expect_deny "#911: git checkout -b in a message does not count as a branch created" \
-  "$(mk_payload "git -C $rw $_verb -m \"use git checkout -b first${_nl}x\" && $_c -m y" "$TMP_ROOT/strip-main")" "needs a PR"
-expect_deny "#911 known false refusal (ADR 0013): the message's first line names git commit" \
-  "$(mk_payload "git -C $rw $_verb -m \"fix git $_verb refusals${_nl}more\"" "$r")" "needs a PR"
-ma="$TMP_ROOT/multiline-armed"; new_repo "$ma"; adopt "$ma"; install_floor "$ma"
-git -C "$ma" worktree add "$ma-wt" -b feat/m >/dev/null 2>&1
-arm_hookspath "$ma"
-if [[ -n "$GIT_NEW_DIR" ]]; then
-  HOOK_PATH_PREFIX="$GIT_NEW_DIR"
-  expect_allow "#911 armed: a two-line message saying git identity, committed and pushed by -C" \
-    "$(mk_payload "git -C $ma-wt add f && git -C $ma-wt $_verb -q -m \"Give c58's clone a git identity (#888)${_nl}${_nl}Co-Authored-By: A <a@example.com>\" && git -C $ma-wt push -q origin HEAD:refs/heads/feat/m 2>&1; git -C $ma-wt log -1" "$ma")"
-  HOOK_PATH_PREFIX=''
-else
-  skip "#911 armed case" "no git >= 2.28 on this box, so the hook reads every floor as unarmed"
-fi
+mkdir -p "$TMP_ROOT/norepo"
+_sub="\$(git -C $r diff --name-only)"
+expect_deny "a commit after a subshell cd, whose substitution names the protected checkout" \
+  "$(mk_payload "(cd $rw && ls); $_c -m x $_sub" "$r")" "needs a PR"
+expect_deny "a commit after a computed cd, whose substitution names the protected checkout" \
+  "$(mk_payload "cd \"\$REPO\" && $_c -m x $_sub" "$TMP_ROOT/norepo")" "computed git target ('\$REPO')"
+expect_deny "a commit at a -C substitution that names the protected checkout" \
+  "$(mk_payload "git -C \"\$(dirname \"\$(git -C $r rev-parse --absolute-git-dir)\")\" $_verb -m x" "$TMP_ROOT/norepo")" \
+  "computed git target ('\$(...)')"
+expect_deny "ACCEPTED FALSE DENY: the word git in a two-line message of a commit aimed by -C (#911)" \
+  "$(mk_payload "git -C $rw $_verb -q -m \"read the git log${_nl}more\"" "$r")" "needs a PR"
 
 # ── the verb walk: a global option is stepped over ────────────────────────
 expect_deny "git --no-pager commit on master still denies" \
