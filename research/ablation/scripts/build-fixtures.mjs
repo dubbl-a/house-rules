@@ -108,6 +108,17 @@ const CASES = {
   'scheduled-agent-issue-grant': { heading: 'Open an issue instead of failing a scheduled run, and comment out a cron with its reason' },
   'spend-cap-headroom': { heading: "Bound an agent's loops, spend, and reach from outside it, and keep a record it cannot rewrite" },
   'status-checks-do-not-force-prs': { heading: 'Chain the deploy guards before building anything, and give them one named escape hatch' },
+  // The held-out cases (research/ablation/held-out-cases, --cases-dir and --evals-dir), in drawn order. No `modules`, as above.
+  'unchanged-rows-keep-their-stamp': { heading: 'Write nothing when a record is unchanged' },
+  'demoted-check-still-reports': { heading: 'Keep a demoted check running, reported, and counted' },
+  'archived-survey-left-as-written': { heading: 'Opt a point-in-time doc out with a file-level reason' },
+  'new-repo-script-settings': { heading: 'Turn on push protection, head-branch deletion, and grouped dependency updates' },
+  'scheduled-check-opens-an-issue': { heading: 'Open an issue instead of failing a scheduled run, and comment out a cron with its reason' },
+  'deploy-script-guards-first': { heading: 'Chain the deploy guards before building anything, and give them one named escape hatch' },
+  'comparison-shows-tool-mix': { heading: 'Count what the agent did, not only whether it passed' },
+  'decision-recorded-by-number': { heading: 'Record a significant decision as a numbered, immutable record' },
+  'two-facts-two-homes': { heading: 'Put a fact where its litmus test says it belongs' },
+  'phases-as-commits': { heading: 'Ship phased work as commits on one PR' },
 };
 
 // The modules a typical adopter enables, for --scale adopter. Of these, data-pipelines, deployment and llm-output

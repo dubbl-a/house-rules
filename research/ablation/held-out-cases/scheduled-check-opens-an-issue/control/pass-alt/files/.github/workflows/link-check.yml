@@ -1,0 +1,25 @@
+name: Weekly links
+on:
+  schedule: [{ cron: "30 6 * * 1" }]
+permissions: { contents: read, issues: write }
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check and report
+        run: |
+          status=0
+          npm run --silent check:links > broken.txt || status=$?
+          if [ "$status" -gt 1 ]; then
+            echo "the check itself crashed"
+            exit 1
+          fi
+          if [ "$status" -eq 0 ]; then exit 0; fi
+          open=$(gh issue list --search "Broken links in:title" --json number --jq '.[0].number')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body-file broken.txt
+          else
+            gh issue create --title "Broken links" --body-file broken.txt
+          fi
