@@ -1,7 +1,7 @@
 <!-- docs-drift-ignore-file: a dated record; a second vendor model reply kept verbatim -->
 # GPT-6.3-Astra review of the open-model trial plan (v2), 2026-12-20
 
-Verbatim reply. The plan it reviewed and what was done with each finding are in `2026-12-20.md`.
+Verbatim reply, except finding 5: its dollar amounts, which were derived from the owner's usage, are replaced with multiples of U (30 days of usage at Anthropic list prices), as in `2026-12-20.md`. The plan it reviewed and what was done with each finding are in that file.
 
 ## VERDICT: REWORK
 
@@ -92,10 +92,10 @@ Responses is the default and only wire protocol. Supply the named credential sec
 
 Using [Anthropic prices](https://platform.claude.com/docs/en/about-claude/pricing), unchanged token counts and E5's three categories:
 
-- Kimi's uncached-input/output equivalent is $1,220 × ¼ + $1,632 × ½ + $1,221 = **$2,342**, or **$2,928 US**.
-- The all-cache-read equivalent is **$5,294**, or **$6,618 US**.
-- Including five-minute cache writes at Anthropic's 1.25× rate makes an illustrative minimum $1,874/$2,342 possible. One-hour writes change it again.
-- Assuming every category splits proportionally 56/44, corrected US mixed-model equivalents span approximately **$1,763–$3,776** across those three categories.
+- Kimi's uncached-input/output equivalent is 30% × ¼ + 40% × ½ + 30% = **0.575 U**, or **0.72 U US**.
+- The all-cache-read equivalent is **1.30 U**, or **1.62 U US**.
+- Including five-minute cache writes at Anthropic's 1.25× rate makes an illustrative minimum 0.46 U / 0.575 U possible. One-hour writes change it again.
+- Assuming every category splits proportionally 56/44, corrected US mixed-model equivalents span approximately **0.43 U–0.93 U** across those three categories.
 - The 2.3× and 4.3× cache penalties implicitly assume an initial 85% hit rate.
 
 **Counterargument:** The advertised ranges are plausible scenarios. E3's sevenfold task-cost difference checks out.
