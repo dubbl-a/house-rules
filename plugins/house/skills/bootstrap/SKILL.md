@@ -211,6 +211,10 @@ templates, `.house/check.mjs`, `.house/lock.json`, `.house/INDEX.md`, and one mo
   existing CLAUDE.md and do not write into it.
 - If the repo has no CLAUDE.md, still write `CLAUDE.md.house-skeleton`, not `CLAUDE.md` itself.
   Bootstrap never originates the repo's root file. A person merges the skeleton in by hand.
+- If `targets` in `house.json` names `codex` or `gemini`, the skeleton holds two parts: the
+  sections for `AGENTS.md`, merged above its house-managed block, and a `CLAUDE.md` of a title,
+  an `@AGENTS.md` line, and the rules table. `init` proposes that target when the repo already
+  has an `AGENTS.md`.
 
 Either way, an existing CLAUDE.md is byte-identical before and after every bootstrap run. That
 is the control this skill is held to: diff it before you apply, diff it again after, and if

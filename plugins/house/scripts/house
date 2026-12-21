@@ -767,11 +767,18 @@ function buildProposedManifest(repoRoot, pluginVersion, modules, probe) {
 
     modulesOut[name] = { enabled, config };
   }
+  // #883: a repo that already has a root AGENTS.md is proposed the ADR 0026
+  // shape, which Claude Code's memory docs support as a CLAUDE.md importing an
+  // existing AGENTS.md; without one, targets is left out and reads as
+  // claude-code alone.
+  const agentsAbs = path.join(repoRoot, AGENTS_MD);
+  const targets = existsSync(agentsAbs) && !notRegularReason(agentsAbs) ? { targets: ['claude-code', 'codex'] } : {};
   return {
     version: pluginVersion,
     defaultBranch: probe.defaultBranch,
     branchPolicy: 'pr',
     protectedBranches: ['master', 'main'],
+    ...targets,
     modules: modulesOut,
   };
 }
@@ -818,6 +825,10 @@ function cmdInit(args) {
       console.log(seeded.length
         ? `docs: haystackDirs: ${seeded.join(', ')} (code dirs found in this repo; an env variable or constant a doc names resolves only against these, so edit house.json to add the rest)`
         : 'docs: haystackDirs: none (no conventional code dir found; an env variable or constant a doc names will not resolve until you set modules.docs.config.haystackDirs)');
+      console.log('');
+    }
+    if (Array.isArray(proposed.targets)) {
+      console.log(`targets: ${proposed.targets.join(', ')} (this repo has an AGENTS.md, so render adds the house-managed block to it; keep the repo's own instructions in AGENTS.md above the block and import them from CLAUDE.md with an \`@AGENTS.md\` line, per ADR 0026. Remove "targets" from house.json to stay Claude-Code-only)`);
       console.log('');
     }
     for (const line of wiringInstructionLines()) console.log(line);
@@ -1627,8 +1638,16 @@ const SCAFFOLDS = [
   // #101: the include file a worktree copies from. The template ships
   // deliberately empty, so the row only puts the explanation where the adopter edits.
   { tmpl: '.worktreeinclude', dest: '.worktreeinclude', module: 'claude-code' },
-  { tmpl: 'CLAUDE.md.skeleton', dest: 'CLAUDE.md.house-skeleton', module: null },
+  // #883: a repo whose targets name another agent gets the ADR 0026 shape,
+  // read from `body`. The row keeps its `tmpl`, the key the lock records, so
+  // an adopter already offered the skeleton is not offered it again when it
+  // adds a target; a new key would drop a skeleton into every one of them.
+  { tmpl: 'CLAUDE.md.skeleton', dest: 'CLAUDE.md.house-skeleton', module: null, body: (houseData) => (wantsAgentsBlock(houseTargets(houseData)) ? 'AGENTS.md.skeleton' : 'CLAUDE.md.skeleton') },
 ];
+
+// The template file a scaffold row writes: its `body` choice when it has one,
+// else its `tmpl`. The lock key is always `tmpl`.
+function scaffoldBody(sc, houseData) { return sc.body ? sc.body(houseData) : sc.tmpl; }
 
 // #58: the same move, for a repo that adopted the OLD template. Such a repo has
 // its own copy at `.githooks/pre-commit` -- unmanaged, never in the lock, and
@@ -1770,7 +1789,7 @@ function plannedDestPaths(repoRoot, houseData, modules, scaffoldRecord, forceSca
     // the vendored rule as drift, which is the failure this gate exists to
     // prevent. A missing template file is the writer's last check.
     if (scaffoldRecord.has(sc.tmpl) && !forceScaffold) continue;
-    if (!existsSync(path.join(__dirname, '..', 'templates', sc.tmpl))) continue;
+    if (!existsSync(path.join(__dirname, '..', 'templates', scaffoldBody(sc, houseData)))) continue;
     dests.push(sc.dest);
   }
   return dests;
@@ -2684,7 +2703,7 @@ function cmdRender(args) {
   const scaffoldSkipped = new Map(); // module -> [{dest, existed}]: its module is disabled
   for (const s of SCAFFOLDS) {
     const abs = path.join(repoRoot, s.dest);
-    const tmplAbs = path.join(__dirname, '..', 'templates', s.tmpl);
+    const tmplAbs = path.join(__dirname, '..', 'templates', scaffoldBody(s, houseData));
     if (s.module && !moduleEnabled(houseData, s.module)) {
       scaffoldSkipped.set(s.module, [...(scaffoldSkipped.get(s.module) || []), { dest: s.dest, existed: existsSync(abs) }]);
       continue;

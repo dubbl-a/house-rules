@@ -1157,6 +1157,52 @@ test('#883: a migrated adopter (AGENTS.md authored above the block, CLAUDE.md im
   assert.deepEqual(todo.findings.map((f) => `${f.path}:${f.line}`), ['AGENTS.md:3'], 'a TODO above the block is read through the import');
 });
 
+// #883: a new adopter that targets another agent is handed the ADR 0026 root
+// shape: authored sections for AGENTS.md, and a CLAUDE.md that is a title, an
+// `@AGENTS.md` line, and the Claude-Code-only rules table. A repo with no
+// other target gets the template byte for byte, as before.
+test('#883: the skeleton takes the ADR 0026 shape when targets names codex, and is unchanged otherwise', () => {
+  const skeleton = (repo) => readFileSync(join(repo, 'CLAUDE.md.house-skeleton'), 'utf8');
+  const codex = fixtureRepo({ 'README.md': '# X\n', 'AGENTS.md': '# X\n', 'scripts/a.mjs': 'export const a=1;\n' });
+  house(codex, 'init', '--apply');
+  assert.deepEqual(readHouseJson(codex).targets, ['claude-code', 'codex'], 'precondition: init proposed the codex target');
+  house(codex, 'render', '--apply');
+  const [agentsPart, claudePart] = skeleton(codex).split(/^<!-- CLAUDE\.md -->$/m);
+  assert.ok(claudePart, 'the skeleton has a CLAUDE.md part');
+  assert.match(agentsPart, /^<!-- AGENTS\.md, above the house-managed block -->$/m);
+  assert.match(agentsPart, /^## Contributing workflow$/m, 'the repo-wide sections are meant for AGENTS.md');
+  assert.doesNotMatch(agentsPart, /^## Domain rules/m, 'the Claude Code rules table is not');
+  assert.match(claudePart, /^@AGENTS\.md$/m, 'CLAUDE.md imports AGENTS.md');
+  assert.match(claudePart, /^## Domain rules \(path-scoped\)$/m);
+  assert.doesNotMatch(claudePart, /^## Contributing workflow$/m, 'nothing repo-wide is repeated in CLAUDE.md');
+
+  const plain = fixtureRepo({ 'README.md': '# X\n', 'scripts/a.mjs': 'export const a=1;\n' });
+  house(plain, 'init', '--apply');
+  house(plain, 'render', '--apply');
+  assert.equal(skeleton(plain), readFileSync(join(ROOT, 'plugins/house/templates/CLAUDE.md.skeleton'), 'utf8'), 'no other target: the skeleton is unchanged');
+});
+
+// The lock keys the skeleton by its template path, and every existing adopter
+// has been offered it and deleted the sidecar. Adding a codex target must not
+// count as a new offer, or the next sync drops a skeleton into each of them.
+test('#883: an adopter whose lock records the skeleton gets no new skeleton file when it adds a codex target', () => {
+  const repo = fixtureRepo({ 'README.md': '# X\n', 'CLAUDE.md': '# X\n', 'scripts/a.mjs': 'export const a=1;\n' });
+  house(repo, 'init', '--apply');
+  house(repo, 'render', '--apply');
+  rmSync(join(repo, 'CLAUDE.md.house-skeleton'));
+  git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'adopted; skeleton merged and deleted');
+  const recorded = scaffoldTemplates(repo);
+  assert.ok(recorded.includes('CLAUDE.md.skeleton'), 'precondition: the lock records the skeleton');
+  const hj = readHouseJson(repo);
+  hj.targets = ['claude-code', 'codex'];
+  writeFileSync(join(repo, 'house.json'), `${JSON.stringify(hj, null, 2)}\n`);
+  git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'target codex');
+  house(repo, 'render', '--apply');
+  const added = git(repo, 'status', '--porcelain', '--untracked-files=all').toString().split('\n').filter((l) => l.startsWith('??')).map((l) => l.slice(3));
+  assert.deepEqual(added, ['AGENTS.md'], 'the block file is the only new file');
+  assert.deepEqual(scaffoldTemplates(repo), recorded, 'the scaffold record is unchanged');
+});
+
 // ADR 0019 Confirmation / #479: the vendored arming script is an ordinary
 // managed file, so editing it by hand is a tamper finding like any other.
 test('#479: editing the vendored scripts/house/arm-git-hooks.sh makes .house/check.mjs report [tamper] (untouched copy is clean)', () => {
