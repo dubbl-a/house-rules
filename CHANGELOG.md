@@ -10,6 +10,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 - The claude-code sessions rule on disagreeing sources now says its anchor, the deploy guard chain, comes with the deployment module. In a repo without that module the anchor named a file that was not there. It reaches a repo on its next `/house-rules:sync`.
 - **The cost report and the idle-prompt hold know the price of Opus 5.6 and Sonnet 5.6.** Claude Code 2.1.354 made both the default on most plans. Until now `house cost` counted them at zero and listed them as unpriced, and the hold on the first prompt after a long idle gap never fired on them. Older Opus and Sonnet models now compare with 5.6 in the legacy-model figure, and Opus 5.6 fast mode is priced at twice the standard rate. Every row was checked against Anthropic's pricing page on 2026-12-21. It reaches an adopter with the plugin update; no sync is needed.
+- The auto-memory rule, the checker's memory-index warning and the `trim-memory` skill no longer say that Claude Code drops the end of a too-long `MEMORY.md` without telling anyone. It reports the cut, and since 2.1.354 also warns at start-up. The end of the index is still dropped, so what to do is unchanged. The rule and the checker reach a repo on its next `/house-rules:sync`, the skill with the plugin update.
 
 ## [0.30.2] - 2026-12-21
 

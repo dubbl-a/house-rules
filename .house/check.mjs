@@ -70,7 +70,7 @@
 //                                              CLAUDE_CONFIG_DIR, as the harness requires
 //                                              >/memory/MEMORY.md,
 //                                              loads every session, and is cut at 200 lines or
-//                                              25KB with no notice. Warning only, never a
+//                                              25KB. Warning only, never a
 //                                              finding, and silent when the file is absent,
 //                                              because it is machine-local and outside git.
 //                                              See ADR 0008.
@@ -2044,8 +2044,8 @@ function checkShape(ctx) {
 // limit.
 
 // Auto-memory index thresholds. The harness loads the first 200 lines of the
-// index, or the first 25KB, whichever comes first, and drops the rest with no
-// notice in the session, so the documented ceiling is a cliff and not a
+// index, or the first 25KB, whichever comes first, and drops the rest, so the
+// documented ceiling is a cliff and not a
 // budget. MEMORY_INDEX_CAP_BYTES takes the conservative reading of "25KB"
 // (25,000 rather than 25,600), and the two warn thresholds sit at roughly
 // seven tenths of each cap: far enough below the cliff that the facts a long
@@ -2207,7 +2207,7 @@ function checkLengths(ctx) {
     if (memLines.length > MEMORY_INDEX_WARN_LINES || memBytes > MEMORY_INDEX_WARN_BYTES) fix.push('Run /house-rules:trim-memory to move closed topics into an overflow index without rewording a line.');
     if (longLines.length) fix.push('Shorten the line by hand after its detail is in its topic file, keeping every name a future prompt would mention.');
     if (over.length) {
-      warnings.push(mk('lengths', memIndex, null, 'memory-index', `${over.join('; ')}. The harness loads the first ${MEMORY_INDEX_CAP_LINES} lines or ${MEMORY_INDEX_CAP_BYTES} bytes, whichever comes first, and drops the rest silently. ${fix.join(' ')}`));
+      warnings.push(mk('lengths', memIndex, null, 'memory-index', `${over.join('; ')}. The harness loads the first ${MEMORY_INDEX_CAP_LINES} lines or ${MEMORY_INDEX_CAP_BYTES} bytes, whichever comes first, and drops the rest. ${fix.join(' ')}`));
     }
   }
 

@@ -6,7 +6,7 @@ description: Shrinks an auto-memory index (MEMORY.md) without losing a fact or m
 # Trim memory
 
 The auto-memory index loads every session and the harness drops whatever passes its ceiling, so a
-long index loses entries silently. Rewording lines to save space is risky in the other direction: a
+long index loses its last entries. Rewording lines to save space is risky in the other direction: a
 cue stripped of the words a future prompt would mention never gets its file opened. This skill
 runs without a review step, so it never rewords a line. It only adds lines and moves whole lines,
 word for word, so every edit is lossless and checkable, and it takes a backup first.

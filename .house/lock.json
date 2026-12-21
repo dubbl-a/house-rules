@@ -4,7 +4,7 @@
       "path": ".claude/rules/house/claude-code.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code.md",
-      "bodySha256": "53a3b26c5cfab1c5df6409f61228e660e9a8e64c8b56dd4d874bec0f96c7cde2"
+      "bodySha256": "bb16f58e4f8bf1a91fa08f339563d275a3679d9c007f3e1efcfc38b568bd13cb"
     },
     {
       "path": ".claude/rules/house/claude-code-hooks.md",
@@ -148,7 +148,7 @@
       "path": ".house/check.mjs",
       "module": "_payload",
       "source": "payload/check.mjs",
-      "bodySha256": "cf7243a89b0499fbf52ce9abe5f7b6b6886ec93d2df2e89d1983c081ee3ebbdf"
+      "bodySha256": "d8c7ee288a2a6d494f2273f225415c4432a756f98833fa114762484f6cc6040e"
     },
     {
       "path": ".claude/rules/house/all-rules.md",

@@ -4,7 +4,7 @@ paths:
   - "CLAUDE.md"
   - "AGENTS.md"
 ---
-<!-- house-managed v0.30.2 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=446f2ddc410ac339511f752a308a2005895c7f1b02cb480ac2f5f13bc0507e66 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.30.2 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=3bcbc75470c74dfd036f8075e768d589e183d33c82e3ec8e298d3b29f545bd38 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Claude Code: authoring
 
@@ -23,7 +23,7 @@ Anchor: `node .house/check.mjs --only=lengths` warns, without failing, when the 
 Write one line per memory as the cue to open the file, not the fact itself, since the index loads every session while the topic file loads only on demand. Put an instruction Claude must follow in a `CLAUDE.md` or a rule file, not the index, which Claude does not treat as instructions to follow exactly.
 Move any fact the index is the only copy of into its topic file before shortening the line; a trim that loses the fact is worse than the long line it replaced.
 Keep the newer cue when a later memory supersedes an earlier one, and let the older topic file record the hand-off so the index never carries two answers.
-Run `house-rules:trim-memory` when the harness's shorten reminder or the checker warning appears, since everything past the load ceiling is dropped and no session says so.
+Run `house-rules:trim-memory` when the harness's shorten reminder or the checker warning appears, since everything past the load ceiling is dropped.
 Anchor: `node .house/check.mjs --only=lengths` warns, and never fails, when the index nears either load ceiling or carries a line too long to be a cue, and stays silent where no memory index exists.
 
 ## Give a domain rule a paths list that resolves, and never leave a rule file unscoped

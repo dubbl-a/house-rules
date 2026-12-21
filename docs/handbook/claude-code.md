@@ -71,9 +71,10 @@ files first, then shorten each index line to the cue that says when to open one.
 The official documentation states both the ceiling and the shape. On the ceiling: "The first 200
 lines of MEMORY.md, or the first 25KB, whichever comes first, are loaded at the start of every
 conversation" (code.claude.com/docs/en/memory). On the shape, from the same page: "keep one line
-per entry, move detail into topic files, and merge or drop stale entries." Nothing in a session
-reports that the tail was dropped, which is what makes the ceiling a cliff rather than a budget,
-and why the checker warns while the index is still short enough to fix in one pass.
+per entry, move detail into topic files, and merge or drop stale entries." The tail is dropped even
+where the harness now says so (the native floor below), which is what makes the ceiling a cliff
+rather than a budget, and why the checker warns while the index is still short enough to fix in one
+pass.
 
 The index is machine-local state that no repo tracks and no CI checkout has, so the check that
 watches it warns and never fails; ADR 0008 records that boundary and the two environment
@@ -92,13 +93,17 @@ in #219.
 
 Native floor, as of 2026-09-02: the MEMORY.md index and its documented load limit, which the
 harness asks Claude to shorten after a write and errors on once the index sits over the ceiling
-(https://code.claude.com/docs/en/memory). Claude Code 2.1.354 "Added a start-up warning and a
-`/status` line when auto memory's `MEMORY.md` is over its 200-line or 25KB load limit"
-(https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md, fetched 2026-12-21), so
-"Nothing in a session reports that the tail was dropped" above describes older CLIs. The memory page
-fetched the same day does not name the warning, and whether a `claude -p` run prints it was not
-tested. The checker still adds what that floor lacks: it warns before the limit, and on a line too
-long to be a cue.
+(https://code.claude.com/docs/en/memory). This chapter and the rule said until 2026-12-21 that no
+session reports the cut, which had been wrong for some time. By the changelog
+(https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md, fetched 2026-12-21),
+2.1.210 made over-limit memory writes "produce an explicit error instead of silent truncation",
+2.1.268 "Improved the MEMORY.md truncation warning to say how many lines were cut and where the cut
+starts", and 2.1.354 "Added a start-up warning and a `/status` line when auto memory's `MEMORY.md` is
+over its 200-line or 25KB load limit". Observed live on 2.1.354 with a scratch config, 2026-12-21: an
+interactive session showed the start-up warning and the `/status` line over 200 lines or over the
+size limit, and neither at exactly 200 lines; `claude -p` printed nothing, though the model got a
+WARNING line in its context. The checker still adds what that floor lacks: it warns before the
+limit, and on a line too long to be a cue.
 
 What the index can hold changed in Claude Code 2.1.348. Its changelog says: "Changed auto memory so
 that `MEMORY.md` is no longer presented to Claude as instructions it must follow exactly; put strict
@@ -904,7 +909,7 @@ Platform until the provider's model variables name one that is deployed. Opus 5.
 30-day data retention unless your organization is eligible"
 (https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6, fetched 2026-12-21). A
 level saved for a 5.5 model does not carry over (the changelog again): each 5.6 model starts at
-`medium` until its own `modelSettings` entry sets `effortLevel`, and a level does not mean the same
+`medium` unless a level is set for it, and a level does not mean the same
 amount of thinking as on 5.5 (https://platform.claude.com/docs/en/build-with-claude/effort, fetched
 2026-12-21). So the measured notes on 5.5 builds and extraction are owed a rerun; the role table and
 the list are in `research/model-tier/2026-12-21-opus-sonnet-5-6.md`.

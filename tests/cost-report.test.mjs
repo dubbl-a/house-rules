@@ -1322,3 +1322,13 @@ test('premiums: an older model counts a legacy premium against the current model
   // 15 + 18.75 + 30 + 1.5 + 75 = 140.25 at Opus 4.1; 4 + 5 + 8 + 0.2 + 20 = 37.2 at Opus 5.6.
   near(report(d).premiums.legacyModelUsd, 140.25 - 37.2);
 });
+
+test('premiums: Opus 5.5 and Sonnet 5.5 cost the same as 5.6, so neither adds a legacy premium', () => {
+  for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5']) {
+    const d = tmp();
+    put(d, 'p/s.jsonl', [entry({ model, ts: ago(60), inTok: 1e6, w5: 1e6, w1: 1e6, read: 1e6, out: 1e6 })]);
+    const r = report(d);
+    assert.ok(r.totalUsd > 0, `${model} is priced`);
+    near(r.premiums.legacyModelUsd, 0);
+  }
+});
