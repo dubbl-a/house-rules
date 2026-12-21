@@ -40,15 +40,19 @@ house-managed block, and `CLAUDE.md` imports it with an `@AGENTS.md` line (Claud
 import and loads it with the file that names it, and its docs list a `CLAUDE.md` that imports
 `AGENTS.md` as a supported combination). The checker follows the import: `node .house/check.mjs`
 reads `AGENTS.md` outside the managed block for the rules-table drift check, the TODO scan, and the
-`CLAUDE.md` length budget, where the budget counts both files and its warning names them. An
-`AGENTS.md` with a `lengthLimits` entry of its own is measured there and left out of the
+`CLAUDE.md` length budget. The budget counts the authored lines, `CLAUDE.md` plus `AGENTS.md` outside
+the block, and its warning names both files. The block is left out because it is generated: a warning
+about its lines would name nothing the repo can trim. An `AGENTS.md` that a `lengthLimits` entry
+covers, by exact key or by glob as the per-file loop matches, is measured there and left out of the
 `CLAUDE.md` count, so it is never reported twice. Without the import the three checks read
 `CLAUDE.md` alone, as before.
 
 The block's line for other agents now sends them to `node .house/check.mjs --coload-for <path>`,
-which lists every rule file that loads on a path, the repo's own included, and to
-`node .house/check.mjs --floor-status` before a first write, because the git-hook floor (ADR 0013) is
-what holds the branch policy where no native hook exists.
+which lists every rule file that loads on a path, the repo's own included. Where render vendors the
+git-hook floor for a `branchPolicy` of "pr", it also sends them to `node .house/check.mjs --floor-status`
+before a first commit, to tell the user if it prints `floor: NOT ARMED`, because that floor (ADR 0013)
+is what holds the branch policy where no native hook exists. Without a vendored floor the command
+prints NOT ARMED on every machine, so the line is not written.
 
 Both rule lists stay. The block omits the `claude-code` module's headings, which another agent cannot
 act on, so `.claude/rules/house/all-rules.md` still carries them for Claude Code.
@@ -62,6 +66,10 @@ act on, so `.claude/rules/house/all-rules.md` still carries them for Claude Code
   two cannot name different files.
 * Bad, because a repo must keep the `@AGENTS.md` line; remove it and the three checks fall back to
   `CLAUDE.md` alone with no message, though Claude Code stops loading the text too.
+* Bad, because Claude Code loads the whole imported file, block included, so an importing repo's
+  sessions load the block's headings in addition to `all-rules.md`, which already lists most of them.
+  In this repo the root files went from 11 lines (`CLAUDE.md` alone) to 127 (`CLAUDE.md` 5 plus
+  `AGENTS.md` 122, 111 of them the block). Issue #883 tracks removing the repeat.
 * Bad, because another agent still loads a rule only when it runs the matcher, as in ADR 0015.
 * Bad, because the import line is recognized by its token, outside fenced code and code spans, not by
   a Markdown parser.

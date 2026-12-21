@@ -78,6 +78,15 @@ test('agents import: the managed block is not counted, and an AGENTS.md limit of
   assert.equal(over.warnings.filter((w) => w.path === 'CLAUDE.md').length, 0);
 });
 
+test('agents import: a glob limit that covers AGENTS.md measures it once, as an exact key does', () => {
+  const files = { 'CLAUDE.md': IMPORT, 'AGENTS.md': `${lines(30).join('\n')}\n` };
+  const roomy = parsed(sandbox({ ...files, 'house.json': withLimits({ 'CLAUDE.md': 20, '*.md': 100 }) }), 'lengths');
+  assert.equal(roomy.warnings.filter((w) => w.path === 'CLAUDE.md').length, 0, 'the glob measures AGENTS.md, so CLAUDE.md does not count it');
+  const tight = parsed(sandbox({ ...files, 'house.json': withLimits({ 'CLAUDE.md': 20, '*.md': 10 }) }), 'lengths');
+  assert.equal(tight.findings.filter((f) => f.path === 'AGENTS.md').length, 1, 'the glob still fires on AGENTS.md');
+  assert.equal(tight.warnings.filter((w) => w.path === 'CLAUDE.md').length, 0);
+});
+
 test('agents import: a TODO or stale row inside the managed block is not reported', () => {
   // The same two lines outside the block are the positive control: they are reported.
   const agents = `# Agents\n\nTODO: mine\n${STALE_ROW}\n\n${block('TODO: generated', STALE_ROW)}\n`;

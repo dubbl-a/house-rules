@@ -2123,6 +2123,7 @@ function checkLengths(ctx) {
   }
 
   const warnings = [];
+  const hasLimitFor = (f) => Object.keys(limits).some((pat) => (isGlobPattern(pat) ? globToRegExp(pat).test(f) : pat === f));
 
   // CLAUDE.md loads every session, so its length is the highest-value budget
   // in the package. It is also not ratchet-eligible (ADR 0003) and not
@@ -2141,12 +2142,15 @@ function checkLengths(ctx) {
     const configuredLines = typeof claudeLimit === 'number' ? claudeLimit
       : (isPlainObject(claudeLimit) && typeof claudeLimit.lines === 'number' ? claudeLimit.lines : null);
     const ownCount = countLinesExcludingFrontmatter(readFileSync(join(ctx.repoRoot, 'CLAUDE.md'), 'utf8'));
-    // ADR 0026: when CLAUDE.md imports AGENTS.md, what loads is both, so the
-    // budget counts AGENTS.md's lines outside the generated block too. An
-    // AGENTS.md with a lengthLimits entry of its own is measured there, so it
-    // is left out here and never reported twice.
+    // ADR 0026: when CLAUDE.md imports AGENTS.md, the count is the authored
+    // lines: CLAUDE.md plus AGENTS.md outside the house-managed block. The
+    // block is generated, so a warning about its lines would name nothing the
+    // repo can trim, but Claude Code does load it through the import, so the
+    // count is less than what loads. An AGENTS.md that a lengthLimits entry
+    // covers (matched as the per-file loop below matches, exact key or glob)
+    // is measured there, so it is left out here and never reported twice.
     const imported = importedAgentsLines(ctx.repoRoot);
-    const countAgents = imported !== null && !Object.prototype.hasOwnProperty.call(limits, 'AGENTS.md');
+    const countAgents = imported !== null && !hasLimitFor('AGENTS.md');
     const claudeCount = ownCount + (countAgents ? imported.length : 0);
     const split = countAgents ? ` (CLAUDE.md ${ownCount} plus ${imported.length} in AGENTS.md outside the house-managed block, which CLAUDE.md imports)` : '';
     if (configuredLines === null) {
@@ -2226,7 +2230,6 @@ function checkLengths(ctx) {
   // P7: README.md and the vendored house rule files are also load-bearing, and
   // like CLAUDE.md their length budget must not be silently omitted. If the
   // repo has such a file but no limit configured for it, warn (do not skip).
-  const hasLimitFor = (f) => Object.keys(limits).some((pat) => (isGlobPattern(pat) ? globToRegExp(pat).test(f) : pat === f));
   if (existsSync(join(ctx.repoRoot, 'README.md')) && !hasLimitFor('README.md')) {
     // 110 is a house choice; origin in docs/handbook/docs.md.
     warnings.push(mk('lengths', 'README.md', null, 'length', 'no README.md limit set in house.json (house target 110). Set modules.docs.config.lengthLimits["README.md"] so the budget is measured.'));

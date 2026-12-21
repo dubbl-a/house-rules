@@ -192,7 +192,8 @@ naming the same globs render wrote into that rule's `paths:`, the rule file, and
 telling the agent to run the checker's `--coload-for` matcher before editing a file and read the rule files it lists (ADR 0015, ADR 0026). The scoping is
 advisory there: nothing loads the rule for the agent, and neither agent emits a load event, so
 `house doctor` reports those targets as unverified. Text outside the block's markers is the repo's
-own and is never checked. Gemini CLI reads `GEMINI.md` by default, so a `gemini` target also needs
+own and tamper never checks it; the rules-table drift check, the TODO scan and the `CLAUDE.md`
+length budget do read it when `CLAUDE.md` imports `AGENTS.md` (ADR 0026). Gemini CLI reads `GEMINI.md` by default, so a `gemini` target also needs
 an `@AGENTS.md` import there, or `AGENTS.md` named in `.gemini/settings.json`'s `context.fileName`.
 
 On 2026-12-13 the Antigravity CLI target and plugin were removed untested: they never ran against a live `agy`. Codex CLI is now installed on the owner's machine (codex-cli 0.177.4, with OpenAI's Codex plugin for Claude Code), so the Codex plugin below can be tested live under issue #471.
@@ -261,9 +262,12 @@ the manifest short of installing it.
 Codex never reads `CLAUDE.md`, so a repo that adds `"codex"` to `targets` should author its own root
 instructions in `AGENTS.md`, above the block, and make `CLAUDE.md` a title, an `@AGENTS.md` line, and
 only the lines that apply to Claude Code alone (ADR 0026). The checker follows that import for the
-rules-table drift check, the TODO scan, and the `CLAUDE.md` length budget. The block tells Codex to
-run `node .house/check.mjs --coload-for <path>` before editing a file and `--floor-status` before its
-first write; neither is verified to be followed, which is the same gap as the routing table's.
+rules-table drift check, the TODO scan, and the `CLAUDE.md` length budget, which counts the authored
+lines only (`CLAUDE.md` plus `AGENTS.md` outside the block), though Claude Code also loads the block
+through the import. The block tells Codex to run `node .house/check.mjs --coload-for <path>` before
+editing a file, and, where render vendors the git-hook floor for a `branchPolicy` of "pr", to run
+`--floor-status` before its first commit and tell the user if it prints `floor: NOT ARMED`; neither
+is verified to be followed, which is the same gap as the routing table's.
 
 `.codex-plugin/plugin.json` is the manifest. Codex 0.164.0 source tries a root `plugin.json` only if it
 carries an Agent Plugins schema, then `.codex-plugin/plugin.json`, then `.claude-plugin/plugin.json`,

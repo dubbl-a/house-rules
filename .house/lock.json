@@ -148,7 +148,7 @@
       "path": ".house/check.mjs",
       "module": "_payload",
       "source": "payload/check.mjs",
-      "bodySha256": "4a2f0c412a76d9da6cf7bbf1c2110937160f77c11dfb7e6657b98b430c63e25a"
+      "bodySha256": "7a66cfd71f85c814334842fc92ec1a82fe1379240c0d4e0e8793d8bd4a4dfcc4"
     },
     {
       "path": ".claude/rules/house/all-rules.md",
@@ -163,7 +163,7 @@
       "source": "targets",
       "kind": "block",
       "sep": "",
-      "bodySha256": "91bf2f44b8903634bf4e05359993ed33821cca8c5a99269cced383ee239599b4"
+      "bodySha256": "498e851ab4bd983a1bbf29ab5a1b57de74e574e5c7ade31a857ac885b9164a9e"
     }
   ],
   "scaffolds": [
