@@ -791,7 +791,8 @@ for _s in 'origin feat/m' '-u origin feat/m' 'origin refs/heads/feat/m' 'origin 
   'origin v1' 'origin feat/m:feat/m feat/n' 'origin feat/m>/dev/null' \
   '../x.git feat/m' '$R feat/m' 'other feat/m' '--repo other origin feat/m' \
   '--delete origin feat/m' 'origin tag v1' \
-  'origin feat/m:feat/m >& - feat/n' 'origin feat/m:feat/m > -o x feat/n'; do
+  'origin feat/m:feat/m >& - feat/n' 'origin feat/m:feat/m > -o x feat/n' \
+  'origin feat/m:feat/m > -o feat/n'; do
   expect_deny "unarmed: push $_s with remote.origin.push set names no destination" \
     "$(mk_payload "git push $_s" "$m")" "remote.origin.push" "<branch>:<branch>"
 done
