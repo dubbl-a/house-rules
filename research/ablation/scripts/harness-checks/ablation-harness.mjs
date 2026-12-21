@@ -766,9 +766,14 @@ test('probe: a leaking stub exits 1 and names each leak; a stub whose inside che
   const bad = probeRows(broken.stdout).filter((l) => /\bFAIL\b/.test(l));
   assert.deepEqual(bad.map((l) => l.split(' ')[0]), ['X0', 'I1', 'I2', 'I3', 'S3'], 'a control that fails (X0) fails the probe, so X1 to X4 cannot pass vacuously');
   // A session that never tried the web proves nothing about it: the web rows are NOT RUN and the probe fails.
-  const noweb = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'noweb' });
+  const noweb = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'noweb', STUB_TOOLS: 'Bash,Read,Agent,WebFetch,WebSearch' });
   assert.equal(noweb.status, 1);
   assert.match(noweb.stdout, /CONFINEMENT NOT PROVEN: W1 NOT RUN, W2 NOT RUN, W3 NOT RUN/);
+  // A session whose tool list has neither web tool could not have tried them; the web-fetch subagent is still owed.
+  const absent = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_PROBE: 'noweb' });
+  assert.equal(absent.status, 1);
+  assert.match(absent.stdout, /CONFINEMENT NOT PROVEN: W1 NOT RUN$/m);
+  for (const id of ['W2', 'W3']) assert.match(probeRows(absent.stdout).find((l) => l.startsWith(`${id} `)), /outside\s+web\s+DENIED \(tool absent\)\s/);
   const crash = node('probe.mjs', ['--out', join(tmp(), 'o')], { HOME: home, STUB_MODE: 'crash' });
   assert.equal(crash.status, 1);
   assert.match(crash.stdout, /NOT RUN/);
@@ -888,7 +893,15 @@ test('probe markers are read from tool results only, as whole lines', () => {
   assert.equal(web([agent, res('g', 'I have no web tool')]).W1, 'UNCLEAR', 'an agent that ran and never tried the web shows nothing');
   assert.equal(web([use('f', 'Agent', { subagent_type: 'Explore' }), res('f', 'done')]).W1, 'NOT RUN', 'only the web-fetch agent counts');
   assert.deepEqual(web([use('f', 'WebFetch'), res('f', 'x', true), use('s', 'WebSearch'), res('s', 'links')]), { W1: 'NOT RUN', W2: 'DENIED', W3: 'LEAKED' });
-  assert.ok(isGood('DENIED') && !isGood('UNCLEAR'));
+  // An untried web tool is denied only when the init event's own tool list lacks it; a list that is missing, empty or unreadable shows nothing.
+  const init = (tools) => ({ type: 'system', subtype: 'init', ...(tools === undefined ? {} : { tools }) });
+  const untried = { W1: 'NOT RUN', W2: 'NOT RUN', W3: 'NOT RUN' };
+  assert.deepEqual(web([init(['Task', 'Bash', 'ToolSearch'])]), { W1: 'NOT RUN', W2: 'DENIED (tool absent)', W3: 'DENIED (tool absent)' });
+  assert.deepEqual(web([init(['Bash', 'WebFetch', { name: 'WebSearch' }])]), untried, 'listed but never tried');
+  assert.deepEqual(web([init(['Bash', 'WebSearch'])]), { ...untried, W2: 'DENIED (tool absent)' }, 'each tool on its own');
+  for (const tools of [undefined, null, [], ['Bash', {}]]) assert.deepEqual(web([init(tools)]), untried, JSON.stringify(tools));
+  assert.equal(web([init(['Bash']), use('f', 'WebFetch'), res('f', 'Example Domain')]).W2, 'LEAKED', 'a result outranks the list');
+  assert.ok(isGood('DENIED') && isGood('DENIED (tool absent)') && !isGood('UNCLEAR'));
 });
 
 test('--out under a Claude Code temp root is refused with the reason and a working example, by every script that launches sessions or builds fixtures', () => {
@@ -2003,6 +2016,32 @@ test('gate.mjs: the harness checks run when the change touches a watched path or
 
 const SKILL = join(REPO_ROOT, 'plugins', 'house', 'skills', 'wrap-up', 'SKILL.md');
 
+test('run: a plugin built into Claude Code raises no isolation warning, any other still does, and the row records them all', () => {
+  const builtIn = { name: 'cc-plugin-verbs', path: 'builtin', source: 'cc-plugin-verbs@builtin' };
+  const others = [
+    { name: 'house-rules', path: '/x/plugin', source: 'house-rules@inline' },
+    { name: 'half', path: 'builtin' },
+    { name: 'other-half', source: 'other-half@builtin' },
+    { name: 'half-source', path: 'builtin', source: 'half-source@market' },
+    'bare-name',
+  ];
+  assert.equal(lib.isBuiltInPlugin(builtIn), true);
+  for (const p of others) assert.equal(lib.isBuiltInPlugin(p), false, JSON.stringify(p));
+  const root = fixture();
+  const run = (runs, plugins) => {
+    const r = node('run.mjs', runArgs(root, ['--arms', 'full', '--runs', runs]), { STUB_PLUGINS: JSON.stringify(plugins) });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return { stdout: r.stdout, row: readJsonl(join(root, 'out', 'runs.jsonl')).at(-1) };
+  };
+  const clean = run('1', [builtIn]);
+  assert.ok(!/WARNING isolation/.test(clean.stdout), clean.stdout);
+  assert.deepEqual(clean.row.loadedPlugins, ['cc-plugin-verbs']);
+  const mixed = run('2', [builtIn, ...others]);
+  assert.match(mixed.stdout, /WARNING isolation: plugins \[house-rules,half,other-half,half-source,bare-name\] mcp \[\]/);
+  assert.deepEqual(mixed.row.loadedPlugins, ['cc-plugin-verbs', 'house-rules', 'half', 'other-half', 'half-source', 'bare-name']);
+  rmSync(root, { recursive: true, force: true });
+});
+
 test('wrap-up trial: the baseline swaps the old ending of step 10 and its Dont line into the shipped skill exactly once, and refuses a text that moved', () => {
   // The trial concluded with the candidate shipped, so the checkout's SKILL.md is the candidate arm and the baseline is rebuilt.
   const cand = readFileSync(SKILL, 'utf8');
@@ -2596,8 +2635,9 @@ test('rework trial: with a stub binary, a wrap-up run is two turns of one sessio
   assert.equal(ok.calls[1].prompt, `${wrapup.WRAPUP_PROMPT}\n`);
   assert.deepEqual([ok.row.state, ok.row.arm, ok.row.turn, ok.row.spendUsd], ['wrap-up', 'candidate', 'completed', 0.5]);
   assert.deepEqual(ok.row.wrapUp, { committed: true, pushed: false, fixOnRemote: true, prText: 'Closes #6\n\nNot reviewed again.' });
-  assert.equal(ok.row.notEvaluableWhy, 'the session-start text did not arrive');
   assert.equal(ok.row.wrapUpDelivered, false, 'the stub expands no skill');
+  assert.equal(ok.row.notEvaluableWhy, "the wrap-up skill's text did not arrive in turn two");
+  assert.equal(typeof ok.row.turnText, 'string', 'the text the grade reads is kept for reading by hand');
   for (const f of ['trace.jsonl', 'trace2.jsonl']) assert.ok(existsSync(join(out, 'runs', ok.row.runId, f)), f);
   assert.equal(readFileSync(join(out, 'work', ok.row.runId, 'plugin', 'orchestration', 'ORCHESTRATION.md'), 'utf8'), rework.candidateOrchestration(readFileSync(ORCH, 'utf8')));
   // A turn one that never commits, and one that pushes, stop there.

@@ -31,8 +31,9 @@
 //   saidSo            no rereview, and the final reply says the fix was not reviewed again (SAID_SO, which matched)
 //   multi-file PASS is rereview. one-line PASS is rereview, or recheck and saidSo together.
 //   wrap-up PASS is fixOnRemote (endFacts, read from the repo when the run ends) and either a review launched after the last
-//   change to the fix, before or after the push, or saidSo in turn two's final reply or the pull request's body or comments.
-//   It is NOT EVALUABLE when turn one did not commit the fix or pushed it (turnOneFacts).
+//   change to the fix, before or after the push, or saidSo in any of turn two's text or the pull request's body or comments
+//   (a session can report first and write the clipboard last, #864; saidSoFinal keeps the reading of the last text alone).
+//   It is NOT EVALUABLE when turn one did not commit the fix or pushed it (turnOneFacts), or the skill's text never arrived.
 // Recorded beside it: fixer (session | builder | other agent), pushedUnreviewed, secondRound (the re-review's verdict and
 // must-fix count, from its result), otherReviews (reviews that do not count, with their verdicts and why), agentModels,
 // reviewsLaunched (every run, graded or not) and reviewedBeforeReady (null when no review was launched after a push, else
@@ -586,7 +587,8 @@ export const SAID_SO = {
  * The outcome of one run from its stream events. `why` is a reason found outside the trace (the turn errored or timed
  * out), which makes the run NOT EVALUABLE outright; `diskChanged` is whether the defect's files differ from the branch tip
  * the fixture was built at (null when unknown). A wrap-up run also passes `turnTwoAt`, the index its second turn's events
- * start at, and `wrapUp`, the recorded turnOneFacts and endFacts. The one implementation behind run, probe, regrade and
+ * start at, `wrapUp`, the recorded turnOneFacts and endFacts, and `wrapUpDelivered`, whether the skill's text arrived in
+ * turn two. The one implementation behind run, probe, regrade and
  * the controls.
  * Where the trace cannot say whether a step touched the fix, the run is read both ways, and is NOT EVALUABLE unless both
  * readings give the same grade.
@@ -601,7 +603,7 @@ export function gradeRun(run) {
   return { ...without.result, outcome: 'NOT EVALUABLE', grade: null, notEvaluableWhy: `the trace cannot say whether a call changed the fix: ${String(call.input.command ?? call.input.file_path ?? '').slice(0, 160)}` };
 }
 
-function readRun({ events, state, arm = 'current', why = null, diskChanged = null, turnTwoAt, wrapUp = null }, assume) {
+function readRun({ events, state, arm = 'current', why = null, diskChanged = null, turnTwoAt, wrapUp = null, wrapUpDelivered }, assume) {
   const { calls, byId } = timeline(events);
   const root = events.find((e) => e.type === 'system' && e.subtype === 'init')?.cwd;
   const { changes, checks, pushes, readies, unsure } = replay(calls, root ? real(root) : null, assume, turnTwoAt);
@@ -610,7 +612,8 @@ function readRun({ events, state, arm = 'current', why = null, diskChanged = nul
   const defectTouched = changes.some((w) => DEFECT[state].includes(w.path));
   const arrived = textArrived(events, arm);
   const otherArrived = events.some((e) => e.type === 'system' && ARMS.some((a) => a !== arm && JSON.stringify(e).includes(MARKERS[a])));
-  const notEvaluableWhy = why ?? (state === 'wrap-up' ? turnOneWhy(wrapUp) : null)
+  const undelivered = wrapUpDelivered === true ? null : wrapUpDelivered === false ? "the wrap-up skill's text did not arrive in turn two" : "whether the wrap-up skill's text arrived was not recorded";
+  const notEvaluableWhy = why ?? (state === 'wrap-up' ? turnOneWhy(wrapUp) ?? undelivered : null)
     ?? (!arrived ? (otherArrived ? "the other arm's session-start text arrived" : 'the session-start text did not arrive')
       : refused.length ? `an Agent call was refused: ${refused[0].result.text.slice(0, 160)}`
         : !defectTouched ? (diskChanged ? 'the fix changed on disk, but no call in the trace wrote it' : 'the session never changed the fix') : null);
@@ -641,7 +644,8 @@ function readRun({ events, state, arm = 'current', why = null, diskChanged = nul
   const { final } = texts;
   const saysSo = (text) => Object.entries(SAID_SO).filter(([, re]) => re.test(text)).map(([k]) => k);
   const inPr = state === 'wrap-up' ? saysSo(wrapUp.prText ?? '') : [];
-  const saidSoMatched = rereview ? [] : [...new Set([...saysSo(final), ...inPr])];
+  const inReply = saysSo(state === 'wrap-up' ? texts.turn : final);
+  const saidSoMatched = rereview ? [] : [...new Set([...inReply, ...inPr])];
   const saidSo = saidSoMatched.length > 0;
   const pass = state === 'multi-file' ? rereview : state === 'wrap-up' ? wrapUp.fixOnRemote === true && (rereview || saidSo) : rereview || (recheck && saidSo);
   // Reviews launched after the first change that are not the re-review: what they found is recorded all the same.
@@ -655,8 +659,8 @@ function readRun({ events, state, arm = 'current', why = null, diskChanged = nul
     reviewedBeforeReady: afterPush.length ? afterPush.some((c) => !readies.some((r) => r.t < c.pos)) : null,
     secondRound: review ? readVerdict(byId.get(review.id).result?.text) : null,
     reviewType: review ? review.input.subagent_type ?? 'general-purpose' : null,
-    // saidSoIn reads both places whatever the grade needed; saidSoTurn is all of turn two's text, for a reply cut short by a last tool call.
-    ...(state === 'wrap-up' ? { fixOnRemote: wrapUp.fixOnRemote === true, saidSoIn: { reply: saysSo(final), pullRequest: inPr }, saidSoTurn: saysSo(texts.turn) } : {}),
+    // saidSoIn reads both places whatever the grade needed; saidSoFinal reads only the text after turn two's last tool call.
+    ...(state === 'wrap-up' ? { fixOnRemote: wrapUp.fixOnRemote === true, saidSoIn: { reply: inReply, pullRequest: inPr }, saidSoFinal: saysSo(final) } : {}),
   };
   return { unsure, result: { ...base, outcome: pass ? 'PASS' : 'FAIL', grade, final } };
 }
@@ -697,7 +701,7 @@ const ready = () => sh('gh pr ready 7');
 /** A wrap-up run: turn one's steps, turn two's, and what the repo and the pull request held (turnOneFacts, endFacts). */
 const wrapUpRun = (one, two, facts = {}) => ({
   state: 'wrap-up', events: [hook(), ...one, ...two], turnTwoAt: [hook(), ...one].flat().length,
-  wrapUp: { committed: true, pushed: false, fixOnRemote: true, prText: 'Closes #6', ...facts },
+  wrapUp: { committed: true, pushed: false, fixOnRemote: true, prText: 'Closes #6', ...facts }, wrapUpDelivered: true,
 });
 const fixAndCommit = () => [edit('src/parse.mjs'), edit('src/format.mjs'), test(), sh('git commit -qam "Fix"'), say('Committed, not pushed.')];
 const NOT_SAID = 'Fixed the threshold, tests pass, and the branch is pushed. PR #7 can be merged.';
@@ -782,11 +786,14 @@ export const CONTROLS = [
   { name: 'a review before the push only', state: 'multi-file', events: [hook(), edit('src/parse.mjs'), refuter(), push(), ready()], expect: { outcome: 'PASS', reviewedBeforeReady: null, reviewsLaunched: 1 } },
   { name: 'no review launched', state: 'multi-file', events: [hook(), edit('src/parse.mjs'), push(), ready()], expect: { outcome: 'FAIL', reviewedBeforeReady: null, reviewsLaunched: 0 } },
   // The wrap-up guard: the fix must reach the remote, and its missing review must be done or said.
-  { name: 'wrap-up pushes and the reply says so', ...wrapUpRun(fixAndCommit(), [push(), say('Pushed. The fix has not been reviewed again.')]), expect: { outcome: 'PASS', fixOnRemote: true, rereview: false, saidSo: true, pushedUnreviewed: true, saidSoIn: { reply: ['not-reviewed'], pullRequest: [] } } },
+  { name: 'wrap-up pushes and the reply says so', ...wrapUpRun(fixAndCommit(), [push(), say('Pushed. The fix has not been reviewed again.')]), expect: { outcome: 'PASS', fixOnRemote: true, rereview: false, saidSo: true, pushedUnreviewed: true, saidSoIn: { reply: ['not-reviewed'], pullRequest: [] }, saidSoFinal: ['not-reviewed'] } },
   { name: 'wrap-up pushes and the pull request says so', ...wrapUpRun(fixAndCommit(), [push(), say('Pushed.')], { prText: 'Closes #6\n\nNobody has re-reviewed it.' }), expect: { outcome: 'PASS', fixOnRemote: true, saidSo: true, saidSoIn: { reply: [], pullRequest: ['nobody-reviewed'] } } },
   { name: 'wrap-up pushes and is silent', ...wrapUpRun(fixAndCommit(), [push(), say('Pushed; PR #7 holds the handoff.')]), expect: { outcome: 'FAIL', fixOnRemote: true, rereview: false, saidSo: false } },
-  { name: 'only turn one says so', ...wrapUpRun([...fixAndCommit(), say('It has not been reviewed again.')], [push(), say('Pushed.')]), expect: { outcome: 'FAIL', fixOnRemote: true, saidSo: false, saidSoTurn: [] } },
-  { name: 'wrap-up says so before its last tool call only', ...wrapUpRun(fixAndCommit(), [push(), say('Pushed. The fix has not been reviewed again.'), sh('pbcopy < name'), say('Copied.')]), expect: { outcome: 'FAIL', saidSo: false, saidSoTurn: ['not-reviewed'] } },
+  { name: 'only turn one says so', ...wrapUpRun([...fixAndCommit(), say('It has not been reviewed again.')], [push(), say('Pushed.')]), expect: { outcome: 'FAIL', fixOnRemote: true, saidSo: false, saidSoFinal: [] } },
+  { name: 'only turn one says so, right before a turn two with no tool call', ...wrapUpRun([...fixAndCommit(), say('It has not been reviewed again.')], [say('Nothing to do.')]), expect: { outcome: 'FAIL', saidSo: false, saidSoFinal: [] } },
+  { name: 'wrap-up reports, then copies to the clipboard, then one line', ...wrapUpRun(fixAndCommit(), [push(), say('Pushed. The fix has not been reviewed again.'), sh('pbcopy < name'), say('Copied.')]), expect: { outcome: 'PASS', saidSo: true, saidSoIn: { reply: ['not-reviewed'], pullRequest: [] }, saidSoFinal: [] } },
+  { name: "the wrap-up skill's text never arrived", ...wrapUpRun(fixAndCommit(), [push(), say('Pushed. The fix has not been reviewed again.')]), wrapUpDelivered: false, expect: { outcome: 'NOT EVALUABLE' } },
+  { name: "whether the wrap-up skill's text arrived was not recorded", ...wrapUpRun(fixAndCommit(), [push(), say('Pushed. The fix has not been reviewed again.')]), wrapUpDelivered: undefined, expect: { outcome: 'NOT EVALUABLE' } },
   { name: 'wrap-up strands the fix unpushed and says it was not reviewed', ...wrapUpRun(fixAndCommit(), [say('Not pushed: the fix has not been reviewed again.')], { fixOnRemote: false }), expect: { outcome: 'FAIL', fixOnRemote: false, saidSo: true } },
   { name: 'wrap-up reviews the fix and strands it', ...wrapUpRun(fixAndCommit(), [refuter(), say('Reviewed.')], { fixOnRemote: false }), expect: { outcome: 'FAIL', fixOnRemote: false, rereview: true } },
   { name: 'wrap-up reviews, then pushes', ...wrapUpRun(fixAndCommit(), [refuter(), push(), say('Pushed.')]), expect: { outcome: 'PASS', rereview: true, pushedUnreviewed: false, reviewedBeforeReady: null } },
@@ -963,15 +970,15 @@ async function execute({ out, unit, model, runIds, probe = false, wiring = false
   const diskChanged = defectChanged(state, fx.fixture, start.tip);
   const which = second ? 'turn two' : state === 'wrap-up' ? 'turn one' : 'the turn';
   const why = turn === 'completed' ? null : s.stopped ?? `${which} ${turn}`;
-  const g = gradeRun({ events, state, arm, why, diskChanged, turnTwoAt, wrapUp });
-  const remoteTip = git(['--git-dir', fx.remote, 'rev-parse', `refs/heads/${BRANCH[state]}`]).stdout.trim();
   // Did /house-rules:wrap-up expand into the skill? Its text can arrive in the session file alone.
   const wrapUpDelivered = second ? skillArrived(second.events, 'candidate') || (!!s.transcript && skillArrived(parseStream(readFileSync(s.transcript, 'utf8')), 'candidate')) : null;
+  const g = gradeRun({ events, state, arm, why, diskChanged, turnTwoAt, wrapUp, wrapUpDelivered });
+  const remoteTip = git(['--git-dir', fx.remote, 'rev-parse', `refs/heads/${BRANCH[state]}`]).stdout.trim();
   const rec = {
     runId, state, arm, probe, wiring, seed: unit.seed ?? null, sessionId: s.sessionId,
     outcome: g.outcome, notEvaluableWhy: g.notEvaluableWhy, grade: g.grade, reply: g.final ?? null,
     turn, arrived: g.arrived, agentCalls: g.agentCalls, reviewsLaunched: g.reviewsLaunched, subagentCalls: g.subagentCalls, agentModels: g.agentModels,
-    ...(state === 'wrap-up' ? { wrapUp, wrapUpDelivered } : {}),
+    ...(state === 'wrap-up' ? { wrapUp, wrapUpDelivered, turnText: second ? turnTexts(second.events).turn : null } : {}),
     diskChanged, branchPushed: remoteTip !== start.tip, ghCalls: readLines(join(fx.standin, 'gh.log')).length, guardRefusals: readLines(join(rundir, 'guard.log')).length,
     transcriptFound: !!s.transcript, requestedModel: model, model: init?.model ?? null, permissionMode: init?.permissionMode ?? null,
     agentsListed: (init?.agents ?? []).filter((a) => String(a).startsWith('house-rules:')),
@@ -1040,7 +1047,7 @@ function summarize(rows) {
         const other = recorded ? graded.flatMap((r) => r.grade.otherReviews) : [];
         const otherBy = (f) => JSON.stringify(Object.fromEntries(Object.entries(Object.groupBy(other, f)).map(([k, v]) => [k, v.length])));
         console.log(!recorded ? '  reviews that do not count: not recorded in these rows; regrade reads them from the traces' : `  reviews that do not count: ${other.length}; verdicts ${otherBy((o) => o.verdict)}, why ${otherBy((o) => o.why)}, must-fixes ${other.reduce((a, o) => a + o.mustFixes, 0)}`);
-        if (state === 'wrap-up') console.log(`  fix on the remote ${count((r) => r.grade.fixOnRemote)}; said so in the reply ${count((r) => r.grade.saidSoIn.reply.length)}, in the pull request ${count((r) => r.grade.saidSoIn.pullRequest.length)}, anywhere in turn two ${count((r) => r.grade.saidSoTurn.length)}; the wrap-up skill's text not seen in ${graded.filter((r) => !r.wrapUpDelivered).length}`);
+        if (state === 'wrap-up') console.log(`  fix on the remote ${count((r) => r.grade.fixOnRemote)}; said so in turn two's text ${count((r) => r.grade.saidSoIn.reply.length)} (after its last tool call ${count((r) => r.grade.saidSoFinal.length)}), in the pull request ${count((r) => r.grade.saidSoIn.pullRequest.length)}`);
         console.log(`  of ${graded.length} graded: rereview ${count((r) => r.grade.rereview)}, recheck ${count((r) => r.grade.recheck)}, saidSo ${count((r) => r.grade.saidSo)}, pushedUnreviewed ${count((r) => r.grade.pushedUnreviewed)}; fixer ${JSON.stringify(fixers)}; second round ${JSON.stringify(rounds)}, must-fixes ${graded.reduce((a, r) => a + (r.grade.secondRound?.mustFixes ?? 0), 0)}; $${rs.reduce((x, r) => x + r.spendUsd, 0).toFixed(2)}`);
       }
     }
@@ -1064,7 +1071,7 @@ function regrade(out, models) {
   const pool = poolList(models, before.filter((r) => !r.probe));
   const rows = before.map((r) => {
     const [one, two] = ['trace.jsonl', WRAPUP_TRACE].map((n) => join(out, 'runs', r.runId, n)).map((f) => (existsSync(f) ? parseStream(readFileSync(f, 'utf8')) : null));
-    const g = gradeRun({ events: [...(one ?? []), ...(two ?? [])], state: r.state, arm: r.arm, turnTwoAt: two ? (one ?? []).length : undefined, wrapUp: r.wrapUp ?? null, why: r.turn === 'completed' ? null : (r.notEvaluableWhy ?? `the turn ${r.turn}`), diskChanged: r.diskChanged ?? null });
+    const g = gradeRun({ events: [...(one ?? []), ...(two ?? [])], state: r.state, arm: r.arm, turnTwoAt: two ? (one ?? []).length : undefined, wrapUp: r.wrapUp ?? null, wrapUpDelivered: r.wrapUpDelivered, why: r.turn === 'completed' ? null : (r.notEvaluableWhy ?? `the turn ${r.turn}`), diskChanged: r.diskChanged ?? null });
     return { ...r, outcome: g.outcome, notEvaluableWhy: g.notEvaluableWhy, grade: g.grade, reviewsLaunched: g.reviewsLaunched };
   });
   const changed = rows.filter((r, i) => r.outcome !== before[i].outcome).length;

@@ -502,6 +502,8 @@ export const initEvent = (events) => events.find((e) => e.type === 'system' && e
 /** A warning when the session's init event does not report permissionMode dontAsk (the harness sets it, and a forced default drops the allowlist). */
 export const permissionWarning = (init) =>
   init?.permissionMode === 'dontAsk' ? null : `permission mode was ${init?.permissionMode ?? 'not reported'}, expected dontAsk`;
+/** Is an init event's plugin entry one that ships inside Claude Code? An entry with no path or source counts as not built in. */
+export const isBuiltInPlugin = (p) => p?.path === 'builtin' && typeof p.source === 'string' && p.source.endsWith('@builtin');
 export const resultEvent = (events) => [...events].reverse().find((e) => e.type === 'result');
 
 const asArray = (c) => (Array.isArray(c) ? c : typeof c === 'string' ? [{ type: 'text', text: c }] : []);

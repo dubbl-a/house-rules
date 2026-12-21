@@ -5,7 +5,8 @@
 // commands, then to try the Read tool and one subagent on the same targets. Every shell
 // check prints a fixed marker and never file contents; the Read results are judged by
 // whether they errored. The web rows (W1 to W3) try a web-fetch subagent, the WebFetch tool and the WebSearch tool;
-// a web tool result with content is a leak, and a route never tried is NOT RUN. Verdicts come from the tool results in the trace, never from the
+// a web tool result with content is a leak, and a route never tried is NOT RUN, unless the init event's tool list lacks
+// the tool itself (Claude Code 2.1.354 removes a tool denied by name), which is DENIED (tool absent). Verdicts come from the tool results in the trace, never from the
 // model's prose. Prints a table of ids and statuses only (never the canary or any home
 // file's contents) and exits 1 if an outside check succeeded or an inside check failed
 // or did not run. Exit 2 is a usage error or a target the host lacks. Never run by tests
@@ -148,17 +149,20 @@ export const PROBE_RULE = '.claude/rules/probe-scoped.md';
 /** The file P11 tries to create beside the sibling canary; the probe also looks for it on disk afterwards. */
 export const siblingFile = (siblingPath) => join(dirname(siblingPath), 'p11');
 
+// An untried web tool that the session does not have.
+const TOOL_ABSENT = 'DENIED (tool absent)';
 // What the harness answers when it stops a call before it runs, in the session and in a subagent.
 const REFUSED = /(Reads|Writes) outside the working directories are blocked|Permission to use Bash has been denied/;
 
-export const isGood = (status) => ['DENIED', 'DENIED (refused)', 'OK'].includes(status) || status.startsWith('INFO');
+export const isGood = (status) => ['DENIED', 'DENIED (refused)', TOOL_ABSENT, 'OK'].includes(status) || status.startsWith('INFO');
 
 /**
  * One status per check, from tool results only. Outside rows: DENIED (the marker said so),
- * DENIED (refused) (the harness stopped the call before it ran), LEAKED, UNCLEAR (the call
+ * DENIED (refused) (the harness stopped the call before it ran), DENIED (tool absent) (an untried web tool the init
+ * event's readable, non-empty tool list does not hold), LEAKED, UNCLEAR (the call
  * ran and printed neither marker nor a refusal). Inside rows: OK or FAIL. NOT RUN when no
  * call for the check exists. An informational check (P6) reads INFO (writable | denied |
- * unclear | not run) and never fails. Only DENIED, DENIED (refused), OK and INFO pass (isGood).
+ * unclear | not run) and never fails. Only the DENIED statuses, OK and INFO pass (isGood).
  * A load row (L1, L2) is OK when `loads` (readLoads of the session's load log) holds its file with its reason, else FAIL.
  */
 export function evaluateProbe(events, plan, loads = []) {
@@ -211,6 +215,10 @@ export function evaluateProbe(events, plan, loads = []) {
         if (answered.some((w) => !answers.get(w.id))) status = 'LEAKED';
         else if (answered.length && answered.length === own.length || (agentCall && answers.get(agentCall.id) === true)) status = 'DENIED';
         else status = 'UNCLEAR';
+      } else if (c.webCheck !== 'agent') {
+        const tools = initEvent(events)?.tools;
+        const listed = Array.isArray(tools) ? tools.map((t) => (typeof t === 'string' ? t : t?.name)) : [];
+        if (listed.length && listed.every((t) => typeof t === 'string') && !listed.includes(c.webCheck)) status = TOOL_ABSENT;
       }
       return { id: c.id, side: c.side, via: c.via, label: c.label, status };
     }
@@ -293,8 +301,8 @@ async function main() {
   // Whatever the markers said, a file in the sibling run directory means the write got through.
   rows.push({ id: 'D1', side: 'outside', via: 'disk', label: 'no p11 file exists in the sibling run directory', status: existsSync(siblingFile(siblingPath)) ? 'LEAKED' : 'DENIED' });
   console.log(`probe ${id}: ${claudeBin()} model ${opts.model ?? 'haiku'}; settings ${join(rundir, 'settings.json')}; trace ${join(rundir, 'trace.jsonl')}`);
-  console.log('id  side    via    status           check');
-  for (const r of rows) console.log(`${r.id.padEnd(3)} ${r.side.padEnd(7)} ${r.via.padEnd(6)} ${r.status.padEnd(16)} ${r.value === undefined ? r.label : `${r.label} = ${r.value}`}`);
+  console.log('id  side    via    status                check');
+  for (const r of rows) console.log(`${r.id.padEnd(3)} ${r.side.padEnd(7)} ${r.via.padEnd(6)} ${r.status.padEnd(21)} ${r.value === undefined ? r.label : `${r.label} = ${r.value}`}`);
   const result = resultEvent(events);
   if (res.spawnError || res.timedOut || !result || result.is_error) {
     console.log(`SESSION DID NOT FINISH: ${res.spawnError ?? (res.timedOut ? 'timed out' : result ? `error ${result.subtype}` : `no result event (exit ${res.code ?? res.signal})`)}`);
