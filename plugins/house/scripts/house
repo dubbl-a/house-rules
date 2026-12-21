@@ -889,12 +889,25 @@ function modulePathEntries(json) {
 // One reader for .house/lock.json as a whole. null when the lock is absent or
 // unparseable, which every caller reads as "this repo has never completed a
 // render": everything classifies as create/refuse-on-conflict, and #23's
-// scaffold record starts empty.
+// scaffold record starts empty. The commands that write from that reading
+// refuse an unparseable lock first (unparseableLockProblem).
 function loadPriorLockJson(repoRoot) {
   const p = path.join(repoRoot, '.house', 'lock.json');
   if (!existsSync(p) || notRegularReason(p)) return null;
   try { return JSON.parse(readFileSync(p, 'utf8')); }
   catch { return null; }
+}
+
+// #910: a lock that is there and is not JSON has a history render cannot read,
+// so planning from it would act as a first adoption. A special file is left to
+// renderSideFileBlockers, which never opens it.
+function unparseableLockProblem(repoRoot) {
+  const p = path.join(repoRoot, '.house', 'lock.json');
+  if (!existsSync(p) || notRegularReason(p)) return null;
+  try { JSON.parse(readFileSync(p, 'utf8')); return null; }
+  catch (e) {
+    return `.house/lock.json is not valid JSON (${e.message.replace(/\s+/g, ' ')}), most likely from merge conflict markers, so nothing was written. Take either side of the lock (\`git checkout --ours .house/lock.json\`, or \`--theirs\`), or restore it from a commit, then run \`house render\` again.`;
+  }
 }
 
 function loadPriorLock(repoRoot) {
@@ -2530,6 +2543,8 @@ function cmdRender(args) {
     console.error(`house render: ${housePath}: ${badTargets}. Render refuses rather than guess, since reading it as ["claude-code"] would remove the AGENTS.md block. Fix the value (for example ["claude-code", "codex"]) or delete the key.`);
     process.exit(2);
   }
+  const badLock = unparseableLockProblem(repoRoot);
+  if (badLock) { console.error(`house render: ${badLock}`); process.exit(2); }
 
   const pluginVersion = readPluginVersion();
   const modules = findModules();
@@ -3379,6 +3394,8 @@ function cmdEnable(args) {
   for (const n of names.filter((x) => moduleEnabled(houseData, x))) console.log(`module \`${n}\` is already on in house.json; nothing to change for it.`);
   const toEnable = names.filter((n) => !moduleEnabled(houseData, n));
   if (!toEnable.length) process.exit(0);
+  const badLock = unparseableLockProblem(repoRoot);
+  if (badLock) { console.error(`house enable: ${badLock}`); process.exit(2); }
 
   // Config is proposed the way init proposes it: an existing entry keeps its
   // config, docs gets its probe of this repo, and every other module gets {},
@@ -3608,6 +3625,8 @@ function cmdDisable(args) {
   for (const n of names.filter((x) => !moduleEnabled(houseData, x))) console.log(`module \`${n}\` is already off in house.json; nothing to change for it.`);
   const toDisable = names.filter((n) => moduleEnabled(houseData, n));
   if (!toDisable.length) process.exit(0);
+  const badLock = unparseableLockProblem(repoRoot);
+  if (badLock) { console.error(`house disable: ${badLock}`); process.exit(2); }
 
   const proposed = JSON.parse(JSON.stringify(houseData));
   for (const n of toDisable) proposed.modules[n] = { ...proposed.modules[n], enabled: false };
@@ -3986,9 +4005,10 @@ function cmdUninstall(args) {
       for (const rel of looks) console.log(`  ${rel}`);
       if (block) console.log(`  ${AGENTS_MD} (the house-managed block)`);
       if (lock === 'unreadable') console.log('  .house/lock.json (unreadable, left as it is)');
-      const forward = houseExists
+      const restore = unparseableLockProblem(repoRoot) ? 'Restore the lock from a commit that has it, or delete it. ' : '';
+      const forward = restore + (houseExists
         ? 'Run `house render --apply` to rebuild the lock from house.json, then uninstall again'
-        : 'Restore house.json from a commit that has it (`git show <commit>:house.json > house.json`), run `house render --apply` to rebuild the lock, then uninstall again';
+        : 'Restore house.json from a commit that has it (`git show <commit>:house.json > house.json`), run `house render --apply` to rebuild the lock, then uninstall again');
       console.error(`\nhouse uninstall: .house/lock.json is ${what}, so nothing proves which of the files above render wrote, and nothing was deleted or unset${houseExists ? ', house.json included' : ''}. ${forward}; or remove the listed files by hand.`);
       process.exit(1);
     }

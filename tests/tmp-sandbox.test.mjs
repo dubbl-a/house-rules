@@ -126,3 +126,17 @@ test('this test process runs inside a sandbox, however it was started', () => {
   assert.equal(process.env.TMPDIR, process.env.HOUSE_TEST_TMP);
   assert.equal(tmpdir(), process.env.HOUSE_TEST_TMP);
 });
+
+test('a commit from a sandboxed process starts no background git maintenance (#909)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'house-sandbox-git-'));
+  const trace = join(dir, 'trace.json');
+  const git = (...a) => {
+    const run = spawnSync('git', ['-C', dir, '-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { encoding: 'utf8', env: { ...process.env, GIT_TRACE2_EVENT: trace } });
+    assert.equal(run.status, 0, run.stderr);
+  };
+  git('-c', 'init.defaultBranch=trunk', 'init', '-q');
+  git('commit', '-q', '-m', 'x', '--allow-empty');
+  const seen = readFileSync(trace, 'utf8');
+  assert.match(seen, /"commit"/, 'control: the trace records what git ran');
+  assert.doesNotMatch(seen, /"maintenance"/);
+});

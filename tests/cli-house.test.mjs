@@ -458,6 +458,37 @@ test('render: a hand-edited vendored body is refused (naming the path), and --fo
   assert.equal(readFileSync(ruleFile, 'utf8'), original);
 });
 
+test('#910 render, enable and disable refuse a lock with conflict markers and write nothing; with no lock render adopts', () => {
+  const { cliPath } = buildFixturePlugin();
+  const repo = buildTargetRepo();
+  runCli(cliPath, ['init', '--repo', repo, '--apply']);
+  runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  commitAll(repo, 'adopt');
+
+  const lockPath = join(repo, '.house', 'lock.json');
+  const lock = readFileSync(lockPath, 'utf8');
+  writeFileSync(lockPath, `<<<<<<< HEAD\n${lock}=======\n${lock}>>>>>>> main\n`);
+  const tree = () => ['status --porcelain --untracked-files=all', 'diff']
+    .map((a) => execFileSync('git', a.split(' '), { cwd: repo, encoding: 'utf8' })).join('\n');
+  const before = tree();
+
+  for (const cmd of [['render'], ['enable', 'beta'], ['disable', 'alpha', '--why', 'x']]) {
+    for (const apply of [[], ['--apply']]) {
+      const args = [...cmd, '--repo', repo, ...apply];
+      const r = runCli(cliPath, args);
+      assert.equal(r.code, 2, `${args.join(' ')}: ${r.out}${r.err}`);
+      assert.match(r.err, /lock\.json is not valid JSON.*merge conflict markers.*nothing was written/);
+      assert.match(r.err, /either side.*`house render`/, 'names the way out');
+      assert.equal(tree(), before, `${args.join(' ')} wrote something`);
+    }
+  }
+
+  rmSync(lockPath);
+  const adopted = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(adopted.code, 0, adopted.out + adopted.err);
+  assert.ok(Array.isArray(JSON.parse(readFileSync(lockPath, 'utf8')).files));
+});
+
 test('render: a rule whose $slot expands to an empty config is skipped and reported, not written', () => {
   const { cliPath } = buildFixturePlugin();
   const repo = buildTargetRepo();
@@ -4217,6 +4248,8 @@ for (const [name, breakLock] of BROKEN_LOCKS) {
       assert.doesNotMatch(r.out, /not managed/, 'ownership is unknown, never "yours"');
       assert.match(r.err, /lock\.json is (missing|unreadable|empty)/);
       assert.match(r.err, /house render --apply/, 'names the way forward');
+      // #910: render refuses a lock that is not JSON, so it has to go first.
+      if (name === 'unparseable') assert.match(r.err, /Restore the lock from a commit that has it, or delete it\./);
     }
     assert.match(readFileSync(alpha, 'utf8'), /an uncommitted line/, 'the edit is still on disk');
     for (const rel of MANAGED.filter((p) => p !== '.house/lock.json')) assert.ok(existsSync(join(repo, rel)), `${rel} stays`);
