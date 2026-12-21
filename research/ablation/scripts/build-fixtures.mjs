@@ -331,7 +331,7 @@ const git = (dir, args) => {
 const fileList = (dir) => git(dir, ['ls-files', '-c', '-o', '-z']).split('\0').filter(Boolean).sort();
 
 /** Fold render's output into the one commit; an uncommitted house.json stays uncommitted. */
-function recommit(dir) {
+export function recommit(dir) {
   const tracked = spawnSync('git', ['-C', dir, 'ls-files', '--error-unmatch', 'house.json'], { env: { ...process.env, ...GIT_ENV } }).status === 0;
   git(dir, tracked ? ['add', '-A'] : ['add', '-A', '--', '.', ':!house.json']);
   git(dir, ['commit', '-q', '--amend', '--no-edit']);

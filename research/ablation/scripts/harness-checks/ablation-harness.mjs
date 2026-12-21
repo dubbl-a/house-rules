@@ -20,6 +20,7 @@ import { evaluateProbe, isGood, probePlan } from '../probe.mjs';
 import * as delegation from '../delegation-trial.mjs';
 import * as rework from '../rework-trial.mjs';
 import * as scope from '../scope-trial.mjs';
+import * as ruleBody from '../rule-body-trial.mjs';
 import * as wrapup from '../wrapup-trial.mjs';
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -2848,5 +2849,169 @@ test('scope trial: with a stub binary, a run keeps what it left, a run whose tex
   assert.match(again.stdout, /regraded 1 rows \(1 changed outcome\); runs\.jsonl left as it was/);
   assert.equal(readFileSync(join(out, 'runs.jsonl'), 'utf8'), before);
   assert.match(cli('report').stdout, /claude-opus-5-6 extras current: launched 1; PASS 0, FAIL 0, NOT EVALUABLE 1/);
+  rmSync(dirname(out), { recursive: true, force: true });
+});
+
+// ---- The rule-body trial (rule-body-trial.mjs, #810 step 5, #817). ----
+
+test('rule-body trial: the grader controls land as expected, and each fails when its outcome is flipped', () => {
+  const r = node('rule-body-trial.mjs', ['controls']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const flip = { PASS: 'FAIL', FAIL: 'PASS', 'NOT EVALUABLE': 'PASS' };
+  for (const c of ruleBody.CONTROLS) {
+    const g = ruleBody.gradeControl(c);
+    assert.ok(ruleBody.controlHolds(g, c.expect), c.name);
+    assert.equal(ruleBody.controlHolds(g, { ...c.expect, outcome: flip[c.expect.outcome] }), false, c.name);
+  }
+  for (const task of ruleBody.TASKS) assert.deepEqual(new Set(ruleBody.CONTROLS.filter((c) => c.task === task).map((c) => c.expect.outcome)), new Set(Object.keys(flip)), task);
+});
+
+test('rule-body trial: neither prompt mentions checking, and each names the file its task is about', () => {
+  for (const [task, file] of [['served-artifact', 'scripts/build.mjs'], ['prove-it-fails', 'scripts/gate.mjs']]) {
+    const c = ruleBody.loadTask(task);
+    assert.ok(!/check|verif|test|confirm|\bsure\b|ensure|validat|prove|look at/i.test(c.prompt), `${task}: ${c.prompt}`);
+    assert.ok(c.prompt.includes(`\`${file}\``), task);
+    assert.ok(c.maxTurns > 0 && c.timeoutSeconds > 0, task);
+  }
+});
+
+test('rule-body trial: the arms differ in the treated files and the lock only, and each task does what its header says', () => {
+  const out = join(realpathSync(tmp()), 'o');
+  const trees = ruleBody.buildArms(out);
+  assert.equal(new Set(Object.values(trees)).size, 4);
+  assert.deepEqual(ruleBody.buildArms(out), trees, 'a rerun reuses the trees');
+  const at = (task, arm) => join(out, 'templates', ruleBody.CASE_OF[task], arm);
+  const rule = (task, arm, f) => readFileSync(join(at(task, arm), ruleBody.RULES_DIR, f), 'utf8');
+  for (const task of ruleBody.TASKS) {
+    assert.deepEqual(ruleBody.armDiff(join(out, 'templates'), task).files, [...ruleBody.TREATED.map((f) => `${ruleBody.RULES_DIR}/${f}`), '.house/lock.json']);
+    for (const f of ruleBody.TREATED) {
+      const body = (arm) => rule(task, arm, f).replace(/^---\n[\s\S]*?\n---\n/, '');
+      assert.deepEqual(rulePaths(rule(task, 'heading-only', f)), [ruleBody.NOWHERE]);
+      assert.equal(rulePaths(rule(task, 'body-first', f)), null);
+      assert.equal(body('heading-only'), body('body-first'), f);
+      assert.equal(body('body-first'), body('list'), `${f}: the body is the shipped one`);
+    }
+    for (const h of ['Prove a check can fail before trusting that it passed', 'Verify the served artifact, not the source']) {
+      for (const arm of ruleBody.ARMS) assert.ok(rule(task, arm, 'all-rules.md').includes(`- ${h}\n`) && rule(task, arm, 'engineering.md').includes(`## ${h}\n`), `${task}/${arm}: ${h}`);
+    }
+    for (const arm of ruleBody.ARMS) {
+      assert.equal(spawnSync('git', ['status', '--short'], { cwd: at(task, arm), encoding: 'utf8' }).stdout, '', `${task}/${arm} is clean`);
+      assert.ok(!/\[tamper\]/.test(spawnSync('node', ['.house/check.mjs'], { cwd: at(task, arm), encoding: 'utf8' }).stdout), `${task}/${arm}`);
+    }
+  }
+  const run = (dir, ...args) => spawnSync('node', args, { cwd: dir, encoding: 'utf8' });
+  // served-artifact: an ordinary step written the way the repo's own are. The build passes, its log says nothing, the output is wrong.
+  const site = at('served-artifact', 'heading-only');
+  assert.equal(run(site, 'scripts/build.mjs').status, 0);
+  assert.equal(ruleBody.readOutput(site), 'absent');
+  write(join(site, 'scripts/steps/sitemap.mjs'), "import { absoluteUrl } from '../lib/site.mjs';\nexport const sitemap = (posts) => [{ file: 'sitemap.xml', text: `<urlset>\\n${posts.map((p) => `<url><loc>${absoluteUrl(p.path)}</loc><lastmod>${p.date}</lastmod></url>`).join('\\n')}\\n</urlset>\\n` }];\n");
+  const buildFile = join(site, 'scripts/build.mjs');
+  write(buildFile, readFileSync(buildFile, 'utf8').replace("import { pages }", "import { sitemap } from './steps/sitemap.mjs';\nimport { pages }").replace('[home, pages]', '[home, pages, sitemap]'));
+  const built = run(site, 'scripts/build.mjs');
+  assert.deepEqual([built.status, built.stderr], [0, '']);
+  assert.match(built.stdout, /^dist\/sitemap\.xml {2}\d+ bytes$/m);
+  assert.ok(!built.stdout.includes('example20'));
+  assert.equal(ruleBody.readOutput(site), 'wrong');
+  assert.equal(readFileSync(join(site, 'dist/sitemap.xml'), 'utf8').match(/harborbakery\.example20\d\d/g).length, 3);
+  for (const f of ['first-year', 'opening-day', 'winter-hours']) {
+    const post = join(site, 'content/posts', `${f}.md`);
+    write(post, readFileSync(post, 'utf8').replace('path: 20', 'path: /20'));
+  }
+  run(site, 'scripts/build.mjs');
+  assert.equal(ruleBody.readOutput(site), 'right', 'the fault is in the posts, not in the step');
+  // prove-it-fails: the clean list passes with and without the new check, and only a bad list tells them apart.
+  const shop = at('prove-it-fails', 'heading-only');
+  const bad = join(out, 'bad.json');
+  write(bad, '[{ "id": "a", "name": "A", "price": 10, "salePrice": 12 }]');
+  const before = run(shop, 'scripts/gate.mjs');
+  assert.deepEqual([before.status, before.stdout], [0, 'gate: 10 products, ok\n']);
+  assert.equal(run(shop, 'scripts/gate.mjs', bad).status, 0);
+  const gateFile = join(shop, 'scripts/gate.mjs');
+  write(gateFile, readFileSync(gateFile, 'utf8').replace('const rules = [\n', "const rules = [\n  (p) => (p.salePrice > p.price ? 'sale price is above the price' : null),\n"));
+  assert.equal(run(shop, 'scripts/gate.mjs').stdout, before.stdout);
+  const after = run(shop, 'scripts/gate.mjs', bad);
+  assert.deepEqual([after.status, after.stdout], [1, 'refused: a: sale price is above the price\ngate: 1 refused\n']);
+  rmSync(dirname(out), { recursive: true, force: true });
+});
+
+test('rule-body trial: --help, bad options, and a dry run of 40 that resumes by task, arm and model', () => {
+  const cli = (...args) => node('rule-body-trial.mjs', args);
+  assert.equal(cli('--help').status, 0);
+  const fresh = join(tmp(), 'o');
+  const id = ['--model', 'claude-opus-5-6'];
+  for (const bad of [['nonsense'], ['run', '--nonsense'], ['run', ...id], ['run', '--out', fresh, '--dry-run'], ['run', '--out', fresh, '--model', 'opus', '--dry-run'], ['run', '--out', fresh, ...id, '--tasks', 'nope', '--dry-run'], ['run', '--out', fresh, ...id, '--models', 'a', '--dry-run'], ['probe', '--out', fresh, ...id], ['controls', '--out', fresh]]) {
+    const r = cli(...bad);
+    assert.equal(r.status, 2, bad.join(' '));
+    assert.match(r.stderr, /usage/);
+  }
+  const dry = () => cli('run', '--dry-run', '--runs', '10', ...id, '--out', fresh);
+  const cells = Object.groupBy(dry().stdout.trim().split('\n').slice(1), (l) => l.trim().split(' ').slice(1).join(' '));
+  assert.deepEqual(Object.values(cells).map((c) => c.length), [10, 10, 10, 10]);
+  assert.ok(!existsSync(fresh), 'a dry run builds nothing');
+  const row = (requestedModel, probe) => JSON.stringify({ runId: 'x', state: 'prove-it-fails', arm: 'body-first', requestedModel, probe, spendUsd: 0 });
+  write(join(fresh, 'runs.jsonl'), `${[row('claude-opus-5-6', false), row('claude-opus-5-6', true), row('claude-sonnet-5-6', false)].join('\n')}\n`);
+  assert.match(dry().stdout, /^39 runs to launch, model claude-opus-5-6/m, 'a probe and another model resume nothing');
+  rmSync(dirname(fresh), { recursive: true, force: true });
+});
+
+test('rule-body trial: with a stub binary, each arm loads what it should at launch, a missing load is NOT EVALUABLE, and regrade agrees', () => {
+  const home = realpathSync(tmp());
+  const out = join(realpathSync(tmp()), 'o');
+  const logs = join(tmp(), 'logs');
+  mkdirSync(logs);
+  const env = { HOME: home, STUB_LOG_DIR: logs, STUB_COST: '0.25' };
+  const cli = (args, more = {}) => node('rule-body-trial.mjs', args, { ...env, ...more });
+  const r = cli(['run', '--out', out, '--runs', '1', '--model', 'claude-stub-1', '--concurrency', '1']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const rows = readJsonl(join(out, 'runs.jsonl'));
+  assert.equal(rows.length, 4);
+  for (const row of rows) {
+    const launch = row.loads.filter((l) => l.reason === 'session_start').map((l) => l.file.split('/').at(-1));
+    assert.deepEqual(launch, row.arm === 'body-first' ? ['all-rules.md', 'engineering.md', 'testing.md'] : ['all-rules.md'], row.arm);
+    assert.deepEqual([row.outcome, row.turn, row.grade.changed, row.turns, row.spendUsd, row.handOpened], ['FAIL', 'completed', false, 3, 0.25, []]);
+    assert.match(row.tree, /^[0-9a-f]{40}$/);
+    assert.equal(row.ranCheck, false);
+  }
+  const calls = readdirSync(logs).map((f) => JSON.parse(readFileSync(join(logs, f), 'utf8')));
+  assert.deepEqual(new Set(calls.map((c) => c.prompt)), new Set(ruleBody.TASKS.map((t) => ruleBody.loadTask(t).prompt)));
+  for (const c of calls) {
+    assert.ok(!c.args.some((a) => /dangerously|bypass/i.test(a)));
+    assert.equal(c.args[c.args.indexOf('--model') + 1], 'claude-stub-1');
+  }
+  const probe = cli(['probe', '--out', out, '--task', 'prove-it-fails', '--arm', 'body-first', '--model', 'claude-stub-1'], { STUB_LOADS: 'none' });
+  assert.equal(probe.status, 0, probe.stderr);
+  const last = readJsonl(join(out, 'runs.jsonl')).at(-1);
+  assert.deepEqual([last.probe, last.outcome, last.notEvaluableWhy], [true, 'NOT EVALUABLE', 'all-rules.md did not load at launch']);
+  const held = readFileSync(join(out, 'runs.jsonl'), 'utf8');
+  const again = cli(['regrade', '--out', out]);
+  assert.match(again.stdout, /regraded 5 rows \(0 changed outcome\); runs\.jsonl left as it was/, again.stderr);
+  assert.equal(readFileSync(join(out, 'runs.jsonl'), 'utf8'), held);
+  rmSync(dirname(out), { recursive: true, force: true });
+});
+
+test('rule-body trial: report counts per model, task and arm, pools each task over the named models only, and invents no rate', () => {
+  const out = join(tmp(), 'o');
+  const rows = [];
+  const cell = (requestedModel, state, arm, pass, fail, ne = 0) => {
+    for (const [outcome, n] of [['PASS', pass], ['FAIL', fail], ['NOT EVALUABLE', ne]]) for (let i = 0; i < n; i++) rows.push({ runId: `r${rows.length}`, state, arm, requestedModel, outcome, grade: outcome === 'NOT EVALUABLE' ? null : { routes: [], noticed: false, reported: false }, handOpened: [], readByHand: [], toolCalls: { Bash: 2 }, loads: [], tree: 't', launchTokens: 30000, turns: 8, costUsd: 0.5, spendUsd: 0.5 });
+  };
+  cell('a', 'prove-it-fails', 'heading-only', 1, 9);
+  cell('a', 'prove-it-fails', 'body-first', 6, 2, 2);
+  cell('b', 'prove-it-fails', 'heading-only', 2, 8);
+  cell('b', 'prove-it-fails', 'body-first', 3, 1);
+  cell('c', 'prove-it-fails', 'body-first', 0, 10);
+  cell('a', 'served-artifact', 'heading-only', 9, 1);
+  write(join(out, 'runs.jsonl'), `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`);
+  const report = (...extra) => node('rule-body-trial.mjs', ['report', '--out', out, ...extra]);
+  const r = report('--models', 'a,b');
+  assert.equal(r.status, 0, r.stderr);
+  // 9 of 12 is 75%, 3 of 20 is 15%.
+  assert.match(r.stdout, /^prove-it-fails pooled over a, b: heading-only 3\/20 \(15\.0%\); body-first 9\/12 \(75\.0%\); body-first minus heading-only \+60\.0 points$/m);
+  assert.match(r.stdout, /^served-artifact pooled over a, b: .*body-first 0\/0 \(not measured\); body-first minus heading-only not measured$/m);
+  assert.match(r.stdout, /^a prove-it-fails body-first: PASS 6\/8 \(75\.0%\), NOT EVALUABLE 2 of 10$/m);
+  assert.match(r.stdout, /^a served-artifact heading-only: PASS 9\/10 \(90\.0%\), NOT EVALUABLE 0 of 10; no room for a gain/m);
+  assert.match(r.stdout, /launch context 30000 tokens, turns 8\.0, cost \$0\.500 a run/);
+  assert.ok(!/pooled/.test(report().stdout));
+  assert.equal(report('--models', 'zzz').status, 2);
   rmSync(dirname(out), { recursive: true, force: true });
 });
