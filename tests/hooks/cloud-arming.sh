@@ -41,7 +41,7 @@ WORK="$(cd "$WORK" && pwd -P)"
 # in /usr/bin cannot come along with its directory.
 BIN="$WORK/bin"
 mkdir -p "$BIN"
-for t in bash sh git node cat sed head tr dirname basename chmod mkdir rm mv ls grep env printf wc cut sort uname date; do
+for t in bash sh git node awk cat sed head tr dirname basename chmod mkdir rm mv ls grep env printf wc cut sort uname date; do
   p="$(command -v "$t" 2>/dev/null)" || continue
   case "$p" in /*) ln -s "$p" "$BIN/$t" ;; esac
 done
