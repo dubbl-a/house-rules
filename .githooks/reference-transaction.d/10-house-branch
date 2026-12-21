@@ -87,23 +87,21 @@ is_zero_sha() {
 #
 # Forging that line means writing a remote-tracking ref by hand, which is on
 # the PreToolUse hook's disable list (`update-ref refs/remotes/.../<protected>`).
+#
+# One awk pass, not a string grown a line at a time: bash copies the whole
+# string on every append, which made a fetch of thousands of refs quadratic.
 remote_updates=""
-nl='
-'
-while IFS= read -r scan_line; do
-  [ -z "$scan_line" ] && continue
-  scan_rest="${scan_line#* }"
-  scan_new="${scan_rest%% *}"
-  scan_ref="${scan_rest#* }"
-  case "$scan_ref" in
-    refs/remotes/*/*) ;;
-    *) continue ;;
-  esac
-  scan_tail="${scan_ref#refs/remotes/}"
-  remote_updates="$remote_updates${scan_tail#*/} $scan_new$nl"
-done <<EOF
-$lines
-EOF
+case "$lines" in
+  *refs/remotes/*)
+    remote_updates=$(printf '%s\n' "$lines" | awk '
+      NF == 3 && index($3, "refs/remotes/") == 1 {
+        tail = substr($3, length("refs/remotes/") + 1)
+        slash = index(tail, "/")
+        if (slash) print substr(tail, slash + 1), $2
+      }
+    ')
+    ;;
+esac
 
 # True when the transaction also publishes <branch> on a remote at <sha>.
 published_in_this_transaction() { # <branch> <sha>
@@ -210,6 +208,7 @@ head_blob=""
 m_blob=()
 blob_i=-1
 while read -r b_type b_name; do
+  [ -z "${b_type:-}" ] && continue
   b=""
   [ "${b_type:-}" = "blob" ] && b="$b_name"
   if [ "$blob_i" -lt 0 ]; then
@@ -221,6 +220,20 @@ while read -r b_type b_name; do
 done <<EOF
 $({ printf '%s\n' 'HEAD:house.json'; printf '%s:house.json\n' "${m_cur[@]}"; } | git --no-replace-objects cat-file --batch-check='%(objecttype) %(objectname)' 2>/dev/null)
 EOF
+
+# git answers every line, so a short answer means it died: in a partial clone,
+# on the first manifest, or tree holding one, it had to fetch and could not. The
+# lines it never answered are read one by one below, by name, so a manifest that
+# is here is still read and one that is not is unreadable rather than absent.
+# Those reads may try the fetch again, on purpose: with lazy fetching off, git
+# reports a tree it does not have as a path that is not there.
+if [ "$blob_i" -lt "$moved_n" ]; then
+  [ "$blob_i" -lt 0 ] && blob_i=0
+  while [ "$blob_i" -lt "$moved_n" ]; do
+    m_blob[blob_i]="${m_cur[$blob_i]}:house.json"
+    blob_i=$((blob_i + 1))
+  done
+fi
 
 # The lines are decided in blob order, so each distinct manifest is parsed
 # once however the transaction orders them: house_source_read keeps one entry,
@@ -261,7 +274,8 @@ while read -r _ i <&3; do
     state="read"
     rc=0
     house_source_read "$top" "$blob" "$cur:house.json" || rc=$?
-    [ "$rc" -eq 0 ] || state=unreadable
+    [ "$rc" -eq 1 ] && state=missing
+    [ "$rc" -eq 2 ] && state=unreadable
   fi
   house_policy_decide "$state" "$cur:house.json cannot be read" || continue
   [ "$HOUSE_POLICY" = "pr" ] || continue

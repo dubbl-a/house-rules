@@ -5148,10 +5148,15 @@ async function cmdDoctor(args) {
   let caveat = null;
   let guardRecorded = false;
   const gitHookFloor = gitHookFloorProbe(repoRoot);
+  // #888: the policy is the one the probe read, house.json at HEAD as the hooks
+  // read it (ADR 0027), so an uncommitted edit is not reported as the guard.
+  // The working-tree copy decides only when the probe could not run.
+  const treePolicy = houseData ? houseData.branchPolicy : null;
+  const policy = gitHookFloor && gitHookFloor.applicable ? gitHookFloor.branchPolicy || 'pr' : treePolicy;
   if (repoHookSubstantive || settingsHooksBlock) {
     guard = 'repo';
     caveat = REPO_GUARD_CAVEAT;
-  } else if (houseData && houseData.branchPolicy === 'pr') {
+  } else if (policy === 'pr') {
     guardRecorded = guardRecordIsWellFormed(houseData);
     const by = guardRecorded ? houseData.guard.by : 'plugin';
     if (by === 'floor') {
@@ -5165,10 +5170,14 @@ async function cmdDoctor(args) {
         : 'plugin (unrecorded; record it as "guard": {"by": "plugin", "decided": "<date>", "why": "..."} in house.json to clear the checker\'s [guard] warning; a team repo records "floor" or "remote" instead)';
       caveat = PLUGIN_ENABLEMENT_CAVEAT;
     }
-  } else if (houseData && houseData.branchPolicy === 'direct') {
+  } else if (policy === 'direct') {
     guard = 'NONE (branchPolicy direct)';
   } else {
     guard = 'NONE (fail-open: no house.json)';
+  }
+  let guardPolicyNote = null;
+  if (policy && policy !== (houseData ? treePolicy || 'pr' : null)) {
+    guardPolicyNote = `branchPolicy "${policy}" from house.json at HEAD governs, ${houseData ? `not the uncommitted "${treePolicy || 'pr'}" in the working tree` : 'and the working tree has no readable house.json'}`;
   }
 
   if (stubGuardScript) {
@@ -5231,7 +5240,7 @@ async function cmdDoctor(args) {
   const recommendedPackages = recommendedPackagesStatus(repoRoot, houseData);
 
   const result = {
-    effectiveBranchGuard: guard, guardRecorded, caveat, stubGuardScript, jqOnPath, pluginVersion,
+    effectiveBranchGuard: guard, guardPolicyNote, guardRecorded, caveat, stubGuardScript, jqOnPath, pluginVersion,
     housePin: houseData && houseData.version ? houseData.version : null,
     pinStatus, latestRelease, claudeFloor, autoCompact, deepResearchFork, headBranchDeletion, recommendedPackages, npmWiring, settingsLocalExists, ruleLoadProbe, ignoredDests, gitHookFloor, targets,
     atAdoption, houseJsonPresent: houseExists, houseJsonParseError: houseParseError,
@@ -5242,6 +5251,7 @@ async function cmdDoctor(args) {
   } else {
     let caveatPrinted = false;
     console.log(`effective branch guard: ${guard}`);
+    if (guardPolicyNote) console.log(`  policy: ${guardPolicyNote}`);
     if (caveat) { console.log(`  caveat: ${caveat}`); caveatPrinted = true; }
     for (const line of gitHookFloorLines(gitHookFloor, houseData, repoRoot)) console.log(line);
     console.log(`jq on PATH: ${jqOnPath ? 'yes' : 'no'}`);

@@ -170,9 +170,34 @@ missing and `refs/remotes/<remote>/<branch>` still points at a commit whose `hou
 `"direct"`, `pre-push` decides from that, even after the remote has moved to `"pr"`. Only a fetch
 could know better, and no hook fetches; the remote's branch protection covers it.
 
-Residue, unverified: in a blobless partial clone, `reference-transaction` reads other branches'
-`house.json` blobs, which git may fetch on demand, or which may read as missing when offline, and
-then fall to HEAD's reading.
+Partial clones, probed for #888 with real `--filter=blob:none` and `--filter=tree:0` clones of a
+local remote. Online, git fetches a `house.json` on demand when a hook reads it, and every answer
+matches a full clone's. Offline, a blob or tree that was never fetched cannot be read, though the
+commit naming it is there. The hooks took that for a branch with no
+`house.json` and gave HEAD's reading, so a `"direct"` HEAD could move `master` or push over it, and a
+HEAD whose own blob was missing read as not adopted; and because `git cat-file --batch-check` dies on
+the first such object, every later line of the same transaction lost its manifest too. Now such a
+manifest is unreadable: the strict default for a governed branch, a refusal at HEAD (c58). The hook
+leaves git's lazy fetching on for the reads that follow a failed one, because with it off git reports
+an unfetched tree as a path that is not there; the cost is a failed fetch or two per moved commit,
+offline only. Residue: the strict default knows no name that only the unread manifest protects, so
+offline a `release` listed nowhere else can still be moved or pushed, where a full clone refuses. The
+remote's branch protection covers it.
+
+Residue: deleting a protected branch and creating it again at another commit passes
+`reference-transaction`, as it did before this record. A deletion and a creation are each allowed
+before any policy is read, since a ref that does not exist has no commit to carry one, and the hook
+keeps no memory between transactions. Probed: `git branch -D master` then `git branch master <unmerged
+commit>` both pass, where moving `master` there in one step is refused. `pre-push` compares with the
+remote and still refuses the push, so what this reaches is the local branch only, like the forged
+tracking ref below.
+
+Residue: a remote-tracking ref that is a symref is read as the ref it points at. Probed: pointed at a
+local branch, it is a forged tracking ref by another spelling, and both hooks take that branch's
+commit as the remote's; pointed at another tracking ref, it gives that ref's policy; dangling, it
+stands in for nothing, and the strict default decides. Git writes none for a branch by itself (only
+`refs/remotes/<remote>/HEAD`), and the PreToolUse hook's disable list refuses the `git symbolic-ref`
+that would.
 
 Residue restated, unchanged by this record: the floor still reads `refs/remotes/*` as proof the
 remote has a commit, so a forged remote-tracking ref lets it accept a local protected branch moved
@@ -204,9 +229,11 @@ a delete of a branch only HEAD protects are refused), c52 (a remote-tracking ref
 has no stand-in), c54 (a leftover tracking ref for a name that is not a configured remote does not
 stand in), c55 (one transaction moving two branches decides each by its own manifest, in either
 order), c56 (a failing `sort` refuses the move), c47 (a child repo whose `house.json` is committed
-but deleted from the working tree is armed), and c48 (pack-refs-shaped, move-shaped and mixed-manifest transactions of 400
-branches cost a small multiple of 100, and 400 branches alternating between two manifests cost a
-small multiple of one shared manifest: ratios of CPU time, so the check holds on any machine).
+but deleted from the working tree is armed), and c48 (pack-refs-shaped, move-shaped, mixed-manifest and
+fetch-shaped transactions cost in proportion to their lines once the start-up cost is taken off, and
+branches alternating between two manifests cost a small multiple of one shared manifest: ratios of
+CPU time, so the check holds on any machine). Added for #888: c57 (refusals print in the
+transaction's order) and c58 (the offline blobless and treeless clones above).
 `tests/githooks/matrix.sh` drives both real dispatchers across the table above: every HEAD state,
 every trusted-source state, each with and without a `docs/*` carve-out where it has a policy, a
 branch named by HEAD only, the source only, both, neither, or `master`, for a move, a docs-only

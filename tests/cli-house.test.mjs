@@ -2267,6 +2267,39 @@ test('ADR 0027: doctor and the arming script agree on the github switch when HEA
   assert.match(floorLine(offAtHead), /^git-hook floor: off/, 'doctor must read HEAD too');
 });
 
+// #888: the "effective branch guard" line read the working tree while the hooks
+// and the arming probe read HEAD first, so with an uncommitted edit it named a
+// policy nothing was applying.
+test('#888 doctor: the effective branch guard follows house.json at HEAD, and says so when the working tree differs', () => {
+  const { cliPath } = buildFloorFixture();
+  const guardLines = (repo) => {
+    const lines = runCli(cliPath, ['doctor', '--repo', repo]).out.split('\n');
+    return `${lines[0]}\n${/^ {2}policy: /.test(lines[1]) ? lines[1] : ''}`;
+  };
+  const pr = { ...BASE_HOUSE_JSON, modules: {} };
+  const direct = { ...pr, branchPolicy: 'direct' };
+  const repoWith = (committed) => { const r = buildTargetRepo(); writeHouseJson(r, committed); return r; };
+  const edit = (repo, data) => writeFileSync(join(repo, 'house.json'), `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+
+  const prAtHead = repoWith(pr);
+  assert.match(guardLines(prAtHead), /^effective branch guard: plugin .*\n$/, 'nothing to say while the two agree');
+  edit(prAtHead, direct);
+  assert.match(guardLines(prAtHead), /^effective branch guard: plugin .*\n {2}policy: branchPolicy "pr" from house\.json at HEAD governs, not the uncommitted "direct" in the working tree$/);
+
+  const directAtHead = repoWith(direct);
+  edit(directAtHead, pr);
+  assert.match(guardLines(directAtHead), /^effective branch guard: NONE \(branchPolicy direct\)\n {2}policy: branchPolicy "direct" from house\.json at HEAD governs, not the uncommitted "pr" in the working tree$/);
+
+  const deleted = repoWith(pr);
+  rmSync(join(deleted, 'house.json'));
+  assert.match(guardLines(deleted), /^effective branch guard: plugin .*\n {2}policy: branchPolicy "pr" from house\.json at HEAD governs, and the working tree has no readable house\.json$/);
+
+  // Never committed: the hooks fall back to the working tree, and so does this.
+  const fresh = buildTargetRepo();
+  edit(fresh, direct);
+  assert.match(guardLines(fresh), /^effective branch guard: NONE \(branchPolicy direct\)\n$/);
+});
+
 test('#58 init: the wiring block names the once-per-clone arming command', () => {
   const { cliPath } = buildFloorFixture();
   const repo = buildTargetRepo();

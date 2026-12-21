@@ -94,7 +94,7 @@
       "path": ".githooks/house-lib.sh",
       "module": "github",
       "source": "modules/github/files/githooks/house-lib.sh",
-      "bodySha256": "31d185128a6b544b830119acce7c355b3f0f288badb5f419de4d6cdde948cd75"
+      "bodySha256": "b82becbf1e2a0031cc897ef5dd62dbffc4a4625de4ebee1403dc7760e1f2b729"
     },
     {
       "path": ".githooks/pre-commit.d/10-house-branch",
@@ -112,7 +112,7 @@
       "path": ".githooks/reference-transaction.d/10-house-branch",
       "module": "github",
       "source": "modules/github/files/githooks/reference-transaction.d/10-house-branch",
-      "bodySha256": "3ca68938921d6be5accb1f2fd45a5d7191c293293240d0814836b92f8d7acaa1"
+      "bodySha256": "71efbee8ef94d6f2c66d9cd7a09bcec8fb7af372ae4ab2b029021de2d7a40cf1"
     },
     {
       "path": ".claude/rules/house/security.md",
@@ -148,7 +148,7 @@
       "path": ".house/check.mjs",
       "module": "_payload",
       "source": "payload/check.mjs",
-      "bodySha256": "cf7243a89b0499fbf52ce9abe5f7b6b6886ec93d2df2e89d1983c081ee3ebbdf"
+      "bodySha256": "8de30f0f5bab3051bcb7f5769b9cce8201c16054e33cd38b4a5134b939289731"
     },
     {
       "path": ".claude/rules/house/all-rules.md",
