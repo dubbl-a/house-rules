@@ -1,7 +1,7 @@
 import '../tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sandbox, run, houseJson } from './helpers.mjs';
+import { sandbox, run, houseJson, writeUntracked } from './helpers.mjs';
 
 // ADR 0026: when root CLAUDE.md imports AGENTS.md, the three checks that read
 // the root file by the name CLAUDE.md (rules table, TODO scan, length budget)
@@ -78,6 +78,20 @@ test('agents import: the managed block is not counted, and an AGENTS.md limit of
   assert.equal(over.warnings.filter((w) => w.path === 'CLAUDE.md').length, 0);
 });
 
+test('agents import: a lengthLimits entry on AGENTS.md measures lines and bytes outside the managed block', () => {
+  // #883: the block is generated, so it is left out of the AGENTS.md entry as
+  // it is left out of the CLAUDE.md budget. 5 own lines plus a blank line is 6
+  // lines and 41 bytes; the 60-line block would put both far over.
+  const agentsFindings = (agents, entry) => parsed(sandbox({ 'CLAUDE.md': IMPORT, 'AGENTS.md': agents, 'house.json': withLimits({ 'CLAUDE.md': 20, 'AGENTS.md': entry }) }), 'lengths')
+    .findings.filter((f) => f.path === 'AGENTS.md');
+  const withBlock = `${lines(5).join('\n')}\n\n${block(...lines(60))}\n`;
+  assert.equal(agentsFindings(withBlock, { lines: 10, bytes: 100 }).length, 0, 'the block must not count against the AGENTS.md entry');
+  const over = agentsFindings(withBlock, { lines: 5, bytes: 40 });
+  assert.equal(over.length, 1, 'own lines over the entry still fire');
+  assert.match(over[0].message, /6 lines \(limit 5\), 41 bytes \(limit 40\) outside the house-managed block/);
+  assert.equal(agentsFindings(`${lines(30).join('\n')}\n`, 10).length, 1, 'with no block the whole file is measured');
+});
+
 test('agents import: a glob limit that covers AGENTS.md measures it once, as an exact key does', () => {
   const files = { 'CLAUDE.md': IMPORT, 'AGENTS.md': `${lines(30).join('\n')}\n` };
   const roomy = parsed(sandbox({ ...files, 'house.json': withLimits({ 'CLAUDE.md': 20, '*.md': 100 }) }), 'lengths');
@@ -85,6 +99,25 @@ test('agents import: a glob limit that covers AGENTS.md measures it once, as an 
   const tight = parsed(sandbox({ ...files, 'house.json': withLimits({ 'CLAUDE.md': 20, '*.md': 10 }) }), 'lengths');
   assert.equal(tight.findings.filter((f) => f.path === 'AGENTS.md').length, 1, 'the glob still fires on AGENTS.md');
   assert.equal(tight.warnings.filter((w) => w.path === 'CLAUDE.md').length, 0);
+});
+
+test('agents import: an AGENTS.md entry that measures nothing, or an untracked AGENTS.md, still counts toward CLAUDE.md', () => {
+  // #883: an entry with neither lines nor bytes, or a file git does not track,
+  // is skipped by the per-file loop, so it must not take AGENTS.md off the
+  // CLAUDE.md budget either. The numeric entry is the control that does.
+  const agents = `${lines(30).join('\n')}\n`;
+  for (const [name, entry] of [['empty entry', {}], ['typo entry', { line: 100 }]]) {
+    const w = lengthWarnings(sandbox({ 'CLAUDE.md': IMPORT, 'AGENTS.md': agents, 'house.json': withLimits({ 'CLAUDE.md': 20, 'AGENTS.md': entry }) }));
+    assert.equal(w.length, 1, `${name}: AGENTS.md must be counted once`);
+    assert.match(w[0].message, /30 in AGENTS\.md outside the house-managed block/, name);
+  }
+  const untracked = sandbox({ 'CLAUDE.md': IMPORT, 'house.json': withLimits({ 'CLAUDE.md': 20, 'AGENTS.md': 100 }) });
+  writeUntracked(untracked, { 'AGENTS.md': agents });
+  const w = lengthWarnings(untracked);
+  assert.equal(w.length, 1, 'an untracked AGENTS.md has no per-file limit, so CLAUDE.md counts it');
+  assert.match(w[0].message, /30 in AGENTS\.md outside the house-managed block/);
+  const measured = parsed(sandbox({ 'CLAUDE.md': IMPORT, 'AGENTS.md': agents, 'house.json': withLimits({ 'CLAUDE.md': 20, 'AGENTS.md': 10 }) }), 'lengths');
+  assert.equal(measured.warnings.filter((x) => x.path === 'CLAUDE.md').length, 0, 'a numeric entry measures it there');
 });
 
 test('agents import: a TODO or stale row inside the managed block is not reported', () => {

@@ -293,6 +293,23 @@ test('init --apply writes a schema-shaped house.json with probed modules', () =>
   assert.deepEqual(data.modules.beta.config, {});
 });
 
+// #883: Claude Code's memory docs name a CLAUDE.md that imports an existing
+// AGENTS.md as a supported combination, so a repo that already has one is
+// proposed the ADR 0026 shape. A repo without one gets no targets key.
+test('init proposes targets claude-code and codex when the repo root has an AGENTS.md, and none otherwise', () => {
+  const { cliPath } = buildFixturePlugin();
+  const repo = buildTargetRepo({ 'README.md': '# hi\n', 'AGENTS.md': '# agents\n' });
+  const { code, out } = runCli(cliPath, ['init', '--repo', repo, '--apply']);
+  assert.equal(code, 0);
+  assert.deepEqual(JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8')).targets, ['claude-code', 'codex']);
+  assert.match(out, /targets: claude-code, codex \(this repo has an AGENTS\.md/);
+  const plain = buildTargetRepo({ 'README.md': '# hi\n' });
+  const res = runCli(cliPath, ['init', '--repo', plain, '--apply']);
+  assert.equal(res.code, 0);
+  assert.ok(!('targets' in JSON.parse(readFileSync(join(plain, 'house.json'), 'utf8'))), 'no AGENTS.md: no targets proposed');
+  assert.doesNotMatch(res.out, /targets:/);
+});
+
 // A configured docs root that matches zero tracked .md files is a hard
 // drift finding downstream (check.mjs's "zero-match root" check), not a
 // warning, so proposing one at init would hand a fresh adopter a failing

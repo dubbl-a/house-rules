@@ -264,7 +264,15 @@ instructions in `AGENTS.md`, above the block, and make `CLAUDE.md` a title, an `
 only the lines that apply to Claude Code alone (ADR 0026). The checker follows that import for the
 rules-table drift check, the TODO scan, and the `CLAUDE.md` length budget, which counts the authored
 lines only (`CLAUDE.md` plus `AGENTS.md` outside the block), though Claude Code also loads the block
-through the import. The block tells Codex to run `node .house/check.mjs --coload-for <path>` before
+through the import. A `lengthLimits` entry that covers `AGENTS.md` also measures it outside the block,
+lines and bytes; Codex's whole-file cap is the separate `project_doc_max_bytes` warning. The docs and
+claude-code rules name `AGENTS.md` in their default `docFiles` and `claudeGlobs`, so they load when it
+is edited. `house init` proposes `"targets": ["claude-code", "codex"]` for a repo that already has an
+`AGENTS.md`, and the skeleton render offers such a repo comes in this shape; a repo already offered
+the skeleton is not offered it again. An importing repo's Claude sessions load the rule headings
+twice, in the block and in `all-rules.md`, and both stay: the list's tested wording is
+`all-rules.md`'s (ADR 0021), the block's is untested as Claude's only list, and the repeat costs a
+few kilobytes a session, which is not worth risking how well rules are followed. The block tells Codex to run `node .house/check.mjs --coload-for <path>` before
 editing a file, and, where render vendors the git-hook floor for a `branchPolicy` of "pr", to run
 `--floor-status` before its first commit and tell the user if it prints `floor: NOT ARMED`; neither
 is verified to be followed, which is the same gap as the routing table's.

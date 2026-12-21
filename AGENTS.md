@@ -9,14 +9,14 @@ This repo IS the conventions package; it dogfoods itself. `house.json` and `.cla
 - Take the recommended or documented option by default; accept a deviation only with a stated reason, and act on Anthropic's published guidance without asking for a second source.
 - When a change fixes this repo's own gate, tests or tooling, say how it reaches adopters, and express any limit as a share of the machine.
 
-<!-- house-managed:begin v0.30.0 DO NOT EDIT between these markers: house render rewrites it; text outside them is yours. Propose upstream, or house render --force-managed AGENTS.md -->
+<!-- house-managed:begin v0.30.1 DO NOT EDIT between these markers: house render rewrites it; text outside them is yours. Propose upstream, or house render --force-managed AGENTS.md -->
 ## House rules
 
 These rules live in `.claude/rules/house/`. Claude Code loads them automatically by path.
 Other agents: before editing a file, run `node .house/check.mjs --coload-for <repo-relative path>` and read every rule file it lists, repo-authored ones included. Before your first commit, run `node .house/check.mjs --floor-status`; if it prints `floor: NOT ARMED`, tell the user before you commit.
 
 ### docs
-Applies to: `CLAUDE.md`, `README.md`, `CHANGELOG.md`, `.claude/rules/**`, `.claude/skills/**`, `.claude/commands/**`, `docs/**`
+Applies to: `CLAUDE.md`, `AGENTS.md`, `README.md`, `CHANGELOG.md`, `.claude/rules/**`, `.claude/skills/**`, `.claude/commands/**`, `docs/**`
 Full text: `.claude/rules/house/docs.md`
 - Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build
 - Put a fact where its litmus test says it belongs

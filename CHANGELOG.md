@@ -6,6 +6,18 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.30.1] - 2026-12-21
+
+A patch under ADR 0012: nothing here is in ADR 0011's breaking class. It finishes the `AGENTS.md` root shape of ADR 0026 (#883): the docs and claude-code rules load on `AGENTS.md`, a new adopter that targets another agent is set up that way, and the checker measures an imported `AGENTS.md` exactly once. All six adopters in the preflight set moved their root text into `AGENTS.md` before this release, and a fresh headless Claude Code session in each logged `AGENTS.md` loading through the import. Upgrading from 0.30.0: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and, in a repo with an `AGENTS.md`, adds it to the docs and claude-code rules' `paths:` and the block's `Applies to` lines.
+
+### Changed
+
+- **The docs and claude-code rules load on `AGENTS.md` by default, and a new adopter that targets another agent is set up AGENTS.md-first (#883).** The substance of the rules did not move. `docFiles` and `claudeGlobs` now default to `AGENTS.md` as well, so editing the root file ADR 0026 has a repo author loads the rules that govern it; a repo with no `AGENTS.md` renders exactly as before, and one with explicit `docFiles` or `claudeGlobs` keeps its own list. In a repo that has one, the two rules' `paths:` and the block's `Applies to` lines gain `AGENTS.md` on the next sync, so a root rules table that copies those globs needs the same edit. `house init` proposes `"targets": ["claude-code", "codex"]` when the repo already has an `AGENTS.md`, and the skeleton for a repo whose `targets` names `codex` or `gemini` holds the sections for `AGENTS.md` and a `CLAUDE.md` of a title, an `@AGENTS.md` line and the rules table. An adopter already offered the skeleton gets no new file. Both heading lists stay in an importing repo, the block's and `all-rules.md`, by the owner's decision: the block's wording is untested as Claude's only list, and the repeat's few kilobytes a session are not worth the risk to rule-following. It reaches a repo on its next `/house-rules:sync`.
+
+### Fixed
+
+- **The checker measures an imported `AGENTS.md` exactly once, outside the managed block (#883).** An `AGENTS.md` `lengthLimits` entry with neither `lines` nor `bytes` (`{}` or a typo), or an `AGENTS.md` git does not track, took the file off the `CLAUDE.md` budget while nothing else measured it; it now counts there unless an entry actually measures it. An `AGENTS.md` entry now measures lines and bytes outside the house-managed block, as the `CLAUDE.md` budget does, and its finding says so; Codex's whole-file cap stays with the `project_doc_max_bytes` warning. It reaches a repo on its next `/house-rules:sync`.
+
 ## [0.30.0] - 2026-12-20
 
 A breaking-class release under ADR 0012 (below 1.0 the breaking class of ADR 0011 takes the minor): the git-hook floor now decides the branch policy from the branch it governs and arms under `direct` too (ADR 0027), which refuses cases it used to allow and so tightens its deny set. It also lets a repo author its root instructions in `AGENTS.md` while the checker follows the import (ADR 0026). Upgrading from 0.29.0: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and brings the new hook text, the arming script and the new line in the `AGENTS.md` block.
