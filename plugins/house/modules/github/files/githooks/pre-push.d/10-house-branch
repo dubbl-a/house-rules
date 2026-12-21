@@ -92,11 +92,26 @@ done <<EOF
 $(git -C "$top" remote 2>/dev/null </dev/null)
 EOF
 
+# Every remote commit this push updates or deletes, and its house.json blob,
+# asked in ONE cat-file, so a push of many branches does not start git twice per
+# line. Two answers per such line, in order, and only a positive one is used:
+# anything else (not here, or a batch that died on an unfetched object in a
+# partial clone) is asked again for that line below.
+answers=$(
+  printf '%s\n' "$payload" | while read -r _ _ remote_ref remote_sha; do
+    # bash 3.2 needs the leading parenthesis on a pattern inside $( ).
+    case "${remote_ref:-}" in (refs/heads/*) ;; (*) continue ;; esac
+    is_zero_sha "$remote_sha" && continue
+    printf '%s^{commit}\n%s:house.json\n' "$remote_sha" "$remote_sha"
+  done | git -C "$top" --no-replace-objects cat-file --batch-check='%(objecttype) %(objectname)' 2>/dev/null
+)
+
 # Collected as an array, with its own counter: bash 3.2 under `set -u` treats
 # ${#a[@]} on an empty array as unbound, so the count is tracked separately.
 refused=()
 refused_n=0
 
+# The batch's answers are read on fd 3, two for each line that asked.
 while read -r local_ref local_sha remote_ref remote_sha; do
   [ -z "${remote_ref:-}" ] && continue
   # Tags and anything that is not a branch on the remote are not this policy's
@@ -107,6 +122,20 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   esac
   branch="${remote_ref#refs/heads/}"
 
+  # Creating the branch on a remote that has no such ref yet is the one push
+  # that has to work: a freshly adopted repo publishes its protected branch
+  # once, before any PR can exist. Deleting it stays refused below. Answered
+  # before any read, so a push of many new branches costs no git per line.
+  is_zero_sha "${remote_sha:-}" && ! is_zero_sha "$local_sha" && continue
+
+  commit_type=""
+  blob_type=""
+  blob=""
+  if ! is_zero_sha "${remote_sha:-}"; then
+    read -r commit_type _ <&3
+    read -r blob_type blob <&3
+  fi
+
   # The trusted source: the commit the remote is already running. When this
   # clone lacks that commit, its stand-in is this clone's last sight of it,
   # refs/remotes/<remote>/<branch> by that exact full name (a short-name
@@ -114,12 +143,10 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   # with neither there is none. Never HEAD: HEAD is whatever is checked out,
   # and a branch committing `direct` there must not loosen this push. A
   # remote-tracking ref this clone wrote itself is ADR 0013's residue, as in
-  # reference-transaction. A branch the remote does not have yet is found the
-  # same way; creating it is allowed below whatever the rule decides. See ADR
-  # 0027.
+  # reference-transaction. See ADR 0027.
   src=""
   stand_in=0
-  if ! is_zero_sha "${remote_sha:-}" && git -C "$top" --no-replace-objects cat-file -e "${remote_sha}^{commit}" 2>/dev/null </dev/null; then
+  if ! is_zero_sha "${remote_sha:-}" && { [ "$commit_type" = commit ] || git -C "$top" --no-replace-objects cat-file -e "${remote_sha}^{commit}" 2>/dev/null </dev/null; }; then
     src="$remote_sha"
   elif [ -n "$tracking_remote" ]; then
     src=$(git -C "$top" show-ref --verify --hash "refs/remotes/$tracking_remote/$branch" 2>/dev/null </dev/null) || src=""
@@ -133,7 +160,11 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   if [ -n "$src" ]; then
     state="read"
     rc=0
-    house_source_read "$top" "$src:house.json" "$src:house.json" || rc=$?
+    # By blob id where the batch named it, so a manifest many lines share is
+    # read and parsed once.
+    object="$src:house.json"
+    [ "$src" = "${remote_sha:-}" ] && [ "$blob_type" = blob ] && object="$blob"
+    house_source_read "$top" "$object" "$src:house.json" || rc=$?
     why="$src:house.json cannot be read"
     if [ "$rc" -eq 2 ]; then
       state=unreadable
@@ -158,11 +189,6 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     continue
   fi
 
-  # Creating the branch on a remote that has no such ref yet is the one push
-  # that has to work: a freshly adopted repo publishes its protected branch
-  # once, before any PR can exist. Deleting it stays refused above.
-  is_zero_sha "$remote_sha" && continue
-
   # A remote sha this clone does not have cannot be diffed, so the carve-out
   # cannot be established and the push is refused: the direction this check is
   # allowed to fail in.
@@ -176,7 +202,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   house_carve_out_satisfied "$changed" && continue
   refused[refused_n]="$remote_ref (from ${local_ref:-HEAD})"
   refused_n=$((refused_n + 1))
-done <<EOF
+done 3<<ANSWERS <<EOF
+$answers
+ANSWERS
 $payload
 EOF
 
