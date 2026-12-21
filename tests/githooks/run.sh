@@ -953,6 +953,34 @@ if [[ "$RT_SUPPORTED" -eq 1 ]]; then
   expect_refused "c49: a direct HEAD does not loosen a branch whose own commit says pr and lists it" \
     "no remote has" "$r" branch -f release feat/d
 
+  # A moved ref whose own house.json exists and cannot be read is judged by
+  # the strict default (pr, master, main and HEAD's names), never by HEAD's
+  # policy, which the committer controls. Only a missing manifest falls to
+  # HEAD's reading. c46's first case stays the control: an unprotected branch
+  # with an unreadable manifest still moves. The fixtures move with the floor
+  # off, since leaving or making an unreadable HEAD is itself refused.
+  r="$TMP_ROOT/c50"; new_adopted_repo "$r" pr
+  write_manifest "$r" malformed
+  unguarded "$r" add house.json
+  unguarded "$r" commit -m "an unreadable manifest on master"
+  unguarded "$r" checkout -q -b feat/d
+  write_manifest "$r" direct
+  unguarded "$r" add house.json
+  unguarded "$r" commit -m "direct on a feature branch"
+  expect_refused "c50: a direct HEAD cannot move a protected branch whose own house.json is unreadable" \
+    "no remote has" "$r" branch -f master feat/d
+  r="$TMP_ROOT/c50b"; new_adopted_repo "$r" pr
+  unguarded "$r" checkout -q -b release
+  write_manifest "$r" malformed
+  unguarded "$r" add house.json
+  unguarded "$r" commit -m "an unreadable manifest on release"
+  unguarded "$r" checkout -q -f -b feat/x master
+  printf '{"branchPolicy": "pr", "protectedBranches": ["main", "release"], "carveOuts": []}\n' >"$r/house.json"
+  git -C "$r" add house.json
+  git -C "$r" commit -q -m "protect release"
+  expect_refused "c50: a branch only HEAD protects, with an unreadable house.json of its own, cannot move" \
+    "no remote has" "$r" branch -f release feat/x
+
   # Cost. pack-refs and gc hand this hook every branch at once with no old
   # value stated, and a transaction can move many branches. The hook must stay
   # linear in the number of lines: a lookup that scanned the whole ref list per
@@ -1000,6 +1028,8 @@ else
     "c46: from an unreadable HEAD, every branch move is still refused" \
     "c49: a branch only HEAD's house.json protects cannot move onto a commit no remote has" \
     "c49: a direct HEAD does not loosen a branch whose own commit says pr and lists it" \
+    "c50: a direct HEAD cannot move a protected branch whose own house.json is unreadable" \
+    "c50: a branch only HEAD protects, with an unreadable house.json of its own, cannot move" \
     "c48: a pack-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one" \
     "c48: a move-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one"
   do

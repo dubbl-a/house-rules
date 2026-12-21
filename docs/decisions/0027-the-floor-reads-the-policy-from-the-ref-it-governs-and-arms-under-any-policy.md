@@ -59,9 +59,11 @@ can only be as strict as failing open or stricter.
   allowed before any read, as before. HEAD's reading (HEAD, then the working tree) is taken once up
   front: one that exists and cannot be read (bad JSON, no `jq` or `node`) refuses every branch
   move, which keeps the fail-closed refusal of a worktree add with no JSON reader. Where the moved
-  ref's commit has no `house.json` (that branch never adopted house) or one that cannot be read,
-  HEAD's reading decides, so in those two cases the hook answers exactly as it did at 58ab581,
-  never looser and never stricter; with no manifest anywhere it fails open (ADR 0002). HEAD's
+  ref's commit has no `house.json` (that branch never adopted house), HEAD's reading decides, as at
+  58ab581, and with no manifest anywhere the hook fails open (ADR 0002). Where that commit has a
+  `house.json` that cannot be read, the strict default decides (`house_manifest_strict`, shared
+  with `pre-push`), never HEAD's policy, since the committer controls HEAD: an unprotected branch
+  still moves, and a protected one cannot be loosened by a `"direct"` committed on HEAD. HEAD's
   `protectedBranches` are added to the moved ref's own, so a long-lived branch whose tip predates
   the commit that protected it stays protected; HEAD can add names, never change the policy. The cost
   stays linear in the transaction, since pack-refs and gc hand the hook every branch with no old
@@ -143,7 +145,9 @@ of, a `release` that HEAD's `protectedBranches` lists, through a URL and through
 fetched), c46 (an unprotected branch whose own `house.json` is unreadable moves from a readable
 HEAD; from an unreadable HEAD every move is still refused), c49 (a `release` only HEAD's
 `protectedBranches` lists cannot move onto an unmerged commit, and a `"direct"` HEAD does not
-loosen a branch whose own commit says `"pr"`), c47 (a child repo whose `house.json`
+loosen a branch whose own commit says `"pr"`), c50 (with its own `house.json` unreadable, a
+protected branch cannot be moved from a `"direct"` HEAD, nor a branch only HEAD protects),
+c47 (a child repo whose `house.json`
 is committed but deleted from the working tree is armed), and c48 (a pack-refs-shaped and a
 move-shaped transaction of 400 branches cost a small multiple of 100, a ratio of CPU time so the
 check holds on any machine). `tests/check/guard.test.mjs` and `tests/cli-house.test.mjs` pin the
