@@ -136,6 +136,11 @@ request first. Only the remote named `origin` is read, so a clone whose only rem
 name is not held. A script that deletes the floor files itself remains residue, as does a forged
 remote-tracking ref (above).
 
+One more, reproduced with git: with the floor unarmed, the guard reads a pushed branch by the name
+typed, so a push naming a local symbolic ref under `refs/heads` that points at a protected branch
+is allowed and git moves the protected branch (#875). Armed, `pre-push` sees the resolved
+destination.
+
 ### Confirmation
 
 `tests/githooks/run.sh` runs real commits and real pushes against a bare remote and fixture repos,

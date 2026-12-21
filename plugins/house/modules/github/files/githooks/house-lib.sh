@@ -72,7 +72,8 @@ house_toplevel() {
 #   0  read it
 #   1  no house.json anywhere: the repo has not adopted house, fail open
 #   2  refuse: the manifest exists but cannot be read (bad JSON, unexpected
-#      shape, or no JSON reader on PATH). Existence signals adoption, so
+#      shape, no JSON reader on PATH, or a blob a partial clone never fetched
+#      and cannot fetch now). Existence signals adoption, so
 #      unreadable policy denies rather than guesses, the same posture the
 #      PreToolUse hook takes when jq is missing. The message is already on
 #      stderr when this returns.
@@ -97,6 +98,14 @@ house_manifest_read() {
       break
     }
     json=""
+    # git can name a blob it cannot read: a partial clone that never fetched
+    # it, offline. That manifest exists, so it is unreadable, not absent.
+    if git -C "$top" --no-replace-objects rev-parse --verify --quiet "$rev:house.json" >/dev/null 2>&1 </dev/null; then
+      HOUSE_MANIFEST_SOURCE="$rev:house.json"
+      printf 'house: %s exists and its content cannot be read here.\n' "$HOUSE_MANIFEST_SOURCE" >&2
+      printf 'house: refusing rather than guessing; in a partial clone, reconnect to the remote and run git cat-file blob %s to fetch it.\n' "$HOUSE_MANIFEST_SOURCE" >&2
+      return 2
+    fi
   done
   if [ "$found" -ne 0 ]; then
     [ -f "$top/house.json" ] || return 1
@@ -236,7 +245,11 @@ house_source_read() {
     if json=$(git -C "$1" --no-replace-objects cat-file blob "$2" 2>/dev/null </dev/null); then
       house_manifest_parse "$json" 2>/dev/null || HOUSE_SRC_RC=$?
     else
-      HOUSE_SRC_RC=1
+      # rev-parse exits 1 only when the commit has no such path. A blob it can
+      # name, or a tree it cannot read, is a manifest this partial clone never
+      # fetched: unreadable, so HEAD's reading must not stand in for it.
+      git -C "$1" --no-replace-objects rev-parse --verify --quiet "$2" >/dev/null 2>&1 </dev/null || HOUSE_SRC_RC=$?
+      [ "$HOUSE_SRC_RC" -eq 1 ] || HOUSE_SRC_RC=2
     fi
     HOUSE_SRC_POLICY="$HOUSE_POLICY"
     HOUSE_SRC_PROTECTED="$HOUSE_PROTECTED"

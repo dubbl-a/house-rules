@@ -289,6 +289,15 @@ rt_cpu() {
   printf -v "$3" '%s' "$((_b - _a))"
 }
 
+# rt_cpu_least <dir> <input-file> <var> -- one more rt_cpu sample, kept in <var>
+# when it is the first or the least so far. Returns the hook's exit code.
+rt_cpu_least() {
+  local _t=0 # set by rt_cpu through printf -v, which shellcheck cannot follow
+  rt_cpu "$1" "$2" _t
+  [[ -z "${!3}" || "$_t" -lt "${!3}" ]] && printf -v "$3" '%s' "$_t"
+  return "$RUN_CODE"
+}
+
 # same_dir <a> <b> -- true when both name the same existing directory.
 same_dir() {
   [[ -d "$1" && -d "$2" && "$(cd "$1" && pwd -P)" == "$(cd "$2" && pwd -P)" ]]
@@ -1035,15 +1044,132 @@ if [[ "$RT_SUPPORTED" -eq 1 ]]; then
   PATH="$TMP_ROOT/c56-bin:$PATH" expect_refused "c56: with a sort that fails, the hook refuses rather than leave the move undecided" \
     "refusing rather than guessing" "$r" branch -f feat/y feat/x
 
+  # Refusals print in the transaction's order, though the lines are decided in
+  # the order of their manifests' blob ids. Two branches with different
+  # manifests are both refused, in both input orders, so a hook that printed in
+  # the order it decided gets one of the two wrong whichever id sorts first.
+  r="$TMP_ROOT/c57"; new_adopted_repo "$r" pr
+  for b in p1 p2; do
+    git -C "$r" checkout -q -b "$b" master
+    printf '{"branchPolicy": "pr", "protectedBranches": ["main", "%s"], "carveOuts": []}\n' "$b" >"$r/house.json"
+    git -C "$r" add house.json
+    git -C "$r" commit -q -m "$b manifest"
+  done
+  git -C "$r" checkout -q -b feat/x master
+  stage "$r" "src/x.js" "unpublished"
+  git -C "$r" commit -q -m "unpublished"
+  onto=$(git -C "$r" rev-parse HEAD)
+  for order in "p1 p2" "p2 p1"; do
+    label="c57: refusals print in the transaction's order ($order)"
+    for b in $order; do printf 'update refs/heads/%s %s\n' "$b" "$onto"; done >"$TMP_ROOT/c57.in"
+    run_git "$r" update-ref --stdin <"$TMP_ROOT/c57.in"
+    printed=$(printf '%s\n' "$RUN_OUT" | sed -n 's,^  refs/heads/\([^ ]*\) -> .*,\1,p' | tr '\n' ' ')
+    if [[ "$RUN_CODE" -eq 0 ]]; then
+      fail "$label" "expected git to be refused, it succeeded: $RUN_OUT"
+    elif [[ "$printed" != "$order " ]]; then
+      fail "$label" "the refusals named: $printed"
+    else
+      pass "$label"
+    fi
+  done
+
+  # A blobless partial clone, offline: a manifest git can name and cannot read
+  # is unreadable, not absent, so it gets the strict default and never HEAD's
+  # reading. HEAD is dev, whose house.json says `direct`; master's says `pr`
+  # and its blob was never fetched.
+  r="$TMP_ROOT/c58"; new_adopted_repo "$r" pr
+  git -C "$r" checkout -q -b rel
+  printf '{"branchPolicy": "pr", "protectedBranches": ["main", "rel"], "carveOuts": []}\n' >"$r/house.json"
+  git -C "$r" add house.json
+  git -C "$r" commit -q -m "protect rel"
+  git -C "$r" checkout -q -b dev master
+  write_manifest "$r" direct
+  git -C "$r" add house.json
+  git -C "$r" commit -q -m "direct on dev"
+  git -C "$r" push -q origin rel dev
+  git -C "$r.git" config uploadpack.allowFilter true
+  partial="$TMP_ROOT/c58-partial"
+  git clone -q --filter=blob:none -b dev "file://$r.git" "$partial" 2>/dev/null
+  git -C "$partial" config user.email test@example.com
+  git -C "$partial" config user.name "House Floor Test"
+  git -C "$partial" config commit.gpgsign false
+  for b in master rel; do git -C "$partial" branch -q --no-track "$b" "origin/$b"; done
+  git -C "$partial" cat-file blob rel:house.json >/dev/null 2>&1 # fetched, so local
+  stage "$partial" "src/x.js" "unpublished"
+  git -C "$partial" commit -q -m "unpublished"
+  bare="$TMP_ROOT/c58-bare"
+  git clone -q --no-checkout --filter=blob:none "file://$r.git" "$bare" 2>/dev/null
+  git -C "$bare" config user.email test@example.com
+  git -C "$bare" config user.name "House Floor Test"
+  git -C "$bare" config commit.gpgsign false
+  install_floor "$bare"
+  # A treeless clone holds neither master's house.json nor the tree naming it.
+  # Its HEAD is `direct` on dev, and has no house.json on bare-dev.
+  treeless="$TMP_ROOT/c58-treeless"
+  git clone -q --filter=tree:0 -b dev "file://$r.git" "$treeless" 2>/dev/null
+  git -C "$treeless" config user.email test@example.com
+  git -C "$treeless" config user.name "House Floor Test"
+  git -C "$treeless" config commit.gpgsign false
+  git -C "$treeless" branch -q --no-track master origin/master
+  stage "$treeless" "src/x.js" "unpublished"
+  git -C "$treeless" commit -q -m "unpublished"
+  git -C "$treeless" checkout -q -b bare-dev
+  git -C "$treeless" rm -q house.json
+  git -C "$treeless" commit -q -m "no house.json"
+  git -C "$treeless" checkout -q dev
+  arm "$partial"
+  arm "$bare"
+  arm "$treeless"
+  # A second remote that is still there, holding the same branches.
+  cp -R "$r.git" "$TMP_ROOT/c58-other.git"
+  mv "$r.git" "$TMP_ROOT/c58-gone.git"
+  if git -C "$partial" cat-file -e master:house.json 2>/dev/null; then
+    fail "c58: fixture" "master's house.json is readable offline, so nothing below tests a missing blob"
+  fi
+  if git -C "$treeless" cat-file -e "master^{tree}" 2>/dev/null; then
+    fail "c58: fixture" "master's tree is readable offline, so nothing below tests a missing tree"
+  fi
+  expect_refused "c58: offline, a branch whose house.json blob was never fetched is not judged by a direct HEAD" \
+    "no remote has" "$partial" branch -f master dev
+  # A hook that let the move above through would leave master on dev.
+  unguarded "$partial" branch -f master origin/master
+  onto=$(git -C "$partial" rev-parse dev)
+  printf 'update refs/heads/master %s\nupdate refs/heads/rel %s\n' "$onto" "$onto" >"$TMP_ROOT/c58.in"
+  label="c58: offline, one unfetched house.json does not hide the readable one of a later line"
+  run_git "$partial" update-ref --stdin <"$TMP_ROOT/c58.in"
+  if [[ "$RUN_CODE" -ne 0 && "$RUN_OUT" == *"refs/heads/rel ->"* ]]; then
+    pass "$label"
+  else
+    fail "$label" "exit $RUN_CODE, and rel, which its own local house.json protects, was not refused: $RUN_OUT"
+  fi
+  expect_refused "c58: offline from its promisor, a push over a remote commit whose house.json was never fetched is not judged by a direct HEAD" \
+    "house pre-push: refusing" "$partial" push --force "$TMP_ROOT/c58-other.git" dev:refs/heads/master
+  onto=$(git -C "$bare" commit-tree -p HEAD -m unpublished "HEAD^{tree}")
+  expect_refused "c58: offline, a HEAD whose own house.json was never fetched refuses rather than read as not adopted" \
+    "cannot be read" "$bare" update-ref refs/heads/master "$onto"
+  expect_refused "c58: offline and treeless, a branch whose tree was never fetched is not judged by a direct HEAD" \
+    "no remote has" "$treeless" branch -f master dev
+  unguarded "$treeless" branch -f master origin/master
+  unguarded "$treeless" checkout -q bare-dev
+  expect_refused "c58: offline and treeless, a HEAD with no house.json does not fail a branch open" \
+    "no remote has" "$treeless" branch -f master bare-dev
+
   # Cost. pack-refs and gc hand this hook every branch at once with no old
-  # value stated, and a transaction can move many branches. The hook must stay
+  # value stated, a transaction can move many branches, and a fetch into a
+  # branch carries every remote-tracking ref it updates. The hook must stay
   # linear in the number of lines: a lookup that scanned the whole ref list per
-  # line made 500 branches take over a minute in bash 3.2. The limit is a RATIO
-  # of the 400-line cost to the 100-line cost, not a number of seconds, so it
-  # holds on a slow runner and beside the other parts of this file: linear work
-  # plus a fixed start-up cost gives well under 4x, quadratic work about 16x.
-  # The 100-line cost is floored at 10 ms of CPU so timer granularity on a fast
-  # machine cannot turn noise into a large ratio.
+  # line made 500 branches take over a minute in bash 3.2.
+  #
+  # Each shape is measured at a size and at 8 times it, and the cost of a
+  # one-line transaction (the start-up cost) is taken off both, so a small
+  # quadratic term has nothing to hide behind: linear work gives 8, quadratic
+  # work 64, and a quadratic term that is a tenth of the linear cost at the
+  # smaller size already gives 13. The limit is 12. It is a RATIO of CPU time,
+  # not a number of seconds, so it holds on a slow runner and beside the other
+  # parts of this file, and each cost is the least of up to 5 samples, since
+  # load and slower cores only ever add; sampling stops once the ratio is
+  # inside the limit, and the count is printed. The smaller cost is floored at
+  # 10 ms so timer granularity cannot turn noise into a large ratio.
   r="$TMP_ROOT/c48"; new_adopted_repo "$r" pr
   seed=$(git -C "$r" rev-parse master)
   git -C "$r" checkout -q -b feat/x
@@ -1051,9 +1177,8 @@ if [[ "$RT_SUPPORTED" -eq 1 ]]; then
   git -C "$r" commit -q -m "unpublished"
   moved_to=$(git -C "$r" rev-parse HEAD)
   # Two more tips whose house.json differ from HEAD's and from each other, so
-  # the alt shape below alternates between two manifests no line shares with
-  # HEAD (the mixed shape): each distinct manifest must be parsed once, not
-  # once per line.
+  # the mixed shape alternates between two manifests no line shares with HEAD:
+  # each distinct manifest must be parsed once, not once per line.
   for side in 1 2; do
     git -C "$r" checkout -q -b "c48-side$side" master
     printf '{"branchPolicy": "pr", "protectedBranches": ["master", "main", "side%s"], "carveOuts": []}\n' "$side" >"$r/house.json"
@@ -1063,52 +1188,58 @@ if [[ "$RT_SUPPORTED" -eq 1 ]]; then
   side1=$(git -C "$r" rev-parse c48-side1)
   side2=$(git -C "$r" rev-parse c48-side2)
   git -C "$r" checkout -q feat/x
-  : >"$TMP_ROOT/c48.mk"
-  for ((n = 1; n < 400; n++)); do printf 'create refs/heads/b%d %s\n' "$n" "$seed" >>"$TMP_ROOT/c48.mk"; done
-  : >"$TMP_ROOT/c48.mixed400"
-  for ((n = 1; n <= 400; n++)); do
-    tip=$side1
-    (( n % 2 )) && tip=$side2
-    printf 'create refs/heads/a%d %s\n' "$n" "$tip" >>"$TMP_ROOT/c48.mk"
-    printf '%s %s refs/heads/a%d\n' "$tip" "$moved_to" "$n" >>"$TMP_ROOT/c48.mixed400"
-  done
+  awk -v seed="$seed" -v s1="$side1" -v s2="$side2" -v to="$moved_to" -v out="$TMP_ROOT/c48" 'BEGIN {
+    zero = "0000000000000000000000000000000000000000"
+    print seed, to, "refs/heads/b1" >(out ".fetch")
+    for (n = 1; n <= 3200; n++) {
+      print "create refs/heads/b" n, seed >(out ".mk")
+      print zero, seed, "refs/heads/b" n >(out ".pack")
+      print seed, to, "refs/remotes/origin/b" n >(out ".fetch")
+      if (n > 1600) continue
+      tip = n % 2 ? s1 : s2
+      print "create refs/heads/a" n, tip >(out ".mk")
+      print seed, to, "refs/heads/b" n >(out ".move")
+      print tip, to, "refs/heads/a" n >(out ".mixed")
+    }
+  }'
   unguarded "$r" update-ref --stdin <"$TMP_ROOT/c48.mk"
-  zero=0000000000000000000000000000000000000000
-  git -C "$r" for-each-ref --format="$zero %(objectname) %(refname)" 'refs/heads/b*' >"$TMP_ROOT/c48.pack400"
-  git -C "$r" for-each-ref --format="%(objectname) $moved_to %(refname)" 'refs/heads/b*' >"$TMP_ROOT/c48.move400"
-  head -n 100 "$TMP_ROOT/c48.pack400" >"$TMP_ROOT/c48.pack100"
-  head -n 100 "$TMP_ROOT/c48.move400" >"$TMP_ROOT/c48.move100"
-  head -n 100 "$TMP_ROOT/c48.mixed400" >"$TMP_ROOT/c48.mixed100"
-  t100=0 # set by rt_cpu through printf -v, which shellcheck cannot follow
-  t400=0
+  unguarded "$r" pack-refs --all
   t_same=0
-  for shape in pack move mixed; do
-    label="c48: a $shape-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one"
-    rt_cpu "$r" "$TMP_ROOT/c48.${shape}100" t100
-    rc100=$RUN_CODE
-    rt_cpu "$r" "$TMP_ROOT/c48.${shape}400" t400
-    rc400=$RUN_CODE
-    floor100=$t100
-    [[ "$floor100" -lt 10 ]] && floor100=10
-    if [[ "$rc100" -ne 0 || "$rc400" -ne 0 ]]; then
-      fail "$label" "the hook refused unprotected branches (exit $rc100 and $rc400)"
-    elif [[ "$t400" -gt $((6 * floor100)) ]]; then
-      fail "$label" "100 lines took ${t100} ms CPU and 400 took ${t400} ms, more than 6x"
+  for shape in pack move mixed fetch; do
+    label="c48: a $shape-shaped transaction costs in proportion to its lines, start-up cost aside"
+    large=1600 # the cheap shapes need more lines to cost anything measurable
+    [[ "$shape" == pack || "$shape" == fetch ]] && large=3200
+    for n in 1 $((large / 8)) $large; do head -n "$n" "$TMP_ROOT/c48.$shape" >"$TMP_ROOT/c48.in$n"; done
+    t1=""; t_small=""; t_large=""; refused_at=""
+    for ((sample = 1; sample <= 5; sample++)); do
+      rt_cpu_least "$r" "$TMP_ROOT/c48.in1" t1 || refused_at=1
+      rt_cpu_least "$r" "$TMP_ROOT/c48.in$((large / 8))" t_small || refused_at=$((large / 8))
+      rt_cpu_least "$r" "$TMP_ROOT/c48.in$large" t_large || refused_at=$large
+      [[ -n "$refused_at" ]] && break
+      small=$((t_small - t1))
+      [[ "$small" -lt 10 ]] && small=10
+      [[ $((t_large - t1)) -le $((12 * small)) ]] && break
+    done
+    costs="1 line ${t1} ms CPU, $((large / 8)) lines ${t_small} ms, $large lines ${t_large} ms"
+    if [[ -n "$refused_at" ]]; then
+      fail "$label" "the hook refused unprotected branches at $refused_at lines"
+    elif [[ "$sample" -gt 5 ]]; then
+      fail "$label" "$costs: 8 times the lines cost more than 12 times as much, in 5 samples"
     else
-      pass "$label (${t100} ms and ${t400} ms CPU)"
+      pass "$label ($costs, samples: $sample)"
     fi
-    [[ "$shape" == move ]] && t_same=$t400
+    [[ "$shape" == move ]] && t_same=$t_small
+    [[ "$shape" == mixed ]] && t_alt=$t_small
   done
-  # A ratio again, of the same 400-line move with two alternating manifests to
+  # A ratio again, of the same 200-line move with two alternating manifests to
   # one shared manifest: two parses more, not one per line. The shared cost is
   # floored at 10 ms of CPU for the reason above.
-  label="c48: 400 branches alternating between two manifests cost a small multiple of one shared manifest"
-  floor_same=$t_same
-  [[ "$floor_same" -lt 10 ]] && floor_same=10
-  if [[ "$t400" -gt $((3 * floor_same)) ]]; then
-    fail "$label" "a shared manifest took ${t_same} ms CPU and alternating ones took ${t400} ms, more than 3x"
+  label="c48: 200 branches alternating between two manifests cost a small multiple of one shared manifest"
+  [[ "$t_same" -lt 10 ]] && t_same=10
+  if [[ "$t_alt" -gt $((3 * t_same)) ]]; then
+    fail "$label" "a shared manifest took ${t_same} ms CPU and alternating ones took ${t_alt} ms, more than 3x"
   else
-    pass "$label (${t_same} ms and ${t400} ms CPU)"
+    pass "$label (${t_same} ms and ${t_alt} ms CPU)"
   fi
 else
   for label in \
@@ -1122,10 +1253,19 @@ else
     "c55: a two-branch transaction (rev order) refuses rel by its own manifest and not x1 by its own" \
     "c56: with a working sort, the unprotected move is allowed" \
     "c56: with a sort that fails, the hook refuses rather than leave the move undecided" \
-    "c48: a pack-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one" \
-    "c48: a move-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one" \
-    "c48: a mixed-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one" \
-    "c48: 400 branches alternating between two manifests cost a small multiple of one shared manifest"
+    "c57: refusals print in the transaction's order (p1 p2)" \
+    "c57: refusals print in the transaction's order (p2 p1)" \
+    "c58: offline, a branch whose house.json blob was never fetched is not judged by a direct HEAD" \
+    "c58: offline, one unfetched house.json does not hide the readable one of a later line" \
+    "c58: offline from its promisor, a push over a remote commit whose house.json was never fetched is not judged by a direct HEAD" \
+    "c58: offline, a HEAD whose own house.json was never fetched refuses rather than read as not adopted" \
+    "c58: offline and treeless, a branch whose tree was never fetched is not judged by a direct HEAD" \
+    "c58: offline and treeless, a HEAD with no house.json does not fail a branch open" \
+    "c48: a pack-shaped transaction costs in proportion to its lines, start-up cost aside" \
+    "c48: a move-shaped transaction costs in proportion to its lines, start-up cost aside" \
+    "c48: a mixed-shaped transaction costs in proportion to its lines, start-up cost aside" \
+    "c48: a fetch-shaped transaction costs in proportion to its lines, start-up cost aside" \
+    "c48: 200 branches alternating between two manifests cost a small multiple of one shared manifest"
   do
     skip "$label" "$RT_WHY"
   done

@@ -775,6 +775,35 @@ git -C "$u" config --unset branch.feat/u.merge
 expect_allow "unarmed: naming the branch is always readable" \
   "$(mk_payload "git push origin feat/u" "$u")"
 
+# #875: git sends a refspec with no `:` through remote.<name>.push, so a named
+# branch can land on a protected one. Refused when any remote has that key,
+# whichever one is named, since `--repo` and the like hide which is pushed to.
+m="$TMP_ROOT/unarmed-pushmap"; new_repo "$m"; adopt "$m"
+git -C "$m" checkout -q -b feat/m
+git -C "$m" remote add origin "$TMP_ROOT/pushmap-origin.git"
+git -C "$m" remote add other "$TMP_ROOT/pushmap-other.git"
+for _s in 'origin feat/m' 'origin v1' '../x.git feat/m'; do
+  expect_allow "unarmed: push $_s with no remote.*.push set" \
+    "$(mk_payload "git push $_s" "$m")"
+done
+git -C "$m" config remote.origin.push refs/heads/feat/m:refs/heads/master
+for _s in 'origin feat/m' '-u origin feat/m' 'origin refs/heads/feat/m' 'origin HEAD' \
+  'origin v1' 'origin feat/m:feat/m feat/n' 'origin feat/m>/dev/null' \
+  '../x.git feat/m' '$R feat/m' 'other feat/m' '--repo other origin feat/m'; do
+  expect_deny "unarmed: push $_s with remote.origin.push set names no destination" \
+    "$(mk_payload "git push $_s" "$m")" "remote.origin.push" "<branch>:<branch>"
+done
+for _s in 'origin feat/m:feat/m' '-u origin feat/m:feat/m 2>&1' 'origin feat/m:feat/m > out.log' \
+  'origin feat/m:feat/m 2>/dev/null' 'origin v1:v1' 'other feat/m:feat/m'; do
+  expect_allow "unarmed: push $_s names its destination" \
+    "$(mk_payload "git push $_s" "$m")"
+done
+expect_allow "unarmed: send-pack never reads remote.<name>.push" \
+  "$(mk_payload "git send-pack ../bare.git feat/m" "$m")"
+git -C "$m" checkout -q master
+expect_deny "unarmed: a feature-branch push from master is remapped all the same" \
+  "$(mk_payload "git push origin feat/m" "$m")" "remote.origin.push"
+
 # H1 (round-2 N1): send-pack is a push that pre-push never sees. Unarmed, the
 # push grammar reads it exactly like a push.
 expect_deny "unarmed: send-pack onto master is read like a push" \
@@ -1260,7 +1289,9 @@ expect_deny "a commit after cd to a computed directory names the computed target
 expect_deny "a commit after cd to a quoted computed directory names it" \
   "$(mk_payload "cd \"\$W\" && $_c -m x" "$r")" "computed git target"
 expect_deny "a commit after cd to a command substitution names it" \
-  "$(mk_payload "cd \$(cat f) && $_c -m x" "$r")" "computed git target"
+  "$(mk_payload "cd \$(cat f) && $_c -m x" "$r")" "computed git target ('\$(...)')"
+expect_deny "a commit after cd to a path under a substitution does not name it as a bare \$" \
+  "$(mk_payload "cd \$(pwd)/.. && $_c -m x" "$r")" "computed git target ('\$(...)')"
 expect_deny "a commit after cd - names it" \
   "$(mk_payload "cd - && $_c -m x" "$r")" "computed git target ('-')"
 expect_deny "a commit after cd to a glob names it" \

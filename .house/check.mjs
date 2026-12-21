@@ -4504,11 +4504,25 @@ function formatFloorStatus(s) {
   return lines.join('\n');
 }
 
+// #888: this family judges the working tree, which is what the next commit will
+// carry, while the hooks read HEAD first. With an uncommitted edit the two can
+// differ, so say which one governs. Only whether an edit exists is asked, never
+// what HEAD's policy is: that reading has one home, house-lib.sh (ADR 0027).
+function uncommittedHouseInfo(repoRoot) {
+  let out = '';
+  try {
+    out = execFileSync('git', ['diff', '--name-only', '--diff-filter=M', 'HEAD', '--', 'house.json'], { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch { /* no commit yet: the hooks read the working tree too */ }
+  if (!out.trim()) return [];
+  return [mk('guard', 'house.json', null, 'guard', 'house.json has uncommitted edits. This check reads the working tree; the git hooks and the plugin\'s guard read house.json at HEAD, so the committed branch policy governs until the edit is committed, and on a protected branch until it lands there (ADR 0027).')];
+}
+
 function checkGuard(ctx) {
   const warnings = [];
   const d = ctx.house.data;
   if (!isPlainObject(d)) return { findings: [], warnings };
   const tgt = checkTargets(ctx, d);
+  tgt.info.push(...uncommittedHouseInfo(ctx.repoRoot));
   if (d.branchPolicy !== 'pr') {
     // ADR 0027: under "direct" the session verdicts have nothing to guard, but
     // the floor is still armed for its other hooks (the secrets scaffolds among

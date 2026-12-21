@@ -1287,6 +1287,21 @@ test('a request in a session file and in its subagents folder is main whichever 
   near(b.subUsd, 0);
 });
 
+test('a subagent copy with a higher output figure raises the usage but leaves the request where the main file put it', async () => {
+  const d = tmp();
+  const copy = { id: 'a', req: 'x', inTok: 1e6 };
+  put(d, 'p/s.jsonl', [entry({ ...copy, ts: ago(60), out: 10 })]);
+  put(d, 'p/s/subagents/workflows/w/agent-1.jsonl', [entry({ ...copy, ts: ago(10), out: 1e6, sidechain: true })]);
+  const r = await scan({ dir: d, sinceMs: 0, baselineSinceMs: 0 });
+  const b = r.byModel['claude-opus-5'];
+  near(b.mainUsd, 5 + 25);
+  near(b.subUsd, 0);
+  assert.equal(r.baselines.account.sessions, 1, 'the cost stays on the main file, so the session has it');
+  assert.equal(r.workflowAgents.agents, 0, 'a main request is not a workflow agent');
+  // The timestamp is the main copy's too, so a window opening between the two copies leaves it out.
+  near((await scan({ dir: d, sinceMs: Date.now() - 30000 })).totalUsd, 0);
+});
+
 test('entries of one response carrying different usage fields merge field by field with a maximum', () => {
   const d = tmp();
   const part = (over) => entry({ id: 'a', req: 'x', ts: ago(60), ...over });

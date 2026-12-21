@@ -92,6 +92,7 @@ const CATALOGUE = [
   { re: /^effective branch guard: floor \(recorded \d{4}-\d\d-\d\d; (armed|NOT armed) on this machine, /, under: 'effective branch guard', doc: 'floor (...)' },
   { re: /^effective branch guard: remote \(recorded \d{4}-\d\d-\d\d; /, under: 'effective branch guard', doc: 'remote (...)' },
   { re: /^effective branch guard: NONE \((branchPolicy direct|fail-open: no house\.json)\)$/, under: 'effective branch guard', doc: GUARD },
+  { re: /^ {2}policy: branchPolicy "(pr|direct)" from house\.json at HEAD governs, /, under: 'effective branch guard', doc: 'policy: branchPolicy "<policy>" from house.json at HEAD governs ...' },
   { re: /^ {2}caveat: assumes the house plugin is installed and enabled in this session /, under: 'effective branch guard', doc: 'caveat: assumes the house plugin is installed and enabled ...' },
   { re: /^ {2}caveat: the plugin hook also enforces under branchPolicy "pr" when it is installed and enabled; /, under: 'effective branch guard', doc: 'caveat: the plugin hook also enforces under branchPolicy "pr" ...' },
   { re: /^ {2}caveat: \.claude\/hooks\/no-direct-master\.sh has no substantive line /, under: 'effective branch guard', doc: 'caveat: .claude/hooks/no-direct-master.sh has no substantive line ...' },
@@ -292,6 +293,10 @@ function driveDoctor() {
   const direct = repo();
   writeHouse(direct, houseJson({ branchPolicy: 'direct' }));
   doctor('direct policy', direct);
+  git(direct, 'add', '-A');
+  git(direct, 'commit', '-q', '-m', 'adopt');
+  writeHouse(direct, houseJson());
+  doctor('an uncommitted policy edit', direct);
 
   // The repo's own guard, wiring facts, and the rule-load line that reads the repo.
   const own = repo({ 'README.md': '# hi\n', '.claude/hooks/no-direct-master.sh': '#!/bin/sh\necho blocked >&2\nexit 2\n', 'package.json': JSON.stringify({ scripts: { 'check:house': 'node .house/check.mjs' } }) });
@@ -825,7 +830,7 @@ test('#462: the output reader reports a line with no text before its first inter
 test('#465: a new literal state of pinStatus or guard, driven by no fixture, is caught (positive control)', () => {
   const cases = [
     ['pinStatus', plantedIn('doctor', 'else pinStatus = `pin v', "else if (pin === 'never-used') pinStatus = 'pin is mysterious';\n    else pinStatus = `pin v"), 'pin is mysterious'],
-    ['guard', plantedIn('doctor', "} else if (houseData && houseData.branchPolicy === 'direct') {", "} else if (houseData && houseData.branchPolicy === 'trunk') {\n    guard = 'TRUNK (new state)';\n  } else if (houseData && houseData.branchPolicy === 'direct') {"), 'TRUNK (new state)'],
+    ['guard', plantedIn('doctor', "} else if (policy === 'direct') {", "} else if (policy === 'trunk') {\n    guard = 'TRUNK (new state)';\n  } else if (policy === 'direct') {"), 'TRUNK (new state)'],
   ];
   for (const [name, { leads, unknown }, want] of cases) {
     assert.deepEqual(unknown, [], name);

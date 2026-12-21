@@ -157,8 +157,11 @@ const isCompaction = (e) => !!e && (e.isCompactSummary === true || (e.type === '
 // One response can appear as several entries (one per content block). Their usage fields
 // are merged field by field with a maximum, as Anthropic's receipts do, so the entry that
 // wins on output does not also drop a larger input or cache figure from another entry.
+// Where and when the request ran stays with the first copy read (main files are read
+// first), so a subagent copy with a higher output figure cannot turn a main request into its own.
 function mergeUsage(old, rec) {
-  const merged = { ...(rec.out > old.out ? rec : old) };
+  const { file, sub, workflow, project, ts } = old;
+  const merged = { ...(rec.out > old.out ? rec : old), file, sub, workflow, project, ts };
   for (const k of ['out', 'inTok', 'read', 'w1']) merged[k] = Math.max(old[k], rec[k]);
   merged.w5 = Math.max(old.w5 + old.w1, rec.w5 + rec.w1) - merged.w1;
   return merged;
