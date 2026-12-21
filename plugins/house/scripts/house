@@ -1197,7 +1197,7 @@ function buildAgentsBlock(plan, pluginVersion, floor) {
       + (floor ? ' Before your first commit, run `node .house/check.mjs --floor-status`; if it prints `floor: NOT ARMED`, tell the user before you commit.' : ''),
     '',
     // #895: Codex spawns agents only when an applicable AGENTS.md or skill asks.
-    'Other agents, where your host can spawn agents: this repo explicitly asks for delegation on a substantive multi-file change. Before the first edit, spawn a worker to implement it from a written brief; when it finishes, spawn a fresh agent that did not write it to review the diff against the request. You decide and verify. Make a quick, targeted edit yourself, and hand over the rest if it grows past that. If you cannot spawn agents, say so in your report.',
+    'Other agents, where your host can spawn agents: this repo explicitly asks for delegation on a substantive multi-file change. Before the first edit, spawn a worker to implement it from a written brief; when it finishes, spawn a new agent to review it, started without this conversation\'s history and given only the request and the diff. You decide and verify. Make a quick, targeted edit yourself, and hand over the rest if it grows past that. If you cannot spawn agents, say so in your report.',
   ];
   for (const [mod, rules] of byModule) {
     const globs = [...new Set(rules.flatMap((r) => r.globs))];

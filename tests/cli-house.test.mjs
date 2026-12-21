@@ -2501,7 +2501,9 @@ test('targets: the block asks other agents to delegate a multi-file change and h
   assert.ok(paragraph, 'the block holds the delegation request');
   assert.match(paragraph, /^Other agents, where your host can spawn agents:/);
   assert.match(paragraph, /spawn a worker to implement it from a written brief/);
-  assert.match(paragraph, /spawn a fresh agent that did not write it to review the diff/);
+  assert.match(paragraph, /spawn a new agent to review it/);
+  // Codex forks the parent's history into a spawned agent unless told not to.
+  assert.match(paragraph, /without this conversation's history and given only the request and the diff/);
   assert.match(paragraph, /quick, targeted edit yourself/);
 });
 
