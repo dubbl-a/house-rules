@@ -1099,6 +1099,9 @@ if [[ "$RT_SUPPORTED" -eq 1 ]]; then
   git -C "$partial" commit -q -m "unpublished"
   bare="$TMP_ROOT/c58-bare"
   git clone -q --no-checkout --filter=blob:none "file://$r.git" "$bare" 2>/dev/null
+  git -C "$bare" config user.email test@example.com
+  git -C "$bare" config user.name "House Floor Test"
+  git -C "$bare" config commit.gpgsign false
   install_floor "$bare"
   # A treeless clone holds neither master's house.json nor the tree naming it.
   # Its HEAD is `direct` on dev, and has no house.json on bare-dev.
