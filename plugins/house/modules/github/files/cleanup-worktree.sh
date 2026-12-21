@@ -10,10 +10,14 @@
 #      name (`git push origin HEAD:<name>`), also from the PRs GitHub lists
 #      for the HEAD commit (`gh api repos/{owner}/{repo}/commits/<sha>/pulls`).
 #      That second lookup only adds evidence of a merge: if it fails it adds
-#      nothing and refuses nothing. Only an exact match from the branch lookup
+#      nothing and refuses nothing. When neither shows a merge at HEAD, since
+#      GitHub's commit-to-PR association can lag a merge, a third reads the
+#      list of merged PRs (`gh pr list --state merged`) and keeps only an
+#      entry whose head is HEAD exactly, on the same adds-evidence-only terms.
+#      Only an exact match from the branch lookup
 #      (MERGED at HEAD) or --allow-unmerged sets head_pass, the one thing
-#      that lets step 4 delete a remote branch. When the commit lookup alone
-#      passes the check, or the branch lookup does not match exactly, the
+#      that lets step 4 delete a remote branch. When the commit lookup or the
+#      merged list alone passes the check, or the branch lookup does not match exactly, the
 #      worktree and local branch are removed but no remote branch is
 #      deleted (a note names the PR's head ref), since a worktree can sit at
 #      the tip of a ref (`develop`) that is not its own, and a remote branch
@@ -55,7 +59,7 @@
 #   4. delete the remote branch of that same name via `gh api`, never a
 #      differently named ref, and only when head_pass is set (an exact
 #      branch-lookup match or --allow-unmerged); a check a that passed only
-#      through the commit lookup skips this step (a direct-push-block hook can
+#      through the commit lookup or the merged list skips this step (a direct-push-block hook can
 #      intercept `git push origin --delete` when it runs from the default
 #      branch, so this uses the GitHub API instead, which such a hook
 #      does not intercept; the harness's auto-mode classifier can still
@@ -333,7 +337,10 @@ refusals=()
 # HEAD_SHA HEAD_REF" and can only add evidence of a merge, so a failure of it
 # (a commit that was never pushed answers 422) adds nothing and refuses
 # nothing; only lines of exactly that shape are kept, so an error body never
-# reaches a message. A pass that only it provides proves nothing about any
+# reaches a message. A third, run only when neither found a merge at HEAD,
+# reads the PR objects from the list of merged PRs rather than the
+# commit-to-PR association, keeps only entries at HEAD, and adds evidence on
+# the same terms. A pass that only one of those two provides proves nothing about any
 # remote branch: a worktree created at `develop`'s tip matches a PR from
 # `develop`, and a remote branch named $BRANCH may hold other commits behind
 # an open PR. So the remote step runs only when head_pass=1, set on the exact
@@ -363,6 +370,10 @@ else
       lookup_attempt=$((lookup_attempt + 1))
       sleep "${HOUSE_CLEANUP_LOOKUP_DELAY:-3}"
     done
+    if ! printf '%s\n%s\n' "$pr_lines" "$commit_lines" | awk -v h="$local_head" '$1=="MERGED" && $2==h {found=1} END {exit !found}'; then
+      list_lines="$(gh pr list --state merged --limit 200 --json headRefOid,headRefName --jq '.[] | "MERGED \(.headRefOid) \(.headRefName)"' 2>/dev/null)" || list_lines=""
+      commit_lines="$(printf '%s\n' "$commit_lines"; printf '%s\n' "$list_lines" | awk -v h="$local_head" 'NF==3 && $1=="MERGED" && $2==h')"
+    fi
     all_lines="$(printf '%s\n%s\n' "$pr_lines" "$commit_lines")"
     merged_heads="$(printf '%s\n' "$all_lines" | awk '$1=="MERGED" {print $2}')"
     if [[ -z "$merged_heads" ]]; then

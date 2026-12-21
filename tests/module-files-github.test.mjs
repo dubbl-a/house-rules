@@ -758,7 +758,10 @@ test('cleanup-worktree.sh: reports head-branch deletion off and hands a refused 
 // #617: `beforeWorktree` runs on the main checkout before the worktree is made,
 // `extraEnv` adds to the script's environment, `script` swaps the script run
 // (a path, or a function of {work}), and `gitShim` logs the script's `git fetch` and `git merge` calls.
-function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false, failIgnoredScan = false } = {}) {
+// #882: `listPr` picks the answer to the merged-PR list (`gh pr list --state
+// merged`): 'none', 'other' (merged at HEAD under `commitRef`), 'stale' (merged,
+// but at another head), 'fail' (gh errors after printing the 'other' line).
+function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', listPr = 'none', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false, failIgnoredScan = false } = {}) {
   const priorHash = process.env.GIT_DEFAULT_HASH;
   if (sha256) process.env.GIT_DEFAULT_HASH = 'sha256';
   let made;
@@ -799,6 +802,12 @@ function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, oth
     stale: `MERGED ${'0'.repeat(40)} ${commitRef}`,
   }[commitPr];
   const commitFails = commitPr === 'fail' || commitPr === 'body';
+  const listLines = {
+    none: '',
+    other: `MERGED ${head} ${commitRef}`,
+    stale: `MERGED ${'0'.repeat(40)} ${commitRef}`,
+    fail: `MERGED ${head} ${commitRef}`,
+  }[listPr];
   const bin = join(base, 'bin');
   mkdirSync(bin);
   let env;
@@ -814,6 +823,7 @@ function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, oth
       '#!/usr/bin/env bash',
       `echo "$*" >> "${base}/gh-args.log"`,
       'case "$*" in',
+      `  "pr list --state merged"*) echo "${listLines}"${listPr === 'fail' ? '; echo "gh: boom" >&2; exit 1' : ''} ;;`,
       `  "pr list"*) ${pr === 'fail' ? 'echo "gh: boom" >&2; exit 1' : `echo "${prLines}"`} ;;`,
       '  "repo view --json nameWithOwner"*) echo o/r ;;',
       '  "repo view --json deleteBranchOnMerge"*) echo true ;;',
@@ -1033,6 +1043,7 @@ test('cleanup-worktree.sh: a pass found by the branch lookup still deletes the r
   assert.match(ghLog(res), /api -X DELETE repos\/o\/r\/git\/refs\/heads\/feat\/x$/m);
   assert.doesNotMatch(originBranches(res), /feat\/x/);
   assert.doesNotMatch(res.stdout, /found by commit/);
+  assert.doesNotMatch(ghLog(res), /pr list --state merged/);
 });
 
 // #602: the branch lookup answers MERGED at an older sha (a PR since extended by
@@ -1100,6 +1111,30 @@ test('cleanup-worktree.sh: a commit lookup that stays empty is retried a bounded
   const res = runCleanupWithFakeGh({ pr: 'none', commitPr: 'none' });
   assertKept(res, /PR states found: none/);
   assert.equal(commitLookups(res), 3);
+});
+
+// #882: the commit-to-PR association can lag a merge by more than the retries
+// cover, so the list of merged PRs is read as well, filtered to the exact HEAD.
+test('cleanup-worktree.sh: a merge only the merged-PR list knows about is removed, noted, and no remote branch is deleted', () => {
+  const res = runCleanupWithFakeGh({ pr: 'none', listPr: 'other', pushRef: 'readable/name', ghDeletes: true });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+  assert.ok(!res.branchPresent);
+  assert.match(res.stdout, new RegExp(NOTE_BY_COMMIT.source.replace('%REF%', 'readable\\/name')));
+  assert.doesNotMatch(ghLog(res), /api -X DELETE/);
+  assert.match(originBranches(res), /readable\/name/);
+});
+
+test('cleanup-worktree.sh: a merged-PR list entry at another head is no evidence, so the worktree is kept', () => {
+  const res = runCleanupWithFakeGh({ pr: 'none', listPr: 'stale' });
+  assertKept(res, /PR states found: none/);
+  assert.match(ghLog(res), /pr list --state merged/);
+});
+
+test('cleanup-worktree.sh: a failing merged-PR list adds no evidence, so a branch with no PR is still refused', () => {
+  const res = runCleanupWithFakeGh({ pr: 'none', listPr: 'fail' });
+  assertKept(res, /PR states found: none/);
+  assert.match(ghLog(res), /pr list --state merged/);
 });
 
 test('cleanup-worktree.sh: an error body from the commit lookup never reaches the refusal message', () => {
