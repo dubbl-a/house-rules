@@ -9,7 +9,7 @@ This repo IS the conventions package; it dogfoods itself. `house.json` and `.cla
 - Take the recommended or documented option by default; accept a deviation only with a stated reason, and act on Anthropic's published guidance without asking for a second source.
 - When a change fixes this repo's own gate, tests or tooling, say how it reaches adopters, and express any limit as a share of the machine.
 
-<!-- house-managed:begin v0.30.1 DO NOT EDIT between these markers: house render rewrites it; text outside them is yours. Propose upstream, or house render --force-managed AGENTS.md -->
+<!-- house-managed:begin v0.30.2 DO NOT EDIT between these markers: house render rewrites it; text outside them is yours. Propose upstream, or house render --force-managed AGENTS.md -->
 ## House rules
 
 These rules live in `.claude/rules/house/`. Claude Code loads them automatically by path.
