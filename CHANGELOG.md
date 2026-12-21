@@ -10,6 +10,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 - **`cleanup-worktree.sh` also reads the list of merged PRs before refusing (#882).** A merged worktree whose branch was pushed under another name could be refused when neither the branch-name lookup nor the commit lookup answered, the likely cause being GitHub's commit-to-PR association lagging the merge past the retries. When neither shows a merge at HEAD, the script now reads `gh pr list --state merged` and keeps only an entry whose head is the worktree HEAD exactly. A pass found that way deletes no remote branch, and a failed call adds nothing. It reaches a repo's vendored script on its next `/house-rules:sync`.
 - **The cost report keeps a request where the main transcript put it (#715).** When a request had a copy in a session file and one under its `subagents/` folder, and the subagent copy carried the higher output figure, the merge took the file, thread, project, workflow mark and timestamp from that copy, so a main-thread cost was reported as a subagent's. Those now come from the first copy read, which is the main one, and the usage figures are still the field-by-field maxima. `house cost` runs from the plugin, so it reaches an adopter with the plugin update; no sync is needed.
+- The claude-code sessions rule on disagreeing sources now says its anchor, the deploy guard chain, comes with the deployment module. In a repo without that module the anchor named a file that was not there. It reaches a repo on its next `/house-rules:sync`.
 
 ## [0.30.2] - 2026-12-21
 
