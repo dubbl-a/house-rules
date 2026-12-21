@@ -78,6 +78,20 @@ test('agents import: the managed block is not counted, and an AGENTS.md limit of
   assert.equal(over.warnings.filter((w) => w.path === 'CLAUDE.md').length, 0);
 });
 
+test('agents import: a lengthLimits entry on AGENTS.md measures lines and bytes outside the managed block', () => {
+  // #883: the block is generated, so it is left out of the AGENTS.md entry as
+  // it is left out of the CLAUDE.md budget. 5 own lines plus a blank line is 6
+  // lines and 41 bytes; the 60-line block would put both far over.
+  const agentsFindings = (agents, entry) => parsed(sandbox({ 'CLAUDE.md': IMPORT, 'AGENTS.md': agents, 'house.json': withLimits({ 'CLAUDE.md': 20, 'AGENTS.md': entry }) }), 'lengths')
+    .findings.filter((f) => f.path === 'AGENTS.md');
+  const withBlock = `${lines(5).join('\n')}\n\n${block(...lines(60))}\n`;
+  assert.equal(agentsFindings(withBlock, { lines: 10, bytes: 100 }).length, 0, 'the block must not count against the AGENTS.md entry');
+  const over = agentsFindings(withBlock, { lines: 5, bytes: 40 });
+  assert.equal(over.length, 1, 'own lines over the entry still fire');
+  assert.match(over[0].message, /6 lines \(limit 5\), 41 bytes \(limit 40\) outside the house-managed block/);
+  assert.equal(agentsFindings(`${lines(30).join('\n')}\n`, 10).length, 1, 'with no block the whole file is measured');
+});
+
 test('agents import: a glob limit that covers AGENTS.md measures it once, as an exact key does', () => {
   const files = { 'CLAUDE.md': IMPORT, 'AGENTS.md': `${lines(30).join('\n')}\n` };
   const roomy = parsed(sandbox({ ...files, 'house.json': withLimits({ 'CLAUDE.md': 20, '*.md': 100 }) }), 'lengths');

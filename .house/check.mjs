@@ -2291,7 +2291,14 @@ function checkLengths(ctx) {
   for (const [file, { limitLines, limitBytes }] of perFile) {
     const abs = join(ctx.repoRoot, file);
     if (!existsSync(abs) || specialFileKind(abs)) continue;
-    const raw = readFileSync(abs, 'utf8');
+    let raw = readFileSync(abs, 'utf8');
+    // #883: root AGENTS.md is measured outside the house-managed block, lines
+    // and bytes, as the CLAUDE.md budget counts it: the block is generated, so
+    // a finding about its size would name nothing the repo can trim. Codex's
+    // whole-file cap is the CODEX_PROJECT_DOC_MAX_BYTES warning above.
+    const blk = file === 'AGENTS.md' ? agentsBlock(raw) : null;
+    const outside = blk?.status === 'ok';
+    if (outside) raw = [...blk.lines.slice(0, blk.begin), ...blk.lines.slice(blk.end + 1)].join('\n');
     const count = countLinesExcludingFrontmatter(raw);
     const ceilingFromRatchet = Object.prototype.hasOwnProperty.call(ratchet, file) ? ratchet[file] : null;
     // limitLines may be null for a bytes-only limit (P5); only compute a line
@@ -2321,7 +2328,7 @@ function checkLengths(ctx) {
       } else {
         const linesMsg = linesOver ? `${count} lines (limit ${effectiveCeiling})` : '';
         const bytesMsg = bytesOver ? `${linesMsg ? ', ' : ''}${bytes} bytes (limit ${limitBytes})` : '';
-        findings.push(mk('lengths', file, null, 'length', `${linesMsg}${bytesMsg}`));
+        findings.push(mk('lengths', file, null, 'length', `${linesMsg}${bytesMsg}${outside ? ' outside the house-managed block' : ''}`));
       }
     } else if (ceilingFromRatchet !== null && count < ceilingFromRatchet) {
       tighten.push({ path: file, to: count });
