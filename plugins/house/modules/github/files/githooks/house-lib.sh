@@ -13,6 +13,17 @@
 # branch a command lands on is a fact here, not a guess from command text.
 # See ADR 0013 and issue #58.
 
+# With lazy fetching off, git reports a tree a partial clone never fetched as
+# a path that is not there, which reads as a repo with no house.json (#913).
+unset GIT_NO_LAZY_FETCH
+# A relative path in either names nothing once a read runs `git -C` (#916).
+for _var in GIT_DIR GIT_COMMON_DIR; do
+  case "${!_var:-}" in
+    "" | /* | ?:/*) ;;
+    *) export "$_var=$PWD/${!_var}" ;;
+  esac
+done
+
 # Globals the readers below set, pre-declared so `set -u` is safe for a caller
 # that probes them before reading a manifest.
 HOUSE_POLICY="${HOUSE_POLICY-}"
@@ -102,18 +113,13 @@ house_manifest_read() {
     # A partial clone that never fetched it, offline: git can name a blob it
     # cannot read, or cannot read the tree that would name it. Either is
     # unreadable, not absent: rev-parse exits 1 only when the commit has no
-    # such path, and a rev that is no commit has no manifest to read. Under
-    # GIT_NO_LAZY_FETCH it exits 1 for an unfetched tree too, so a 1 counts
-    # only once the tree is known to be here (#913).
+    # such path, and a rev that is no commit has no manifest to read.
     named=0
     git -C "$top" --no-replace-objects rev-parse --verify --quiet "$rev:house.json" >/dev/null 2>&1 </dev/null || named=$?
-    if [ "$named" -eq 1 ]; then
-      git -C "$top" --no-replace-objects cat-file -e "$rev^{tree}" >/dev/null 2>&1 </dev/null || named=2
-    fi
     if [ "$named" -ne 1 ] && git -C "$top" --no-replace-objects rev-parse --verify --quiet "$rev^{commit}" >/dev/null 2>&1 </dev/null; then
       HOUSE_MANIFEST_SOURCE="$rev:house.json"
       printf 'house: %s cannot be read here, so it is not known to be absent.\n' "$HOUSE_MANIFEST_SOURCE" >&2
-      printf 'house: refusing rather than guessing; in a partial clone, reconnect to the remote and run git cat-file blob %s to fetch it, with GIT_NO_LAZY_FETCH unset.\n' "$HOUSE_MANIFEST_SOURCE" >&2
+      printf 'house: refusing rather than guessing; in a partial clone, reconnect to the remote and run git cat-file blob %s to fetch it.\n' "$HOUSE_MANIFEST_SOURCE" >&2
       return 2
     fi
   done

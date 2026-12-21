@@ -855,25 +855,22 @@ for _s in 'origin v1 2>&1' 'origin feat/q > out.log' '-u origin feat/q 2>/dev/nu
   expect_allow "unarmed: push $_s from master names its refspec" \
     "$(mk_payload "git push $_s" "$q")"
 done
-# #913: the words of a quoted push option's value are not a remote or a
-# refspec, and taking the option out of view must not hide a real refspec.
-for _s in '-o "a b" origin' "-o 'a b' origin" '-o"a b" origin' '--push-option "a b" origin' \
-  '--push-option="a b" origin' '-o "a(b)" origin' "-o \"a b\" -o 'c d' origin" '-o x origin'; do
-  expect_deny "unarmed: push $_s from master names no refspec" \
-    "$(mk_payload "git push $_s" "$q")" "no refspec"
+# #913, #916: the words of a push option value this guard cannot read are not
+# a remote or a refspec.
+for _s in '-o "a b" origin' "-o'a b' origin" '--push-option="a b" origin' '"--push-option=a b" origin' \
+  '-o a\ b origin' '-fo x origin'; do
+  expect_deny "unarmed: push $_s from master has an option value the guard cannot read" \
+    "$(mk_payload "git push $_s" "$q")" "--push-option=<value>"
 done
-for _s in '-o x origin main' '-o "a b" origin main' '--push-option="a b" origin main'; do
-  expect_deny "unarmed: push $_s still names main" \
-    "$(mk_payload "git push $_s" "$q")" "protected branch 'main'"
-done
-for _s in '-o "a b" origin feat/q' '-o "a -b" origin feat/q' '--push-option="a b" origin v1'; do
-  expect_allow "unarmed: push $_s from master names its refspec" \
-    "$(mk_payload "git push $_s" "$q")"
-done
+expect_deny "unarmed: push -o x origin from master names no refspec" \
+  "$(mk_payload "git push -o x origin" "$q")" "no refspec"
 git -C "$q" checkout -q -b feat/q
 git -C "$q" config push.default current
-expect_deny "unarmed: an option value ending in -o does not swallow the remote and hide main" \
-  "$(mk_payload 'git push -o "x -o" origin main' "$q")" "protected branch 'main'"
+for _s in 'git push -o ci.skip origin feat/q' 'git commit -m "x" && git push -o ci.skip origin feat/q' \
+  'grep -o "a b" f; git push --push-option=ci.skip origin "feat/q"' \
+  'git push --force --follow-tags origin feat/q'; do
+  expect_allow "unarmed: a push option read as one plain word: $_s" "$(mk_payload "$_s" "$q")"
+done
 expect_allow "unarmed: a redirected bare push under push.default=current" \
   "$(mk_payload "git push origin 2>&1" "$q")"
 
@@ -2689,6 +2686,9 @@ for _case in "feat/sc:allowed:" "master:denied: $_sg commit -m x"; do
     fail "200 git commands in one clause$_tail are $_want under 5000 ms" "took ${_ms} ms CPU, code=$HOOK_CODE out=[$HOOK_OUT]"
   fi
 done
+_us=$'\x1f'
+expect_deny "a 0x1f byte in one -C path does not hide a later directory" \
+  "$(mk_payload "$_sg -C x$_us$sc status \$($_sg -C $sc commit -m x)" "$q")" "Refusing to commit on 'master'"
 git -C "$sc" checkout -q feat/sc
 # Bytes that are not UTF-8 ahead of a denied clause. jq hands the hook U+FFFD
 # for them, so this payload is decided as written; the split itself is pinned

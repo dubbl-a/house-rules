@@ -561,6 +561,7 @@ crashed_on_exit() {
 # SOH keeps the substitutions, since the map back would turn it into a newline.
 # The sed applies the same four replacements in the same order, bytewise.
 if [[ "$MODE" == bash ]]; then
+  cmd_raw="$cmd"
   path_bytes "$cmd"
   if (( PATH_BYTES > 4096 )) && [[ "$cmd" == *\\* && "$cmd" != *$'\x01'* ]]; then
     _soh=$'\x01'
@@ -925,11 +926,11 @@ compose_path() {
 # target instead of the payload cwd's repo. It changes the reason only.
 CD_COMPUTED=''
 collect_candidates() {
-  local text="$1" dir='' clause toks i n tok cdir cdv='' ccv listed
+  local text="$1" dir='' clause toks i n tok cdir cdv='' ccv listed nl=$'\n'
   split_clauses "$text"
   while IFS= read -r clause; do
     clause_tokens "$clause"
-    n="${#toks[@]}"; i=0; listed="$US"
+    n="${#toks[@]}"; i=0; listed="$nl"
     while [[ "$i" -lt "$n" ]]; do
       tok="${toks[$i]}"; i=$((i + 1))
       case "$tok" in
@@ -967,10 +968,11 @@ collect_candidates() {
         esac
       done
       # Once per directory: the scans read every git in a clause, so a copy for
-      # each one made the work grow with the cube of their number (#913).
+      # each one made the work grow with the cube of their number (#913). No
+      # directory holds a newline: a clause is one line.
       case "$listed" in
-        *"$US$cdir$US"*) ;;
-        *) listed+="$cdir$US"; CANDIDATES+="${cdir}${US}${clause}"$'\n' ;;
+        *"$nl$cdir$nl"*) ;;
+        *) listed+="$cdir$nl"; CANDIDATES+="${cdir}${US}${clause}"$'\n' ;;
       esac
       [[ -z "$ccv" ]] || CD_COMPUTED+="${clause}${US}${ccv}"$'\n'
       # Walk on: a second git in this clause is its own command.
@@ -1476,9 +1478,16 @@ history_decision() {
 push_decision() {
   local tok part refspecs='' remote_seen=0 skip_next=0
   local word nwords=0 target_next=0 bare='' rp pd up
+  # A push option in a short cluster, or quoted or escaped in the command as
+  # typed: the words of its value would be counted as a refspec (#913, #916).
+  local nl=$'\n' o='(-o|--push-option)' q="[\"'\\\\]"
+  local unread="push([^;&|$nl]|\\\\$nl)*($q$o|[[:space:]]${o}[=[:space:]]*[^[:space:];&|]*$q)"
   while IFS= read -r tok; do
     [[ -n "$tok" ]] || continue
     if [[ "$skip_next" -eq 1 ]]; then skip_next=0; continue; fi
+    if [[ "$tok" =~ ^-[^-o]+o || ( "$tok" =~ ^$o && "$cmd_raw" =~ $unread ) ]]; then
+      deny "Refusing a push whose option '$tok' this hook cannot read, so it cannot tell the option's value from a branch (house.json at $toplevel). Write it as --push-option=<value>, the value one plain word with no quotes or backslashes, or arm the floor and let git decide.${arm_suffix}"
+    fi
     case "$tok" in
       --all|--mirror|--branches|--prune)
         deny "Refusing: '$tok' can move a protected branch without naming it (house.json at $toplevel). Push one feature branch by name and open a PR.${arm_suffix}" ;;
@@ -1590,32 +1599,6 @@ push_decision() {
     '') branch_deny "Refusing a push with no refspec: push.default is unset, so git's own default (simple on git 2.x, matching before it) decides what moves and this hook cannot read it (house.json at $toplevel). Name the branch or tag you mean.${arm_suffix}" ;;
     *) branch_deny "Refusing a push with no refspec: push.default=$pd decides what moves, and this hook cannot tell it is not a protected branch (house.json at $toplevel). Name the branch or tag you mean.${arm_suffix}" ;;
   esac
-}
-# The quote strip splits `-o "a b"` in two, and the second half reads as a
-# remote or a refspec (#913). So a push whose clause holds such an option is
-# decided twice: as it reads, then with the whole option taken out. The first
-# reading stands whatever the second finds, so this can only add a refusal.
-push_option_decision() {
-  local opts opt args="$GV_ARGS" nl=$'\n' toks=()
-  case "$nl$args" in *"$nl"-o*|*"$nl"--push-option*) ;; *) return 0 ;; esac
-  case "$cmd" in *[\"\']*) ;; *) return 0 ;; esac
-  opts=$(trap - ERR; printf '%s\n' "$cmd" | LC_ALL=C grep -oE \
-    "(^|[[:space:]])(-o|--push-option)=?[[:space:]]*([^[:space:]'\"&;|<>]|'[^']*'|\"[^\"]*\")+" || true)
-  while IFS= read -r opt; do
-    case "$opt" in *[\"\']*) ;; *) continue ;; esac
-    # Its words as they stand in GV_ARGS: quotes gone, parentheses and
-    # backticks spaces, one word per line.
-    opt="${opt//[\"\']/}"; opt="${opt//[()\`]/ }"
-    args_tokens "$opt"
-    [[ "${#toks[@]}" -gt 1 ]] || continue
-    opt=$(IFS="$nl"; printf '%s' "${toks[*]}")
-    case "$nl$args" in
-      *"$nl$opt$nl"*) args="$nl$args"; args="${args%%"$nl$opt$nl"*}$nl${args#*"$nl$opt$nl"}" ;;
-    esac
-  done <<<"$opts"
-  [[ "$args" != "$GV_ARGS" ]] || return 0
-  local GV_ARGS="$args"
-  push_decision
 }
 
 # E. Branching in the main checkout: a workspace rule, not a floor protection
@@ -1831,7 +1814,7 @@ run_branch_scans() {
       fi
       case "$GV_VERB" in
         commit) commit_decision ;;
-        push) if [[ "$armed" -eq 0 ]]; then push_decision; push_option_decision; fi ;;
+        push) if [[ "$armed" -eq 0 ]]; then push_decision; fi ;;
         # send-pack is a push no git hook sees: pre-push runs for `git push`
         # and for nothing else, so the floor cannot cover it at all. Armed, it
         # is refused outright; unarmed, the push grammar reads its refspecs.
@@ -1840,7 +1823,6 @@ run_branch_scans() {
             deny "Refusing 'git send-pack': git runs no hook for it (pre-push runs only for git push), so the git-hook floor cannot see the refs it moves (house.json at $toplevel). Use git push, which the floor sees."
           else
             push_decision
-            push_option_decision
           fi ;;
         merge|cherry-pick|revert|rebase|am|commit-tree)
           if [[ "$armed" -eq 0 ]]; then history_decision; fi ;;
