@@ -17,6 +17,10 @@ date: 2026-12-20
 > too, since absence cannot be known there. A failed `awk` or `git for-each-ref` while
 > `reference-transaction` reads the branch moves refuses the transaction, except in a repo with no
 > commit yet, or with no `house.json` in HEAD, the working tree or a branch the transaction names.
+> Two gaps in those answers are closed (#913). With git's lazy fetching turned off in the environment,
+> git reports an unfetched tree as one with no such path, so the hooks' read of HEAD now asks for the
+> tree itself and refuses when it is not there. And that check after a failed read makes a relative `GIT_DIR` absolute first,
+> since from a work tree elsewhere it named nothing and read as a repo with no `house.json`.
 
 ## Context and problem statement
 

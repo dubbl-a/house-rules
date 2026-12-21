@@ -855,8 +855,25 @@ for _s in 'origin v1 2>&1' 'origin feat/q > out.log' '-u origin feat/q 2>/dev/nu
   expect_allow "unarmed: push $_s from master names its refspec" \
     "$(mk_payload "git push $_s" "$q")"
 done
+# #913: the words of a quoted push option's value are not a remote or a
+# refspec, and taking the option out of view must not hide a real refspec.
+for _s in '-o "a b" origin' "-o 'a b' origin" '-o"a b" origin' '--push-option "a b" origin' \
+  '--push-option="a b" origin' '-o "a(b)" origin' "-o \"a b\" -o 'c d' origin" '-o x origin'; do
+  expect_deny "unarmed: push $_s from master names no refspec" \
+    "$(mk_payload "git push $_s" "$q")" "no refspec"
+done
+for _s in '-o x origin main' '-o "a b" origin main' '--push-option="a b" origin main'; do
+  expect_deny "unarmed: push $_s still names main" \
+    "$(mk_payload "git push $_s" "$q")" "protected branch 'main'"
+done
+for _s in '-o "a b" origin feat/q' '-o "a -b" origin feat/q' '--push-option="a b" origin v1'; do
+  expect_allow "unarmed: push $_s from master names its refspec" \
+    "$(mk_payload "git push $_s" "$q")"
+done
 git -C "$q" checkout -q -b feat/q
 git -C "$q" config push.default current
+expect_deny "unarmed: an option value ending in -o does not swallow the remote and hide main" \
+  "$(mk_payload 'git push -o "x -o" origin main' "$q")" "protected branch 'main'"
 expect_allow "unarmed: a redirected bare push under push.default=current" \
   "$(mk_payload "git push origin 2>&1" "$q")"
 
@@ -2112,9 +2129,23 @@ if [[ -n "$GIT_NEW_DIR" ]]; then
   b="$TMP_ROOT/broken-edit"; mk_broken_floor "$b"
   printf '\n# tampered\n' >>"$b/.githooks/pre-push"
   expect_deny "not intact: an edited floor file makes a push naming master refusable again, and the message names house render --apply" \
-    "$(mk_payload "git push origin master" "$b")" "protected branch" "house render --apply"
+    "$(mk_payload "git push origin master" "$b")" "protected branch" "armed but not intact" "house render --apply"
   expect_deny_without "not intact: the message does NOT tell you to write core.hooksPath" \
     "$(mk_payload "git push origin master" "$b")" "git config core.hooksPath"
+  # #913: the same edit, committed: a whole floor that is not the installed
+  # plugin's copy. Still unarmed, but not reported as broken.
+  git -C "$b" add .githooks && git -C "$b" commit -q -m "newer hooks"
+  expect_deny "other copies: a committed floor that differs from the plugin's still reads as unarmed" \
+    "$(mk_payload "git push origin master" "$b")" "protected branch" "differ from the installed" "update the plugin" "house render --apply"
+  expect_deny_without "other copies: the message does not say git is not enforcing the policy" \
+    "$(mk_payload "git push origin master" "$b")" "not enforcing"
+  expect_deny "other copies: a verb the hook cannot read is still refused" \
+    "$(mk_payload "git lg" "$b")" "cannot be confirmed"
+  expect_deny_without "other copies: nor does that refusal say so" \
+    "$(mk_payload "git lg" "$b")" "not enforcing"
+  chmod -x "$b/.githooks/pre-commit"
+  expect_deny "other copies: one that also lost an execute bit is not intact" \
+    "$(mk_payload "git push origin master" "$b")" "armed but not intact"
 
   b2="$TMP_ROOT/broken-missing"; mk_broken_floor "$b2"
   rm -f "$b2/.githooks/pre-push.d/10-house-branch"
@@ -2639,6 +2670,26 @@ if [[ "$HOOK_CODE" -eq 0 && "$HOOK_OUT" == *'"deny"'* && "$HOOK_OUT" == *"disabl
 else
   fail "a hooks-path write behind a 200-line heredoc is denied under 30000 ms" "took ${_ms} ms CPU, code=$HOOK_CODE out=[$HOOK_OUT]"
 fi
+# #913: one clause holding many git commands was listed once for each of them,
+# and each listing read them all again: 200 took 19 s of CPU.
+_many_git=''
+for ((i = 0; i < 200; i++)); do _many_git+=" $_sg status"; done
+for _case in "feat/sc:allowed:" "master:denied: $_sg commit -m x"; do
+  _want="${_case#*:}"; _tail="${_want#*:}"; _want="${_want%%:*}"
+  git -C "$sc" checkout -q "${_case%%:*}"
+  cpu_mark _start
+  run_hook "$(mk_payload "echo$_many_git$_tail" "$sc")"
+  cpu_mark _end
+  _ms=$((_end - _start)); _got=allowed
+  [[ "$HOOK_OUT" == *'"deny"'* && "$HOOK_OUT" == *"Refusing to commit on 'master'"* ]] && _got=denied
+  [[ "$_got" == allowed && -n "$HOOK_OUT" ]] && _got=other
+  if [[ "$HOOK_CODE" -eq 0 && "$_got" == "$_want" && "$_ms" -lt 5000 ]]; then
+    pass "200 git commands in one clause$_tail are $_want in ${_ms} ms CPU"
+  else
+    fail "200 git commands in one clause$_tail are $_want under 5000 ms" "took ${_ms} ms CPU, code=$HOOK_CODE out=[$HOOK_OUT]"
+  fi
+done
+git -C "$sc" checkout -q feat/sc
 # Bytes that are not UTF-8 ahead of a denied clause. jq hands the hook U+FFFD
 # for them, so this payload is decided as written; the split itself is pinned
 # on raw bytes below.
