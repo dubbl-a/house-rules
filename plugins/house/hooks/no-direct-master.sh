@@ -1471,9 +1471,10 @@ push_decision() {
       # Only the flags whose value is a SEPARATE token are skipped. git's
       # other value-taking push options (--receive-pack=, --exec=, --repo=)
       # are `=`-joined, and treating them as separate would swallow the token
-      # after them, which could be the protected branch itself.
-      -o|--push-option) skip_next=1; continue ;;
-      -*) continue ;;
+      # after them, which could be the protected branch itself. A redirection
+      # target that starts with `-` ends here too, so the word after it counts.
+      -o|--push-option) skip_next=1; target_next=0; continue ;;
+      -*) target_next=0; continue ;;
     esac
     # git receives neither a redirection nor its target (#899): `word` is what
     # is left of the token, for the count and the no-destination checks. The
