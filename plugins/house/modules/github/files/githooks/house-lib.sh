@@ -184,10 +184,12 @@ house_manifest_strict() {
 #   1. HEAD's manifest (the working tree's when HEAD has none) is read once,
 #      by house_head_read. One that exists and cannot be read refuses the hook
 #      outright; the caller exits on 2.
-#   2. The policy and names come from the trusted source: its own when it has
-#      a readable manifest; HEAD's reading when it has none at all (a branch
-#      that never adopted house); the strict default (`pr`, master and main)
-#      when its manifest cannot be read or there is no trusted source.
+#   2. The policy, names and carve-outs come from the trusted source: its own
+#      when it has a readable manifest; HEAD's reading when it is the real
+#      commit (not a stand-in) and has none at all (a branch that never
+#      adopted house); the strict default (`pr`, master and main, no
+#      carve-outs) when its manifest cannot be read, when a stand-in has none,
+#      or when there is no trusted source.
 #   3. HEAD's protected names are always added. HEAD never sets the policy,
 #      except through the missing-manifest path of step 2.
 #
@@ -251,7 +253,8 @@ house_source_read() {
 # house_head_read. <source-state> is `read` (house_source_read returned 0, so
 # HOUSE_* hold the trusted source's reading), `missing` (the trusted source
 # has no house.json), `unreadable` (it has one that cannot be read) or `absent`
-# (there is no trusted source). <why> names the strict default's reason.
+# (there is no trusted source, or only a stand-in with no house.json). <why>
+# names the strict default's reason.
 # Leaves the decided policy, names and carve-outs in HOUSE_*. Returns 0, or 1
 # when the missing-manifest path finds no manifest anywhere (fail open, ADR
 # 0002), which the caller treats as "not this guard's business".

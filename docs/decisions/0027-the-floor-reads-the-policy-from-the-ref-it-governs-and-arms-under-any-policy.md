@@ -50,8 +50,8 @@ arm it.
 
 ## Decision outcome
 
-Chosen option: "B", because it closes all three defects with local reads only, and each fallback
-can only be as strict as failing open or stricter.
+Chosen option: "B", because it closes all three defects with local reads only, and the few cells
+it decides more loosely than 58ab581 are named below, each with its reason.
 
 * **One rule, in one place.** Both branch guards call the same three functions in
   `house-lib.sh`, so no path of either hook can drift from the rule: `house_head_read`,
@@ -60,55 +60,32 @@ can only be as strict as failing open or stricter.
   committer controls:
   1. HEAD's `house.json` (the working tree's when HEAD has none) is read once per hook run. One
      that exists and cannot be read (bad JSON, no `jq` or `node`) refuses, as at 58ab581.
-  2. The policy and names come from the trusted source: its own when its `house.json` reads;
-     HEAD's reading when it has no `house.json` at all (a branch that never adopted house; with
-     none anywhere the hook fails open, ADR 0002); the strict default (`house_manifest_strict`:
-     `"pr"`, `master` and `main`, no carve-outs) when its `house.json` cannot be read or there is
-     no trusted source.
-  3. HEAD's `protectedBranches` are always added. HEAD never sets the policy, except through the
-     missing-manifest path of step 2. A long-lived branch whose tip predates the commit that
-     protected it therefore stays protected.
+  2. The policy, names and carve-outs come from the trusted source: its own when its `house.json`
+     reads; HEAD's reading, carve-outs included, when the source is the real commit and has no
+     `house.json` at all (a branch that never adopted house; with none anywhere the hook fails
+     open, ADR 0002); the strict default (`house_manifest_strict`: `"pr"`, `master` and `main`, no
+     carve-outs) when its `house.json` cannot be read, when a remote-tracking ref stands in and
+     its commit has none, or when there is no trusted source. Carve-outs follow the policy because
+     they are part of what landed on the protected branch through a PR.
+  3. HEAD's `protectedBranches` are always added. HEAD never sets the policy or the carve-outs,
+     except through the missing-manifest path of step 2. A long-lived branch whose tip predates
+     the commit that protected it therefore stays protected.
 
   The hook refuses when the policy is `"pr"` and the branch is in the names, subject to its
-  existing allow conditions, which do not change: a commit a remote already has, a creation, and
-  the fast paths.
+  existing allow conditions, which do not change: a commit a remote already has, a change
+  confined to the carve-outs, a creation, and the fast paths.
 * **`reference-transaction`**'s trusted source is the moved ref's current commit. A ref being
   created has no commit of its own and moves nothing, so it is allowed before any read, as before.
   The cost stays linear in the transaction, since pack-refs and gc hand the hook every branch with
   no old value stated: one `git for-each-ref` joined against the transaction in one `awk` pass
   gives each line its current value, lines that move nothing drop out with no git call, one
-  `git cat-file --batch-check` names every remaining ref's manifest blob, and a blob is parsed only
-  where it differs from HEAD's and from the blob read just before it (`house_source_read` keeps one
-  entry).
+  `git cat-file --batch-check` names every remaining ref's manifest blob, and the lines are decided
+  in blob order (one `sort`), so each distinct blob is parsed once per hook run however the
+  transaction orders them.
 * **`pre-push`**'s trusted source is the remote's commit when this clone has it, else
-  `refs/remotes/<remote>/<branch>`, else none. A push that names a URL has no such ref, so with the
+  `refs/remotes/<remote>/<branch>` read by that exact full name when `<remote>` is a remote this
+  clone has configured, else none. A push that names a URL or a path has no stand-in, so with the
   remote's commit missing it gets the strict default. The refusal message is unchanged.
-
-What the rule decides, by the trusted source's state and HEAD's, and how each cell compares with
-58ab581 (which read HEAD alone in `reference-transaction`, and in `pre-push` read the remote's
-commit when the clone had it, with HEAD where that commit had no `house.json` and an unreadable one
-refusing the push, and HEAD alone otherwise). "Source" and "HEAD" are each one's
-`protectedBranches`; "stricter" means it refuses everything 58ab581 refused, and more.
-
-| Trusted source | HEAD `pr` | HEAD `direct` | HEAD has none | HEAD unreadable |
-|---|---|---|---|---|
-| `pr` | `pr`, source + HEAD; stricter or equal | `pr`, source + HEAD; stricter | `pr`, source; stricter, equal on `pre-push`'s remote-commit path | refuse; equal, stricter on the remote-commit path |
-| `direct` | `direct`; looser where 58ab581 read HEAD, by design (c37, c38), equal on the remote-commit path | `direct`; equal | `direct`; equal | refuse; equal, stricter on the remote-commit path |
-| no `house.json` | HEAD's reading; equal | HEAD's reading; equal | fail open; equal | refuse; equal |
-| unreadable | `pr`, `master`, `main` + HEAD; stricter or equal, but see below | the same; stricter, but see below | `pr`, `master`, `main`; stricter, but see below | refuse; equal |
-| none (`pre-push`) | `pr`, `master`, `main` + HEAD; stricter or equal | the same; stricter | `pr`, `master`, `main`; stricter | refuse; equal |
-
-The one cell class looser than 58ab581 outside the `"direct"` row is on `pre-push`'s remote-commit
-path: when the remote's commit is in the clone and its `house.json` cannot be read, 58ab581 refused
-the whole push, and the rule applies the strict default, so a push of a branch outside `master`,
-`main` and HEAD's names goes through. A branch that unreadable manifest itself protected is then
-covered only by the remote's branch protection. Against the previous commit on this branch, the
-rule changes four `pre-push` cell classes and no `reference-transaction` cell: HEAD's names are now
-added on the remote-commit and remote-tracking paths (stricter); an unreadable HEAD now refuses a
-push a readable source decides (stricter, as at 58ab581); an unreadable source manifest now gets
-the strict default instead of refusing the whole push (looser, as described above, and equal to
-58ab581 on the remote-tracking path); and a remote-tracking ref with no `house.json` now gets
-HEAD's reading instead of the strict default (looser, equal to 58ab581).
 * **Arming** (`arm-git-hooks.sh`) reads `house.json` as the hooks do, `HEAD:house.json` with the
   working tree only when HEAD has none, and arms when it is a readable object and the github module
   is on, whatever `branchPolicy` says. A session started above several clones picks each child repo
@@ -120,6 +97,38 @@ HEAD's reading instead of the strict default (looser, equal to 58ab581).
   guard stands down while the rest of the floor runs; render's `AGENTS.md` block names
   `--floor-status` wherever it vendors the floor; and the checker's guard family holds a
   `"direct"` repo's floor to the same integrity checks, warning when it is absent.
+
+What the rule decides, by the trusted source's state and HEAD's, and how each cell compares with
+58ab581, which read HEAD alone in `reference-transaction`, and in `pre-push` read the remote's
+commit when the clone had it (HEAD where that commit had no `house.json`, and an unreadable one
+refused the push) and HEAD alone otherwise. "Source" and "HEAD" are each one's
+`protectedBranches`; "stricter" means it refuses everything 58ab581 refused, and more; the
+classes (a), (b) and (c) are the only cells looser than 58ab581, and are listed below.
+
+| Trusted source | HEAD `pr` | HEAD `direct` | HEAD has none | HEAD unreadable |
+|---|---|---|---|---|
+| `pr` | `pr`, source + HEAD, source's carve-outs; stricter or equal, but (c) | `pr`, source + HEAD, source's carve-outs; stricter | `pr`, source, source's carve-outs; stricter, equal on `pre-push`'s remote-commit path | refuse; equal, stricter on the remote-commit path |
+| `direct` | `direct`; (a) | `direct`; equal | `direct`; equal | refuse; equal, stricter on the remote-commit path |
+| no `house.json`, real commit | HEAD's reading; equal | HEAD's reading; equal | fail open; equal | refuse; equal |
+| no `house.json`, tracking ref | `pr`, `master`, `main` + HEAD; stricter or equal | the same; stricter | `pr`, `master`, `main`; stricter | refuse; equal |
+| unreadable | `pr`, `master`, `main` + HEAD; stricter or equal, but (b) | the same; stricter, but (b) | `pr`, `master`, `main`; stricter, but (b) | refuse; equal |
+| none (`pre-push`) | `pr`, `master`, `main` + HEAD; stricter or equal | the same; stricter | `pr`, `master`, `main`; stricter | refuse; equal |
+
+The three looser classes:
+
+* **(a)** The trusted source's own `house.json` says `"direct"` while HEAD says `"pr"`: allowed
+  where 58ab581 read HEAD (`reference-transaction`, and `pre-push` without the remote's commit),
+  by design, since that policy landed on the branch through a PR (c37, c38).
+* **(b)** On `pre-push`'s remote-commit path, the remote's commit is in the clone and its
+  `house.json` cannot be read: 58ab581 refused the whole push, and the rule applies the strict
+  default, so a push of a branch outside `master`, `main` and HEAD's names goes through. A branch
+  that unreadable manifest itself protected is then covered only by the remote's branch
+  protection.
+* **(c)** In `reference-transaction`, the carve-outs come from the moved branch's own commit, not
+  HEAD's: a protected branch moved onto a commit that changes only what its own `house.json`
+  carves out is allowed although HEAD carves out nothing, where 58ab581 refused. The reverse also
+  holds: HEAD's carve-outs no longer open a branch whose own `house.json` lacks them (stricter).
+  `pre-push` already used the remote's carve-outs on the remote-commit path.
 
 What changes for a `"pr"` repo, whose protected branch commits `"pr"`: its hooks were already armed,
 so only branch moves and pushes decided from a checked-out branch whose `house.json` differs from
@@ -147,8 +156,10 @@ branch guard denies is the breaking class, so below 1.0 this takes the minor (AD
   no refusal there.
 * Bad, because a `"direct"` repo now meets the floor's fail-closed reads: a `house.json` that does
   not parse, or a `PATH` with neither `jq` nor `node`, refuses its commits where before nothing ran.
-* Bad, because `reference-transaction` now parses a manifest for a moved branch whose `house.json`
-  differs from HEAD's and from the one before it, one `jq` or `node` run each.
+* Bad, because `reference-transaction` now parses each distinct `house.json` among the moved
+  branches' commits that differs from HEAD's, one `jq` or `node` run each.
+* Bad, because a protected branch's own carve-outs now open a local move HEAD's would not, class
+  (c) above.
 * Bad, because a `house.json` that cannot be read on the remote's commit no longer refuses the
   whole push (see the table), so a branch only that manifest protected relies on the remote.
 
@@ -156,6 +167,10 @@ Residue: a remote-tracking ref is only as current as the last fetch. When the re
 missing and `refs/remotes/<remote>/<branch>` still points at a commit whose `house.json` says
 `"direct"`, `pre-push` decides from that, even after the remote has moved to `"pr"`. Only a fetch
 could know better, and no hook fetches; the remote's branch protection covers it.
+
+Residue, unverified: in a blobless partial clone, `reference-transaction` reads other branches'
+`house.json` blobs, which git may fetch on demand, or which may read as missing when offline, and
+then fall to HEAD's reading.
 
 Residue restated, unchanged by this record: the floor still reads `refs/remotes/*` as proof the
 remote has a commit, so a forged remote-tracking ref lets it accept a local protected branch moved
@@ -181,14 +196,21 @@ HEAD; from an unreadable HEAD every move is still refused), c49 (a `release` onl
 loosen a branch whose own commit says `"pr"`), c50 (with its own `house.json` unreadable, a
 protected branch cannot be moved from a `"direct"` HEAD, nor a branch only HEAD protects), c51
 (with a remote-tracking ref standing in for a remote commit the clone lacks, a force push over and
-a delete of a branch only HEAD protects are refused), c47 (a child repo whose `house.json`
-is committed but deleted from the working tree is armed), and c48 (a pack-refs-shaped and a
-move-shaped transaction of 400 branches cost a small multiple of 100, a ratio of CPU time so the
-check holds on any machine). `tests/githooks/matrix.sh` drives both real dispatchers across the
-table above: every HEAD state, every trusted-source state, a branch named by HEAD only, the source
-only, both, neither, or `master`, for a move, a delete and a create, checked against the table
-restated in the test rather than the hooks' code; it fails when the shared function stops adding
-HEAD's names. `tests/check/guard.test.mjs` and `tests/cli-house.test.mjs` pin the
+a delete of a branch only HEAD protects are refused), c52 (a remote-tracking ref with no
+`house.json` gets the strict default, not a `"direct"` HEAD), c53 (a local branch named
+`refs/remotes/origin/main` does not stand in for a tracking ref, and a push to a URL with a colon
+has no stand-in), c47 (a child repo whose `house.json` is committed but deleted from the working
+tree is armed), and c48 (pack-refs-shaped, move-shaped and mixed-manifest transactions of 400
+branches cost a small multiple of 100, and 400 branches alternating between two manifests cost a
+small multiple of one shared manifest: ratios of CPU time, so the check holds on any machine).
+`tests/githooks/matrix.sh` drives both real dispatchers across the table above: every HEAD state,
+every trusted-source state, each with and without a `docs/*` carve-out where it has a policy, a
+branch named by HEAD only, the source only, both, neither, or `master`, for a move, a docs-only
+move, a delete and a create, checked against the table restated in the test rather than the
+hooks' code. In its remote-commit cells the tracking ref says the opposite of the remote's commit.
+It fails when the shared function stops adding HEAD's names, when `pre-push` skips the
+remote-commit path for the tracking ref, and when a tracking ref with no `house.json` gets HEAD's
+reading. `tests/check/guard.test.mjs` and `tests/cli-house.test.mjs` pin the
 checker, render and doctor readings, including doctor and arming agreeing on the github switch
 when HEAD and the working tree differ.
 
@@ -202,7 +224,8 @@ when HEAD and the working tree differ.
 
 ### B. Read the governed ref, then the remote-tracking ref, then a strict default
 
-* Good, because every read is local, and each fallback is the stricter answer.
+* Good, because every read is local, and a fallback never takes HEAD's policy where the trusted
+  source has a manifest or stands in for one.
 * Bad, because the remote-tracking ref is only as current as the last fetch, and only as honest as
   the clone that wrote it.
 

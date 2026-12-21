@@ -52,7 +52,8 @@ HOUSE_TOPLEVEL="$top"
 
 # The policy that governs a branch is the one that branch already carries:
 # each protected ref is judged by `<its current commit>:house.json`, read in the
-# loop below, never by HEAD's policy; HEAD can only add protected names, and
+# loop below, never by HEAD's policy; its carve-outs come from there too, as
+# part of the policy that landed on it. HEAD can only add protected names, and
 # decides alone only for a ref whose commit has no house.json at all (a branch
 # that never adopted house). HEAD is whatever is checked out, so reading it
 # let a feature branch that commits `branchPolicy: direct` (or drops house.json)
@@ -204,9 +205,7 @@ EOF
 
 # The manifest blob of every moved ref's current commit, and HEAD's, in ONE
 # `cat-file --batch-check`, so a transaction moving many branches costs one git
-# process here, and a manifest parse only where a ref's blob differs from both
-# HEAD's and the blob read just before it (house_source_read keeps one entry).
-# --no-replace-objects for the reason house_manifest_read gives.
+# process here. --no-replace-objects for the reason house_manifest_read gives.
 head_blob=""
 m_blob=()
 blob_i=-1
@@ -223,16 +222,30 @@ done <<EOF
 $({ printf '%s\n' 'HEAD:house.json'; printf '%s:house.json\n' "${m_cur[@]}"; } | git --no-replace-objects cat-file --batch-check='%(objecttype) %(objectname)' 2>/dev/null)
 EOF
 
+# The lines are decided in blob order, so each distinct manifest is parsed
+# once however the transaction orders them: house_source_read keeps one entry,
+# and branches whose tips alternate between two manifests would otherwise cost
+# a parse per line. Refusals are kept by line index, so they print in the
+# transaction's order. One `sort` process.
+order=$(
+  i=0
+  while [ "$i" -lt "$moved_n" ]; do
+    printf '%s %s\n' "${m_blob[$i]:--}" "$i"
+    i=$((i + 1))
+  done | sort
+)
+
+# Collected by line index; bash expands a sparse array in index order.
 refused=()
 refused_n=0
 
-i=0
-while [ "$i" -lt "$moved_n" ]; do
+# Read on fd 3, so nothing the body runs can consume the list.
+while read -r _ i <&3; do
+  [ -z "${i:-}" ] && continue
   old_sha="${m_old[$i]}"
   new_sha="${m_new[$i]}"
   ref="${m_ref[$i]}"
   blob="${m_blob[$i]:-}"
-  i=$((i + 1))
   branch="${ref#refs/heads/}"
 
   # The trusted source is this ref's current commit (see the top of this
@@ -240,7 +253,7 @@ while [ "$i" -lt "$moved_n" ]; do
   # takes the missing-manifest path without a parse, because that path's
   # answer, HEAD's reading, is then exactly the blob's own reading plus HEAD's
   # names.
-  cur="${m_cur[$((i - 1))]}"
+  cur="${m_cur[$i]}"
   state=missing
   if [ -n "$blob" ] && [ "$blob" != "$head_blob" ]; then
     state="read"
@@ -264,9 +277,11 @@ while [ "$i" -lt "$moved_n" ]; do
     house_carve_out_satisfied "$changed" && continue
   fi
 
-  refused[refused_n]="$ref -> $new_sha"
+  refused[i]="$ref -> $new_sha"
   refused_n=$((refused_n + 1))
-done
+done 3<<EOF
+$order
+EOF
 
 [ "$refused_n" -eq 0 ] && exit 0
 

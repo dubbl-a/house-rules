@@ -13,13 +13,16 @@
 # already has (`<remote-sha>`), or when this clone does not have that commit,
 # this clone's remote-tracking ref for the branch, or with neither, none. The
 # rule applied to it is the one house-lib.sh keeps for both branch guards
-# (house_policy_decide, ADR 0027): the source's own policy and names when its
-# house.json reads; HEAD's reading (then the working tree's) when it has no
-# house.json at all; the strict default (`pr`, master and main) when it has one
-# that cannot be read or there is no source; and HEAD's protected names added
-# in every case, so HEAD can add a protected branch but never loosen the
-# policy. A push therefore cannot carry the manifest that would have allowed
-# it: a weaker policy only takes effect once it has landed through a PR.
+# (house_policy_decide, ADR 0027): the source's own policy, names and
+# carve-outs when its house.json reads; HEAD's reading (then the working
+# tree's) when the remote's own commit has no house.json at all; the strict
+# default (`pr`, master and main, no carve-outs) when the source's house.json
+# cannot be read, when a remote-tracking ref stands in and its commit has none,
+# or when there is no source; and HEAD's protected names added in every case,
+# so HEAD can add a protected branch but never loosen the policy. A push
+# therefore cannot carry the manifest that would have allowed it: a weaker
+# policy only takes effect once it has landed through a PR. The tracking ref
+# stands in only for a configured remote, read by its exact full name.
 #
 # Residue (ADR 0027): the remote-tracking ref is this clone's last sight of the
 # remote, so a stale one whose commit says `direct` decides for a remote that
@@ -78,6 +81,17 @@ is_zero_sha() {
 house_head_read "$top"
 [ "$HOUSE_HEAD_RC" -eq 2 ] && exit 1
 
+# A remote-tracking ref can stand in only for a remote this clone has
+# configured. $1 is whatever `git push` was given, so for a URL or a path
+# there is no stand-in, and a name like `host:dir` must never reach a revision
+# parser, where it reads as <rev>:<path>. One git call per push.
+tracking_remote=""
+while IFS= read -r configured; do
+  [ -n "${1:-}" ] && [ "$configured" = "$1" ] && tracking_remote="$1"
+done <<EOF
+$(git -C "$top" remote 2>/dev/null </dev/null)
+EOF
+
 # Collected as an array, with its own counter: bash 3.2 under `set -u` treats
 # ${#a[@]} on an empty array as unbound, so the count is tracked separately.
 refused=()
@@ -95,18 +109,24 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 
   # The trusted source: the commit the remote is already running. When this
   # clone lacks that commit, its stand-in is this clone's last sight of it,
-  # refs/remotes/<remote>/<branch>, and with neither there is none. Never HEAD:
-  # HEAD is whatever is checked out, and a branch committing `direct` there
-  # must not loosen this push. <remote> is $1, which is a URL when the push
-  # named one, and then no such ref exists. A remote-tracking ref this clone
-  # wrote itself is ADR 0013's residue, as in reference-transaction. A branch
-  # the remote does not have yet is found the same way; creating it is allowed
-  # below whatever the rule decides. See ADR 0027.
+  # refs/remotes/<remote>/<branch> by that exact full name (a short-name
+  # lookup would let a local branch named `refs/remotes/...` stand in), and
+  # with neither there is none. Never HEAD: HEAD is whatever is checked out,
+  # and a branch committing `direct` there must not loosen this push. A
+  # remote-tracking ref this clone wrote itself is ADR 0013's residue, as in
+  # reference-transaction. A branch the remote does not have yet is found the
+  # same way; creating it is allowed below whatever the rule decides. See ADR
+  # 0027.
   src=""
+  stand_in=0
   if ! is_zero_sha "${remote_sha:-}" && git -C "$top" --no-replace-objects cat-file -e "${remote_sha}^{commit}" 2>/dev/null </dev/null; then
     src="$remote_sha"
-  elif git -C "$top" --no-replace-objects cat-file -e "refs/remotes/${1:-}/$branch^{commit}" 2>/dev/null </dev/null; then
-    src=$(git -C "$top" --no-replace-objects rev-parse --verify --quiet "refs/remotes/${1:-}/$branch^{commit}" 2>/dev/null </dev/null) || src=""
+  elif [ -n "$tracking_remote" ]; then
+    src=$(git -C "$top" show-ref --verify --hash "refs/remotes/$tracking_remote/$branch" 2>/dev/null </dev/null) || src=""
+    if [ -n "$src" ] && ! git -C "$top" --no-replace-objects cat-file -e "$src^{commit}" 2>/dev/null </dev/null; then
+      src=""
+    fi
+    stand_in=1
   fi
   state=absent
   why="the remote's commit is not in this clone, and no remote-tracking ref stands in for it"
@@ -114,9 +134,18 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     state="read"
     rc=0
     house_source_read "$top" "$src:house.json" "$src:house.json" || rc=$?
-    [ "$rc" -eq 1 ] && state=missing
-    [ "$rc" -eq 2 ] && state=unreadable
     why="$src:house.json cannot be read"
+    if [ "$rc" -eq 2 ]; then
+      state=unreadable
+    elif [ "$rc" -eq 1 ] && [ "$stand_in" -eq 1 ]; then
+      # A stand-in with no house.json says nothing about what the remote runs
+      # now, so HEAD's reading, the missing-manifest answer, is not offered
+      # to it: the strict default decides.
+      state=absent
+      why="the remote's commit is not in this clone, and the remote-tracking ref standing in for it has no house.json"
+    elif [ "$rc" -eq 1 ]; then
+      state=missing
+    fi
   fi
   house_policy_decide "$state" "$why" || continue
   [ "$HOUSE_POLICY" = "pr" ] || continue

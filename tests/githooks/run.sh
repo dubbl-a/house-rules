@@ -996,17 +996,39 @@ if [[ "$RT_SUPPORTED" -eq 1 ]]; then
   stage "$r" "src/x.js" "unpublished"
   git -C "$r" commit -q -m "unpublished"
   moved_to=$(git -C "$r" rev-parse HEAD)
+  # Two more tips whose house.json differ from HEAD's and from each other, so
+  # the alt shape below alternates between two manifests no line shares with
+  # HEAD (the mixed shape): each distinct manifest must be parsed once, not
+  # once per line.
+  for side in 1 2; do
+    git -C "$r" checkout -q -b "c48-side$side" master
+    printf '{"branchPolicy": "pr", "protectedBranches": ["master", "main", "side%s"], "carveOuts": []}\n' "$side" >"$r/house.json"
+    git -C "$r" add house.json
+    git -C "$r" commit -q -m "side $side"
+  done
+  side1=$(git -C "$r" rev-parse c48-side1)
+  side2=$(git -C "$r" rev-parse c48-side2)
+  git -C "$r" checkout -q feat/x
   : >"$TMP_ROOT/c48.mk"
   for ((n = 1; n < 400; n++)); do printf 'create refs/heads/b%d %s\n' "$n" "$seed" >>"$TMP_ROOT/c48.mk"; done
+  : >"$TMP_ROOT/c48.mixed400"
+  for ((n = 1; n <= 400; n++)); do
+    tip=$side1
+    (( n % 2 )) && tip=$side2
+    printf 'create refs/heads/a%d %s\n' "$n" "$tip" >>"$TMP_ROOT/c48.mk"
+    printf '%s %s refs/heads/a%d\n' "$tip" "$moved_to" "$n" >>"$TMP_ROOT/c48.mixed400"
+  done
   unguarded "$r" update-ref --stdin <"$TMP_ROOT/c48.mk"
   zero=0000000000000000000000000000000000000000
   git -C "$r" for-each-ref --format="$zero %(objectname) %(refname)" 'refs/heads/b*' >"$TMP_ROOT/c48.pack400"
   git -C "$r" for-each-ref --format="%(objectname) $moved_to %(refname)" 'refs/heads/b*' >"$TMP_ROOT/c48.move400"
   head -n 100 "$TMP_ROOT/c48.pack400" >"$TMP_ROOT/c48.pack100"
   head -n 100 "$TMP_ROOT/c48.move400" >"$TMP_ROOT/c48.move100"
+  head -n 100 "$TMP_ROOT/c48.mixed400" >"$TMP_ROOT/c48.mixed100"
   t100=0 # set by rt_cpu through printf -v, which shellcheck cannot follow
   t400=0
-  for shape in pack move; do
+  t_same=0
+  for shape in pack move mixed; do
     label="c48: a $shape-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one"
     rt_cpu "$r" "$TMP_ROOT/c48.${shape}100" t100
     rc100=$RUN_CODE
@@ -1021,7 +1043,19 @@ if [[ "$RT_SUPPORTED" -eq 1 ]]; then
     else
       pass "$label (${t100} ms and ${t400} ms CPU)"
     fi
+    [[ "$shape" == move ]] && t_same=$t400
   done
+  # A ratio again, of the same 400-line move with two alternating manifests to
+  # one shared manifest: two parses more, not one per line. The shared cost is
+  # floored at 10 ms of CPU for the reason above.
+  label="c48: 400 branches alternating between two manifests cost a small multiple of one shared manifest"
+  floor_same=$t_same
+  [[ "$floor_same" -lt 10 ]] && floor_same=10
+  if [[ "$t400" -gt $((3 * floor_same)) ]]; then
+    fail "$label" "a shared manifest took ${t_same} ms CPU and alternating ones took ${t400} ms, more than 3x"
+  else
+    pass "$label (${t_same} ms and ${t400} ms CPU)"
+  fi
 else
   for label in \
     "c46: from a readable HEAD, an unprotected branch with an unreadable house.json moves" \
@@ -1031,7 +1065,9 @@ else
     "c50: a direct HEAD cannot move a protected branch whose own house.json is unreadable" \
     "c50: a branch only HEAD protects, with an unreadable house.json of its own, cannot move" \
     "c48: a pack-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one" \
-    "c48: a move-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one"
+    "c48: a move-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one" \
+    "c48: a mixed-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one" \
+    "c48: 400 branches alternating between two manifests cost a small multiple of one shared manifest"
   do
     skip "$label" "$RT_WHY"
   done
@@ -1111,6 +1147,55 @@ expect_refused "c51: a force push over a commit this clone lacks keeps HEAD's pr
 reset_rel
 expect_refused "c51: deleting a branch HEAD protects is refused when a tracking ref stands in" \
   "deleting a protected branch" "$r" push origin --delete rel
+
+# A remote-tracking ref whose commit has no house.json says nothing about
+# what the remote runs now, so it gets the strict default, never HEAD's
+# reading: origin/main was last seen at a commit with no house.json, the
+# remote has since moved main to a commit this clone lacks, and HEAD commits
+# `direct`.
+r="$TMP_ROOT/c52"; new_adopted_repo "$r" pr
+unguarded "$r" checkout -q -b bare-main
+unguarded "$r" rm -q house.json
+unguarded "$r" commit -m "no house.json"
+unguarded "$r" push -q origin bare-main:refs/heads/main
+unguarded "$r" fetch -q origin
+clone_of "$r" "$TMP_ROOT/c52-clone"
+git -C "$TMP_ROOT/c52-clone" checkout -q -b main origin/main
+echo "main work" >"$TMP_ROOT/c52-clone/src/main.js"
+git -C "$TMP_ROOT/c52-clone" add -A
+git -C "$TMP_ROOT/c52-clone" commit -q -m "main work"
+git -C "$TMP_ROOT/c52-clone" push -q origin main
+unguarded "$r" checkout -q -f -b feat/d master
+write_manifest "$r" direct
+git -C "$r" add house.json
+git -C "$r" commit -q -m "direct on a feature branch"
+expect_refused "c52: a tracking ref with no house.json gets the strict default, not a direct HEAD" \
+  "is not in this clone" "$r" push --force origin feat/d:refs/heads/main
+
+# The stand-in is read by its exact full name, and only for a configured
+# remote. A local branch literally named refs/remotes/origin/main is not
+# origin's tracking ref, so with none for main the strict default decides;
+# and a push to a URL, colon and all, has no stand-in at all. HEAD commits
+# `direct` and protects only master, so neither of its readings protects main.
+r="$TMP_ROOT/c53"; new_adopted_repo "$r" pr
+clone_of "$r" "$TMP_ROOT/c53-clone"
+git -C "$TMP_ROOT/c53-clone" checkout -q -b main origin/master
+echo "main work" >"$TMP_ROOT/c53-clone/src/main.js"
+git -C "$TMP_ROOT/c53-clone" add -A
+git -C "$TMP_ROOT/c53-clone" commit -q -m "main work"
+git -C "$TMP_ROOT/c53-clone" push -q origin main
+main_sha=$(git -C "$TMP_ROOT/c53-clone" rev-parse main)
+unguarded "$r" checkout -q -b feat/d master
+printf '{"branchPolicy": "direct", "protectedBranches": ["master"], "carveOuts": []}\n' >"$r/house.json"
+unguarded "$r" add house.json
+unguarded "$r" commit -m "direct, protecting only master"
+unguarded "$r" branch "refs/remotes/origin/main" feat/d
+expect_refused "c53: a local branch named like a tracking ref does not stand in for one" \
+  "is not in this clone" "$r" push --force origin feat/d:refs/heads/main
+# A push a broken hook let through above would have moved the remote's main.
+git -C "$r.git" update-ref refs/heads/main "$main_sha"
+expect_refused "c53: a push to a URL with a colon has no stand-in, so the strict default decides" \
+  "is not in this clone" "$r" push --force "file://$r.git" feat/d:refs/heads/main
 
 fi
 if part_on 3; then
