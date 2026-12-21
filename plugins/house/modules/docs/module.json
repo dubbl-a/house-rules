@@ -22,6 +22,7 @@
       "name": "docFiles",
       "default": [
         "CLAUDE.md",
+        "AGENTS.md",
         "README.md",
         "CHANGELOG.md",
         ".claude/rules/**",

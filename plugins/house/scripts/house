@@ -1730,6 +1730,10 @@ function plannedDestPaths(repoRoot, houseData, modules, scaffoldRecord, forceSca
   // only by the next one, once the file exists and is tracked.
   const settingsAbs = path.join(repoRoot, SETTINGS_JSON);
   if (!writeEscapeReason(repoRoot, SETTINGS_JSON) && !(existsSync(settingsAbs) && notRegularReason(settingsAbs))) dests.push(SETTINGS_JSON);
+  // #883: likewise the AGENTS.md block (ADR 0015), which planAgentsBlock
+  // writes, creating the file, unless the path is not a regular file; the
+  // docs and claude-code rules name AGENTS.md by default.
+  if (wantsAgentsBlock(houseTargets(houseData)) && !notRegularReason(path.join(repoRoot, AGENTS_MD))) dests.push(AGENTS_MD);
   for (const m of modules) {
     if (m.error) continue;
     const name = moduleName(m);

@@ -18,7 +18,8 @@
       "name": "claudeGlobs",
       "default": [
         ".claude/**",
-        "CLAUDE.md"
+        "CLAUDE.md",
+        "AGENTS.md"
       ]
     },
     {

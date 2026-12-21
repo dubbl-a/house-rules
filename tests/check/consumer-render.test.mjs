@@ -1094,6 +1094,34 @@ test('targets: an adopter token below a render-created AGENTS.md block is a drif
   assert.ok(!(j.findings || []).some((f) => f.path === 'AGENTS.md' && /forged/.test(f.kind)), 'the begin marker is not a forged header');
 });
 
+// #883: the docs and claude-code rules load on the root instruction file, and
+// under ADR 0026 that is AGENTS.md as well as CLAUDE.md. A repo with no
+// AGENTS.md drops the glob as matching nothing, so its rules do not change.
+test('#883: docs.md and claude-code.md load on AGENTS.md where one exists or this render creates one, and not otherwise', () => {
+  const globs = (repo, rule) => readFileSync(join(repo, '.claude/rules/house', rule), 'utf8').split('\n---\n')[0];
+  const has = /^ {2}- "AGENTS\.md"$/m;
+  const tracked = fixtureRepo({ 'README.md': '# X\n', 'CLAUDE.md': '# X\n@AGENTS.md\n', 'AGENTS.md': '# X\n', 'scripts/a.mjs': 'export const a=1;\n' });
+  house(tracked, 'init', '--apply');
+  house(tracked, 'render', '--apply');
+  for (const rule of ['docs.md', 'claude-code.md']) assert.match(globs(tracked, rule), has, `${rule} loads on a tracked AGENTS.md`);
+
+  // A codex target with no AGENTS.md yet: this render creates the block's file,
+  // so the glob must survive the same render rather than appear on the next.
+  const created = fixtureRepo({ 'README.md': '# X\n', 'CLAUDE.md': '# X\n', 'scripts/a.mjs': 'export const a=1;\n' });
+  house(created, 'init', '--apply');
+  const hj = readHouseJson(created);
+  hj.targets = ['claude-code', 'codex'];
+  writeFileSync(join(created, 'house.json'), `${JSON.stringify(hj, null, 2)}\n`);
+  house(created, 'render', '--apply');
+  assert.ok(existsSync(join(created, 'AGENTS.md')), 'precondition: render created AGENTS.md');
+  for (const rule of ['docs.md', 'claude-code.md']) assert.match(globs(created, rule), has, `${rule} loads on the AGENTS.md this render created`);
+
+  const none = fixtureRepo({ 'README.md': '# X\n', 'CLAUDE.md': '# X\n', 'scripts/a.mjs': 'export const a=1;\n' });
+  house(none, 'init', '--apply');
+  house(none, 'render', '--apply');
+  for (const rule of ['docs.md', 'claude-code.md']) assert.doesNotMatch(globs(none, rule), has, `${rule} is unchanged in a repo with no AGENTS.md`);
+});
+
 // ADR 0019 Confirmation / #479: the vendored arming script is an ordinary
 // managed file, so editing it by hand is a tamper finding like any other.
 test('#479: editing the vendored scripts/house/arm-git-hooks.sh makes .house/check.mjs report [tamper] (untouched copy is clean)', () => {

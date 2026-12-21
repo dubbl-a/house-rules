@@ -1,6 +1,7 @@
 ---
 paths:
   - "CLAUDE.md"
+  - "AGENTS.md"
   - "README.md"
   - "CHANGELOG.md"
   - ".claude/rules/**"

@@ -4,7 +4,7 @@
       "path": ".claude/rules/house/claude-code.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code.md",
-      "bodySha256": "1671271f516f35b96669808f4dbed2306a36e98e6ede607725a9c8e38cbaafa2"
+      "bodySha256": "b52bcefc2c7ae0e43bbaa7df20a34cca6c6b605b8294b327bf3923977e06d76a"
     },
     {
       "path": ".claude/rules/house/claude-code-hooks.md",
@@ -16,7 +16,7 @@
       "path": ".claude/rules/house/claude-code-sessions.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code-sessions.md",
-      "bodySha256": "c5b8c1071fd51f1455d1c230ec219301d289e4093e400a24064240c87792676c"
+      "bodySha256": "63c8a57bcc5d4974dc0b9a51eb4c3d909fbafadc0147ed53d1f548182cf2122a"
     },
     {
       "path": "scripts/house/check-deep-research-upstream.mjs",
@@ -28,7 +28,7 @@
       "path": ".claude/rules/house/docs.md",
       "module": "docs",
       "source": "modules/docs/rules/docs.md",
-      "bodySha256": "85a9173d1e8235238c4dd57e21728486ca93d86ca7ec73c31e5105048826cd8d"
+      "bodySha256": "953c2008489c689bf04bacc4df563d22d3bd59a2aab07fe31fe0f1a3110efaf7"
     },
     {
       "path": ".claude/rules/house/engineering.md",
@@ -148,7 +148,7 @@
       "path": ".house/check.mjs",
       "module": "_payload",
       "source": "payload/check.mjs",
-      "bodySha256": "f2c4ab7ebfc30bf282f4683a3243bf7be54e4957e7bd2c2e05c6c855caf1e0df"
+      "bodySha256": "cf7243a89b0499fbf52ce9abe5f7b6b6886ec93d2df2e89d1983c081ee3ebbdf"
     },
     {
       "path": ".claude/rules/house/all-rules.md",
@@ -163,7 +163,7 @@
       "source": "targets",
       "kind": "block",
       "sep": "",
-      "bodySha256": "498e851ab4bd983a1bbf29ab5a1b57de74e574e5c7ade31a857ac885b9164a9e"
+      "bodySha256": "d8a166a5ebb2f3ed78380156c96ed9a196f65601fae7bbe6c1f159eeec7c5386"
     }
   ],
   "scaffolds": [
@@ -237,6 +237,7 @@
       "globs": [
         ".claude/**",
         "CLAUDE.md",
+        "AGENTS.md",
         ".claude/settings*.json",
         ".claude/hooks/**",
         "plugins/*/hooks/**"
@@ -342,6 +343,7 @@
       ],
       "globs": [
         "CLAUDE.md",
+        "AGENTS.md",
         "README.md",
         "CHANGELOG.md",
         ".claude/rules/**",
