@@ -1122,6 +1122,41 @@ test('#883: docs.md and claude-code.md load on AGENTS.md where one exists or thi
   for (const rule of ['docs.md', 'claude-code.md']) assert.doesNotMatch(globs(none, rule), has, `${rule} is unchanged in a repo with no AGENTS.md`);
 });
 
+// #883: preflight runs the checker on adopters' default branches, so it cannot
+// show the ADR 0026 shape works before an adopter has it. This is that
+// adopter: authored text in AGENTS.md above the block, a CLAUDE.md that imports
+// it, rendered with the real modules. It gates clean, and the checker reads
+// AGENTS.md through the import (the planted TODO is the positive control).
+test('#883: a migrated adopter (AGENTS.md authored above the block, CLAUDE.md importing it) gates clean and is read through the import', () => {
+  const repo = fixtureRepo({
+    'package.json': '{"name":"x","scripts":{"test":"node --test","check:docs":"node .house/check.mjs --only=drift,todo","check:house":"node .house/check.mjs"}}',
+    'README.md': '# X\n', 'CHANGELOG.md': '# Changelog\n\n## [Unreleased]\n',
+    'AGENTS.md': '# X\n\nRun `npm test` before pushing. Branch and open a PR for every change.\n',
+    'CLAUDE.md': '# X\n\n@AGENTS.md\n\n- Plan before a change that touches more than one module.\n',
+    'scripts/a.mjs': 'export const a = 1;\n', 'tests/a.test.mjs': "import 'node:test';\n",
+  });
+  house(repo, 'init', '--apply');
+  const hj = readHouseJson(repo);
+  hj.targets = ['claude-code', 'codex'];
+  writeFileSync(join(repo, 'house.json'), `${JSON.stringify(hj, null, 2)}\n`);
+  house(repo, 'render', '--apply');
+  const agents = readFileSync(join(repo, 'AGENTS.md'), 'utf8');
+  assert.ok(agents.startsWith('# X\n\nRun `npm test`'), 'the authored text stays above the block');
+  assert.match(agents, /<!-- house-managed:begin/, 'render added the block');
+  git(repo, 'add', '-A');
+  const clean = spawnSync('node', [join(repo, '.house/check.mjs'), '--repo', repo, '--json'], { encoding: 'utf8' });
+  const j = JSON.parse(clean.stdout);
+  assert.deepEqual(j.findings, [], `a migrated adopter must gate clean:\n${clean.stdout}`);
+  const budget = j.warnings.find((w) => w.path === 'CLAUDE.md' && w.kind === 'length');
+  // 3 authored lines plus the blank line render puts before the block.
+  assert.match(budget?.message ?? '', /plus 4 in AGENTS\.md outside the house-managed block, which CLAUDE\.md imports/, 'the budget follows the import');
+
+  writeFileSync(join(repo, 'AGENTS.md'), agents.replace('Branch and open', 'TODO: name the deploy command. Branch and open'));
+  git(repo, 'add', '-A');
+  const todo = JSON.parse(spawnSync('node', [join(repo, '.house/check.mjs'), '--repo', repo, '--only=todo', '--json'], { encoding: 'utf8' }).stdout);
+  assert.deepEqual(todo.findings.map((f) => `${f.path}:${f.line}`), ['AGENTS.md:3'], 'a TODO above the block is read through the import');
+});
+
 // ADR 0019 Confirmation / #479: the vendored arming script is an ordinary
 // managed file, so editing it by hand is a tamper finding like any other.
 test('#479: editing the vendored scripts/house/arm-git-hooks.sh makes .house/check.mjs report [tamper] (untouched copy is clean)', () => {
