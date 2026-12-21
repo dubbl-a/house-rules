@@ -74,7 +74,7 @@ Share a single-writer store through an explicit baton: one holder, hand-off by m
 Launch every headless worker with `--name` and a prefix that marks it as this session's worker, since the listing labels it interactive and its name is the only tell, and tell peers once by message what the workers are named and that they hold no shared-state lock. Never run one in bare mode where it needs a hook, the branch guard included, or `CLAUDE.md`, since bare mode loads neither. Nor run one in bare mode under a subscription login, which bare mode never reads.
 Name in the root file the rule that governs each external system a session changes, and read it before changing that system through any tool (an MCP connector, a browser, or a step handed to the user), since path-scoped rules load only when a matching file is touched and those tools touch no file.
 When two sources disagree about the state of a live system, ask the user which is current rather than picking one, and with no one to ask, change nothing and report both, since acting on the wrong one changes a system you cannot see.
-Anchor: the guard chain in `scripts/house/deploy-guards.mjs`, whose main-at-origin check aborts when the main checkout is not where the deploy assumed.
+Anchor: with the deployment module, `scripts/house/deploy-guards.mjs`, whose main-at-origin check aborts when the main checkout is not where the deploy assumed.
 
 ## Don't
 

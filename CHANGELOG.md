@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Fixed
+
+- The claude-code sessions rule on disagreeing sources now says its anchor, the deploy guard chain, comes with the deployment module. In a repo without that module the anchor named a file that was not there. It reaches a repo on its next `/house-rules:sync`.
+
 ## [0.30.2] - 2026-12-21
 
 A patch under ADR 0012: nothing here is in ADR 0011's breaking class. The `AGENTS.md` block's instruction to other agents now covers reviews as well as edits (#893), since a review edits nothing and so never met the old "before editing a file" condition. Upgrading from 0.30.1: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and rewrites that one line of the block in each adopter's `AGENTS.md`.

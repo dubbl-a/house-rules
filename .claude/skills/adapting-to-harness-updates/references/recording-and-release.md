@@ -28,8 +28,8 @@ number or an "as of".
 ## Shipping
 
 Group the edits into pull requests by module when the reword count is large. A survey section and
-a handful of rewords can share one PR. The CHANGELOG entry belongs to the release PR, never to a
-feature PR.
+a handful of rewords can share one PR. Each pull request adds its own entry under
+`## [Unreleased]` in `CHANGELOG.md`; the release PR moves those entries into the version section.
 
 Release, per the repo's version rules:
 1. Choose the class. Under ADR 0012, below 1.0 the breaking class (ADR 0011) takes the minor and
