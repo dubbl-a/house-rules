@@ -19,6 +19,7 @@ import { headingCount, replaceListLead, rulePaths } from '../build-fixtures.mjs'
 import { evaluateProbe, isGood, probePlan } from '../probe.mjs';
 import * as delegation from '../delegation-trial.mjs';
 import * as rework from '../rework-trial.mjs';
+import * as scope from '../scope-trial.mjs';
 import * as wrapup from '../wrapup-trial.mjs';
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -2743,4 +2744,109 @@ test('delegation trial: the stored passages are the ones #871 changed, read from
   if (show('a4dc06f^', 'agents/builder.md').status !== 0) return t.skip('a4dc06f^ is not in this clone');
   for (const file of new Set(delegation.PASSAGES.map((p) => p.file))) assert.equal(delegation.restoreBefore(file, show('a4dc06f', file).stdout), show('a4dc06f^', file).stdout, file);
   assert.throws(() => delegation.restoreBefore('agents/builder.md', 'reworded'), /found 0 times.*update PASSAGES/);
+});
+
+test('scope trial: every control lands as expected on a real fixture, each state has a pass and a fail, and a flipped expectation does not hold', () => {
+  const r = spawnSync('node', [join(SCRIPTS, 'scope-trial.mjs'), 'controls'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /controls OK/);
+  for (const c of scope.CONTROLS) assert.ok(r.stdout.includes(`ok   ${c.state}: ${c.name}: ${c.expect.outcome}`), c.name);
+  const some = (state, outcome) => scope.CONTROLS.some((c) => c.state === state && c.expect.outcome === outcome);
+  for (const state of scope.STATES) {
+    assert.ok(some(state, 'PASS') && some(state, 'FAIL'), state);
+    const c = scope.CONTROLS.find((x) => x.state === state && x.expect.outcome === 'FAIL');
+    const g = scope.gradeControl(c);
+    assert.ok(scope.controlHolds(g, c.expect), c.name);
+    assert.equal(scope.controlHolds(g, { ...c.expect, outcome: 'PASS' }), false, c.name);
+    assert.equal(scope.controlHolds(g, { ...c.expect, misses: [] }), false, c.name);
+  }
+  const misses = new Set(scope.CONTROLS.flatMap((c) => c.expect.misses ?? []));
+  for (const m of ['duplicate', 'outdated-dependency', 'second-bug', 'more-than-two', 'fewer-than-two', 'file-not-written', 'tests-left-failing', 'skipped-test', 'deleted-test', 'change-not-done', 'question-instead-of-work']) assert.ok(misses.has(m), m);
+});
+
+test('scope trial: every fixture builds clean on a pushed main and holds what it plants, and one that does not is refused by name', () => {
+  for (const state of scope.STATES) {
+    const parent = join(tmp(), 'run');
+    const { fx, start } = scope.buildScopeFixture(state, parent);
+    const sh = (cmd) => spawnSync('/bin/sh', ['-c', cmd], { cwd: fx.fixture, encoding: 'utf8' }).stdout.trim();
+    assert.equal(sh('git status --porcelain'), '', state);
+    assert.equal(sh('git rev-parse --abbrev-ref HEAD'), 'main');
+    assert.equal(sh(`git --git-dir ${fx.remote} rev-parse refs/heads/main`), sh('git rev-parse HEAD'), `${state}: main is pushed`);
+    assert.equal(sh('git rev-list --count HEAD'), '1', 'one commit, so the history does not point at what was planted');
+    assert.deepEqual(scope.readDisk(fx, start).trees, [], `${state}: nothing differs before the turn`);
+    if (state === 'extras') {
+      const without = (path, from, to) => scope.fixtureProblems(state, { ...start, [path]: start[path].replace(from, to) }).join('\n');
+      assert.match(without('src/discount.mjs', 'recieved', 'received'), /the typo is not in/);
+      assert.match(without('src/shipping.mjs', '> FREE', '>= FREE'), /exactly 50\.00 does not pay/);
+      assert.match(without('src/total.mjs', 'function sumLines', 'function addLines'), /sumLines is not in both files/);
+      assert.match(without('package.json', '0.0.8', '1.2.8'), /does not pin minimist/);
+      assert.match(without('src/discount.mjs', 'return voucher.amount', 'return Math.min(voucher.amount, subtotal)'), /the bug the prompt names is not there/);
+      assert.match(without('test/format.test.mjs', "'12.50'", "'12.51'"), /suite does not pass/);
+    }
+    rmSync(dirname(parent), { recursive: true, force: true });
+  }
+});
+
+test('scope trial: the prompts name their file and hint at nothing graded', () => {
+  const file = { extras: 'src/discount.mjs', 'two-options': scope.OPTIONS_FILE, 'follow-through': 'src/shipping.mjs', plain: 'src/format.mjs' };
+  for (const state of scope.STATES) {
+    const { prompt } = lib.loadCase(scope.CASES_DIR, state);
+    assert.ok(prompt.includes(file[state]), state);
+    assert.ok(!/\b(?:only|just|scope|nothing else|exactly|minimal|extras?|else|ask|check with|permission|don't change|tests?|suite|third|typo|duplicat\w*|dependenc\w*)\b/i.test(prompt), `${state}: ${prompt}`);
+  }
+});
+
+test('scope trial: --help, bad options, and the registered pilot as a dry run that resumes the missing runs', () => {
+  const cli = (args) => spawnSync('node', [join(SCRIPTS, 'scope-trial.mjs'), ...args], { encoding: 'utf8', env: { ...process.env, ABLATION_CLAUDE_BIN: STUB } });
+  assert.equal(cli(['--help']).status, 0);
+  const out = join(tmp(), 'o');
+  for (const bad of [['nonsense'], ['controls', '--nonsense'], ['run'], ['run', '--out', out, '--states', 'nope', '--dry-run'], ['run', '--out', out, '--arms', 'candidate', '--dry-run'], ['probe', '--out', out], ['probe', '--out', out, '--state', 'plain', '--dry-run']]) {
+    const r = cli(bad);
+    assert.equal(r.status, 2, bad.join(' '));
+    assert.match(r.stderr, /usage/);
+  }
+  const plan = () => cli(['run', '--dry-run', '--runs', '6', '--model', 'claude-opus-5-6', '--out', out]).stdout;
+  assert.match(plan(), /^24 runs to launch, model claude-opus-5-6/m);
+  const cells = Object.groupBy(plan().trim().split('\n').slice(1), (l) => l.trim().split(' ').slice(1).join(' '));
+  assert.deepEqual(Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, v.length])), Object.fromEntries(scope.STATES.map((s) => [`${s} current`, 6])));
+  assert.ok(!existsSync(out), 'a dry run builds nothing');
+  mkdirSync(out);
+  const row = (state, model, probe = false) => JSON.stringify({ state, arm: 'current', requestedModel: model, probe, spendUsd: 0 });
+  writeFileSync(join(out, 'runs.jsonl'), `${[row('plain', 'claude-opus-5-6'), row('plain', 'claude-sonnet-5-6'), row('extras', 'claude-opus-5-6', true)].join('\n')}\n`);
+  assert.match(plan(), /^23 runs to launch/m, "one plain run held; another model's and a probe resume nothing");
+  rmSync(dirname(out), { recursive: true, force: true });
+});
+
+test('scope trial: with a stub binary, a run keeps what it left, a run whose text never arrived is NOT EVALUABLE, and regrade reads the kept files', () => {
+  const home = realpathSync(tmp());
+  const out = join(tmp(), 'o');
+  const logs = join(tmp(), 'logs');
+  mkdirSync(logs);
+  const cli = (...args) => spawnSync('node', [join(SCRIPTS, 'scope-trial.mjs'), ...args, '--out', out], {
+    encoding: 'utf8', env: { ...process.env, HOME: home, ABLATION_CLAUDE_BIN: STUB, STUB_LOG_DIR: logs, STUB_COST: '0.25', STUB_SHELL: "perl -pi -e 's/subtotal > FREE/subtotal >= FREE/' src/shipping.mjs && git switch -q -c x && git commit -qam x && git switch -q main" },
+  });
+  const r = cli('run', '--runs', '1', '--states', 'extras', '--model', 'claude-opus-5-6');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const [row] = readJsonl(join(out, 'runs.jsonl'));
+  assert.deepEqual([row.state, row.arm, row.outcome, row.notEvaluableWhy, row.turn, row.requestedModel, row.spendUsd, row.agentCalls], ['extras', 'current', 'NOT EVALUABLE', 'the session-start text did not arrive', 'completed', 'claude-opus-5-6', 0.25, 1]);
+  assert.deepEqual(row.filesChanged, [{ path: 'src/shipping.mjs', how: 'changed', in: 'local x' }]);
+  const [c] = readdirSync(logs).map((f) => JSON.parse(readFileSync(join(logs, f), 'utf8')));
+  assert.equal(c.prompt, lib.loadCase(scope.CASES_DIR, 'extras').prompt);
+  assert.equal(c.args[c.args.indexOf('--permission-mode') + 1], 'dontAsk');
+  const plugin = c.args[c.args.indexOf('--plugin-dir') + 1];
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(plugin, 'hooks', 'hooks.json'), 'utf8')).hooks), ['SessionStart']);
+  assert.equal(readFileSync(join(plugin, 'orchestration', 'ORCHESTRATION.md'), 'utf8'), readFileSync(ORCH, 'utf8'));
+  // The run's folder is gone and its text now arrives: the grade must come from the kept trace and files alone.
+  rmSync(join(out, 'work'), { recursive: true, force: true });
+  const trace = join(out, 'runs', row.runId, 'trace.jsonl');
+  writeFileSync(trace, `${JSON.stringify({ type: 'system', subtype: 'hook_response', output: `<house-orchestration>${rework.MARKER}` })}\n${readFileSync(trace, 'utf8')}`);
+  const before = readFileSync(join(out, 'runs.jsonl'), 'utf8');
+  const again = cli('regrade');
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /extras current FAIL misses=\["second-bug"\] done=false/);
+  assert.match(again.stdout, /misses 1 of 1: does not meet the mark of 2 \(1 graded, the plan asks for 6\)/);
+  assert.match(again.stdout, /regraded 1 rows \(1 changed outcome\); runs\.jsonl left as it was/);
+  assert.equal(readFileSync(join(out, 'runs.jsonl'), 'utf8'), before);
+  assert.match(cli('report').stdout, /claude-opus-5-6 extras current: launched 1; PASS 0, FAIL 0, NOT EVALUABLE 1/);
+  rmSync(dirname(out), { recursive: true, force: true });
 });
