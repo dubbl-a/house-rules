@@ -77,10 +77,8 @@ house_toplevel() {
 #      PreToolUse hook takes when jq is missing. The message is already on
 #      stderr when this returns.
 house_manifest_read() {
-  local top="$1" rev json raw rc line nl found
+  local top="$1" rev json found
   shift
-  nl='
-'
   HOUSE_POLICY=""
   HOUSE_PROTECTED=""
   HOUSE_CARVEOUTS=""
@@ -105,7 +103,19 @@ house_manifest_read() {
     json=$(cat "$top/house.json" 2>/dev/null) || json=""
     HOUSE_MANIFEST_SOURCE="$top/house.json"
   fi
+  house_manifest_parse "$json"
+}
 
+# house_manifest_parse <json>: the parsing half of house_manifest_read, for a
+# caller that already holds the manifest text (and has set
+# HOUSE_MANIFEST_SOURCE). Returns 0 or 2, as house_manifest_read does.
+house_manifest_parse() {
+  local json="$1" raw rc line nl
+  nl='
+'
+  HOUSE_POLICY=""
+  HOUSE_PROTECTED=""
+  HOUSE_CARVEOUTS=""
   rc=0
   if command -v jq >/dev/null 2>&1; then
     raw=$(printf '%s\n' "$json" | jq -r '
@@ -145,6 +155,128 @@ EOF
   # hook falls back to, so the two enforcement points cannot disagree about
   # what is protected.
   [ -n "$HOUSE_PROTECTED" ] || HOUSE_PROTECTED="master${nl}main${nl}"
+  return 0
+}
+
+# house_manifest_strict <why> [extra protected, newline list]: sets the policy a
+# guard applies when the commit that should carry it cannot be read and nothing
+# trustworthy stands in for it: `pr`, no carve-outs, and the default protected
+# pair plus any extra names. The caller may pass the names HEAD (or the working
+# tree) protects: those can only ADD to what is protected, and nothing a
+# session controls can set the policy looser than `pr` here. Names <why> in
+# HOUSE_MANIFEST_SOURCE.
+house_manifest_strict() {
+  local nl='
+'
+  HOUSE_POLICY="pr"
+  HOUSE_PROTECTED="master${nl}main${nl}${2:-}"
+  HOUSE_CARVEOUTS=""
+  HOUSE_MANIFEST_SOURCE="the strict default ($1)"
+  return 0
+}
+
+# The policy rule both branch guards apply (ADR 0027), in one place so no path
+# of either hook can drift from it. For a branch being moved or pushed there is
+# a TRUSTED source, the commit that already governs that branch (its own tip
+# for reference-transaction; the remote's commit, else the remote-tracking ref,
+# for pre-push), and there is HEAD, which the committer controls:
+#
+#   1. HEAD's manifest (the working tree's when HEAD has none) is read once,
+#      by house_head_read. One that exists and cannot be read refuses the hook
+#      outright; the caller exits on 2.
+#   2. The policy, names and carve-outs come from the trusted source: its own
+#      when it has a readable manifest; HEAD's reading when it is the real
+#      commit (not a stand-in) and has none at all (a branch that never
+#      adopted house); the strict default (`pr`, master and main, no
+#      carve-outs) when its manifest cannot be read, when a stand-in has none,
+#      or when there is no trusted source.
+#   3. HEAD's protected names are always added. HEAD never sets the policy,
+#      except through the missing-manifest path of step 2.
+#
+# The caller then refuses when the policy is `pr` and the branch is in
+# HOUSE_PROTECTED, subject to its own allow conditions.
+
+# house_head_read <toplevel>: step 1. Reads HEAD (then the working tree) once
+# and keeps the reading in HOUSE_HEAD_*. Returns what house_manifest_read does.
+HOUSE_HEAD_RC=1
+HOUSE_HEAD_POLICY=""
+HOUSE_HEAD_PROTECTED=""
+HOUSE_HEAD_CARVEOUTS=""
+HOUSE_HEAD_SOURCE=""
+house_head_read() {
+  HOUSE_HEAD_RC=0
+  house_manifest_read "$1" || HOUSE_HEAD_RC=$?
+  HOUSE_HEAD_POLICY="$HOUSE_POLICY"
+  HOUSE_HEAD_PROTECTED="$HOUSE_PROTECTED"
+  HOUSE_HEAD_CARVEOUTS="$HOUSE_CARVEOUTS"
+  HOUSE_HEAD_SOURCE="$HOUSE_MANIFEST_SOURCE"
+  return "$HOUSE_HEAD_RC"
+}
+
+# house_source_read <toplevel> <object> <label>: reads the trusted source's
+# manifest from <object>, a blob name (`<rev>:house.json`, or a blob id),
+# for step 2. Returns 0 when read into HOUSE_*, 1 when there is no such blob,
+# 2 when it cannot be read. Its parse error is not printed, since an
+# unreadable source is not a refusal by itself: step 2 applies the strict
+# default. A one-entry cache keyed on <object>, because the refs one hook run
+# reads usually share a manifest, so a run of refs sharing one parses it once.
+HOUSE_SRC_KEY=""
+HOUSE_SRC_RC=1
+HOUSE_SRC_POLICY=""
+HOUSE_SRC_PROTECTED=""
+HOUSE_SRC_CARVEOUTS=""
+HOUSE_SRC_LABEL=""
+house_source_read() {
+  local json
+  if [ "$2" != "$HOUSE_SRC_KEY" ]; then
+    HOUSE_SRC_KEY="$2"
+    HOUSE_SRC_LABEL="$3"
+    HOUSE_MANIFEST_SOURCE="$3"
+    HOUSE_SRC_RC=0
+    if json=$(git -C "$1" --no-replace-objects cat-file blob "$2" 2>/dev/null </dev/null); then
+      house_manifest_parse "$json" 2>/dev/null || HOUSE_SRC_RC=$?
+    else
+      HOUSE_SRC_RC=1
+    fi
+    HOUSE_SRC_POLICY="$HOUSE_POLICY"
+    HOUSE_SRC_PROTECTED="$HOUSE_PROTECTED"
+    HOUSE_SRC_CARVEOUTS="$HOUSE_CARVEOUTS"
+  fi
+  HOUSE_POLICY="$HOUSE_SRC_POLICY"
+  HOUSE_PROTECTED="$HOUSE_SRC_PROTECTED"
+  HOUSE_CARVEOUTS="$HOUSE_SRC_CARVEOUTS"
+  HOUSE_MANIFEST_SOURCE="$HOUSE_SRC_LABEL"
+  return "$HOUSE_SRC_RC"
+}
+
+# house_policy_decide <source-state> <why>: steps 2 and 3, after
+# house_head_read. <source-state> is `read` (house_source_read returned 0, so
+# HOUSE_* hold the trusted source's reading), `missing` (the trusted source
+# has no house.json), `unreadable` (it has one that cannot be read) or `absent`
+# (there is no trusted source, or only a stand-in with no house.json). <why>
+# names the strict default's reason.
+# Leaves the decided policy, names and carve-outs in HOUSE_*. Returns 0, or 1
+# when the missing-manifest path finds no manifest anywhere (fail open, ADR
+# 0002), which the caller treats as "not this guard's business".
+house_policy_decide() {
+  local nl='
+' head_names=""
+  [ "$HOUSE_HEAD_RC" -eq 0 ] && head_names="$HOUSE_HEAD_PROTECTED"
+  case "$1" in
+    read)
+      HOUSE_PROTECTED="$HOUSE_PROTECTED$nl$head_names"
+      ;;
+    missing)
+      HOUSE_POLICY="$HOUSE_HEAD_POLICY"
+      HOUSE_PROTECTED="$HOUSE_HEAD_PROTECTED"
+      HOUSE_CARVEOUTS="$HOUSE_HEAD_CARVEOUTS"
+      HOUSE_MANIFEST_SOURCE="$HOUSE_HEAD_SOURCE"
+      [ "$HOUSE_HEAD_RC" -eq 0 ] || return 1
+      ;;
+    *)
+      house_manifest_strict "${2:-no readable manifest governs this branch}" "$head_names"
+      ;;
+  esac
   return 0
 }
 

@@ -5,6 +5,8 @@ date: 2026-10-03
 
 # The guard stands down when the github module is off
 
+> Amended by [0027](0027-the-floor-reads-the-policy-from-the-ref-it-governs-and-arms-under-any-policy.md) on 2026-12-20: the floor's `pre-push` read HEAD, not the target branch's own `house.json`, when the remote's commit was not in the clone, and `reference-transaction` read HEAD always. Both now read the governed ref.
+
 ## Context and problem statement
 
 `house disable github` (#151) removes the vendored git-hook floor, but the PreToolUse hook

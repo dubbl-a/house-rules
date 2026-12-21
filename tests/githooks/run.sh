@@ -23,6 +23,9 @@ SCRIPT_PATH="${BASH_SOURCE[0]:-$0}"
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 SRC="$REPO_ROOT/plugins/house/modules/github/files/githooks"
+# The arming script and the secrets scaffold render writes beside the guard.
+ARM="$REPO_ROOT/plugins/house/hooks/arm-git-hooks.sh"
+SECRETS_SCAFFOLD="$REPO_ROOT/plugins/house/templates/pre-commit.d/20-secrets"
 
 if [[ ! -d "$SRC" ]]; then
   echo "FATAL: vendored hooks not found at $SRC" >&2
@@ -226,18 +229,69 @@ new_adopted_repo() {
   arm "$dir"
 }
 
-# advance_remote <dir> <clone-dir> -- lands a commit on origin/master the way a
-# merged PR would: through a second clone that never has the floor armed.
-advance_remote() {
+# clone_of <dir> <clone-dir> [git clone args...] -- a clone of <dir>'s bare
+# origin with the identity every fixture needs, and no floor armed.
+clone_of() {
   local dir="$1" clone="$2"
-  git clone -q "$dir.git" "$clone"
+  shift 2
+  git clone -q "$@" "$dir.git" "$clone"
   git -C "$clone" config user.email test@example.com
   git -C "$clone" config user.name "House Floor Test"
   git -C "$clone" config commit.gpgsign false
-  echo "from elsewhere" >"$clone/src/remote.js"
+}
+
+# advance_remote <dir> <clone-dir> [path] -- lands a commit on origin/master the
+# way a merged PR would: through a second clone that never has the floor armed.
+advance_remote() {
+  local dir="$1" clone="$2" path="${3:-src/remote.js}"
+  clone_of "$dir" "$clone"
+  echo "from elsewhere" >"$clone/$path"
   git -C "$clone" add -A
   git -C "$clone" commit -q -m "work landed through a PR"
   git -C "$clone" push -q origin master
+}
+
+# land_policy <dir> <clone-dir> <policy> -- lands a house.json with <policy> on
+# origin/master the way a merged PR would, through a second clone.
+land_policy() {
+  local dir="$1" clone="$2"
+  clone_of "$dir" "$clone"
+  write_manifest "$clone" "$3"
+  git -C "$clone" add house.json
+  git -C "$clone" commit -q -m "branchPolicy $3, merged through a PR"
+  git -C "$clone" push -q origin master
+}
+
+# cpu_mark <var> -- sets <var> to the CPU milliseconds (user + system) of every
+# child this shell has waited for, as tests/hooks/run.sh measures its hook: CPU,
+# not wall time, because the parts of this file run side by side.
+cpu_mark() {
+  local _tu _ts _x _m _cpu=0 _f="$TMP_ROOT/.times" LC_ALL=C
+  times >"$_f"
+  { read -r _x; read -r _tu _ts; } <"$_f"
+  for _x in "$_tu" "$_ts"; do # each "<m>m<s>.<mmm>s"
+    _m=${_x%%m*}; _x=${_x#*m}; _x=${_x%s}
+    _cpu=$((_cpu + (10#$_m * 60 + 10#${_x%.*}) * 1000 + 10#${_x#*.}))
+  done
+  printf -v "$1" '%s' "$_cpu"
+}
+
+# rt_cpu <dir> <input-file> <var> -- runs the reference-transaction guard
+# directly on <input-file>, as git hands it a `prepared` transaction, and sets
+# <var> to the CPU milliseconds it took. Fails the run if the hook refuses.
+rt_cpu() {
+  local dir="$1" input="$2" _a _b
+  cpu_mark _a
+  (cd "$dir" && HOUSE_GITHOOKS_DIR="$dir/.githooks" \
+    bash "$dir/.githooks/reference-transaction.d/10-house-branch" prepared <"$input" >/dev/null 2>&1)
+  RUN_CODE=$?
+  cpu_mark _b
+  printf -v "$3" '%s' "$((_b - _a))"
+}
+
+# same_dir <a> <b> -- true when both name the same existing directory.
+same_dir() {
+  [[ -d "$1" && -d "$2" && "$(cd "$1" && pwd -P)" == "$(cd "$2" && pwd -P)" ]]
 }
 
 # stage <dir> <path> <content>
@@ -848,6 +902,380 @@ else
     "no remote has" "$r" update-ref refs/heads/master "$unpublished"
 fi
 
+# --- 8b. reference-transaction: a moved ref's unreadable manifest, and cost ---
+echo "-- reference-transaction: fallback and cost (ADR 0027) --"
+
+if [[ "$RT_SUPPORTED" -eq 1 ]]; then
+  # A moved branch whose own house.json cannot be read is judged by HEAD's
+  # reading, as before ADR 0027: from a readable HEAD, moving an unprotected
+  # branch is allowed. Only an unreadable HEAD refuses every branch move.
+  r="$TMP_ROOT/c46"; new_adopted_repo "$r" pr
+  git -C "$r" checkout -q -b feat/bad
+  write_manifest "$r" malformed
+  unguarded "$r" add house.json
+  unguarded "$r" commit -m "an unreadable manifest on a feature branch"
+  # Leaving an unreadable HEAD is itself a branch-moving transaction the floor
+  # refuses, so the fixture moves with the floor off.
+  unguarded "$r" checkout -q -f master
+  expect_ok "c46: from a readable HEAD, an unprotected branch with an unreadable house.json moves" \
+    "$r" branch -f feat/bad master
+  git -C "$r" checkout -q -b feat/bad2
+  write_manifest "$r" malformed
+  unguarded "$r" add house.json
+  unguarded "$r" commit -m "another unreadable manifest"
+  unguarded "$r" branch -q feat/other master
+  expect_refused "c46: from an unreadable HEAD, every branch move is still refused" \
+    "house.json" "$r" branch -f feat/other feat/bad2
+
+  # HEAD may add protected names, never loosen the policy. A long-lived
+  # `release` whose tip predates the commit that protected it is protected
+  # all the same when HEAD's house.json lists it.
+  r="$TMP_ROOT/c49"; new_adopted_repo "$r" pr
+  git -C "$r" branch -q release master
+  git -C "$r" checkout -q -b feat/x
+  printf '{"branchPolicy": "pr", "protectedBranches": ["main", "release"], "carveOuts": []}\n' >"$r/house.json"
+  git -C "$r" add house.json
+  git -C "$r" commit -q -m "protect release"
+  expect_refused "c49: a branch only HEAD's house.json protects cannot move onto a commit no remote has" \
+    "no remote has" "$r" branch -f release feat/x
+  # The c33 shape: HEAD commits `direct` and lists release, the ref's own
+  # commit says `pr` and lists it too, and its policy still governs.
+  r="$TMP_ROOT/c49b"; new_adopted_repo "$r" pr
+  git -C "$r" checkout -q -b feat/p
+  printf '{"branchPolicy": "pr", "protectedBranches": ["main", "release"], "carveOuts": []}\n' >"$r/house.json"
+  git -C "$r" add house.json
+  git -C "$r" commit -q -m "protect release"
+  git -C "$r" branch -q release feat/p
+  git -C "$r" checkout -q -b feat/d master
+  printf '{"branchPolicy": "direct", "protectedBranches": ["main", "release"], "carveOuts": []}\n' >"$r/house.json"
+  git -C "$r" add house.json
+  git -C "$r" commit -q -m "direct on a feature branch"
+  expect_refused "c49: a direct HEAD does not loosen a branch whose own commit says pr and lists it" \
+    "no remote has" "$r" branch -f release feat/d
+
+  # A moved ref whose own house.json exists and cannot be read is judged by
+  # the strict default (pr, master, main and HEAD's names), never by HEAD's
+  # policy, which the committer controls. Only a missing manifest falls to
+  # HEAD's reading. c46's first case stays the control: an unprotected branch
+  # with an unreadable manifest still moves. The fixtures move with the floor
+  # off, since leaving or making an unreadable HEAD is itself refused.
+  r="$TMP_ROOT/c50"; new_adopted_repo "$r" pr
+  write_manifest "$r" malformed
+  unguarded "$r" add house.json
+  unguarded "$r" commit -m "an unreadable manifest on master"
+  unguarded "$r" checkout -q -b feat/d
+  write_manifest "$r" direct
+  unguarded "$r" add house.json
+  unguarded "$r" commit -m "direct on a feature branch"
+  expect_refused "c50: a direct HEAD cannot move a protected branch whose own house.json is unreadable" \
+    "no remote has" "$r" branch -f master feat/d
+  r="$TMP_ROOT/c50b"; new_adopted_repo "$r" pr
+  unguarded "$r" checkout -q -b release
+  write_manifest "$r" malformed
+  unguarded "$r" add house.json
+  unguarded "$r" commit -m "an unreadable manifest on release"
+  unguarded "$r" checkout -q -f -b feat/x master
+  printf '{"branchPolicy": "pr", "protectedBranches": ["main", "release"], "carveOuts": []}\n' >"$r/house.json"
+  git -C "$r" add house.json
+  git -C "$r" commit -q -m "protect release"
+  expect_refused "c50: a branch only HEAD protects, with an unreadable house.json of its own, cannot move" \
+    "no remote has" "$r" branch -f release feat/x
+
+  # One transaction moving two branches whose tips carry different manifests:
+  # each line is decided by its own branch's reading, never by the line read
+  # before it. rel's tip says pr and protects rel and x1; x1's tip says
+  # direct. So rel is refused and x1 is not, in either input order, and a hook
+  # that reused one reading for both lines gets one of them wrong.
+  r="$TMP_ROOT/c55"; new_adopted_repo "$r" pr
+  for b in rel x1; do
+    git -C "$r" checkout -q -b "$b" master
+    if [[ "$b" == rel ]]; then
+      printf '{"branchPolicy": "pr", "protectedBranches": ["main", "rel", "x1"], "carveOuts": []}\n' >"$r/house.json"
+    else
+      printf '{"branchPolicy": "direct", "protectedBranches": ["main", "rel", "x1"], "carveOuts": []}\n' >"$r/house.json"
+    fi
+    unguarded "$r" add house.json
+    unguarded "$r" commit -m "$b manifest"
+  done
+  unguarded "$r" checkout -q master
+  unguarded "$r" checkout -q -b feat/x
+  stage "$r" "src/x.js" "unpublished"
+  git -C "$r" commit -q -m "unpublished"
+  onto=$(git -C "$r" rev-parse HEAD)
+  printf 'update refs/heads/rel %s\nupdate refs/heads/x1 %s\n' "$onto" "$onto" >"$TMP_ROOT/c55.fwd"
+  printf 'update refs/heads/x1 %s\nupdate refs/heads/rel %s\n' "$onto" "$onto" >"$TMP_ROOT/c55.rev"
+  for order in fwd rev; do
+    label="c55: a two-branch transaction ($order order) refuses rel by its own manifest and not x1 by its own"
+    run_git "$r" update-ref --stdin <"$TMP_ROOT/c55.$order"
+    if [[ "$RUN_CODE" -eq 0 ]]; then
+      fail "$label" "expected git to be refused, it succeeded: $RUN_OUT"
+    elif [[ "$RUN_OUT" != *"refs/heads/rel ->"* ]]; then
+      fail "$label" "the refusal did not name rel: $RUN_OUT"
+    elif [[ "$RUN_OUT" == *"refs/heads/x1 ->"* ]]; then
+      fail "$label" "the refusal named x1, whose own manifest says direct: $RUN_OUT"
+    else
+      pass "$label"
+    fi
+  done
+
+  # A line the hook never decided is a line it never refused, so a `sort`
+  # that fails must refuse the move, not allow it. Here sort exits 1 and the
+  # moved branch is unprotected, which a working hook allows.
+  r="$TMP_ROOT/c56"; new_adopted_repo "$r" pr
+  git -C "$r" branch -q feat/y master
+  git -C "$r" checkout -q -b feat/x
+  stage "$r" "src/x.js" "unpublished"
+  git -C "$r" commit -q -m "unpublished"
+  mkdir -p "$TMP_ROOT/c56-bin"
+  printf '#!/bin/sh\nexit 1\n' >"$TMP_ROOT/c56-bin/sort"
+  chmod +x "$TMP_ROOT/c56-bin/sort"
+  expect_ok "c56: with a working sort, the unprotected move is allowed" \
+    "$r" branch -f feat/y feat/x
+  unguarded "$r" branch -f feat/y master
+  PATH="$TMP_ROOT/c56-bin:$PATH" expect_refused "c56: with a sort that fails, the hook refuses rather than leave the move undecided" \
+    "refusing rather than guessing" "$r" branch -f feat/y feat/x
+
+  # Cost. pack-refs and gc hand this hook every branch at once with no old
+  # value stated, and a transaction can move many branches. The hook must stay
+  # linear in the number of lines: a lookup that scanned the whole ref list per
+  # line made 500 branches take over a minute in bash 3.2. The limit is a RATIO
+  # of the 400-line cost to the 100-line cost, not a number of seconds, so it
+  # holds on a slow runner and beside the other parts of this file: linear work
+  # plus a fixed start-up cost gives well under 4x, quadratic work about 16x.
+  # The 100-line cost is floored at 10 ms of CPU so timer granularity on a fast
+  # machine cannot turn noise into a large ratio.
+  r="$TMP_ROOT/c48"; new_adopted_repo "$r" pr
+  seed=$(git -C "$r" rev-parse master)
+  git -C "$r" checkout -q -b feat/x
+  stage "$r" "src/x.js" "unpublished"
+  git -C "$r" commit -q -m "unpublished"
+  moved_to=$(git -C "$r" rev-parse HEAD)
+  # Two more tips whose house.json differ from HEAD's and from each other, so
+  # the alt shape below alternates between two manifests no line shares with
+  # HEAD (the mixed shape): each distinct manifest must be parsed once, not
+  # once per line.
+  for side in 1 2; do
+    git -C "$r" checkout -q -b "c48-side$side" master
+    printf '{"branchPolicy": "pr", "protectedBranches": ["master", "main", "side%s"], "carveOuts": []}\n' "$side" >"$r/house.json"
+    git -C "$r" add house.json
+    git -C "$r" commit -q -m "side $side"
+  done
+  side1=$(git -C "$r" rev-parse c48-side1)
+  side2=$(git -C "$r" rev-parse c48-side2)
+  git -C "$r" checkout -q feat/x
+  : >"$TMP_ROOT/c48.mk"
+  for ((n = 1; n < 400; n++)); do printf 'create refs/heads/b%d %s\n' "$n" "$seed" >>"$TMP_ROOT/c48.mk"; done
+  : >"$TMP_ROOT/c48.mixed400"
+  for ((n = 1; n <= 400; n++)); do
+    tip=$side1
+    (( n % 2 )) && tip=$side2
+    printf 'create refs/heads/a%d %s\n' "$n" "$tip" >>"$TMP_ROOT/c48.mk"
+    printf '%s %s refs/heads/a%d\n' "$tip" "$moved_to" "$n" >>"$TMP_ROOT/c48.mixed400"
+  done
+  unguarded "$r" update-ref --stdin <"$TMP_ROOT/c48.mk"
+  zero=0000000000000000000000000000000000000000
+  git -C "$r" for-each-ref --format="$zero %(objectname) %(refname)" 'refs/heads/b*' >"$TMP_ROOT/c48.pack400"
+  git -C "$r" for-each-ref --format="%(objectname) $moved_to %(refname)" 'refs/heads/b*' >"$TMP_ROOT/c48.move400"
+  head -n 100 "$TMP_ROOT/c48.pack400" >"$TMP_ROOT/c48.pack100"
+  head -n 100 "$TMP_ROOT/c48.move400" >"$TMP_ROOT/c48.move100"
+  head -n 100 "$TMP_ROOT/c48.mixed400" >"$TMP_ROOT/c48.mixed100"
+  t100=0 # set by rt_cpu through printf -v, which shellcheck cannot follow
+  t400=0
+  t_same=0
+  for shape in pack move mixed; do
+    label="c48: a $shape-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one"
+    rt_cpu "$r" "$TMP_ROOT/c48.${shape}100" t100
+    rc100=$RUN_CODE
+    rt_cpu "$r" "$TMP_ROOT/c48.${shape}400" t400
+    rc400=$RUN_CODE
+    floor100=$t100
+    [[ "$floor100" -lt 10 ]] && floor100=10
+    if [[ "$rc100" -ne 0 || "$rc400" -ne 0 ]]; then
+      fail "$label" "the hook refused unprotected branches (exit $rc100 and $rc400)"
+    elif [[ "$t400" -gt $((6 * floor100)) ]]; then
+      fail "$label" "100 lines took ${t100} ms CPU and 400 took ${t400} ms, more than 6x"
+    else
+      pass "$label (${t100} ms and ${t400} ms CPU)"
+    fi
+    [[ "$shape" == move ]] && t_same=$t400
+  done
+  # A ratio again, of the same 400-line move with two alternating manifests to
+  # one shared manifest: two parses more, not one per line. The shared cost is
+  # floored at 10 ms of CPU for the reason above.
+  label="c48: 400 branches alternating between two manifests cost a small multiple of one shared manifest"
+  floor_same=$t_same
+  [[ "$floor_same" -lt 10 ]] && floor_same=10
+  if [[ "$t400" -gt $((3 * floor_same)) ]]; then
+    fail "$label" "a shared manifest took ${t_same} ms CPU and alternating ones took ${t400} ms, more than 3x"
+  else
+    pass "$label (${t_same} ms and ${t400} ms CPU)"
+  fi
+else
+  for label in \
+    "c46: from a readable HEAD, an unprotected branch with an unreadable house.json moves" \
+    "c46: from an unreadable HEAD, every branch move is still refused" \
+    "c49: a branch only HEAD's house.json protects cannot move onto a commit no remote has" \
+    "c49: a direct HEAD does not loosen a branch whose own commit says pr and lists it" \
+    "c50: a direct HEAD cannot move a protected branch whose own house.json is unreadable" \
+    "c50: a branch only HEAD protects, with an unreadable house.json of its own, cannot move" \
+    "c55: a two-branch transaction (fwd order) refuses rel by its own manifest and not x1 by its own" \
+    "c55: a two-branch transaction (rev order) refuses rel by its own manifest and not x1 by its own" \
+    "c56: with a working sort, the unprotected move is allowed" \
+    "c56: with a sort that fails, the hook refuses rather than leave the move undecided" \
+    "c48: a pack-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one" \
+    "c48: a move-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one" \
+    "c48: a mixed-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one" \
+    "c48: 400 branches alternating between two manifests cost a small multiple of one shared manifest"
+  do
+    skip "$label" "$RT_WHY"
+  done
+fi
+
+# --- 8c. pre-push: the strict default keeps HEAD's protected names (ADR 0027) --
+echo "-- pre-push: strict default and protected names --"
+
+# A repo protecting `release` as well. When the remote's release commit is not
+# in this clone and no remote-tracking ref stands in (a push to a URL, or to a
+# remote never fetched), the strict default applies, and it must still protect
+# every name HEAD's house.json protects, as reading HEAD outright did.
+r="$TMP_ROOT/c44"; new_adopted_repo "$r" pr
+printf '{"branchPolicy": "pr", "protectedBranches": ["main", "release"], "carveOuts": []}\n' >"$r/house.json"
+unguarded "$r" add house.json
+unguarded "$r" commit -m "protect release too"
+unguarded "$r" push -q origin master
+clone_of "$r" "$TMP_ROOT/c44-clone"
+git -C "$TMP_ROOT/c44-clone" checkout -q -b release
+echo "release work" >"$TMP_ROOT/c44-clone/src/release.js"
+git -C "$TMP_ROOT/c44-clone" add -A
+git -C "$TMP_ROOT/c44-clone" commit -q -m "release work"
+git -C "$TMP_ROOT/c44-clone" push -q origin release
+release_sha=$(git -C "$TMP_ROOT/c44-clone" rev-parse release)
+# Each case starts from the remote's release on that unfetched commit and no
+# remote-tracking ref for it, so a push a broken hook let through (which moves
+# both) cannot make the next case pass.
+reset_release() {
+  git -C "$r.git" update-ref refs/heads/release "$release_sha"
+  unguarded "$r" update-ref -d refs/remotes/other/release
+}
+git -C "$r" checkout -q -b feat/x
+stage "$r" "src/f.js" "feature work"
+git -C "$r" commit -q -m "feature work"
+reset_release
+expect_refused "c44: a force push to a URL over a release commit this clone lacks is refused" \
+  "is not in this clone" "$r" push --force "$r.git" feat/x:refs/heads/release
+reset_release
+expect_refused "c44: deleting release through a URL is refused" \
+  "deleting a protected branch" "$r" push "$r.git" --delete release
+git -C "$r" remote add other "$r.git"
+reset_release
+expect_refused "c45: a force push to a remote never fetched over a release commit this clone lacks is refused" \
+  "is not in this clone" "$r" push --force other feat/x:refs/heads/release
+reset_release
+expect_refused "c45: deleting release through a remote never fetched is refused" \
+  "deleting a protected branch" "$r" push other --delete release
+
+# The same names hold where a remote-tracking ref stands in. origin/rel was
+# last seen at a commit whose house.json protects only master and main; the
+# remote has since moved rel to a commit this clone lacks; HEAD protects rel.
+# The tracking ref decides the policy, and HEAD's names are still added.
+r="$TMP_ROOT/c51"; new_adopted_repo "$r" pr
+unguarded "$r" push -q origin master:refs/heads/rel
+unguarded "$r" fetch -q origin
+seen_sha=$(git -C "$r" rev-parse refs/remotes/origin/rel)
+clone_of "$r" "$TMP_ROOT/c51-clone"
+git -C "$TMP_ROOT/c51-clone" checkout -q -b rel origin/rel
+echo "rel work" >"$TMP_ROOT/c51-clone/src/rel.js"
+git -C "$TMP_ROOT/c51-clone" add -A
+git -C "$TMP_ROOT/c51-clone" commit -q -m "rel work"
+git -C "$TMP_ROOT/c51-clone" push -q origin rel
+unseen_sha=$(git -C "$TMP_ROOT/c51-clone" rev-parse rel)
+git -C "$r" checkout -q -b feat/x
+printf '{"branchPolicy": "pr", "protectedBranches": ["main", "rel"], "carveOuts": []}\n' >"$r/house.json"
+git -C "$r" add house.json
+git -C "$r" commit -q -m "protect rel"
+# Each case starts from the remote's rel on the unfetched commit and origin/rel
+# where it was last seen, since a push a broken hook let through moves both.
+reset_rel() {
+  git -C "$r.git" update-ref refs/heads/rel "$unseen_sha"
+  unguarded "$r" update-ref refs/remotes/origin/rel "$seen_sha"
+}
+reset_rel
+expect_refused "c51: a force push over a commit this clone lacks keeps HEAD's protected names when a tracking ref stands in" \
+  "is not in this clone" "$r" push --force origin feat/x:refs/heads/rel
+reset_rel
+expect_refused "c51: deleting a branch HEAD protects is refused when a tracking ref stands in" \
+  "deleting a protected branch" "$r" push origin --delete rel
+
+# A remote-tracking ref whose commit has no house.json says nothing about
+# what the remote runs now, so it gets the strict default, never HEAD's
+# reading: origin/main was last seen at a commit with no house.json, the
+# remote has since moved main to a commit this clone lacks, and HEAD commits
+# `direct`.
+r="$TMP_ROOT/c52"; new_adopted_repo "$r" pr
+unguarded "$r" checkout -q -b bare-main
+unguarded "$r" rm -q house.json
+unguarded "$r" commit -m "no house.json"
+unguarded "$r" push -q origin bare-main:refs/heads/main
+unguarded "$r" fetch -q origin
+clone_of "$r" "$TMP_ROOT/c52-clone"
+git -C "$TMP_ROOT/c52-clone" checkout -q -b main origin/main
+echo "main work" >"$TMP_ROOT/c52-clone/src/main.js"
+git -C "$TMP_ROOT/c52-clone" add -A
+git -C "$TMP_ROOT/c52-clone" commit -q -m "main work"
+git -C "$TMP_ROOT/c52-clone" push -q origin main
+unguarded "$r" checkout -q -f -b feat/d master
+write_manifest "$r" direct
+git -C "$r" add house.json
+git -C "$r" commit -q -m "direct on a feature branch"
+expect_refused "c52: a tracking ref with no house.json gets the strict default, not a direct HEAD" \
+  "is not in this clone" "$r" push --force origin feat/d:refs/heads/main
+
+# The stand-in is read by its exact full name, and only for a configured
+# remote. A local branch literally named refs/remotes/origin/main is not
+# origin's tracking ref, so with none for main the strict default decides;
+# and a push to a URL, colon and all, has no stand-in at all. HEAD commits
+# `direct` and protects only master, so neither of its readings protects main.
+r="$TMP_ROOT/c53"; new_adopted_repo "$r" pr
+clone_of "$r" "$TMP_ROOT/c53-clone"
+git -C "$TMP_ROOT/c53-clone" checkout -q -b main origin/master
+echo "main work" >"$TMP_ROOT/c53-clone/src/main.js"
+git -C "$TMP_ROOT/c53-clone" add -A
+git -C "$TMP_ROOT/c53-clone" commit -q -m "main work"
+git -C "$TMP_ROOT/c53-clone" push -q origin main
+main_sha=$(git -C "$TMP_ROOT/c53-clone" rev-parse main)
+unguarded "$r" checkout -q -b feat/d master
+printf '{"branchPolicy": "direct", "protectedBranches": ["master"], "carveOuts": []}\n' >"$r/house.json"
+unguarded "$r" add house.json
+unguarded "$r" commit -m "direct, protecting only master"
+unguarded "$r" branch "refs/remotes/origin/main" feat/d
+expect_refused "c53: a local branch named like a tracking ref does not stand in for one" \
+  "is not in this clone" "$r" push --force origin feat/d:refs/heads/main
+# A push a broken hook let through above would have moved the remote's main.
+git -C "$r.git" update-ref refs/heads/main "$main_sha"
+expect_refused "c53: a push to a URL with a colon has no stand-in, so the strict default decides" \
+  "is not in this clone" "$r" push --force "file://$r.git" feat/d:refs/heads/main
+
+# Only a configured remote's tracking ref stands in. Here the push names `up`,
+# a path to a repo and not a configured remote, while a leftover
+# refs/remotes/up/main points at a commit that says `direct`. With no stand-in
+# the strict default decides and main is refused; reading the leftover would
+# allow it. HEAD commits `direct` and protects only master.
+r="$TMP_ROOT/c54"; new_adopted_repo "$r" pr
+git init -q --bare "$r/up"
+clone_of "$r" "$TMP_ROOT/c54-clone"
+git -C "$TMP_ROOT/c54-clone" checkout -q -b main origin/master
+echo "main work" >"$TMP_ROOT/c54-clone/src/main.js"
+git -C "$TMP_ROOT/c54-clone" add -A
+git -C "$TMP_ROOT/c54-clone" commit -q -m "main work"
+git -C "$TMP_ROOT/c54-clone" push -q "$r/up" main
+unguarded "$r" checkout -q -b feat/d master
+printf '{"branchPolicy": "direct", "protectedBranches": ["master"], "carveOuts": []}\n' >"$r/house.json"
+unguarded "$r" add house.json
+unguarded "$r" commit -m "direct, protecting only master"
+unguarded "$r" update-ref refs/remotes/up/main feat/d
+expect_refused "c54: a leftover tracking ref for a name that is not a configured remote does not stand in" \
+  "is not in this clone" "$r" push --force up feat/d:refs/heads/main
+
 fi
 if part_on 3; then
 # --- 9. the policy is read from HEAD, not from the working tree --------------
@@ -903,6 +1331,217 @@ arm "$r"
 stage "$r" "src/a.js" "first commit ever"
 expect_refused "before the first commit the working-tree house.json is read" \
   "needs a PR" "$r" commit -m "initial"
+
+# --- 9b. the policy comes from the ref it governs (ADR 0027) -----------------
+echo "-- policy from the governed ref --"
+
+# reference-transaction used to read the policy from HEAD, so a feature branch
+# that committed `direct` stood the guard down for a move of master made from
+# that branch. The protected branch's own commit is the policy that governs it.
+if [[ "$RT_SUPPORTED" -eq 1 ]]; then
+  r="$TMP_ROOT/c33"; new_adopted_repo "$r" pr
+  git -C "$r" checkout -q -b feat/x
+  write_manifest "$r" direct
+  git -C "$r" add house.json
+  git -C "$r" commit -q -m "a direct policy on a feature branch"
+  stage "$r" "src/u.js" "unpublished"
+  git -C "$r" commit -q -m "unpublished"
+  unpublished=$(git -C "$r" rev-parse HEAD)
+  expect_refused "c33: a direct policy committed on HEAD does not let master move to an unpublished commit" \
+    "no remote has" "$r" update-ref refs/heads/master "$unpublished"
+
+  # The same from a HEAD with no house.json at all: "not adopted on this
+  # branch" is not "not adopted on master".
+  r="$TMP_ROOT/c34"; new_adopted_repo "$r" pr
+  git -C "$r" checkout -q -b feat/x
+  git -C "$r" rm -q house.json
+  git -C "$r" commit -q -m "no manifest on this branch"
+  stage "$r" "src/u.js" "unpublished"
+  git -C "$r" commit -q -m "unpublished"
+  unpublished=$(git -C "$r" rev-parse HEAD)
+  expect_refused "c34: a HEAD with no house.json does not let master move to an unpublished commit" \
+    "no remote has" "$r" update-ref refs/heads/master "$unpublished"
+
+  # The legitimate route: `direct` lands on master through a PR, and from then
+  # on master's own commit says so.
+  r="$TMP_ROOT/c38"; new_adopted_repo "$r" pr
+  land_policy "$r" "$TMP_ROOT/c38-clone" direct
+  expect_ok "c38: a fast-forward pull brings a merged direct policy onto master" \
+    "$r" pull -q --ff-only
+  stage "$r" "src/a.js" "direct is on master now"
+  expect_ok "c38: once direct is on master, a commit on master passes" \
+    "$r" commit -m "direct on master"
+else
+  for label in \
+    "c33: a direct policy committed on HEAD does not let master move to an unpublished commit" \
+    "c34: a HEAD with no house.json does not let master move to an unpublished commit" \
+    "c38: a fast-forward pull brings a merged direct policy onto master" \
+    "c38: once direct is on master, a commit on master passes"
+  do
+    skip "$label" "$RT_WHY"
+  done
+fi
+
+# pre-push used to fall back to HEAD when the remote's commit was not in this
+# clone. That commit is what the remote runs, so its stand-in is this clone's
+# last sight of it (refs/remotes/<remote>/<branch>), and with none, the strict
+# default; never HEAD.
+r="$TMP_ROOT/c35"; new_adopted_repo "$r" pr
+git -C "$r" checkout -q -b feat/x
+write_manifest "$r" direct
+git -C "$r" add house.json
+git -C "$r" commit -q -m "a direct policy on a feature branch"
+advance_remote "$r" "$TMP_ROOT/c35-clone"
+expect_refused "c35: a remote commit this clone lacks is judged by origin/master's policy, not HEAD's" \
+  "is not in this clone" "$r" push --force origin feat/x:master
+
+r="$TMP_ROOT/c36"; new_adopted_repo "$r" pr
+git -C "$r" checkout -q -b feat/x
+write_manifest "$r" direct
+git -C "$r" add house.json
+git -C "$r" commit -q -m "a direct policy on a feature branch"
+advance_remote "$r" "$TMP_ROOT/c36-clone"
+unguarded "$r" update-ref -d refs/remotes/origin/master
+expect_refused "c36: with no remote-tracking ref either, the strict default refuses" \
+  "is not in this clone" "$r" push --force origin feat/x:master
+
+# The positive control: the remote's policy as this clone last saw it is
+# `direct`, landed through a PR, so the same push over a commit this clone
+# lacks is allowed.
+r="$TMP_ROOT/c37"; new_adopted_repo "$r" pr
+land_policy "$r" "$TMP_ROOT/c37-clone" direct
+git -C "$r" fetch -q origin
+git -C "$r" checkout -q -b feat/x origin/master
+stage "$r" "src/f.js" "feature work"
+git -C "$r" commit -q -m "feature work"
+advance_remote "$r" "$TMP_ROOT/c37-clone2" "src/again.js"
+expect_ok "c37: origin/master's merged direct policy governs a push over a commit this clone lacks" \
+  "$r" push -q --force origin feat/x:master
+
+# --- 9c. the ordinary clones stay green ---------------------------------------
+echo "-- fresh, shallow and offline clones --"
+
+r="$TMP_ROOT/c39"; new_adopted_repo "$r" pr
+fresh="$TMP_ROOT/c39-fresh"
+clone_of "$r" "$fresh"
+bash "$ARM" --repo "$fresh" >/dev/null 2>&1
+if same_dir "$(git -C "$fresh" config --get core.hooksPath)" "$fresh/.githooks"; then
+  pass "c39: a fresh clone of a pr repo is armed by the arming script"
+else
+  fail "c39: a fresh clone of a pr repo is armed by the arming script" \
+    "core.hooksPath is [$(git -C "$fresh" config --get core.hooksPath)]"
+fi
+stage "$fresh" "src/a.js" "on master"
+expect_refused "c39: a fresh clone refuses a commit on master" "needs a PR" \
+  "$fresh" commit -m "on master"
+git -C "$fresh" checkout -q -b feat/x
+expect_ok "c39: a fresh clone commits on a feature branch" "$fresh" commit -m "feature"
+expect_ok "c39: a fresh clone pushes a feature branch" "$fresh" push -q origin feat/x
+
+r="$TMP_ROOT/c40"; new_adopted_repo "$r" pr
+advance_remote "$r" "$TMP_ROOT/c40-clone"
+shallow="$TMP_ROOT/c40-shallow"
+clone_of "$r" "$shallow" --depth 1 --no-local
+arm "$shallow"
+stage "$shallow" "src/a.js" "on master"
+expect_refused "c40: a shallow clone refuses a commit on master" "needs a PR" \
+  "$shallow" commit -m "on master"
+git -C "$shallow" checkout -q -b feat/x
+expect_ok "c40: a shallow clone commits on a feature branch" "$shallow" commit -m "feature"
+expect_ok "c40: a shallow clone pushes a feature branch" "$shallow" push -q origin feat/x
+git -C "$shallow" checkout -q master
+advance_remote "$r" "$TMP_ROOT/c40-clone2" "src/again.js"
+run_git "$shallow" pull -q --ff-only
+if [[ "$RUN_CODE" -ne 0 ]]; then
+  fail "c40: a shallow clone fast-forwards master from the remote" "exit $RUN_CODE: $RUN_OUT"
+elif [[ ! -f "$shallow/src/again.js" ]]; then
+  fail "c40: a shallow clone fast-forwards master from the remote" "the pull moved nothing"
+else
+  pass "c40: a shallow clone fast-forwards master from the remote"
+fi
+
+# No hook fetches: with the remote unreachable every answer comes from the
+# refs this clone already has.
+r="$TMP_ROOT/c41"; new_adopted_repo "$r" pr
+git -C "$r" remote set-url origin "$TMP_ROOT/c41-gone.git"
+git -C "$r" checkout -q -b feat/x
+stage "$r" "src/f.js" "feature work"
+expect_ok "c41: offline, a commit on a feature branch passes" "$r" commit -m "feature"
+git -C "$r" checkout -q master
+echo "local only" >"$r/src/local.js"
+unguarded "$r" add -A
+unguarded "$r" commit -m "unpushed work on master"
+expect_ok "c41: offline, master resets to origin/master" "$r" reset -q --hard origin/master
+stage "$r" "src/a.js" "on master"
+expect_refused "c41: offline, a commit on master is still refused" "needs a PR" \
+  "$r" commit -m "on master"
+
+# --- 9d. the floor is armed under any policy (ADR 0027) -----------------------
+echo "-- arming under branchPolicy direct --"
+
+# The floor's dispatchers also run the secrets scaffolds render writes beside
+# the branch guard. The arming script armed only a pr repo, so under direct the
+# secrets backstop never ran. Now it arms, the secrets hook refuses, and the
+# branch guard still stands down.
+r="$TMP_ROOT/c42"; new_adopted_repo "$r" direct
+disarm "$r"
+cp "$SECRETS_SCAFFOLD" "$r/.githooks/pre-commit.d/20-secrets"
+chmod +x "$r/.githooks/pre-commit.d/20-secrets"
+git -C "$r" add .githooks/pre-commit.d/20-secrets
+git -C "$r" commit -q -m "the secrets scaffold"
+bash "$ARM" --repo "$r" >/dev/null 2>&1
+if same_dir "$(git -C "$r" config --get core.hooksPath)" "$r/.githooks"; then
+  pass "c42: branchPolicy direct: the arming script arms the floor"
+else
+  fail "c42: branchPolicy direct: the arming script arms the floor" \
+    "core.hooksPath is [$(git -C "$r" config --get core.hooksPath)]"
+fi
+stage "$r" ".env" "TOKEN=not-a-real-one"
+expect_refused "c42: branchPolicy direct: 20-secrets refuses a staged .env" \
+  "secrets or sensitive data" "$r" commit -m "a secret"
+git -C "$r" rm -q --cached .env
+rm -f "$r/.env"
+stage "$r" "src/a.js" "direct policy"
+expect_ok "c42: branchPolicy direct: a commit on master still passes" "$r" commit -m "direct"
+
+# Applicability comes from the committed house.json, as the hooks read it: an
+# uncommitted edit to direct in a fresh clone no longer leaves it unarmed while
+# the committed pr policy still governs every commit.
+r="$TMP_ROOT/c43"; new_adopted_repo "$r" pr
+fresh="$TMP_ROOT/c43-fresh"
+clone_of "$r" "$fresh"
+write_manifest "$fresh" direct
+bash "$ARM" --repo "$fresh" >/dev/null 2>&1
+if same_dir "$(git -C "$fresh" config --get core.hooksPath)" "$fresh/.githooks"; then
+  pass "c43: an uncommitted direct in a fresh clone does not stop arming"
+else
+  fail "c43: an uncommitted direct in a fresh clone does not stop arming" \
+    "core.hooksPath is [$(git -C "$fresh" config --get core.hooksPath)]"
+fi
+stage "$fresh" "src/a.js" "on master"
+expect_refused "c43: the committed pr policy still refuses a commit on master" "needs a PR" \
+  "$fresh" commit -m "on master"
+
+# A session started above several clones arms each house repo under it. Which
+# child counts is read the same HEAD-first way: a manifest that is committed
+# but deleted from the working tree still makes the child a house repo.
+parent="$TMP_ROOT/c47-parent"
+mkdir -p "$parent"
+r="$parent/child"; new_adopted_repo "$r" pr
+disarm "$r"
+rm -f "$r/house.json"
+if command -v jq >/dev/null 2>&1; then
+  printf '{"cwd": "%s"}\n' "$parent" | bash "$ARM" >/dev/null 2>&1
+  if same_dir "$(git -C "$r" config --get core.hooksPath)" "$r/.githooks"; then
+    pass "c47: a child repo whose house.json is committed but deleted from the working tree is armed"
+  else
+    fail "c47: a child repo whose house.json is committed but deleted from the working tree is armed" \
+      "core.hooksPath is [$(git -C "$r" config --get core.hooksPath)]"
+  fi
+else
+  skip "c47: a child repo whose house.json is committed but deleted from the working tree is armed" \
+    "jq is not on PATH, and the session-start path needs it to read the payload"
+fi
 
 # --- 10. escapes and machine state -------------------------------------------
 echo "-- escapes --"

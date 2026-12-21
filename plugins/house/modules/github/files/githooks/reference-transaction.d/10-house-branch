@@ -13,6 +13,10 @@
 # A fast-forward `git pull` on main therefore passes. A local merge commit on
 # main does not. See ADR 0013 and issue #58.
 #
+# Whether a branch is protected, and under which policy, is read from that
+# branch's own commit, not from HEAD, so what is checked out has no say over
+# another branch's policy. See ADR 0027.
+#
 # Arguments: <state>, one of prepared|committed|aborted. Only `prepared` can
 # still refuse, so the other two exit immediately.
 # Stdin:     <old-sha> <new-sha> <ref>, one line per ref in the transaction.
@@ -46,11 +50,26 @@ top=$(house_toplevel) || exit 0
 # shellcheck disable=SC2034 # read by house_refuse in house-lib.sh
 HOUSE_TOPLEVEL="$top"
 
-rc=0
-house_manifest_read "$top" || rc=$?
-[ "$rc" -eq 1 ] && exit 0
-[ "$rc" -eq 2 ] && exit 1
-[ "$HOUSE_POLICY" = "pr" ] || exit 0
+# The policy that governs a branch is the one that branch already carries:
+# each protected ref is judged by `<its current commit>:house.json`, read in the
+# loop below, never by HEAD's policy; its carve-outs come from there too, as
+# part of the policy that landed on it. HEAD can only add protected names, and
+# decides alone only for a ref whose commit has no house.json at all (a branch
+# that never adopted house). HEAD is whatever is checked out, so reading it
+# let a feature branch that commits `branchPolicy: direct` (or drops house.json)
+# stand this guard down for a move of master made from that branch. A weaker
+# policy now takes effect once it is on the protected branch itself, which is
+# the PR the policy asks for. See ADR 0027.
+#
+# The rule itself, trusted source plus HEAD, lives in house-lib.sh
+# (house_head_read, house_source_read, house_policy_decide), shared with
+# pre-push. Here the trusted source is the moved ref's current commit. HEAD's
+# reading is taken once, up front: one that exists and cannot be read (bad
+# JSON, no jq or node) refuses every branch move, the fail-closed posture this
+# hook has always had, so a worktree add under a PATH with no JSON reader
+# still leaves no branch behind.
+house_head_read "$top"
+[ "$HOUSE_HEAD_RC" -eq 2 ] && exit 1
 
 is_zero_sha() {
   case "$1" in
@@ -121,22 +140,35 @@ EOF
   return 1
 }
 
-refused=()
-refused_n=0
+# Every branch line's current value, resolved in ONE pass: a single
+# `for-each-ref` joined against the transaction in awk. pack-refs and gc hand
+# this hook every branch at once with no old value stated, so a git process per
+# line, or a lookup that scans the whole ref list per line (quadratic in bash
+# 3.2), would stall them in a repo with many branches. Each output line is
+# "<old> <new> <ref> <current>", with `-` for a ref that does not exist yet.
+# Refnames cannot hold a space, so the fields cannot run together.
+joined=$(
+  {
+    git for-each-ref --format='%(objectname) %(refname)' refs/heads/ 2>/dev/null
+    printf '%s\n' '--'
+    printf '%s\n' "$lines"
+  } | awk '
+    sep == 0 { if ($0 == "--") { sep = 1; next } cur[$2] = $1; next }
+    NF == 3 && index($3, "refs/heads/") == 1 { print $1, $2, $3, (($3 in cur) ? cur[$3] : "-") }
+  '
+)
 
-while IFS= read -r line; do
-  [ -z "$line" ] && continue
-  old_sha="${line%% *}"
-  rest="${line#* }"
-  new_sha="${rest%% *}"
-  ref="${rest#* }"
-
-  case "$ref" in
-    refs/heads/*) ;;
-    *) continue ;;
-  esac
-  branch="${ref#refs/heads/}"
-  house_is_protected "$branch" || continue
+# The cheap pass: every line that does not move an existing branch is dropped
+# here, with no git call and no manifest read. What is left moves a branch.
+# Collected with explicit counters, because bash 3.2 under `set -u` treats
+# ${#a[@]} on an empty array as unbound.
+m_old=()
+m_new=()
+m_ref=()
+m_cur=()
+moved_n=0
+while read -r old_sha new_sha ref cur; do
+  [ -z "${ref:-}" ] && continue
 
   # Deleting the branch locally is not moving it onto work the remote has
   # never seen; `git branch -D master` lands here.
@@ -147,8 +179,9 @@ while IFS= read -r line; do
   # `git update-ref refs/heads/master <sha>` on an existing master arrives
   # looking exactly like a creation. In the `prepared` state the ref still
   # reads its old value, so asking git is the fact and the sha is the guess.
-  cur=$(git rev-parse --verify --quiet "$ref" 2>/dev/null) || cur=""
-  [ -z "$cur" ] && continue
+  # A ref being created has no commit of its own to carry a policy, and
+  # creating it moves nothing, so it is allowed before any policy is read.
+  [ "$cur" = "-" ] && continue
   is_zero_sha "$old_sha" && old_sha="$cur"
 
   # A transaction that rewrites the ref to the value it already has does not
@@ -159,6 +192,80 @@ while IFS= read -r line; do
   # `git branch -f <branch> <branch>`.
   [ "$new_sha" = "$cur" ] && continue
   [ "$new_sha" = "$old_sha" ] && continue
+
+  m_old[moved_n]="$old_sha"
+  m_new[moved_n]="$new_sha"
+  m_ref[moved_n]="$ref"
+  m_cur[moved_n]="$cur"
+  moved_n=$((moved_n + 1))
+done <<EOF
+$joined
+EOF
+[ "$moved_n" -eq 0 ] && exit 0
+
+# The manifest blob of every moved ref's current commit, and HEAD's, in ONE
+# `cat-file --batch-check`, so a transaction moving many branches costs one git
+# process here. --no-replace-objects for the reason house_manifest_read gives.
+head_blob=""
+m_blob=()
+blob_i=-1
+while read -r b_type b_name; do
+  b=""
+  [ "${b_type:-}" = "blob" ] && b="$b_name"
+  if [ "$blob_i" -lt 0 ]; then
+    head_blob="$b"
+  else
+    m_blob[blob_i]="$b"
+  fi
+  blob_i=$((blob_i + 1))
+done <<EOF
+$({ printf '%s\n' 'HEAD:house.json'; printf '%s:house.json\n' "${m_cur[@]}"; } | git --no-replace-objects cat-file --batch-check='%(objecttype) %(objectname)' 2>/dev/null)
+EOF
+
+# The lines are decided in blob order, so each distinct manifest is parsed
+# once however the transaction orders them: house_source_read keeps one entry,
+# and branches whose tips alternate between two manifests would otherwise cost
+# a parse per line. Refusals are kept by line index, so they print in the
+# transaction's order. One `sort` process.
+order=$(
+  i=0
+  while [ "$i" -lt "$moved_n" ]; do
+    printf '%s %s\n' "${m_blob[$i]:--}" "$i"
+    i=$((i + 1))
+  done | sort
+)
+
+# Collected by line index; bash expands a sparse array in index order.
+refused=()
+refused_n=0
+decided_n=0
+
+# Read on fd 3, so nothing the body runs can consume the list.
+while read -r _ i <&3; do
+  [ -z "${i:-}" ] && continue
+  decided_n=$((decided_n + 1))
+  old_sha="${m_old[$i]}"
+  new_sha="${m_new[$i]}"
+  ref="${m_ref[$i]}"
+  blob="${m_blob[$i]:-}"
+  branch="${ref#refs/heads/}"
+
+  # The trusted source is this ref's current commit (see the top of this
+  # file); house_policy_decide applies the shared rule. A blob equal to HEAD's
+  # takes the missing-manifest path without a parse, because that path's
+  # answer, HEAD's reading, is then exactly the blob's own reading plus HEAD's
+  # names.
+  cur="${m_cur[$i]}"
+  state=missing
+  if [ -n "$blob" ] && [ "$blob" != "$head_blob" ]; then
+    state="read"
+    rc=0
+    house_source_read "$top" "$blob" "$cur:house.json" || rc=$?
+    [ "$rc" -eq 0 ] || state=unreadable
+  fi
+  house_policy_decide "$state" "$cur:house.json cannot be read" || continue
+  [ "$HOUSE_POLICY" = "pr" ] || continue
+  house_is_protected "$branch" || continue
 
   published_in_this_transaction "$branch" "$new_sha" && continue
 
@@ -172,11 +279,19 @@ while IFS= read -r line; do
     house_carve_out_satisfied "$changed" && continue
   fi
 
-  refused[refused_n]="$ref -> $new_sha"
+  refused[i]="$ref -> $new_sha"
   refused_n=$((refused_n + 1))
-done <<EOF
-$lines
+done 3<<EOF
+$order
 EOF
+
+# Every moved line must have been decided. A `sort` that is missing or fails
+# leaves the list short, and a line never decided is a line never refused.
+if [ "$decided_n" -ne "$moved_n" ]; then
+  printf 'house reference-transaction: decided %s of %s branch moves, so `sort` is likely missing or failing on PATH=%s; refusing rather than guessing.\n' "$decided_n" "$moved_n" "${PATH:-}" >&2
+  printf 'house reference-transaction: put a working sort in one of those folders, or run the git command from your own shell.\n' >&2
+  exit 1
+fi
 
 [ "$refused_n" -eq 0 ] && exit 0
 

@@ -13,6 +13,12 @@
 #      from the payload's `cwd` on stdin.
 #   3. `house doctor` runs it with --probe --json and prints what it reports.
 #
+# Which repos it arms: any with a readable house.json, read from HEAD as the
+# hooks read it (the working tree only before the first commit), and the
+# github module on, whatever the branch policy. Under `direct` the branch guard
+# stands down by itself and the rest of the floor, the secrets hooks included,
+# still runs (ADR 0027).
+#
 # Contract: never exits non-zero, never blocks, never overwrites somebody
 # else's hooksPath, and never arms a repo whose own .git/hooks already holds a
 # foreign hook (setting core.hooksPath would silently disable it). SessionStart
@@ -155,46 +161,73 @@ version_ge_2_28() {
   return 1
 }
 
-# branchPolicy out of house.json: jq, else node, else a line scan. Unlike the
-# hooks themselves this script is a diagnostic that must never block, so the
-# last resort is a best-effort read rather than a refusal.
-read_branch_policy() {
-  local f="$1" v=""
-  if command -v jq >/dev/null 2>&1; then
-    v=$(jq -r 'if type == "object" and (.branchPolicy | type) == "string" then .branchPolicy else empty end' "$f" 2>/dev/null)
-    printf '%s' "$v"
-    return 0
-  fi
-  if command -v node >/dev/null 2>&1; then
-    v=$(node -e 'try{const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(j&&typeof j.branchPolicy==="string")process.stdout.write(j.branchPolicy);}catch(e){}' "$f" 2>/dev/null)
-    printf '%s' "$v"
-    return 0
-  fi
-  sed -n 's/.*"branchPolicy"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$f" 2>/dev/null | head -1 | tr -d '\n'
+# The house.json the floor's own hooks read: `HEAD:house.json`, else the
+# working-tree file (a repo that adopted house before its first commit). Read
+# the same way here so that arming and the hooks cannot disagree about whether
+# the repo is adopted: an uncommitted edit is not the policy (ADR 0027).
+# Prints the manifest and returns 0, or returns 1 when there is none.
+read_manifest() {
+  git -C "$1" --no-replace-objects cat-file blob HEAD:house.json 2>/dev/null </dev/null && return 0
+  [ -f "$1/house.json" ] || return 1
+  cat "$1/house.json" 2>/dev/null
 }
 
-# Prints 1 when house.json turns the github module off ("enabled": false), the
-# checker's own reading. The github module is what ships the floor, so with it
-# off there is nothing to arm and nothing to report (#151). jq, else node; with
-# neither, prints nothing and the module reads as on, which is the old
-# behaviour: one advisory line, never a write.
-read_github_off() {
-  local f="$1"
+# The manifest on stdin is a JSON object: jq, else node. With neither, any
+# manifest counts, since this script is a diagnostic that must never block and
+# the hooks themselves refuse what they cannot read.
+manifest_is_object() {
   if command -v jq >/dev/null 2>&1; then
-    jq -r 'if type == "object" and (.modules | type) == "object" and (.modules.github | type) == "object" and .modules.github.enabled == false then "1" else empty end' "$f" 2>/dev/null
+    jq -e 'type == "object"' >/dev/null 2>&1
+    return $?
+  fi
+  if command -v node >/dev/null 2>&1; then
+    node -e 'try{const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(j&&typeof j==="object"&&!Array.isArray(j)?0:1);}catch(e){process.exit(1);}' 2>/dev/null
+    return $?
+  fi
+  cat >/dev/null
+  return 0
+}
+
+# branchPolicy out of the manifest on stdin, for the report only: arming does
+# not depend on it. jq, else node, else a line scan.
+read_branch_policy() {
+  if command -v jq >/dev/null 2>&1; then
+    jq -r 'if type == "object" and (.branchPolicy | type) == "string" then .branchPolicy else empty end' 2>/dev/null
     return 0
   fi
   if command -v node >/dev/null 2>&1; then
-    node -e 'try{const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const g=j&&j.modules&&j.modules.github;if(g&&typeof g==="object"&&g.enabled===false)process.stdout.write("1");}catch(e){}' "$f" 2>/dev/null
+    node -e 'try{const j=JSON.parse(require("fs").readFileSync(0,"utf8"));if(j&&typeof j.branchPolicy==="string")process.stdout.write(j.branchPolicy);}catch(e){}' 2>/dev/null
+    return 0
   fi
+  sed -n 's/.*"branchPolicy"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' 2>/dev/null | head -1 | tr -d '\n'
+}
+
+# Prints 1 when the manifest on stdin turns the github module off ("enabled":
+# false), the checker's own reading. The github module is what ships the floor,
+# so with it off there is nothing to arm and nothing to report (#151). jq, else
+# node; with neither, prints nothing and the module reads as on, which is the
+# old behaviour: one advisory line, never a write.
+read_github_off() {
+  if command -v jq >/dev/null 2>&1; then
+    jq -r 'if type == "object" and (.modules | type) == "object" and (.modules.github | type) == "object" and .modules.github.enabled == false then "1" else empty end' 2>/dev/null
+    return 0
+  fi
+  if command -v node >/dev/null 2>&1; then
+    node -e 'try{const j=JSON.parse(require("fs").readFileSync(0,"utf8"));const g=j&&j.modules&&j.modules.github;if(g&&typeof g==="object"&&g.enabled===false)process.stdout.write("1");}catch(e){}' 2>/dev/null
+    return 0
+  fi
+  cat >/dev/null
 }
 
 # Arms each house repo that is a direct child of $1, by running this script on
 # it with --repo, so each child prints at most its own one line and the parent
 # prints nothing extra. A child qualifies only when it is a real directory (not
 # a symlink), has a `.git` entry (a directory, or a file for a worktree or
-# submodule) and a house.json at its top; those are shell tests, run before any
-# git, so a folder of many plain directories stays cheap. One level, sorted glob
+# submodule) and a house.json, read as read_manifest reads it (HEAD first, the
+# working tree only when HEAD has none), so a manifest that is committed but
+# deleted from the working tree still counts (ADR 0027). The first two are
+# shell tests, run before any git, so a folder of many plain directories stays
+# cheap; only a child with a `.git` costs a git call. One level, sorted glob
 # order, at most 32 qualifying children: SessionStart has a 10 second timeout in
 # hooks.json, and each child run costs a handful of git calls.
 arm_children() {
@@ -204,7 +237,7 @@ arm_children() {
     [ -L "$child" ] && continue
     [ -d "$child" ] || continue
     [ -e "$child/.git" ] || continue
-    [ -f "$child/house.json" ] || continue
+    read_manifest "$child" >/dev/null || continue
     [ "$n" -ge 32 ] && break
     n=$((n + 1))
     bash "$self" --repo "$child" </dev/null
@@ -243,7 +276,7 @@ if [ -z "$TOPLEVEL" ]; then
   fi
   # Not a git repository (or a bare one): nothing to arm, nothing to report.
   if [ "$PROBE" = "1" ] && [ "$JSON" = "1" ]; then
-    printf '{"applicable": false, "rendered": false, "missing": [], "linkedWorktree": false, "hooksPath": null, "hooksPathScope": null, "hooksPathDead": false, "armed": false, "foreignHooks": [], "nonExecutable": [], "gitVersion": %s, "referenceTransactionSupported": %s}\n' \
+    printf '{"applicable": false, "branchPolicy": null, "githubOff": false, "rendered": false, "missing": [], "linkedWorktree": false, "hooksPath": null, "hooksPathScope": null, "hooksPathDead": false, "armed": false, "foreignHooks": [], "nonExecutable": [], "gitVersion": %s, "referenceTransactionSupported": %s}\n' \
       "$(json_string_or_null "$GIT_VERSION")" "$(json_bool "$REF_TXN_SUPPORTED")"
   fi
   exit 0
@@ -253,10 +286,20 @@ FLOOR_DIR="$TOPLEVEL/.githooks"
 
 # ── applicability ────────────────────────────────────────────────────────
 
+# Applicable means adopted: a readable house.json, read as the hooks read it.
+# The branch policy does not decide it. The floor's dispatchers run more than
+# the branch guard (the secrets scaffolds render writes beside it among them),
+# and under `direct` the guard stands down by itself, so a repo on `direct`
+# is armed like any other (ADR 0027). The policy is read for the report only.
 APPLICABLE=0
-if [ -f "$TOPLEVEL/house.json" ]; then
-  POLICY=$(read_branch_policy "$TOPLEVEL/house.json")
-  [ "$POLICY" = "pr" ] && APPLICABLE=1
+POLICY=""
+GITHUB_OFF=""
+if MANIFEST=$(read_manifest "$TOPLEVEL"); then
+  if printf '%s\n' "$MANIFEST" | manifest_is_object; then
+    APPLICABLE=1
+    POLICY=$(printf '%s\n' "$MANIFEST" | read_branch_policy)
+    GITHUB_OFF=$(printf '%s\n' "$MANIFEST" | read_github_off)
+  fi
 fi
 
 # Rendered means ALL SEVEN are on disk, not just the dispatcher. house-lib.sh
@@ -387,8 +430,10 @@ if [ "$PROBE" = "1" ]; then
     # MISSING, FOREIGN and NON_EXEC are space-separated lists; the splitting is
     # the point.
     # shellcheck disable=SC2086
-    printf '{"applicable": %s, "rendered": %s, "missing": %s, "linkedWorktree": %s, "hooksPath": %s, "hooksPathScope": %s, "hooksPathDead": %s, "armed": %s, "foreignHooks": %s, "nonExecutable": %s, "gitVersion": %s, "referenceTransactionSupported": %s}\n' \
+    printf '{"applicable": %s, "branchPolicy": %s, "githubOff": %s, "rendered": %s, "missing": %s, "linkedWorktree": %s, "hooksPath": %s, "hooksPathScope": %s, "hooksPathDead": %s, "armed": %s, "foreignHooks": %s, "nonExecutable": %s, "gitVersion": %s, "referenceTransactionSupported": %s}\n' \
       "$(json_bool "$APPLICABLE")" \
+      "$(json_string_or_null "$POLICY")" \
+      "$(json_bool "$GITHUB_OFF")" \
       "$(json_bool "$RENDERED")" \
       "$(json_array $MISSING)" \
       "$(json_bool "$LINKED")" \
@@ -413,7 +458,7 @@ fi
 
 # The module that ships the floor is off: no render advice (it would not bring
 # the floor back) and no arming. Session start says nothing.
-[ "$(read_github_off "$TOPLEVEL/house.json")" = "1" ] && exit 0
+[ "$GITHUB_OFF" = "1" ] && exit 0
 
 if [ "$RENDERED" != "1" ]; then
   # The CLI sits beside this script only in the plugin. The github module's
