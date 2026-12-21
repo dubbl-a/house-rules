@@ -10,6 +10,14 @@ date: 2026-12-20
 > weaker policy "does nothing until it lands on the protected branch" did not hold for the floor's
 > `reference-transaction` and `pre-push` hooks. Both records keep their text.
 
+> Note, 2026-12-21 (#904): three answers changed after this record. A HEAD `house.json` that cannot
+> be read arms the floor, without the working tree standing in for it, and arming says nothing where
+> `.githooks` is not checked out. A tree that cannot be read makes `house.json` unread, not missing,
+> so where the floor is armed an offline treeless clone of a repo that never adopted house is refused
+> too, since absence cannot be known there. A failed `awk` or `git for-each-ref` while
+> `reference-transaction` reads the branch moves refuses the transaction, except in a repo with no
+> commit yet, or with no `house.json` in HEAD, the working tree or a branch the transaction names.
+
 ## Context and problem statement
 
 An independent review ran the real git-hook dispatchers in a scratch clone and confirmed three

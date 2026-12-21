@@ -70,7 +70,7 @@
       "path": "scripts/house/arm-git-hooks.sh",
       "module": "github",
       "source": "modules/github/files/arm-git-hooks.sh",
-      "bodySha256": "e92de9ac10283081a76f0f2313c76328095521ddb490d2143e7c3b1de8828511"
+      "bodySha256": "4eb2cb9fbe80452cdb628dbd4a949218161bfedd571498a67dfc883ef584a6f1"
     },
     {
       "path": ".githooks/pre-commit",
@@ -112,7 +112,7 @@
       "path": ".githooks/reference-transaction.d/10-house-branch",
       "module": "github",
       "source": "modules/github/files/githooks/reference-transaction.d/10-house-branch",
-      "bodySha256": "53b5157ce5d0175c7eb149bf8a7b27f62abb7d838a68739998a2a67b3d8e0906"
+      "bodySha256": "778b9cf576a9dd9ae0ffb735e494445059713227ba8dcd95d0320c8853d38982"
     },
     {
       "path": ".claude/rules/house/security.md",

@@ -478,6 +478,10 @@ fi
 # the floor back) and no arming. Session start says nothing.
 [ "$GITHUB_OFF" = "1" ] && exit 0
 
+# An unread HEAD does not show the repo adopted house: with no floor checked
+# out, say nothing.
+[ "$MANIFEST_RC" -eq 2 ] && [ ! -d "$FLOOR_DIR" ] && exit 0
+
 if [ "$RENDERED" != "1" ]; then
   # The CLI sits beside this script only in the plugin. The github module's
   # vendored copy runs from scripts/house/ (ADR 0019), where no CLI is.

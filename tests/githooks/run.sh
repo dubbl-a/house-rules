@@ -1178,6 +1178,15 @@ if [[ "$RT_SUPPORTED" -eq 1 ]]; then
     "$r" branch -f feat/y feat/x
   PATH="$TMP_ROOT/c59-bin:$PATH" expect_refused "c59: with an awk that fails, the hook refuses rather than allow a move it did not read" \
     "refusing rather than guessing" "$r" branch -f master feat/x
+  # Where this guard has no say, the failing awk refuses nothing either.
+  new_adopted_repo "$TMP_ROOT/c59n" none
+  PATH="$TMP_ROOT/c59-bin:$PATH" expect_ok "c59: with an awk that fails, a repo with no house.json is not refused" \
+    "$TMP_ROOT/c59n" branch new-branch
+  init_repo "$TMP_ROOT/c59-unborn"
+  install_floor "$TMP_ROOT/c59-unborn"
+  arm "$TMP_ROOT/c59-unborn"
+  PATH="$TMP_ROOT/c59-bin:$PATH" expect_ok "c59: with an awk that fails, a repo with no commit and no house.json is not refused" \
+    "$TMP_ROOT/c59-unborn" commit -q --allow-empty -m first
 
   # Cost. pack-refs and gc hand this hook every branch at once with no old
   # value stated, a transaction can move many branches, and a fetch into a
@@ -1289,6 +1298,8 @@ else
     "c58: offline, one unfetched house.json does not hide the readable one of a later push line" \
     "c59: with a working awk, the unprotected move is allowed" \
     "c59: with an awk that fails, the hook refuses rather than allow a move it did not read" \
+    "c59: with an awk that fails, a repo with no house.json is not refused" \
+    "c59: with an awk that fails, a repo with no commit and no house.json is not refused" \
     "c48: a pack-shaped transaction costs in proportion to its lines, start-up cost aside" \
     "c48: a move-shaped transaction costs in proportion to its lines, start-up cost aside" \
     "c48: a mixed-shaped transaction costs in proportion to its lines, start-up cost aside" \
@@ -1805,6 +1816,7 @@ git clone -q --no-checkout --filter=blob:none "file://$TMP_ROOT/c60n.git" "$TMP_
 git clone -q --no-checkout --filter=blob:none "file://$r.git" "$parent/blobless" 2>/dev/null
 git clone -q --no-checkout --filter=blob:none "file://$r.git" "$TMP_ROOT/c60-off" 2>/dev/null
 git clone -q --no-checkout --filter=tree:0 "file://$r.git" "$TMP_ROOT/c60-treeless" 2>/dev/null
+git clone -q --no-checkout --filter=tree:0 "file://$TMP_ROOT/c60n.git" "$TMP_ROOT/c60-none-treeless" 2>/dev/null
 for c in "$parent/blobless" "$TMP_ROOT/c60-off" "$TMP_ROOT/c60-treeless" "$TMP_ROOT/c60-none"; do
   install_floor "$c"
 done
@@ -1832,6 +1844,14 @@ if [[ -z "$(git -C "$TMP_ROOT/c60-none" config --get core.hooksPath)" ]]; then
 else
   fail "c60: a partial clone whose HEAD has no house.json is not armed" \
     "core.hooksPath is [$(git -C "$TMP_ROOT/c60-none" config --get core.hooksPath)]"
+fi
+# An unread HEAD does not show that the repo adopted house, so with no floor
+# checked out there is nothing to say about one.
+RUN_OUT=$(bash "$ARM" --repo "$TMP_ROOT/c60-none-treeless" 2>&1)
+if [[ -z "$RUN_OUT" ]]; then
+  pass "c60: an unread HEAD with no floor checked out is silent"
+else
+  fail "c60: an unread HEAD with no floor checked out is silent" "it printed: $RUN_OUT"
 fi
 if command -v jq >/dev/null 2>&1; then
   printf '{"cwd": "%s"}\n' "$parent" | bash "$ARM" >/dev/null 2>&1
