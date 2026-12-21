@@ -174,9 +174,9 @@
 #      send a feature branch onto a protected one. `git push` and
 #      `git push --tags` from a feature branch are therefore refused while the
 #      floor is not armed; naming the branch or the tag is readable, except
-#      that where the pushed remote has `remote.<name>.push` a refspec with no
-#      `:` is refused from any branch, `HEAD` and tags included, and
-#      `<src>:<dst>` passes (#875).
+#      that where any `remote.<name>.push` is set a refspec with no `:` is
+#      refused from any branch and to any remote, `HEAD` and tags included,
+#      and `<src>:<dst>` passes (#875).
 #      From a protected branch a refspec of `HEAD` or `@` in any letter case (a
 #      leading `+` allowed), or one that continues with `~`, `^` or `@{`, is
 #      refused the same way, since it names the current branch by reference;
@@ -1446,10 +1446,10 @@ history_decision() {
 # what moves, as is a bare `HEAD` or `@`, which names that branch by reference.
 # A tag push, and a feature-branch push from a protected checkout,
 # are therefore allowed: the release flow needs the first and the sync agents
-# need the second. The exception is a remote with `remote.<name>.push` set,
+# need the second. The exception is a repo with any `remote.<name>.push` set,
 # where a refspec with no `:` is refused (#875).
 push_decision() {
-  local tok part refspecs='' nrefs=0 remote='' remote_seen=0 skip_next=0
+  local tok part refspecs='' nrefs=0 remote_seen=0 skip_next=0
   while IFS= read -r tok; do
     [[ -n "$tok" ]] || continue
     if [[ "$skip_next" -eq 1 ]]; then skip_next=0; continue; fi
@@ -1463,7 +1463,7 @@ push_decision() {
       -o|--push-option) skip_next=1; continue ;;
       -*) continue ;;
     esac
-    if [[ "$remote_seen" -eq 0 ]]; then remote_seen=1; remote="$tok"; continue; fi
+    if [[ "$remote_seen" -eq 0 ]]; then remote_seen=1; continue; fi
     refspecs+="$tok"$'\n'; nrefs=$((nrefs + 1))
   done <<<"$GV_ARGS"
   while IFS= read -r tok; do
@@ -1513,15 +1513,8 @@ push_decision() {
   done <<<"$refspecs"
   if [[ -n "$bare" ]]; then
     rp=$(trap - ERR; git "${git_dir_arg[@]}" config --get-regexp '^remote\..*\.push$' 2>/dev/null | head -1 || true)
-    # A configured remote answers for itself. A URL, a variable or anything
-    # else is answered by whether any remote has the key.
-    if [[ -n "$rp" ]]; then
-      if [[ -n $(trap - ERR; git "${git_dir_arg[@]}" config --get "remote.$remote.push" 2>/dev/null || true) ]]; then
-        rp="remote.$remote.push"
-      elif [[ -n $(trap - ERR; git "${git_dir_arg[@]}" config --get "remote.$remote.url" 2>/dev/null || true) ]]; then
-        rp=''
-      fi
-    fi
+    # Any remote's key counts, whichever remote is named: `--repo` and other
+    # separate-value flags hide which one is pushed to.
     if [[ -n "$rp" ]]; then
       branch_deny "Refusing a push of '$bare' with no destination: ${rp%% *} is set, so git can send it to the branch that config names, a protected one included (house.json at $toplevel). Name the destination as <branch>:<branch> (a tag as <tag>:<tag>; delete with git push <remote> :<branch>).${arm_suffix}"
     fi

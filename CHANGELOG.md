@@ -8,7 +8,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Fixed
 
-- With the git-hook floor unarmed, the branch guard now refuses a `git push` refspec with no `:` when the pushed remote has `remote.<name>.push` set, since git can send it to the branch that config names, a protected one included (#875). `<branch>:<branch>` stays allowed. `HEAD` and tag names are refused with it in such a repo, and a URL or unreadable remote is refused when any remote has the key; a repo with no such config sees no change. It reaches adopters with a plugin update.
+- With the git-hook floor unarmed, the branch guard now refuses a `git push` refspec with no `:` when any `remote.<name>.push` is set, whichever remote is named, since git can send it to the branch that config names, a protected one included (#875). `<branch>:<branch>` stays allowed. `HEAD` and tag names are refused with it in such a repo; a repo with no such config sees no change. It reaches adopters with a plugin update.
 - The guard's refusal after a `cd $(...)` now names the target as `$(...)` instead of a bare `$` (#850). It reaches adopters with a plugin update.
 
 ## [0.30.2] - 2026-12-21
