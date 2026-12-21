@@ -381,7 +381,7 @@ test('memory index: an over-threshold auto-memory index warns and never fails th
   assert.equal(code, 0, out); // machine-local state warns, it never blocks
   assert.match(out, /\[memory-index\]/);
   assert.match(out, /180 lines \(warn over 140, harness cap 200\)/);
-  assert.match(out, /drops the rest silently/);
+  assert.match(out, /drops the rest\. /);
   cleanup(cfg);
   cleanup(dir);
 });

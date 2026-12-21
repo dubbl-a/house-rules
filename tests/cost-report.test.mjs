@@ -121,15 +121,17 @@ test('prices each model, including the haiku long-prompt tier', () => {
 test('fast mode doubles a listed model; us geo adds 10%; fast on an unlisted model does not scale', () => {
   const d = tmp();
   put(d, 'p/s.jsonl', [
+    entry({ model: 'claude-opus-5-6', ts: ago(95), inTok: 1e6, out: 1e6, speed: 'fast' }),
     entry({ model: 'claude-opus-5-5', ts: ago(90), inTok: 1e6, out: 1e6, speed: 'fast' }),
     entry({ model: 'claude-opus-5', ts: ago(80), inTok: 1e6, geo: 'us' }),
     entry({ model: 'claude-sonnet-5', ts: ago(70), inTok: 1e6, speed: 'fast' }),
   ]);
   const r = report(d);
+  near(r.byModel['claude-opus-5-6'].mainUsd, 8 + 40);
   near(r.byModel['claude-opus-5-5'].mainUsd, 8 + 40);
   near(r.byModel['claude-opus-5'].mainUsd, 5.5);
   near(r.byModel['claude-sonnet-5'].mainUsd, 2);
-  assert.equal(r.fastRequests, 1);
+  assert.equal(r.fastRequests, 2);
 });
 
 test('lists an unknown model as unpriced and counts it at zero', () => {
@@ -215,7 +217,7 @@ test('text output carries the totals, caveats and pointers; bad flags exit non-z
   put(d, 'p/s.jsonl', [entry({ ts: ago(60), inTok: 1e6 })]);
   const r = spawnSync(process.execPath, [CLI, '--dir', d], { encoding: 'utf8' });
   assert.equal(r.status, 0);
-  for (const re of [/\$5\.00 at list price/, /claude-opus-5/, /Avoidable rebuilds/, /undercounted/, /before 2\.1\.307/, /2026-12-12/, /platform\.claude\.com/, /\/session-report/, /@rixtay\/mcp-usage/, /\/usage/]) assert.match(r.stdout, re);
+  for (const re of [/\$5\.00 at list price/, /claude-opus-5/, /Avoidable rebuilds/, /undercounted/, /before 2\.1\.307/, /2026-12-21/, /platform\.claude\.com/, /\/session-report/, /@rixtay\/mcp-usage/, /\/usage/]) assert.match(r.stdout, re);
   const bad = spawnSync(process.execPath, [CLI, '--bogus'], { encoding: 'utf8' });
   assert.notEqual(bad.status, 0);
   assert.equal(spawnSync(process.execPath, [CLI, '--help'], { encoding: 'utf8' }).status, 0);
@@ -1262,12 +1264,12 @@ test('a suffixed or dated model id is priced as its base id; an unlisted version
   put(d, 'p/s.jsonl', [
     entry({ model: 'claude-opus-5-5[1m]', ts: ago(90), inTok: 1e6 }),
     entry({ model: 'claude-opus-5-5-20261201', ts: ago(80), inTok: 1e6 }),
-    entry({ model: 'claude-opus-5-6', ts: ago(70), inTok: 1e6 }),
+    entry({ model: 'claude-opus-5-99', ts: ago(70), inTok: 1e6 }),
   ]);
   const r = report(d);
   near(r.byModel['claude-opus-5-5[1m]'].mainUsd, 4);
   near(r.byModel['claude-opus-5-5-20261201'].mainUsd, 4);
-  assert.deepEqual(r.unpriced, ['claude-opus-5-6']);
+  assert.deepEqual(r.unpriced, ['claude-opus-5-99']);
 });
 
 test('a request in a session file and in its subagents folder is main whichever file is read first', () => {
@@ -1313,8 +1315,9 @@ test('entries of one response carrying different usage fields merge field by fie
   near(r.totalUsd, (1000 * 5 + 2000 * 6.25 + 3000 * 10 + 9000 * 0.5 + 400 * 25) / 1e6);
 });
 
-test('older models are priced from the pricing page rows', () => {
+test('the 5.6 and the older models are priced from the pricing page rows', () => {
   const rows = {
+    'claude-opus-5-6': [4, 5, 8, 0.2, 20], 'claude-sonnet-5-6': [2, 2.5, 4, 0.1, 10],
     'claude-opus-4-7': [5, 6.25, 10, 0.5, 25], 'claude-opus-4-6': [5, 6.25, 10, 0.5, 25], 'claude-opus-4-5': [5, 6.25, 10, 0.5, 25],
     'claude-opus-4-1': [15, 18.75, 30, 1.5, 75], 'claude-opus-4': [15, 18.75, 30, 1.5, 75],
     'claude-sonnet-4-6': [3, 3.75, 6, 0.3, 15], 'claude-sonnet-4-5': [3, 3.75, 6, 0.3, 15], 'claude-sonnet-4': [3, 3.75, 6, 0.3, 15],
@@ -1331,6 +1334,16 @@ test('older models are priced from the pricing page rows', () => {
 test('premiums: an older model counts a legacy premium against the current model of its tier', () => {
   const d = tmp();
   put(d, 'p/s.jsonl', [entry({ model: 'claude-opus-4-1', ts: ago(60), inTok: 1e6, w5: 1e6, w1: 1e6, read: 1e6, out: 1e6 })]);
-  // 15 + 18.75 + 30 + 1.5 + 75 = 140.25 at Opus 4.1; 4 + 5 + 8 + 0.2 + 20 = 37.2 at Opus 5.5.
+  // 15 + 18.75 + 30 + 1.5 + 75 = 140.25 at Opus 4.1; 4 + 5 + 8 + 0.2 + 20 = 37.2 at Opus 5.6.
   near(report(d).premiums.legacyModelUsd, 140.25 - 37.2);
+});
+
+test('premiums: Opus 5.5 and Sonnet 5.5 cost the same as 5.6, so neither adds a legacy premium', () => {
+  for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5']) {
+    const d = tmp();
+    put(d, 'p/s.jsonl', [entry({ model, ts: ago(60), inTok: 1e6, w5: 1e6, w1: 1e6, read: 1e6, out: 1e6 })]);
+    const r = report(d);
+    assert.ok(r.totalUsd > 0, `${model} is priced`);
+    near(r.premiums.legacyModelUsd, 0);
+  }
 });

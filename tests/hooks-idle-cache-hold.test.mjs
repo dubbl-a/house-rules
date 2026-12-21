@@ -167,8 +167,9 @@ test('prices a suffixed model id by its base id', () => {
 
 test('prices a dated model id by its base id, and stays silent for a version no row lists', () => {
   assert.match(parsed(run(sandbox([assistant({ model: 'claude-opus-5-5-20261201' })]))).reason, /\$3\.20/);
-  // claude-opus-5-6 starts with the Opus 5 row's name but is another model: no price, no message.
-  assert.equal(run(sandbox([assistant({ model: 'claude-opus-5-6' })])).stdout, '');
+  assert.match(parsed(run(sandbox([assistant({ model: 'claude-opus-5-6' })]))).reason, /\$3\.20/);
+  // claude-opus-5-99 starts with the Opus 5 row's name but is another model: no price, no message.
+  assert.equal(run(sandbox([assistant({ model: 'claude-opus-5-99' })])).stdout, '');
 });
 
 test('prices Fable 5.2 at its own write rate, not the Fable 5 row it prefix-matches', () => {

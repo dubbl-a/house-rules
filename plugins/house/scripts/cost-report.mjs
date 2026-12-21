@@ -30,14 +30,15 @@ import { fileURLToPath } from 'node:url';
 import { autoCompactStatus } from './auto-compact.mjs';
 
 // Per MTok: [input, 5m cache write, 1h cache write, cache read, output].
-// Source: https://platform.claude.com/docs/en/about-claude/pricing (verified 2026-12-12).
+// Source: https://platform.claude.com/docs/en/about-claude/pricing (verified 2026-12-21).
 // The idle-cache-hold hook reads its cache-write rates from this table through priceFor().
 export const PRICES_SOURCE = 'https://platform.claude.com/docs/en/about-claude/pricing';
-export const PRICES_DATE = '2026-12-12';
+export const PRICES_DATE = '2026-12-21';
 export const PRICES = {
   'claude-fable-5-2': [8, 10, 16, 0.2, 40],
   'claude-fable-5-1': [10, 12.5, 20, 0.25, 50],
   'claude-fable-5': [10, 12.5, 20, 1, 50],
+  'claude-opus-5-6': [4, 5, 8, 0.2, 20],
   'claude-opus-5-5': [4, 5, 8, 0.2, 20],
   'claude-opus-5': [5, 6.25, 10, 0.5, 25],
   'claude-opus-4-8': [5, 6.25, 10, 0.5, 25],
@@ -46,6 +47,7 @@ export const PRICES = {
   'claude-opus-4-5': [5, 6.25, 10, 0.5, 25],
   'claude-opus-4-1': [15, 18.75, 30, 1.5, 75],
   'claude-opus-4': [15, 18.75, 30, 1.5, 75],
+  'claude-sonnet-5-6': [2, 2.5, 4, 0.1, 10],
   'claude-sonnet-5-5': [2, 2.5, 4, 0.1, 10],
   'claude-sonnet-5': [2, 2.5, 4, 0.2, 10],
   'claude-sonnet-4-6': [3, 3.75, 6, 0.3, 15],
@@ -57,7 +59,7 @@ export const PRICES = {
 
 // The table row for a model id as a transcript writes it: the id itself, with an optional
 // date (-YYYYMMDD) and an optional context suffix ([1m]). Any other tail is another model
-// (claude-opus-5-6 is not Opus 5), so it has no price.
+// (claude-opus-5-6 is not Opus 5), so with no row of its own it has no price.
 export function priceKey(model) {
   if (typeof model !== 'string') return null;
   const m = /^(.*?)(?:-\d{8})?(?:\[[^\]]*\])?$/.exec(model);
@@ -74,14 +76,15 @@ const HAIKU_LONG = { model: 'claude-haiku-5-5', over: 100000, prices: [0.5, 0.62
 // Fast mode is 2x for these models (input and output; cache scaled the same, an estimate).
 // The pricing page no longer listed Opus 4.8 for fast mode on 2026-12-12; its factor stays so
 // that older transcripts, written while it was listed, are not underpriced.
-const FAST_FACTOR = { 'claude-fable-5-2': 2, 'claude-opus-5-5': 2, 'claude-opus-5': 2, 'claude-opus-4-8': 2 };
+const FAST_FACTOR = { 'claude-fable-5-2': 2, 'claude-opus-5-6': 2, 'claude-opus-5-5': 2, 'claude-opus-5': 2, 'claude-opus-4-8': 2 };
 const US_FACTOR = 1.1;
 // Current successor of each legacy model, for the legacy-model premium.
 const SUCCESSOR = {
-  'claude-opus-5': 'claude-opus-5-5', 'claude-opus-4-8': 'claude-opus-5-5', 'claude-opus-4-7': 'claude-opus-5-5', 'claude-opus-4-6': 'claude-opus-5-5',
-  'claude-opus-4-5': 'claude-opus-5-5', 'claude-opus-4-1': 'claude-opus-5-5', 'claude-opus-4': 'claude-opus-5-5',
+  'claude-opus-5-5': 'claude-opus-5-6', 'claude-opus-5': 'claude-opus-5-6', 'claude-opus-4-8': 'claude-opus-5-6', 'claude-opus-4-7': 'claude-opus-5-6',
+  'claude-opus-4-6': 'claude-opus-5-6', 'claude-opus-4-5': 'claude-opus-5-6', 'claude-opus-4-1': 'claude-opus-5-6', 'claude-opus-4': 'claude-opus-5-6',
   'claude-fable-5': 'claude-fable-5-2', 'claude-fable-5-1': 'claude-fable-5-2',
-  'claude-sonnet-5': 'claude-sonnet-5-5', 'claude-sonnet-4-6': 'claude-sonnet-5-5', 'claude-sonnet-4-5': 'claude-sonnet-5-5', 'claude-sonnet-4': 'claude-sonnet-5-5',
+  'claude-sonnet-5-5': 'claude-sonnet-5-6', 'claude-sonnet-5': 'claude-sonnet-5-6', 'claude-sonnet-4-6': 'claude-sonnet-5-6', 'claude-sonnet-4-5': 'claude-sonnet-5-6',
+  'claude-sonnet-4': 'claude-sonnet-5-6',
   'claude-haiku-4-5': 'claude-haiku-5-5',
 };
 const BANDS = [['under 200k', 0], ['200k-500k', 200000], ['500k and over', 500000]];
