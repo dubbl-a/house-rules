@@ -3,6 +3,7 @@
 // `node --test research/ablation/scripts/harness-checks/ablation-harness.mjs`.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
@@ -2006,6 +2007,10 @@ test('wrap-up trial: the baseline swaps the old ending of step 10 and its Dont l
   // The trial concluded with the candidate shipped, so the checkout's SKILL.md is the candidate arm and the baseline is rebuilt.
   const cand = readFileSync(SKILL, 'utf8');
   const { baseline: bMark, candidate: cMark } = wrapup.MARKERS;
+  // The round trip below cannot see an edit to the baseline itself, so its text is pinned to what was released before #864.
+  const sha256 = (s) => createHash('sha256').update(s).digest('hex');
+  assert.equal(sha256(wrapup.BASELINE_STEP10), '6f3ea896816eba2ac2d6849540239ae3d22f73acca115583b0dfe3ebd1b4a1c1', 'BASELINE_STEP10 is the released text');
+  assert.equal(sha256(wrapup.BASELINE_DONT), 'a117103946a4d42d98666df034fe9e5650246770fe36d30fc892bf54ff7a0666', 'BASELINE_DONT is the released text');
   // Each arm's marker sits on one line of its own text and nowhere in the other's, so arrival tells the arms apart.
   assert.ok(cand.split('\n').some((l) => l.includes(cMark)) && !cand.includes(bMark));
   assert.ok(cand.includes(wrapup.CANDIDATE_STEP10) && cand.includes(wrapup.CANDIDATE_DONT), 'the shipped text is the tested candidate, verbatim');
