@@ -178,7 +178,7 @@
 #      refused from any branch and to any remote, `HEAD` and tags included,
 #      and `<src>:<dst>` passes (#875). Under `push.default=upstream` (or
 #      `tracking`) a refspec with no `:` whose branch tracks a protected branch
-#      is refused too (a delete and `tag <name>` pass that check), and a
+#      is refused too (a delete or `tag <name>` of that name included), and a
 #      redirection or its target never counts as a refspec (#899).
 #      From a protected branch a refspec of `HEAD` or `@` in any letter case (a
 #      leading `+` allowed), or one that continues with `~`, `^` or `@{`, is
@@ -1461,7 +1461,7 @@ history_decision() {
 # `push.default=upstream` one whose branch tracks a protected branch (#899).
 push_decision() {
   local tok part refspecs='' remote_seen=0 skip_next=0
-  local word nwords=0 target_next=0 bare='' rp pd up deleting=0 tag_next=0
+  local word nwords=0 target_next=0 bare='' rp pd up
   while IFS= read -r tok; do
     [[ -n "$tok" ]] || continue
     if [[ "$skip_next" -eq 1 ]]; then skip_next=0; continue; fi
@@ -1473,8 +1473,6 @@ push_decision() {
       # are `=`-joined, and treating them as separate would swallow the token
       # after them, which could be the protected branch itself.
       -o|--push-option) skip_next=1; continue ;;
-      -d|--delete) deleting=1; continue ;;
-      --no-d*) deleting=0; continue ;;
       -*) continue ;;
     esac
     # git receives neither a redirection nor its target (#899): `word` is what
@@ -1541,10 +1539,6 @@ push_decision() {
         branch_deny "Refusing a push of '$tok' with no destination: ${rp%% *} is set, so git can send it to the branch that config names, a protected one included (house.json at $toplevel). Name the destination as <branch>:<branch> (a tag as <tag>:<tag>; delete with git push <remote> :<branch>).${arm_suffix}"
       fi
       case "$pd" in upstream|tracking) ;; *) continue ;; esac
-      # A delete, and `tag <name>`, send no branch anywhere (#899).
-      [[ "$deleting" -eq 0 ]] || continue
-      if [[ "$tag_next" -eq 1 ]]; then tag_next=0; continue; fi
-      if [[ "$tok" == tag ]]; then tag_next=1; continue; fi
       part="${tok#refs/heads/}"; part="${part#heads/}"
       up=$(trap - ERR; git "${git_dir_arg[@]}" config --get "branch.$part.merge" 2>/dev/null || true)
       up="${up#refs/heads/}"

@@ -157,6 +157,11 @@ reading of the clause, in the later `git`'s directory, carries real refusals, su
 after a subshell or computed `cd` whose `$(git -C <protected checkout> ...)` is the only thing
 naming that checkout (#911).
 
+One false refusal is accepted: under `push.default=upstream`, a delete or a `tag <name>` push of a
+name whose branch tracks a protected branch is refused, though it moves no branch.
+`git push <remote> :<branch>` deletes, and `<tag>:<tag>` pushes a tag. Exempting those words took
+parsing that other spellings slipped a branch push past (#899).
+
 ### Confirmation
 
 `tests/githooks/run.sh` runs real commits and real pushes against a bare remote and fixture repos,

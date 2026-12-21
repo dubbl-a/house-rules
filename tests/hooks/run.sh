@@ -820,17 +820,20 @@ for _pd in upstream tracking; do
       "$(mk_payload "git push $_s" "$p")" "branch.feat/p.merge"
   done
 done
-for _s in 'origin feat/p:feat/p' 'origin feat/n' 'origin HEAD' 'origin @' 'origin +feat/p' 'origin v1'; do
+for _s in 'origin feat/p:feat/p' 'origin feat/n' 'origin HEAD' 'origin @' 'origin +feat/p' 'origin v1' \
+  'origin :feat/p' 'origin v1:v1'; do
   expect_allow "unarmed: push $_s under push.default=upstream is not remapped to master" \
     "$(mk_payload "git push $_s" "$p")"
 done
-# A delete and `tag <name>` send no branch anywhere, and only those words.
-for _s in '-d origin feat/p' '--delete origin feat/p' 'origin --delete feat/p' 'origin tag feat/p'; do
-  expect_allow "unarmed: push $_s under push.default=upstream moves no branch" \
-    "$(mk_payload "git push $_s" "$p")"
-done
-for _s in 'origin tag v1 feat/p' '--delete --no-delete origin feat/p'; do
+# No word exempts a refspec: `tag x:y` leaves the next word a branch, and
+# `--repo -d` makes `-d` that option's value.
+for _s in 'origin tag x:y feat/p' '--repo -d origin feat/p' '--receive-pack -d origin feat/p'; do
   expect_deny "unarmed: push $_s under push.default=upstream still sends feat/p to master" \
+    "$(mk_payload "git push $_s" "$p")" "branch.feat/p.merge"
+done
+# So a delete or a tag of that name, which moves no branch, is refused too.
+for _s in '-d origin feat/p' '--delete origin feat/p' 'origin --delete feat/p' 'origin tag feat/p'; do
+  expect_deny "ACCEPTED FALSE DENY: push $_s under push.default=upstream (#899)" \
     "$(mk_payload "git push $_s" "$p")" "branch.feat/p.merge"
 done
 git -C "$p" config push.default simple
