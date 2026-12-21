@@ -145,9 +145,32 @@ EOF
 # 3.2), would stall them in a repo with many branches. Each output line is
 # "<old> <new> <ref> <current>", with `-` for a ref that does not exist yet.
 # Refnames cannot hold a space, so the fields cannot run together.
+#
+# The list is taken on its own, since inside the pipeline its failure would be
+# lost, and without it every line reads as a creation. A failure refuses, except
+# where this guard has no say: a repo with no commit yet, or no house.json in
+# HEAD, the working tree or any branch the transaction names.
+heads=$(git for-each-ref --format='%(objectname) %(refname)' refs/heads/ 2>/dev/null) || {
+  commits=$(git rev-list -n 1 --all 2>/dev/null) && [ -z "$commits" ] && exit 0
+  named=()
+  named_n=0
+  while read -r _ _ ref; do
+    case "$ref" in
+      refs/heads/*) named[named_n]="$ref"; named_n=$((named_n + 1)) ;;
+    esac
+  done <<EOF
+$lines
+EOF
+  rc=0
+  house_manifest_read "$top" HEAD ${named[@]+"${named[@]}"} || rc=$?
+  [ "$rc" -eq 1 ] && exit 0
+  printf 'house reference-transaction: `git for-each-ref` failed, so the branches being moved cannot be read; refusing rather than guessing.\n' >&2
+  printf 'house reference-transaction: run `git for-each-ref refs/heads/` to see its error.\n' >&2
+  exit 1
+}
 joined=$(
   {
-    git for-each-ref --format='%(objectname) %(refname)' refs/heads/ 2>/dev/null
+    printf '%s\n' "$heads"
     printf '%s\n' '--'
     printf '%s\n' "$lines"
   } | awk '

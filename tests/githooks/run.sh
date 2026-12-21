@@ -1846,6 +1846,91 @@ else
     "jq is not on PATH, and the session-start path needs it to read the payload"
 fi
 
+# A treeless clone that never checked HEAD out holds, offline, no tree that
+# could name house.json: whether there is one is unread, not no (#904). The
+# pre-commit dispatcher is run directly, since `git commit` needs the tree too.
+r="$TMP_ROOT/c63"; new_adopted_repo "$r" pr
+new_adopted_repo "$TMP_ROOT/c63n" none
+git -C "$r.git" config uploadpack.allowFilter true
+git -C "$TMP_ROOT/c63n.git" config uploadpack.allowFilter true
+git clone -q --no-checkout --filter=tree:0 "file://$r.git" "$TMP_ROOT/c63-treeless" 2>/dev/null
+git clone -q --no-checkout --filter=blob:none "file://$TMP_ROOT/c63n.git" "$TMP_ROOT/c63-none-blobless" 2>/dev/null
+git clone -q --filter=tree:0 "file://$TMP_ROOT/c63n.git" "$TMP_ROOT/c63-none-treeless" 2>/dev/null
+init_repo "$TMP_ROOT/c63-unborn"
+init_repo "$TMP_ROOT/c63-unborn-direct"
+write_manifest "$TMP_ROOT/c63-unborn-direct" direct
+for c in treeless none-blobless none-treeless unborn unborn-direct; do
+  install_floor "$TMP_ROOT/c63-$c"
+done
+mv "$r.git" "$TMP_ROOT/c63-gone.git"
+mv "$TMP_ROOT/c63n.git" "$TMP_ROOT/c63n-gone.git"
+if git -C "$TMP_ROOT/c63-treeless" cat-file -e 'HEAD^{tree}' 2>/dev/null; then
+  fail "c63: fixture" "HEAD's tree is readable offline, so nothing below tests an unread tree"
+fi
+# c63_pre_commit <name>: runs that fixture's pre-commit hook.
+c63_pre_commit() {
+  RUN_OUT=$(cd "$TMP_ROOT/c63-$1" && bash .githooks/pre-commit 2>&1)
+  RUN_CODE=$?
+}
+c63_pre_commit treeless
+label="c63: offline, a HEAD whose tree was never fetched refuses the commit rather than read as not adopted"
+if [[ "$RUN_CODE" -ne 0 && "$RUN_OUT" == *"cannot be read"* ]]; then
+  pass "$label"
+else
+  fail "$label" "exit $RUN_CODE: $RUN_OUT"
+fi
+for c in "none-blobless:a blobless clone with no house.json" "none-treeless:a treeless clone with no house.json" \
+  "unborn:a repo with no commit and no house.json" "unborn-direct:a repo with no commit and a direct house.json"; do
+  c63_pre_commit "${c%%:*}"
+  label="c63: ${c#*:} is not refused"
+  if [[ "$RUN_CODE" -eq 0 ]]; then
+    pass "$label"
+  else
+    fail "$label" "exit $RUN_CODE: $RUN_OUT"
+  fi
+done
+
+# Without the list of branches every line reads as a creation, which is
+# allowed, so a `for-each-ref` that fails must refuse (#904). git puts its own
+# folder first on a hook's PATH, so the dispatcher is run directly, as git hands
+# it the lines, with a `git` that fails for that one command.
+r="$TMP_ROOT/c64"; new_adopted_repo "$r" pr
+git -C "$r" checkout -q -b feat/x
+stage "$r" "src/x.js" "unpublished"
+git -C "$r" commit -q -m "unpublished"
+c64_move="0000000000000000000000000000000000000000 $(git -C "$r" rev-parse HEAD) refs/heads/master"
+new_adopted_repo "$TMP_ROOT/c64n" none
+init_repo "$TMP_ROOT/c64-unborn"
+write_manifest "$TMP_ROOT/c64-unborn" pr
+install_floor "$TMP_ROOT/c64-unborn"
+mkdir -p "$TMP_ROOT/c64-bin"
+printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = for-each-ref ] && exit 128; done\nexec "%s" "$@"\n' \
+  "$(command -v git)" >"$TMP_ROOT/c64-bin/git"
+chmod +x "$TMP_ROOT/c64-bin/git"
+# c64_txn <dir>: hands <dir>'s hook the move of master.
+c64_txn() {
+  RUN_OUT=$(cd "$1" && printf '%s\n' "$c64_move" | PATH="$TMP_ROOT/c64-bin:$PATH" bash .githooks/reference-transaction prepared 2>&1)
+  RUN_CODE=$?
+}
+# c64_expect <label> <dir> refused|allowed
+c64_expect() {
+  c64_txn "$2"
+  if [[ "$3" == refused && "$RUN_CODE" -ne 0 && "$RUN_OUT" == *"refusing rather than guessing"* ]] \
+    || [[ "$3" == allowed && "$RUN_CODE" -eq 0 ]]; then
+    pass "$1"
+  else
+    fail "$1" "expected $3, got exit $RUN_CODE: $RUN_OUT"
+  fi
+}
+c64_expect "c64: with a for-each-ref that fails, a move of master is refused" "$r" refused
+unguarded "$r" checkout -q -b bare
+unguarded "$r" rm -q house.json
+unguarded "$r" commit -m "no house.json"
+c64_expect "c64: and refused from a HEAD with no house.json, since master has one" "$r" refused
+c64_expect "c64: a repo with no house.json is not refused" "$TMP_ROOT/c64n" allowed
+c64_expect "c64: a repo with no commit yet is not refused" "$TMP_ROOT/c64-unborn" allowed
+expect_ok "c64: in a healthy repo, creating a branch is not refused" "$r" branch new-branch feat/x
+
 # --- 10. escapes and machine state -------------------------------------------
 echo "-- escapes --"
 
