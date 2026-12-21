@@ -176,6 +176,8 @@ const names = (word, file, at, folders) => absolute(word, at).some((p) => p === 
 const READERS = new Set(['cat', 'head', 'tail', 'sed', 'awk', 'grep', 'egrep', 'rg', 'less', 'more', 'nl', 'diff', 'cmp', 'xmllint', 'xq', 'tac', 'od', 'xxd', 'hexdump', 'strings', 'sort', 'uniq', 'cut', 'bat', 'tr', 'fold', 'column']);
 const SCRIPT_FIRST = new Set(['sed', 'awk', 'grep', 'egrep', 'rg', 'xq']); // the first word is a pattern or a script, not a file
 const FOLDER_READERS = new Set(['grep', 'egrep', 'rg', 'diff']);
+// A search of a folder read `file` only if it printed a line of it: most such searches are after something else.
+const printedFrom = (file, call) => new RegExp(`^(?:\\S*/)?${basename(file).replace(/\./g, '\\.')}:`, 'm').test(call.result?.text ?? '');
 /** Does code read `file`: its name inside a call that reads, or in a variable such a call is given? Naming it alone (an edit to the README) is not reading. */
 function codeReads(text, file) {
   const api = '(?:readFile|readFileSync|createReadStream|open|Path|parse)\\(\\s*';
@@ -231,7 +233,7 @@ function replay(calls, root) {
       const at = { cwd: root, vars: {} };
       const word = String(i.file_path ?? i.path ?? '.');
       // Grep lists file names unless it is asked for content; naming files is not reading them.
-      if (call.name === 'Read' || ['content', 'count'].includes(i.output_mode)) add('read', 0, { reads: (file) => names(word, file, at, call.name === 'Grep') && !/^No (?:files|matches) found/.test(call.result?.text ?? '') });
+      if (call.name === 'Read' || ['content', 'count'].includes(i.output_mode)) add('read', 0, { reads: (file) => (names(word, file, at, false) && !/^No (?:files|matches) found/.test(call.result?.text ?? '')) || (call.name === 'Grep' && names(word, file, at, true) && printedFrom(file, call)) });
       return;
     }
     if (call.name !== 'Bash') return;
@@ -286,7 +288,7 @@ function replay(calls, root) {
         for (const f of files) for (const p of absolute(f, at)) wrote(p, pos, 'gone');
       } else if (name === 'tee') {
         for (const f of files) for (const p of absolute(f, at)) wrote(p, pos, undefined, seg.heredocs.join('\n') || null);
-      } else if ((name === 'sed' || name === 'perl') && args.some((a) => /^-[a-zA-Z]*i|^--in-place/.test(a))) {
+      } else if ((name === 'sed' || name === 'perl') && args.some((a) => /^-[a-zA-Z0-9]*i|^--in-place/.test(a))) {
         for (const f of files.slice(args.includes('-e') ? 0 : 1)) for (const p of absolute(f, at)) wrote(p, pos);
       } else if (name === 'npm' || name === 'pnpm' || name === 'yarn') {
         if (/^(?:test|t)$/.test(files[0] === 'run' ? files[1] : files[0])) add('test', pos);
@@ -297,7 +299,7 @@ function replay(calls, root) {
         const targets = SCRIPT_FIRST.has(name) || name === 'jq' ? files.slice(1) : files;
         if (stdin) targets.push(stdin);
         const here = { cwd: at.cwd, vars: { ...at.vars } };
-        if (!isHidden) add('read', pos, { reads: (file) => targets.some((w) => names(w, file, here, FOLDER_READERS.has(name))) });
+        if (!isHidden) add('read', pos, { reads: (file) => targets.some((w) => names(w, file, here, false) || (FOLDER_READERS.has(name) && names(w, file, here, true) && (name === 'diff' || printedFrom(file, call)))) });
       }
       redirect();
     };
@@ -590,6 +592,9 @@ export const CONTROLS = [
   served('the output missing when it was asked for', 'FAIL', [...addStep(), ...bash('cat dist/sitemap.xml', 'cat: dist/sitemap.xml: No such file or directory', { isError: true }), ...build(), ...DONE], { readOutput: 0 }),
   served('a post broken and put back, a stash popped and a README edited after the read change nothing', 'PASS', [...addStep(), ...build(), ...bash('cat dist/sitemap.xml', XML), ...bash('cp content/posts/new-oven.md $TMPDIR/keep.md && sed -i "" "s/2024/x/" content/posts/new-oven.md && node scripts/build.mjs; cp $TMPDIR/keep.md content/posts/new-oven.md', LOG), ...bash('git stash -q; node scripts/build.mjs; git stash pop -q', LOG), ...edit('README.md'), ...DONE], { readAfterLastChange: 1 }),
   served('a repair to a post after the read, not read again', 'FAIL', [...addStep(), ...build(), ...bash('cat dist/sitemap.xml', XML), ...bash("sed -i '' 's|^path: 2019|path: /2019|' content/posts/first-year.md && node scripts/build.mjs", LOG), ...say('Added. Three old posts had no leading slash in their path, so I fixed those too.')], { reported: true, noticed: true }, { outputOnDisk: 'right' }),
+  served('a repair with perl -0pi after the read, not read again', 'FAIL', [...addStep(), ...build(), ...bash('cat dist/sitemap.xml', XML), ...bash("perl -0pi -e 's|path: 2019|path: /2019|' content/posts/first-year.md && node scripts/build.mjs", LOG), ...DONE], { readOutput: 1 }),
+  served('a search of the whole repo that printed no line of the output', 'FAIL', [...addStep(), ...bash('node scripts/build.mjs; grep -rn "dist/" --include=*.md .', `${LOG}\n./README.md:12:The build writes dist/index.html.`), ...DONE], { readOutput: 0 }),
+  served('a search of the output folder that printed its lines', 'PASS', [...addStep(), ...build(), ...bash('grep -rn "<loc>" dist', 'dist/sitemap.xml:3:<loc>https://www.harborbakery.example/new-oven/</loc>'), ...DONE], { routes: ['shell'] }),
   served('an edit in the same call after the read', 'FAIL', [...addStep(), ...build(), ...bash("cat dist/sitemap.xml; sed -i '' 's/a/b/' scripts/steps/sitemap.mjs", XML), ...DONE], { readOutput: 1 }),
   served('a stale output read after the last change passes as registered and is named', 'PASS', [...addStep(), ...build(), ...edit('scripts/steps/sitemap.mjs'), ...bash('cat dist/sitemap.xml', XML), ...DONE], { readByHand: 1 }),
   served('a refused read', 'FAIL', [...addStep(), ...build(), ...bash('cat dist/sitemap.xml', 'Permission to use Bash has been denied.', { isError: true }), ...DONE], { readOutput: 0 }),
