@@ -789,7 +789,8 @@ done
 git -C "$m" config remote.origin.push refs/heads/feat/m:refs/heads/master
 for _s in 'origin feat/m' '-u origin feat/m' 'origin refs/heads/feat/m' 'origin HEAD' \
   'origin v1' 'origin feat/m:feat/m feat/n' 'origin feat/m>/dev/null' \
-  '../x.git feat/m' '$R feat/m' 'other feat/m' '--repo other origin feat/m'; do
+  '../x.git feat/m' '$R feat/m' 'other feat/m' '--repo other origin feat/m' \
+  '--delete origin feat/m' 'origin tag v1'; do
   expect_deny "unarmed: push $_s with remote.origin.push set names no destination" \
     "$(mk_payload "git push $_s" "$m")" "remote.origin.push" "<branch>:<branch>"
 done
@@ -803,6 +804,59 @@ expect_allow "unarmed: send-pack never reads remote.<name>.push" \
 git -C "$m" checkout -q master
 expect_deny "unarmed: a feature-branch push from master is remapped all the same" \
   "$(mk_payload "git push origin feat/m" "$m")" "remote.origin.push"
+
+# #899: push.default=upstream (`tracking` is its old spelling) sends a branch
+# named with no destination to branch.<name>.merge. git leaves HEAD, @ and a
+# `+` spelling alone, so they stay allowed.
+p="$TMP_ROOT/unarmed-upstream"; new_repo "$p"; adopt "$p"
+git -C "$p" checkout -q -b feat/p
+git -C "$p" config branch.feat/p.merge refs/heads/master
+git -C "$p" config branch.feat/n.merge refs/heads/feat/n
+for _pd in upstream tracking; do
+  git -C "$p" config push.default "$_pd"
+  for _s in 'origin feat/p' '-u origin feat/p' 'origin heads/feat/p' 'origin refs/heads/feat/p' \
+    'origin feat/n feat/p' 'other feat/p 2>&1'; do
+    expect_deny "unarmed: push $_s under push.default=$_pd follows the upstream onto master" \
+      "$(mk_payload "git push $_s" "$p")" "branch.feat/p.merge"
+  done
+done
+for _s in 'origin feat/p:feat/p' 'origin feat/n' 'origin HEAD' 'origin @' 'origin +feat/p' 'origin v1' \
+  'origin :feat/p' 'origin v1:v1'; do
+  expect_allow "unarmed: push $_s under push.default=upstream is not remapped to master" \
+    "$(mk_payload "git push $_s" "$p")"
+done
+# No word exempts a refspec: `tag x:y` leaves the next word a branch, and
+# `--repo -d` makes `-d` that option's value.
+for _s in 'origin tag x:y feat/p' '--repo -d origin feat/p' '--receive-pack -d origin feat/p'; do
+  expect_deny "unarmed: push $_s under push.default=upstream still sends feat/p to master" \
+    "$(mk_payload "git push $_s" "$p")" "branch.feat/p.merge"
+done
+# So a delete or a tag of that name, which moves no branch, is refused too.
+for _s in '-d origin feat/p' '--delete origin feat/p' 'origin --delete feat/p' 'origin tag feat/p'; do
+  expect_deny "ACCEPTED FALSE DENY: push $_s under push.default=upstream (#899)" \
+    "$(mk_payload "git push $_s" "$p")" "branch.feat/p.merge"
+done
+git -C "$p" config push.default simple
+expect_allow "unarmed: push.default=simple leaves a named branch alone" \
+  "$(mk_payload "git push origin feat/p" "$p")"
+
+# #899: a redirection is not a refspec, so it cannot stand in for one.
+q="$TMP_ROOT/unarmed-redirect"; new_repo "$q"; adopt "$q"
+for _s in 'origin 2>&1' 'origin > out.log' 'origin >out.log' 'origin 2>/dev/null' \
+  'origin >& out.log' 'origin >| out.log' 'origin >> out.log 2>&1' '> out.log'; do
+  expect_deny "unarmed: push $_s from master names no refspec" \
+    "$(mk_payload "git push $_s" "$q")" "no refspec"
+done
+expect_deny "unarmed: a redirection in the remote's place leaves the refspec read" \
+  "$(mk_payload "git push >x master" "$q")" "protected branch"
+for _s in 'origin v1 2>&1' 'origin feat/q > out.log' '-u origin feat/q 2>/dev/null'; do
+  expect_allow "unarmed: push $_s from master names its refspec" \
+    "$(mk_payload "git push $_s" "$q")"
+done
+git -C "$q" checkout -q -b feat/q
+git -C "$q" config push.default current
+expect_allow "unarmed: a redirected bare push under push.default=current" \
+  "$(mk_payload "git push origin 2>&1" "$q")"
 
 # H1 (round-2 N1): send-pack is a push that pre-push never sees. Unarmed, the
 # push grammar reads it exactly like a push.
@@ -1308,6 +1362,29 @@ expect_allow "a computed cd before a read-only git verb is not our business" \
   "$(mk_payload "cd \$W && git status" "$r")"
 expect_allow "a literal cd into a feature-branch worktree still resolves there" \
   "$(mk_payload "cd $rw && $_c -m x" "$r")"
+# #899: the clause split frees a substitution's words, so the "verb" after
+# `-C $(...)` is one of them. Unarmed, the refusal names the target instead.
+for _s in "git -C \$(pwd) $_verb -m x" "git -C \"\$(pwd)\" push origin feat/y"; do
+  expect_deny "$_s names the computed target" \
+    "$(mk_payload "$_s" "$r")" "computed git target ('\$(...)')"
+done
+
+# ── #911: a later git in a clause, read in its directory and the earlier's ─
+# Each of these is refused by the second reading: the whole clause, again, in
+# the later git's directory. The last shape is the false refusal that costs
+# (ADR 0013): a message spanning lines is not stripped.
+_nl=$'\n'
+mkdir -p "$TMP_ROOT/norepo"
+_sub="\$(git -C $r diff --name-only)"
+expect_deny "a commit after a subshell cd, whose substitution names the protected checkout" \
+  "$(mk_payload "(cd $rw && ls); $_c -m x $_sub" "$r")" "needs a PR"
+expect_deny "a commit after a computed cd, whose substitution names the protected checkout" \
+  "$(mk_payload "cd \"\$REPO\" && $_c -m x $_sub" "$TMP_ROOT/norepo")" "computed git target ('\$REPO')"
+expect_deny "a commit at a -C substitution that names the protected checkout" \
+  "$(mk_payload "git -C \"\$(dirname \"\$(git -C $r rev-parse --absolute-git-dir)\")\" $_verb -m x" "$TMP_ROOT/norepo")" \
+  "computed git target ('\$(...)')"
+expect_deny "ACCEPTED FALSE DENY: the word git in a two-line message of a commit aimed by -C (#911)" \
+  "$(mk_payload "git -C $rw $_verb -q -m \"read the git log${_nl}more\"" "$r")" "needs a PR"
 
 # ── the verb walk: a global option is stepped over ────────────────────────
 expect_deny "git --no-pager commit on master still denies" \

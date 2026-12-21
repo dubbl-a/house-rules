@@ -141,6 +141,27 @@ typed, so a push naming a local symbolic ref under `refs/heads` that points at a
 is allowed and git moves the protected branch (#875). Armed, `pre-push` sees the resolved
 destination.
 
+Three more, each reproduced against the hook. A push config given inline, as in
+`git -c push.default=upstream push origin <branch>`, is not read, since the guard reads the
+repository's config; unarmed, git can move a protected branch (#899). The clause split frees the
+words of a `$(...)` after `-C`, so the verb behind it is not read as that command's verb: unarmed
+the guard refuses on one of the substitution's words, unless that word is a git command, as in
+`git -C $(git rev-parse --show-toplevel) commit`, which is allowed; armed, the floor decides.
+Reading it needs the split to keep where a substitution ends (#899). And a `-m` message that
+spans lines, with the word `git` on the commit's own line, on a commit aimed with `-C <path>`, is
+refused as a commit in the payload cwd when that is on a protected branch. That is a false
+refusal; a message file passed with `-F`, or a message without that word, avoids it. A later
+message line naming `git commit` is refused the same way. Listed, not fixed: stripping across
+lines needs quote-aware parsing, where removing too much hides a real command, and the second
+reading of the clause, in the later `git`'s directory, carries real refusals, such as a commit
+after a subshell or computed `cd` whose `$(git -C <protected checkout> ...)` is the only thing
+naming that checkout (#911).
+
+One false refusal is accepted: under `push.default=upstream`, a delete or a `tag <name>` push of a
+name whose branch tracks a protected branch is refused, though it moves no branch.
+`git push <remote> :<branch>` deletes, and `<tag>:<tag>` pushes a tag. Exempting those words took
+parsing that other spellings slipped a branch push past (#899).
+
 ### Confirmation
 
 `tests/githooks/run.sh` runs real commits and real pushes against a bare remote and fixture repos,
