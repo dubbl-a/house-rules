@@ -92,7 +92,13 @@ in #219.
 
 Native floor, as of 2026-09-02: the MEMORY.md index and its documented load limit, which the
 harness asks Claude to shorten after a write and errors on once the index sits over the ceiling
-(https://code.claude.com/docs/en/memory).
+(https://code.claude.com/docs/en/memory). Claude Code 2.1.354 "Added a start-up warning and a
+`/status` line when auto memory's `MEMORY.md` is over its 200-line or 25KB load limit"
+(https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md, fetched 2026-12-21), so
+"Nothing in a session reports that the tail was dropped" above describes older CLIs. The memory page
+fetched the same day does not name the warning, and whether a `claude -p` run prints it was not
+tested. The checker still adds what that floor lacks: it warns before the limit, and on a line too
+long to be a cue.
 
 What the index can hold changed in Claude Code 2.1.348. Its changelog says: "Changed auto memory so
 that `MEMORY.md` is no longer presented to Claude as instructions it must follow exactly; put strict
@@ -878,6 +884,31 @@ stands. Where an adopter's provider resolves `sonnet` below Sonnet 5.5, the leve
 provider's model variable in user settings, not the roster. The role table is
 `research/model-tier/2026-11-25-third-party-aliases.md`.
 
+The ladder after Opus 5.6 and Sonnet 5.6, 2026-12-21: Claude Code 2.1.354 added both
+(`claude-opus-5-6`, `claude-sonnet-5-6`), each "now the default" model of its family "on most plans
+and providers" (changelog at
+https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md, fetched 2026-12-21).
+Token prices equal the 5.5 rows: $4/$20 and $2/$10 per Mtok, cache reads at 5 percent, and Opus 5.6
+fast mode at $8/$40 (https://platform.claude.com/docs/en/about-claude/pricing, fetched 2026-12-21).
+Both have 1M context, 128K output, always-on adaptive thinking and an API default effort of
+`medium`, one level below Sonnet 5.5's, and the recommendation moves only its version: "start with
+Claude Opus 5.6 for most workloads", Fable 5.2 when Opus "at higher effort" falls short
+(https://platform.claude.com/docs/en/about-claude/models/overview, fetched 2026-12-21). The ladder
+stands and no roster pin moves; the pins are aliases, so on the Anthropic API the refuter and
+debugger now run on Opus 5.6 and the researcher and builder on Sonnet 5.6. Exceptions, from the
+changelog: on Enterprise plans both models "are off at first, and an admin can turn them on";
+neither is on Bedrock's Mantle endpoint yet; Bedrock keeps an older Opus and Sonnet in the EU, Japan
+and Australia for now; and the Claude apps gateway stays on 5.5. Elsewhere on Bedrock `sonnet` moves
+from 4.5 to 5.6, and with no quota for the new models "requests fail or hang" there and on Agent
+Platform until the provider's model variables name one that is deployed. Opus 5.6 also "requires
+30-day data retention unless your organization is eligible"
+(https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6, fetched 2026-12-21). A
+level saved for a 5.5 model does not carry over (the changelog again): each 5.6 model starts at
+`medium` until its own `modelSettings` entry sets `effortLevel`, and a level does not mean the same
+amount of thinking as on 5.5 (https://platform.claude.com/docs/en/build-with-claude/effort, fetched
+2026-12-21). So the measured notes on 5.5 builds and extraction are owed a rerun; the role table and
+the list are in `research/model-tier/2026-12-21-opus-sonnet-5-6.md`.
+
 The workflow model variable, 2026-10-09: Claude Code 2.1.296 added
 `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` "to run every workflow agent on one model while other
 subagents keep theirs" (changelog at
@@ -1021,6 +1052,12 @@ turned them all off. The hooks page fetched the same day still says "a `"disable
 in a project's `.claude/settings.json` overrides a `true` in your user settings"; the changelog
 is the later source. That adds one more session in which project and plugin hooks may not run,
 which is why the rule keeps a managed-settings deny as the floor for what must hold.
+
+Claude Code 2.1.354 took the lost-connection block back: it "Changed `mcp_tool` hooks to retry, so
+they may run twice, instead of blocking when their server restarts or its connection keeps dropping;
+set `"onFailure": "block"` to block if the retry fails" (changelog, fetched 2026-12-21). So the
+2.1.353 default above held for one release, and a hook that must hold there needs the rule's
+`onFailure` line again.
 
 The Monitor tool runs a shell command in the background, and "when Monitor runs a command, it
 uses the same permission rules as Bash" (https://code.claude.com/docs/en/tools-reference, fetched
@@ -1456,6 +1493,13 @@ models as the change rolls out, and, where `/autocompact` shows the full window,
 nor whether the rollout reached the session, so their "no window set" lines name both defaults,
 and doctor says when a set window is above 400K.
 
+A new model version starts with no saved window. Claude Code 2.1.354 says "a level or auto-compact
+window you saved for Opus 5.5 or Sonnet 5.5 doesn't carry over" to 5.6 (changelog, fetched
+2026-12-21). So where a top-level `autoCompactWindow` sits beside per-model entries, the 5.6 models
+take the top-level window until `/autocompact` saves one for them, `auto` included. That follows
+from the precedence above and was not observed in a run. Doctor's "window not resolved" line already
+sends the user to `/autocompact` for the model in use.
+
 Steering the summary (#596, part of #599). The hooks reference (https://code.claude.com/docs/en/hooks)
 says of `PreCompact` that "your stdout becomes instructions for the compaction summary"; its
 matchers are `manual` and `auto`, where `auto` covers auto-compact and idle compaction; exit 2 or
@@ -1594,7 +1638,11 @@ harness removed the unchanged worktree and its branch. Resumed by message, the b
 itself in a directory that was no longer a worktree, wrote one file there, inside the main
 checkout's `.claude/worktrees` folder, and stopped again. A fresh builder finished the task. So the
 orchestration text says to dispatch a fresh agent, and the builder's own file says which
-refusals to work through. One session, one occurrence.
+refusals to work through. One session, one occurrence. Claude Code 2.1.354 "Fixed a background
+subagent with its own worktree editing your main checkout if it had changed nothing yet and was
+resumed after a usage limit or its turn limit" (changelog, fetched 2026-12-21). That names two kinds
+of stop, not an agent that stopped by itself as this one did, so the text still says never to resume
+it.
 
 What counts as unchanged was tested on 2026-12-12 (Claude Code 2.1.346, #686): three isolated
 agents each took one action and stopped, with no message sent to any of them as it stopped. The
