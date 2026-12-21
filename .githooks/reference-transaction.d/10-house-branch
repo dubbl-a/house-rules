@@ -85,6 +85,12 @@ is_zero_sha() {
 exit_if_no_say() {
   local commits ref rc=0 named named_n=0
   commits=$(git rev-list -n 1 --all 2>/dev/null) && [ -z "$commits" ] && exit 0
+  # The read below runs from the work tree, where a relative GIT_DIR names
+  # nothing, and a failed read there looks like no house.json (#913).
+  case "${GIT_DIR:-}" in
+    "" | /*) ;;
+    *) GIT_DIR="$PWD/$GIT_DIR" ;;
+  esac
   named=()
   while read -r _ _ ref; do
     case "$ref" in

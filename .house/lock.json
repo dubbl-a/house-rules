@@ -94,7 +94,7 @@
       "path": ".githooks/house-lib.sh",
       "module": "github",
       "source": "modules/github/files/githooks/house-lib.sh",
-      "bodySha256": "9896adc165543dc24bf65962d52a74c94edc463aeabc2238e0b5c8a33fbe0e94"
+      "bodySha256": "a6a7b70441aca04dde69ffba7539b57d921cc14b1278da790d41e1f45c7f6edd"
     },
     {
       "path": ".githooks/pre-commit.d/10-house-branch",
@@ -112,7 +112,7 @@
       "path": ".githooks/reference-transaction.d/10-house-branch",
       "module": "github",
       "source": "modules/github/files/githooks/reference-transaction.d/10-house-branch",
-      "bodySha256": "778b9cf576a9dd9ae0ffb735e494445059713227ba8dcd95d0320c8853d38982"
+      "bodySha256": "324e215c1b6a1b18246ef498a6299bc756e1ae29349a9948ef7f44a069b34b51"
     },
     {
       "path": ".claude/rules/house/security.md",

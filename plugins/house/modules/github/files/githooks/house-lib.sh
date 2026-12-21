@@ -102,13 +102,18 @@ house_manifest_read() {
     # A partial clone that never fetched it, offline: git can name a blob it
     # cannot read, or cannot read the tree that would name it. Either is
     # unreadable, not absent: rev-parse exits 1 only when the commit has no
-    # such path, and a rev that is no commit has no manifest to read.
+    # such path, and a rev that is no commit has no manifest to read. Under
+    # GIT_NO_LAZY_FETCH it exits 1 for an unfetched tree too, so a 1 counts
+    # only once the tree is known to be here (#913).
     named=0
     git -C "$top" --no-replace-objects rev-parse --verify --quiet "$rev:house.json" >/dev/null 2>&1 </dev/null || named=$?
+    if [ "$named" -eq 1 ]; then
+      git -C "$top" --no-replace-objects cat-file -e "$rev^{tree}" >/dev/null 2>&1 </dev/null || named=2
+    fi
     if [ "$named" -ne 1 ] && git -C "$top" --no-replace-objects rev-parse --verify --quiet "$rev^{commit}" >/dev/null 2>&1 </dev/null; then
       HOUSE_MANIFEST_SOURCE="$rev:house.json"
       printf 'house: %s cannot be read here, so it is not known to be absent.\n' "$HOUSE_MANIFEST_SOURCE" >&2
-      printf 'house: refusing rather than guessing; in a partial clone, reconnect to the remote and run git cat-file blob %s to fetch it.\n' "$HOUSE_MANIFEST_SOURCE" >&2
+      printf 'house: refusing rather than guessing; in a partial clone, reconnect to the remote and run git cat-file blob %s to fetch it, with GIT_NO_LAZY_FETCH unset.\n' "$HOUSE_MANIFEST_SOURCE" >&2
       return 2
     fi
   done

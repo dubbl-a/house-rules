@@ -1187,6 +1187,31 @@ if [[ "$RT_SUPPORTED" -eq 1 ]]; then
   arm "$TMP_ROOT/c59-unborn"
   PATH="$TMP_ROOT/c59-bin:$PATH" expect_ok "c59: with an awk that fails, a repo with no commit and no house.json is not refused" \
     "$TMP_ROOT/c59-unborn" commit -q --allow-empty -m first
+  # A relative GIT_DIR names nothing from a work tree elsewhere, so the reads
+  # that decide whether this guard has a say failed there and read as "no
+  # house.json" (#913). HEAD's manifest differs from master's, which is what a
+  # working hook judges master by.
+  write_manifest "$r" pr '["docs/*"]'
+  git -C "$r" add house.json
+  git -C "$r" commit -q -m "carve out docs"
+  git -C "$TMP_ROOT/c59n" checkout -q -b feat/x
+  stage "$TMP_ROOT/c59n" "src/x.js" "unpublished"
+  git -C "$TMP_ROOT/c59n" commit -q -m "unpublished"
+  mkdir -p "$TMP_ROOT/c59-tree"
+  # c59_move <repo name>: moves its master to feat/x through a relative GIT_DIR.
+  c59_move() {
+    RUN_OUT=$(cd "$TMP_ROOT" && GIT_DIR="$1/.git" GIT_WORK_TREE="$TMP_ROOT/c59-tree" git update-ref refs/heads/master refs/heads/feat/x 2>&1)
+    RUN_CODE=$?
+  }
+  label="c59: with a working awk, a relative GIT_DIR and a work tree elsewhere, the move of master is refused"
+  c59_move c59
+  if [[ "$RUN_CODE" -ne 0 && "$RUN_OUT" == *"no remote has"* ]]; then pass "$label"; else fail "$label" "exit $RUN_CODE: $RUN_OUT"; fi
+  label="c59: and refused with an awk that fails"
+  PATH="$TMP_ROOT/c59-bin:$PATH" c59_move c59
+  if [[ "$RUN_CODE" -ne 0 && "$RUN_OUT" == *"refusing rather than guessing"* ]]; then pass "$label"; else fail "$label" "exit $RUN_CODE: $RUN_OUT"; fi
+  label="c59: with an awk that fails, the same move in a repo with no house.json is not refused"
+  PATH="$TMP_ROOT/c59-bin:$PATH" c59_move c59n
+  if [[ "$RUN_CODE" -eq 0 ]]; then pass "$label"; else fail "$label" "exit $RUN_CODE: $RUN_OUT"; fi
 
   # Cost. pack-refs and gc hand this hook every branch at once with no old
   # value stated, a transaction can move many branches, and a fetch into a
@@ -1300,6 +1325,9 @@ else
     "c59: with an awk that fails, the hook refuses rather than allow a move it did not read" \
     "c59: with an awk that fails, a repo with no house.json is not refused" \
     "c59: with an awk that fails, a repo with no commit and no house.json is not refused" \
+    "c59: with a working awk, a relative GIT_DIR and a work tree elsewhere, the move of master is refused" \
+    "c59: and refused with an awk that fails" \
+    "c59: with an awk that fails, the same move in a repo with no house.json is not refused" \
     "c48: a pack-shaped transaction costs in proportion to its lines, start-up cost aside" \
     "c48: a move-shaped transaction costs in proportion to its lines, start-up cost aside" \
     "c48: a mixed-shaped transaction costs in proportion to its lines, start-up cost aside" \
@@ -1903,6 +1931,24 @@ for c in "none-blobless:a blobless clone with no house.json" "none-treeless:a tr
   "unborn:a repo with no commit and no house.json" "unborn-direct:a repo with no commit and a direct house.json"; do
   c63_pre_commit "${c%%:*}"
   label="c63: ${c#*:} is not refused"
+  if [[ "$RUN_CODE" -eq 0 ]]; then
+    pass "$label"
+  else
+    fail "$label" "exit $RUN_CODE: $RUN_OUT"
+  fi
+done
+# With GIT_NO_LAZY_FETCH set, git answers for an unfetched tree as it does for
+# a tree with no such path (#913).
+GIT_NO_LAZY_FETCH=1 c63_pre_commit treeless
+label="c63: with lazy fetching off, a HEAD whose tree was never fetched refuses the commit too"
+if [[ "$RUN_CODE" -ne 0 && "$RUN_OUT" == *"cannot be read"* ]]; then
+  pass "$label"
+else
+  fail "$label" "exit $RUN_CODE: $RUN_OUT"
+fi
+for c in "none-blobless:a blobless clone with no house.json" "unborn:a repo with no commit and no house.json"; do
+  GIT_NO_LAZY_FETCH=1 c63_pre_commit "${c%%:*}"
+  label="c63: with lazy fetching off, ${c#*:} is not refused"
   if [[ "$RUN_CODE" -eq 0 ]]; then
     pass "$label"
   else
