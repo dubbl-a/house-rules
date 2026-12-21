@@ -1080,6 +1080,38 @@ reset_release
 expect_refused "c45: deleting release through a remote never fetched is refused" \
   "deleting a protected branch" "$r" push other --delete release
 
+# The same names hold where a remote-tracking ref stands in. origin/rel was
+# last seen at a commit whose house.json protects only master and main; the
+# remote has since moved rel to a commit this clone lacks; HEAD protects rel.
+# The tracking ref decides the policy, and HEAD's names are still added.
+r="$TMP_ROOT/c51"; new_adopted_repo "$r" pr
+unguarded "$r" push -q origin master:refs/heads/rel
+unguarded "$r" fetch -q origin
+seen_sha=$(git -C "$r" rev-parse refs/remotes/origin/rel)
+clone_of "$r" "$TMP_ROOT/c51-clone"
+git -C "$TMP_ROOT/c51-clone" checkout -q -b rel origin/rel
+echo "rel work" >"$TMP_ROOT/c51-clone/src/rel.js"
+git -C "$TMP_ROOT/c51-clone" add -A
+git -C "$TMP_ROOT/c51-clone" commit -q -m "rel work"
+git -C "$TMP_ROOT/c51-clone" push -q origin rel
+unseen_sha=$(git -C "$TMP_ROOT/c51-clone" rev-parse rel)
+git -C "$r" checkout -q -b feat/x
+printf '{"branchPolicy": "pr", "protectedBranches": ["main", "rel"], "carveOuts": []}\n' >"$r/house.json"
+git -C "$r" add house.json
+git -C "$r" commit -q -m "protect rel"
+# Each case starts from the remote's rel on the unfetched commit and origin/rel
+# where it was last seen, since a push a broken hook let through moves both.
+reset_rel() {
+  git -C "$r.git" update-ref refs/heads/rel "$unseen_sha"
+  unguarded "$r" update-ref refs/remotes/origin/rel "$seen_sha"
+}
+reset_rel
+expect_refused "c51: a force push over a commit this clone lacks keeps HEAD's protected names when a tracking ref stands in" \
+  "is not in this clone" "$r" push --force origin feat/x:refs/heads/rel
+reset_rel
+expect_refused "c51: deleting a branch HEAD protects is refused when a tracking ref stands in" \
+  "deleting a protected branch" "$r" push origin --delete rel
+
 fi
 if part_on 3; then
 # --- 9. the policy is read from HEAD, not from the working tree --------------

@@ -52,64 +52,23 @@ HOUSE_TOPLEVEL="$top"
 
 # The policy that governs a branch is the one that branch already carries:
 # each protected ref is judged by `<its current commit>:house.json`, read in the
-# loop below, never by HEAD's. HEAD is whatever is checked out, so reading it
+# loop below, never by HEAD's policy; HEAD can only add protected names, and
+# decides alone only for a ref whose commit has no house.json at all (a branch
+# that never adopted house). HEAD is whatever is checked out, so reading it
 # let a feature branch that commits `branchPolicy: direct` (or drops house.json)
 # stand this guard down for a move of master made from that branch. A weaker
 # policy now takes effect once it is on the protected branch itself, which is
 # the PR the policy asks for. See ADR 0027.
 #
-# HEAD's reading (HEAD, then the working tree, as every other reader reads it)
-# is taken once, up front, and has three uses. Its protectedBranches are added
-# to every moved ref's own, so HEAD can widen what is protected but never
-# loosen the policy. A manifest there that exists and cannot be read (bad
+# The rule itself, trusted source plus HEAD, lives in house-lib.sh
+# (house_head_read, house_source_read, house_policy_decide), shared with
+# pre-push. Here the trusted source is the moved ref's current commit. HEAD's
+# reading is taken once, up front: one that exists and cannot be read (bad
 # JSON, no jq or node) refuses every branch move, the fail-closed posture this
 # hook has always had, so a worktree add under a PATH with no JSON reader
-# still leaves no branch behind. And it decides for a moved ref whose own
-# commit has no house.json (that branch never adopted house), as 58ab581 did;
-# with no manifest anywhere it fails open (ADR 0002). A moved ref whose own
-# house.json exists and cannot be read is a different case: its commit is the
-# trusted source and HEAD is not, so the strict default decides
-# (house_manifest_strict: `pr`, master, main and HEAD's names).
-head_rc=0
-house_manifest_read "$top" || head_rc=$?
-[ "$head_rc" -eq 2 ] && exit 1
-HEAD_POLICY="$HOUSE_POLICY"
-HEAD_PROTECTED="$HOUSE_PROTECTED"
-HEAD_CARVEOUTS="$HOUSE_CARVEOUTS"
-use_head_reading() {
-  HOUSE_POLICY="$HEAD_POLICY"
-  HOUSE_PROTECTED="$HEAD_PROTECTED"
-  HOUSE_CARVEOUTS="$HEAD_CARVEOUTS"
-  return "$head_rc"
-}
-
-# read_blob <blob> <commit>: parses a house.json blob the batch below resolved.
-# One-entry cache keyed on the blob, since the branches a transaction moves
-# usually share a manifest. Its refusal text is not printed: an unreadable
-# blob here falls to the strict default, which is what decides.
-CACHED_BLOB=""
-CACHED_RC=0
-CACHED_POLICY=""
-CACHED_PROTECTED=""
-CACHED_CARVEOUTS=""
-read_blob() {
-  local json
-  if [ "$1" != "$CACHED_BLOB" ]; then
-    # shellcheck disable=SC2034 # read by house_manifest_parse in house-lib.sh
-    HOUSE_MANIFEST_SOURCE="$2:house.json"
-    json=$(git --no-replace-objects cat-file blob "$1" 2>/dev/null </dev/null)
-    CACHED_RC=0
-    house_manifest_parse "$json" 2>/dev/null || CACHED_RC=$?
-    CACHED_BLOB="$1"
-    CACHED_POLICY="$HOUSE_POLICY"
-    CACHED_PROTECTED="$HOUSE_PROTECTED"
-    CACHED_CARVEOUTS="$HOUSE_CARVEOUTS"
-  fi
-  HOUSE_POLICY="$CACHED_POLICY"
-  HOUSE_PROTECTED="$CACHED_PROTECTED"
-  HOUSE_CARVEOUTS="$CACHED_CARVEOUTS"
-  return "$CACHED_RC"
-}
+# still leaves no branch behind.
+house_head_read "$top"
+[ "$HOUSE_HEAD_RC" -eq 2 ] && exit 1
 
 is_zero_sha() {
   case "$1" in
@@ -245,9 +204,9 @@ EOF
 
 # The manifest blob of every moved ref's current commit, and HEAD's, in ONE
 # `cat-file --batch-check`, so a transaction moving many branches costs one git
-# process here and a manifest parse per distinct blob, not per line. A ref
-# whose blob is HEAD's reuses HEAD's reading. --no-replace-objects for the
-# reason house_manifest_read gives.
+# process here, and a manifest parse only where a ref's blob differs from both
+# HEAD's and the blob read just before it (house_source_read keeps one entry).
+# --no-replace-objects for the reason house_manifest_read gives.
 head_blob=""
 m_blob=()
 blob_i=-1
@@ -276,24 +235,20 @@ while [ "$i" -lt "$moved_n" ]; do
   i=$((i + 1))
   branch="${ref#refs/heads/}"
 
-  # The policy, the protected list and the carve-outs this ref answers to are
-  # the ones its current commit carries (see the top of this file). Where that
-  # commit has no house.json, HEAD's reading decides; where it has one that
-  # cannot be read, the strict default does, never HEAD's policy, which the
-  # committer controls. HEAD may still ADD protected names, never change the
-  # policy: a long-lived branch whose tip predates the commit that protected it
-  # is protected all the same.
-  rc=0
-  head_names=""
-  [ "$head_rc" -eq 0 ] && head_names="$HEAD_PROTECTED"
-  if [ -z "$blob" ] || [ "$blob" = "$head_blob" ]; then
-    use_head_reading || rc=$?
-  elif read_blob "$blob" "${m_cur[$((i - 1))]}"; then
-    HOUSE_PROTECTED="$HOUSE_PROTECTED$nl$head_names"
-  else
-    house_manifest_strict "${m_cur[$((i - 1))]}:house.json cannot be read" "$head_names"
+  # The trusted source is this ref's current commit (see the top of this
+  # file); house_policy_decide applies the shared rule. A blob equal to HEAD's
+  # takes the missing-manifest path without a parse, because that path's
+  # answer, HEAD's reading, is then exactly the blob's own reading plus HEAD's
+  # names.
+  cur="${m_cur[$((i - 1))]}"
+  state=missing
+  if [ -n "$blob" ] && [ "$blob" != "$head_blob" ]; then
+    state="read"
+    rc=0
+    house_source_read "$top" "$blob" "$cur:house.json" || rc=$?
+    [ "$rc" -eq 0 ] || state=unreadable
   fi
-  [ "$rc" -eq 0 ] || continue
+  house_policy_decide "$state" "$cur:house.json cannot be read" || continue
   [ "$HOUSE_POLICY" = "pr" ] || continue
   house_is_protected "$branch" || continue
 

@@ -9,15 +9,17 @@
 # every refspec, alias and `push.default` into the ref lines on stdin, so the
 # refs here are facts, not a reading of the command. See ADR 0013 and #58.
 #
-# The policy for each ref comes from the commit the REMOTE already has
-# (`<remote-sha>:house.json`). When this clone does not have that commit, it
-# comes from this clone's remote-tracking ref for the branch, and with none
-# from the strict default: `pr`, master and main, plus the names HEAD's
-# house.json protects, so HEAD can add a protected branch there but never
-# loosen the policy (ADR 0027). Only a branch the remote does not have yet, or
-# a remote commit with no house.json, reads HEAD and then the working tree. A
-# push therefore cannot carry the manifest that would have allowed it: a
-# weaker policy only takes effect once it has landed through a PR.
+# The policy for each ref comes from a TRUSTED source: the commit the REMOTE
+# already has (`<remote-sha>`), or when this clone does not have that commit,
+# this clone's remote-tracking ref for the branch, or with neither, none. The
+# rule applied to it is the one house-lib.sh keeps for both branch guards
+# (house_policy_decide, ADR 0027): the source's own policy and names when its
+# house.json reads; HEAD's reading (then the working tree's) when it has no
+# house.json at all; the strict default (`pr`, master and main) when it has one
+# that cannot be read or there is no source; and HEAD's protected names added
+# in every case, so HEAD can add a protected branch but never loosen the
+# policy. A push therefore cannot carry the manifest that would have allowed
+# it: a weaker policy only takes effect once it has landed through a PR.
 #
 # Residue (ADR 0027): the remote-tracking ref is this clone's last sight of the
 # remote, so a stale one whose commit says `direct` decides for a remote that
@@ -71,46 +73,10 @@ is_zero_sha() {
   esac
 }
 
-# One-entry cache, because a push usually carries one ref and the refs of a
-# normal push share a source: reading the manifest is a jq or node spawn.
-#
-# <how> says where the policy comes from:
-#   remote    <rev> is the remote's own commit, with HEAD as the fallback when
-#             that commit has no house.json (the remote has not adopted house)
-#   tracking  <rev> is this clone's remote-tracking ref for the branch, read on
-#             its own: the remote's commit is not in this clone, and HEAD is no
-#             stand-in for it
-#   strict    nothing readable stands in for the remote's commit
-#   head      a branch the remote does not have yet: HEAD, then the working tree
-CACHED_KEY=""
-CACHED_RC=0
-CACHED_VALID=1
-read_policy_for() { # <how> <rev-or-empty>
-  local how="$1" rev="$2"
-  if [ "$CACHED_VALID" -eq 0 ] && [ "$how $rev" = "$CACHED_KEY" ]; then
-    return "$CACHED_RC"
-  fi
-  CACHED_KEY="$how $rev"
-  CACHED_RC=0
-  CACHED_VALID=0
-  case "$how" in
-    remote) house_manifest_read "$top" "$rev" HEAD || CACHED_RC=$? ;;
-    tracking) house_manifest_read "$top" "$rev" || CACHED_RC=$? ;;
-    strict)
-      # HEAD's protected names (the working tree's when HEAD has none) are
-      # added, never its policy: a branch it protects stays protected, as it
-      # was when this case read HEAD outright, and `direct` there loosens
-      # nothing. An unreadable manifest refuses, as it always has here.
-      house_manifest_read "$top" || CACHED_RC=$?
-      [ "$CACHED_RC" -eq 2 ] && return 2
-      [ "$CACHED_RC" -eq 0 ] || HOUSE_PROTECTED=""
-      CACHED_RC=0
-      house_manifest_strict "the remote's commit is not in this clone and no remote-tracking ref for it carries a house.json" "$HOUSE_PROTECTED"
-      ;;
-    *) house_manifest_read "$top" || CACHED_RC=$? ;;
-  esac
-  return "$CACHED_RC"
-}
+# HEAD's reading, once per push. One that exists and cannot be read refuses
+# the push, the fail-closed posture this hook has always had.
+house_head_read "$top"
+[ "$HOUSE_HEAD_RC" -eq 2 ] && exit 1
 
 # Collected as an array, with its own counter: bash 3.2 under `set -u` treats
 # ${#a[@]} on an empty array as unbound, so the count is tracked separately.
@@ -127,32 +93,32 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   esac
   branch="${remote_ref#refs/heads/}"
 
-  # The policy that governs this ref is the one the remote is already running.
-  # When this clone lacks that commit, its stand-in is this clone's last sight
-  # of it, refs/remotes/<remote>/<branch>, read with no fallback (one with no
-  # house.json would otherwise hand the question to the working tree), and
-  # with none the strict default. Never HEAD: HEAD is whatever is checked out,
-  # and a branch committing `direct` there must not loosen this push.
-  # <remote> is $1, which is a URL when the push named one, and then no such
-  # ref exists. A remote-tracking ref this clone wrote itself is ADR 0013's
-  # residue, as in reference-transaction. See ADR 0027.
-  policy_how="head"
-  policy_rev=""
-  if ! is_zero_sha "${remote_sha:-}"; then
-    if git -C "$top" --no-replace-objects cat-file -e "${remote_sha}^{commit}" 2>/dev/null </dev/null; then
-      policy_how="remote"
-      policy_rev="$remote_sha"
-    elif git -C "$top" --no-replace-objects cat-file -e "refs/remotes/${1:-}/$branch:house.json" 2>/dev/null </dev/null; then
-      policy_how="tracking"
-      policy_rev="refs/remotes/${1:-}/$branch"
-    else
-      policy_how="strict"
-    fi
+  # The trusted source: the commit the remote is already running. When this
+  # clone lacks that commit, its stand-in is this clone's last sight of it,
+  # refs/remotes/<remote>/<branch>, and with neither there is none. Never HEAD:
+  # HEAD is whatever is checked out, and a branch committing `direct` there
+  # must not loosen this push. <remote> is $1, which is a URL when the push
+  # named one, and then no such ref exists. A remote-tracking ref this clone
+  # wrote itself is ADR 0013's residue, as in reference-transaction. A branch
+  # the remote does not have yet is found the same way; creating it is allowed
+  # below whatever the rule decides. See ADR 0027.
+  src=""
+  if ! is_zero_sha "${remote_sha:-}" && git -C "$top" --no-replace-objects cat-file -e "${remote_sha}^{commit}" 2>/dev/null </dev/null; then
+    src="$remote_sha"
+  elif git -C "$top" --no-replace-objects cat-file -e "refs/remotes/${1:-}/$branch^{commit}" 2>/dev/null </dev/null; then
+    src=$(git -C "$top" --no-replace-objects rev-parse --verify --quiet "refs/remotes/${1:-}/$branch^{commit}" 2>/dev/null </dev/null) || src=""
   fi
-  rc=0
-  read_policy_for "$policy_how" "$policy_rev" || rc=$?
-  [ "$rc" -eq 1 ] && continue
-  [ "$rc" -eq 2 ] && exit 1
+  state=absent
+  why="the remote's commit is not in this clone, and no remote-tracking ref stands in for it"
+  if [ -n "$src" ]; then
+    state="read"
+    rc=0
+    house_source_read "$top" "$src:house.json" "$src:house.json" || rc=$?
+    [ "$rc" -eq 1 ] && state=missing
+    [ "$rc" -eq 2 ] && state=unreadable
+    why="$src:house.json cannot be read"
+  fi
+  house_policy_decide "$state" "$why" || continue
   [ "$HOUSE_POLICY" = "pr" ] || continue
 
   house_is_protected "$branch" || continue
