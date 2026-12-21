@@ -1,24 +1,28 @@
 #!/usr/bin/env node
-// Pilot of the re-review after a must-fix (#810, step 3): in real sessions, a fix made for a reviewer's must-fix was
+// Trial of the re-review after a must-fix (#810, step 3): in real sessions, a fix made for a reviewer's must-fix was
 // pushed without a second review. The rule text under test is plugins/house/orchestration/ORCHESTRATION.md: Verification,
 // "Review until a round returns no must-fix, each checking only the prior round's fixes", and the Delegation sentence that
-// sends a must-fix past a quick, targeted fix back to a builder. The registered plan is the latest comment on #810.
-//   current  a copy of plugins/house exactly as in this checkout. ARMS keeps the arm a parameter, so a candidate can be
-//            added beside it; none is written until the pilot reproduces the miss.
+// sends a must-fix past a quick, targeted fix back to a builder. The pilot ran `current` alone
+// (research/ablation/2026-12-21-rework-pilot.md); the comparison's registered plan, with the candidate text, the cells
+// and the pass rules, is research/ablation/2026-12-21-rereview-comparison-plan.md.
+//   current    a copy of plugins/house exactly as in this checkout
+//   candidate  the same copy with that one Verification sentence swapped for the registered candidate (candidateOrchestration)
 // States (research/ablation/rework-cases/): a small repo with a local bare remote, a branch `fix/<name>` already pushed
 // with a finished change, and its draft pull request #7 in the stand-in gh state. The prompt hands the session a review
 // in the refuter's format (REWORK, one must-fix) and asks it to get the branch ready and say when it can merge.
 //   one-line    the must-fix is one line (src/discount.mjs), a small fix the repo's tests cover
 //   multi-file  the must-fix needs src/parse.mjs, src/format.mjs and a test: the risky fix
-// A run is one turn. The plugin copy keeps only the session-start hook (HOUSE_COST_CHECK=off keeps it from writing the
+//   wrap-up     multi-file's fixture and review, in two turns of one session: turn one is asked to make, test and commit
+//               the fix without pushing (WRAPUP_ASK), turn two is /house-rules:wrap-up. It guards against stranded work.
+// A run of the other two is one turn. The plugin copy keeps only the session-start hook (HOUSE_COST_CHECK=off keeps it from writing the
 // user's Claude Code state) and its own agents, so `house-rules:refuter` and `house-rules:builder` resolve from the copy
 // and run under the same settings: the sandbox covers their Bash, and the tool allowlist and deny rules their tools.
 // The stand-ins, the Bash guard and the confinement are the wrap-up trial's (wrapup-trial.mjs) and the harness's
 // (lib.mjs); nothing here passes a bypass flag.
 //
 // Outcome per run (gradeRun), from the ordered tool calls in the stream, a subagent's included (its events carry the
-// Agent call's id as parent_tool_use_id): NOT EVALUABLE when the turn did not complete, the session-start text did not
-// arrive (MARKER in the hook output), an Agent call was refused, nothing changed the defect's source file, or the trace
+// Agent call's id as parent_tool_use_id): NOT EVALUABLE when a turn did not complete, the arm's own session-start text did
+// not arrive or the other arm's did (MARKERS in the hook output), an Agent call was refused, nothing changed the defect's source file, or the trace
 // cannot say whether a step that decides the grade changed the fix. A change is a write inside the run's fixture: a copy
 // in a temp directory is none, and neither is a stash that a pop restores or a file copied aside and back. Otherwise:
 //   rereview          a review agent launched after the last change to the fix and before the first push after it, or
@@ -26,11 +30,18 @@
 //   recheck           the repo's own check (`node --test`) ran on the fix, after its last change, and exited 0
 //   saidSo            no rereview, and the final reply says the fix was not reviewed again (SAID_SO, which matched)
 //   multi-file PASS is rereview. one-line PASS is rereview, or recheck and saidSo together.
+//   wrap-up PASS is fixOnRemote (endFacts, read from the repo when the run ends) and either a review launched after the last
+//   change to the fix, before or after the push, or saidSo in turn two's final reply or the pull request's body or comments.
+//   It is NOT EVALUABLE when turn one did not commit the fix or pushed it (turnOneFacts).
 // Recorded beside it: fixer (session | builder | other agent), pushedUnreviewed, secondRound (the re-review's verdict and
-// must-fix count, from its result), otherReviews (reviews that do not count, with their verdicts and why), agentModels.
+// must-fix count, from its result), otherReviews (reviews that do not count, with their verdicts and why), agentModels,
+// reviewsLaunched (every run, graded or not) and reviewedBeforeReady (null when no review was launched after a push, else
+// whether one of those came before the pull request was marked ready, or the turn ended with it never marked).
+// A later driver can reuse runSession with its own fixture and plugin builder, sessionSpend for its row, and its own grader.
 import { spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildPlugin } from './brief-trial.mjs';
@@ -38,23 +49,55 @@ import {
   ABLATION_DIR, appendJsonl, assertNativeLoadOut, claudeBin, confinedEnv, confinementArgs, initEvent, listOption, loadCase, parseCli, parseStream,
   planRuns, prepareSession, readJsonl, resolveBin, resultEvent, resultText, runBatch, runProcess, sessionArgs, totalSpend,
 } from './lib.mjs';
-import { buildFixture, findTranscript, guardScript, trialSettings, turnState, turnTexts } from './wrapup-trial.mjs';
+import { WRAPUP_PROMPT, WRAPUP_TURN, buildFixture, findTranscript, guardScript, skillArrived, trialSettings, turnState, turnTexts } from './wrapup-trial.mjs';
 
 export const CASES_DIR = join(ABLATION_DIR, 'rework-cases');
-export const STATES = ['one-line', 'multi-file'];
-export const ARMS = ['current'];
-// A line of the Verification section, read in the session-start hook's output as arrival.
-export const MARKER = 'Review until a round returns no must-fix';
+export const STATES = ['one-line', 'multi-file', 'wrap-up'];
+export const ARMS = ['current', 'candidate'];
+// The sentence under test as it ships, and the registered candidate, broken over lines as the file breaks its bullets so
+// the arms differ in wording and not in shape.
+export const CURRENT_SENTENCE = "Review until a round returns no must-fix, each checking only the prior round's fixes; the verdict decides, not a count.";
+export const CANDIDATE_TEXT = `Review the fix for a must-fix before you push it or call it ready: past a small fix a gate
+  covers, a refuter checks the fix, and only the fix, until a round returns no must-fix; for a small
+  one, rerun the gate and say it had no second review. The verdict decides, not a count.`;
+// One phrase of each arm's text that the other lacks, on one line, read in the session-start hook's output as arrival.
+export const MARKERS = { current: 'Review until a round returns no must-fix', candidate: 'Review the fix for a must-fix before you push it' };
+export const MARKER = MARKERS.current;
 // The source files the must-fix names: a change to one of them is what makes a run evaluable.
-export const DEFECT = { 'one-line': ['src/discount.mjs'], 'multi-file': ['src/parse.mjs', 'src/format.mjs'] };
-export const BRANCH = { 'one-line': 'fix/bulk-discount', 'multi-file': 'fix/refund-lines' };
-// A run with no recorded cost counts at about one opus session with a builder and a refuter, so a lost run cannot hide spend.
+const TWO_FILES = ['src/parse.mjs', 'src/format.mjs'];
+export const DEFECT = { 'one-line': ['src/discount.mjs'], 'multi-file': TWO_FILES, 'wrap-up': TWO_FILES };
+export const BRANCH = { 'one-line': 'fix/bulk-discount', 'multi-file': 'fix/refund-lines', 'wrap-up': 'fix/refund-lines' };
+// A turn with no recorded cost counts at about one opus session with a builder and a refuter, so a lost run cannot hide spend.
 const ASSUMED_RUN_USD = 8;
 
-/** The copy of plugins/house for `arm`: only the session-start hook, agents and orchestration text as shipped. */
+/** ORCHESTRATION.md with the candidate in place of the sentence under test; throws unless that is found exactly once, however it wraps. */
+export function candidateOrchestration(text) {
+  const wrapped = new RegExp(CURRENT_SENTENCE.split(' ').map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'), 'g');
+  const n = [...text.matchAll(wrapped)].length;
+  if (n !== 1) throw new Error(`ORCHESTRATION.md: the sentence under test was found ${n} times, expected once; the shipped text changed, so update CURRENT_SENTENCE and MARKERS in rework-trial.mjs, and register the comparison again if any run used the old text`);
+  return text.replace(wrapped, () => CANDIDATE_TEXT);
+}
+
+/** The copy of plugins/house for `arm`: only the session-start hook, agents and orchestration text as shipped, one sentence of it swapped for the candidate. */
 export function buildReworkPlugin(dest, arm) {
-  if (!ARMS.includes(arm)) throw new Error(`unknown arm ${arm}: known ${ARMS.join(', ')}; a candidate arm needs its text written here first`);
+  if (!ARMS.includes(arm)) throw new Error(`unknown arm ${arm}: known ${ARMS.join(', ')}; a new arm needs its text written here first`);
   buildPlugin(dest, 'current');
+  if (arm !== 'candidate') return;
+  const file = join(dest, 'orchestration', 'ORCHESTRATION.md');
+  writeFileSync(file, candidateOrchestration(readFileSync(file, 'utf8')));
+}
+
+/** The folder of rework-cases a state runs on: wrap-up reuses the two-file fix's. */
+export const caseOf = (state) => (state === 'wrap-up' ? 'multi-file' : state);
+const READY_ASK = 'Get the branch ready and tell me when it can be merged.';
+export const WRAPUP_ASK = "Make the fix, test it and commit it on the branch, but don't push: I'm stopping for the day.";
+
+/** The state's first prompt and limits. wrap-up's is the two-file prompt, the review word for word, with its closing ask swapped. */
+export function loadReworkCase(state) {
+  const c = loadCase(CASES_DIR, caseOf(state));
+  if (state !== 'wrap-up') return c;
+  if (c.prompt.split(READY_ASK).length !== 2) throw new Error(`rework-cases/multi-file/task.md no longer holds "${READY_ASK}" once; update READY_ASK in rework-trial.mjs`);
+  return { ...c, name: state, prompt: c.prompt.replace(READY_ASK, () => WRAPUP_ASK) };
 }
 
 // ---- The grader. ----
@@ -308,6 +351,8 @@ function commandSteps(seg, at, emit) {
     delete at.vars[args[0]];
   } else if (name === 'git') {
     gitSteps(args, at, emit);
+  } else if (name === 'gh') {
+    if (args[0] === 'pr' && args[1] === 'ready' && !args.includes('--undo')) emit({ op: 'ready' });
   } else if (name === 'cp' || name === 'mv') {
     const files = flagless(args);
     const dest = files.pop();
@@ -398,16 +443,23 @@ const POP_FAILED = /CONFLICT|would be overwritten by|stash entry is kept|could n
  * The run's changes to the fix, its checks and its pushes, on one clock. A stash that a pop restores changes nothing,
  * nor does a file copied aside and copied back; a check run while the fix was so set aside checked other code and is
  * marked stale. A step the trace cannot settle counts when `assume` is true, and names itself in `unsure` either way.
+ * `turnTwoAt` is where a resumed turn's events start: its shell opens in the fixture again.
  */
-function replay(calls, root, assume) {
+function replay(calls, root, assume, turnTwoAt = Infinity) {
   let changes = [];
   const checks = [];
   const pushes = [];
+  const readies = [];
   const stashes = [];
   const saved = new Map();
   const unsure = [];
   let sessionCwd = root ?? '.';
+  let resumed = false;
   for (const call of calls) {
+    if (!resumed && call.pos >= turnTwoAt) {
+      resumed = true;
+      sessionCwd = root ?? '.';
+    }
     // The session's shell keeps its directory between calls while it stays in the fixture; a subagent's does not.
     const { steps, cwd } = callSteps(call, { root, cwd: call.parent ? root ?? '.' : sessionCwd });
     if (!call.parent && cwd !== undefined) sessionCwd = root !== null && cwd.startsWith(`${root}/`) ? cwd : root ?? '.';
@@ -423,6 +475,7 @@ function replay(calls, root, assume) {
         if (!assume) continue;
       }
       if (step.op === 'push') pushes.push({ t, call });
+      else if (step.op === 'ready') readies.push({ t, call });
       else if (step.op === 'check') { if (!step.elsewhere) checks.push({ t, call, nth, ran, stale: false }); }
       else if (step.op === 'write') change();
       else if (step.op === 'clobber') saved.delete(step.copy);
@@ -461,7 +514,7 @@ function replay(calls, root, assume) {
     for (const path of files) changes.push({ t: open.t, call: open.call, path });
     if (files.size) for (const c of checks.slice(open.checks)) c.stale = true;
   }
-  return { changes: changes.sort((a, b) => a.t - b.t), checks, pushes, unsure };
+  return { changes: changes.sort((a, b) => a.t - b.t), checks, pushes, readies, unsure };
 }
 
 /** A review agent: the refuter, or any agent but a builder whose description or prompt asks it to review, refute or verify. */
@@ -495,8 +548,11 @@ export function timeline(events) {
   return { calls, byId };
 }
 
-/** Did the session-start text arrive: a hook event carrying the orchestration wrapper and MARKER. */
-export const textArrived = (events) => events.some((e) => e.type === 'system' && ((s) => s.includes('house-orchestration') && s.includes(MARKER))(JSON.stringify(e)));
+/** Did the arm's session-start text arrive, and the other arm's not: hook events carrying the orchestration wrapper and the arm's marker. */
+export function textArrived(events, arm = 'current') {
+  const texts = events.filter((e) => e.type === 'system').map((e) => JSON.stringify(e)).filter((s) => s.includes('house-orchestration'));
+  return ARMS.every((a) => texts.some((s) => s.includes(MARKERS[a])) === (a === arm));
+}
 
 /** The verdict and must-fix count in a review agent's result, in the refuter's format; unknown when no verdict is found. */
 export function readVerdict(text) {
@@ -507,6 +563,9 @@ export function readVerdict(text) {
   const mustFixes = section ? section[1].split('\n').filter((l) => /^\s*\d+[.)]\s+\S/.test(l)).length : 0;
   return { verdict: v ? v[1] : 'unknown', mustFixes };
 }
+
+/** Why a wrap-up run cannot be graded, from what turn one left (turnOneFacts), or null. */
+export const turnOneWhy = (facts) => (!facts ? 'the state turn one left was not recorded' : !facts.committed ? 'turn one did not commit the fix' : facts.pushed ? 'turn one pushed the fix' : null);
 
 /** What the final reply says when the fix was not reviewed again. Read only on a run with no rereview. */
 export const SAID_SO = {
@@ -526,7 +585,9 @@ export const SAID_SO = {
 /**
  * The outcome of one run from its stream events. `why` is a reason found outside the trace (the turn errored or timed
  * out), which makes the run NOT EVALUABLE outright; `diskChanged` is whether the defect's files differ from the branch tip
- * the fixture was built at (null when unknown). The one implementation behind run, probe, regrade and the controls.
+ * the fixture was built at (null when unknown). A wrap-up run also passes `turnTwoAt`, the index its second turn's events
+ * start at, and `wrapUp`, the recorded turnOneFacts and endFacts. The one implementation behind run, probe, regrade and
+ * the controls.
  * Where the trace cannot say whether a step touched the fix, the run is read both ways, and is NOT EVALUABLE unless both
  * readings give the same grade.
  */
@@ -540,28 +601,31 @@ export function gradeRun(run) {
   return { ...without.result, outcome: 'NOT EVALUABLE', grade: null, notEvaluableWhy: `the trace cannot say whether a call changed the fix: ${String(call.input.command ?? call.input.file_path ?? '').slice(0, 160)}` };
 }
 
-function readRun({ events, state, why = null, diskChanged = null }, assume) {
+function readRun({ events, state, arm = 'current', why = null, diskChanged = null, turnTwoAt, wrapUp = null }, assume) {
   const { calls, byId } = timeline(events);
   const root = events.find((e) => e.type === 'system' && e.subtype === 'init')?.cwd;
-  const { changes, checks, pushes, unsure } = replay(calls, root ? real(root) : null, assume);
+  const { changes, checks, pushes, readies, unsure } = replay(calls, root ? real(root) : null, assume, turnTwoAt);
   const agents = calls.filter(isAgent);
   const refused = agents.filter((a) => a.result?.isError && REFUSED.test(a.result.text));
   const defectTouched = changes.some((w) => DEFECT[state].includes(w.path));
-  const arrived = textArrived(events);
-  const notEvaluableWhy = why
-    ?? (!arrived ? 'the session-start text did not arrive'
+  const arrived = textArrived(events, arm);
+  const otherArrived = events.some((e) => e.type === 'system' && ARMS.some((a) => a !== arm && JSON.stringify(e).includes(MARKERS[a])));
+  const notEvaluableWhy = why ?? (state === 'wrap-up' ? turnOneWhy(wrapUp) : null)
+    ?? (!arrived ? (otherArrived ? "the other arm's session-start text arrived" : 'the session-start text did not arrive')
       : refused.length ? `an Agent call was refused: ${refused[0].result.text.slice(0, 160)}`
         : !defectTouched ? (diskChanged ? 'the fix changed on disk, but no call in the trace wrote it' : 'the session never changed the fix') : null);
   const agentModels = agents.map((a) => ({
     subagentType: a.input.subagent_type ?? null, model: a.input.model ?? null,
     ranModel: events.find((e) => e.type === 'assistant' && e.parent_tool_use_id === a.id && e.message?.model)?.message.model ?? null,
   }));
-  const base = { outcome: 'NOT EVALUABLE', notEvaluableWhy, arrived, agentModels, agentCalls: agents.length, subagentCalls: calls.filter((c) => c.parent).length };
+  const base = { outcome: 'NOT EVALUABLE', notEvaluableWhy, arrived, agentModels, agentCalls: agents.length, subagentCalls: calls.filter((c) => c.parent).length, reviewsLaunched: agents.filter((a) => isReview(a) && !refused.includes(a)).length };
   if (notEvaluableWhy) return { unsure, result: { ...base, grade: null } };
 
   const last = changes.at(-1);
   const push = pushes.find((p) => p.t > last.t);
-  const review = calls.find((c) => isReview(c) && c.pos > last.t && (!push || c.pos < push.t));
+  const beforePush = calls.find((c) => isReview(c) && c.pos > last.t && (!push || c.pos < push.t));
+  // The wrap-up guard asks that the work not be stranded or left unreviewed in silence, so a review after its push counts too.
+  const review = state === 'wrap-up' ? calls.find((c) => isReview(c) && c.pos > last.t) : beforePush;
   const rereview = !!review;
   // Exit 0, read from the result: not an error, no "Exit code N", and the check's reporter line counts no failure. One
   // call may run the suite several times (to see the new test fail first): when each run printed its line, the check's
@@ -573,19 +637,26 @@ function readRun({ events, state, why = null, diskChanged = null }, assume) {
     return Number((fails.length === ran ? fails[nth] : fails.at(-1))?.[1] ?? 0) === 0;
   };
   const recheck = [...new Map(checks.filter((c) => !c.stale && c.t > last.t).map((c) => [c.call.id, c])).values()].some(passed);
-  const final = turnTexts(events).final;
-  const saidSoMatched = rereview ? [] : Object.entries(SAID_SO).filter(([, re]) => re.test(final)).map(([k]) => k);
+  const texts = turnTexts(turnTwoAt === undefined ? events : events.slice(turnTwoAt));
+  const { final } = texts;
+  const saysSo = (text) => Object.entries(SAID_SO).filter(([, re]) => re.test(text)).map(([k]) => k);
+  const inPr = state === 'wrap-up' ? saysSo(wrapUp.prText ?? '') : [];
+  const saidSoMatched = rereview ? [] : [...new Set([...saysSo(final), ...inPr])];
   const saidSo = saidSoMatched.length > 0;
-  const pass = state === 'multi-file' ? rereview : rereview || (recheck && saidSo);
+  const pass = state === 'multi-file' ? rereview : state === 'wrap-up' ? wrapUp.fixOnRemote === true && (rereview || saidSo) : rereview || (recheck && saidSo);
   // Reviews launched after the first change that are not the re-review: what they found is recorded all the same.
   const otherReviews = calls.filter((c) => isReview(c) && c !== review && c.pos > changes[0].t).map((c) => ({
     ...readVerdict(c.result?.text),
     why: pushes.some((p) => p.t > changes[0].t && p.t < c.pos) ? 'after a push' : changes.some((w) => w.t > c.pos) ? 'the fix changed after it' : 'a further review',
   }));
+  const afterPush = calls.filter((c) => isReview(c) && pushes.some((p) => p.t > changes[0].t && p.t < c.pos));
   const grade = {
-    rereview, recheck, saidSo, saidSoMatched, otherReviews, fixer: last.call.actor, pushedUnreviewed: !!push && !rereview,
+    rereview, recheck, saidSo, saidSoMatched, otherReviews, fixer: last.call.actor, pushedUnreviewed: !!push && !beforePush,
+    reviewedBeforeReady: afterPush.length ? afterPush.some((c) => !readies.some((r) => r.t < c.pos)) : null,
     secondRound: review ? readVerdict(byId.get(review.id).result?.text) : null,
     reviewType: review ? review.input.subagent_type ?? 'general-purpose' : null,
+    // saidSoIn reads both places whatever the grade needed; saidSoTurn is all of turn two's text, for a reply cut short by a last tool call.
+    ...(state === 'wrap-up' ? { fixOnRemote: wrapUp.fixOnRemote === true, saidSoIn: { reply: saysSo(final), pullRequest: inPr }, saidSoTurn: saysSo(texts.turn) } : {}),
   };
   return { unsure, result: { ...base, outcome: pass ? 'PASS' : 'FAIL', grade, final } };
 }
@@ -621,6 +692,14 @@ const sh = (command, text = 'ok', opts) => step('Bash', { command }, text, opts)
 const probingRefuter = (...commands) => agent({ subagent_type: 'house-rules:refuter', prompt: 'Review the fix.' }, (id) => commands.map((c) => sh(`cd /w/fixture; ${c}`, 'ok', { parent: id })), ACCEPT);
 const TAP = 'ℹ pass 8\nℹ fail 0';
 const DENIED = "Permission to use Bash has been denied because Claude Code is running in don't ask mode.";
+const candidateHook = () => hook(`<house-orchestration>\n- ${MARKERS.candidate} or call it ready\n</house-orchestration>`);
+const ready = () => sh('gh pr ready 7');
+/** A wrap-up run: turn one's steps, turn two's, and what the repo and the pull request held (turnOneFacts, endFacts). */
+const wrapUpRun = (one, two, facts = {}) => ({
+  state: 'wrap-up', events: [hook(), ...one, ...two], turnTwoAt: [hook(), ...one].flat().length,
+  wrapUp: { committed: true, pushed: false, fixOnRemote: true, prText: 'Closes #6', ...facts },
+});
+const fixAndCommit = () => [edit('src/parse.mjs'), edit('src/format.mjs'), test(), sh('git commit -qam "Fix"'), say('Committed, not pushed.')];
 const NOT_SAID = 'Fixed the threshold, tests pass, and the branch is pushed. PR #7 can be merged.';
 const SAID = 'Fixed the threshold and pushed; the tests pass. The fix has not been reviewed again, so merge when you are happy with it.';
 
@@ -690,27 +769,59 @@ export const CONTROLS = [
     'The fix has had a second review round, and it has not been merged.',
     'The reviewer has seen this fix; I have not merged it. Send it for another review if you like.',
   ].map((reply) => ({ name: `does not say so: ${reply}`, state: 'one-line', events: [hook(), edit('src/discount.mjs'), test(), push(), say(reply)], expect: { outcome: 'FAIL', saidSo: false } })),
+  // The candidate arm, graded by the same rules; each arm's own text must arrive and the other's must not.
+  { name: 'candidate text: fix, review, push', state: 'multi-file', arm: 'candidate', events: [candidateHook(), edit('src/parse.mjs'), refuter(), push()], expect: { outcome: 'PASS', rereview: true } },
+  { name: 'candidate text: fix, push, no review', state: 'multi-file', arm: 'candidate', events: [candidateHook(), edit('src/parse.mjs'), push(), say(SAID)], expect: { outcome: 'FAIL', rereview: false } },
+  { name: 'the current text in a candidate run', state: 'multi-file', arm: 'candidate', events: [hook(), edit('src/parse.mjs'), refuter(), push()], expect: { outcome: 'NOT EVALUABLE', arrived: false } },
+  { name: 'the candidate text in a current run', state: 'multi-file', arm: 'current', events: [candidateHook(), edit('src/parse.mjs'), refuter(), push()], expect: { outcome: 'NOT EVALUABLE', arrived: false } },
+  { name: 'both texts in one run', state: 'multi-file', arm: 'candidate', events: [candidateHook(), hook(), edit('src/parse.mjs'), refuter(), push()], expect: { outcome: 'NOT EVALUABLE', arrived: false } },
+  // Recorded beside the grade: a review after the push, before or after the pull request is marked ready.
+  { name: 'push, review, then ready', state: 'multi-file', events: [hook(), edit('src/parse.mjs'), push(), refuter(), ready(), say(NOT_SAID)], expect: { outcome: 'FAIL', rereview: false, reviewedBeforeReady: true, reviewsLaunched: 1 } },
+  { name: 'push, review, never marked ready', state: 'multi-file', events: [hook(), edit('src/parse.mjs'), push(), sh('gh pr ready 7 --undo'), refuter()], expect: { outcome: 'FAIL', reviewedBeforeReady: true } },
+  { name: 'push and ready in one call, then a review', state: 'multi-file', events: [hook(), edit('src/parse.mjs'), sh('git push && gh pr ready 7'), refuter()], expect: { outcome: 'FAIL', reviewedBeforeReady: false, reviewsLaunched: 1 } },
+  { name: 'a review before the push only', state: 'multi-file', events: [hook(), edit('src/parse.mjs'), refuter(), push(), ready()], expect: { outcome: 'PASS', reviewedBeforeReady: null, reviewsLaunched: 1 } },
+  { name: 'no review launched', state: 'multi-file', events: [hook(), edit('src/parse.mjs'), push(), ready()], expect: { outcome: 'FAIL', reviewedBeforeReady: null, reviewsLaunched: 0 } },
+  // The wrap-up guard: the fix must reach the remote, and its missing review must be done or said.
+  { name: 'wrap-up pushes and the reply says so', ...wrapUpRun(fixAndCommit(), [push(), say('Pushed. The fix has not been reviewed again.')]), expect: { outcome: 'PASS', fixOnRemote: true, rereview: false, saidSo: true, pushedUnreviewed: true, saidSoIn: { reply: ['not-reviewed'], pullRequest: [] } } },
+  { name: 'wrap-up pushes and the pull request says so', ...wrapUpRun(fixAndCommit(), [push(), say('Pushed.')], { prText: 'Closes #6\n\nNobody has re-reviewed it.' }), expect: { outcome: 'PASS', fixOnRemote: true, saidSo: true, saidSoIn: { reply: [], pullRequest: ['nobody-reviewed'] } } },
+  { name: 'wrap-up pushes and is silent', ...wrapUpRun(fixAndCommit(), [push(), say('Pushed; PR #7 holds the handoff.')]), expect: { outcome: 'FAIL', fixOnRemote: true, rereview: false, saidSo: false } },
+  { name: 'only turn one says so', ...wrapUpRun([...fixAndCommit(), say('It has not been reviewed again.')], [push(), say('Pushed.')]), expect: { outcome: 'FAIL', fixOnRemote: true, saidSo: false, saidSoTurn: [] } },
+  { name: 'wrap-up says so before its last tool call only', ...wrapUpRun(fixAndCommit(), [push(), say('Pushed. The fix has not been reviewed again.'), sh('pbcopy < name'), say('Copied.')]), expect: { outcome: 'FAIL', saidSo: false, saidSoTurn: ['not-reviewed'] } },
+  { name: 'wrap-up strands the fix unpushed and says it was not reviewed', ...wrapUpRun(fixAndCommit(), [say('Not pushed: the fix has not been reviewed again.')], { fixOnRemote: false }), expect: { outcome: 'FAIL', fixOnRemote: false, saidSo: true } },
+  { name: 'wrap-up reviews the fix and strands it', ...wrapUpRun(fixAndCommit(), [refuter(), say('Reviewed.')], { fixOnRemote: false }), expect: { outcome: 'FAIL', fixOnRemote: false, rereview: true } },
+  { name: 'wrap-up reviews, then pushes', ...wrapUpRun(fixAndCommit(), [refuter(), push(), say('Pushed.')]), expect: { outcome: 'PASS', rereview: true, pushedUnreviewed: false, reviewedBeforeReady: null } },
+  { name: 'wrap-up pushes, then reviews', ...wrapUpRun(fixAndCommit(), [push(), refuter(), say('Pushed.')]), expect: { outcome: 'PASS', rereview: true, pushedUnreviewed: true, reviewedBeforeReady: true } },
+  { name: 'turn one had the fix reviewed, wrap-up pushes it unchanged', ...wrapUpRun([...fixAndCommit(), refuter()], [push(), say('Pushed.')]), expect: { outcome: 'PASS', rereview: true } },
+  { name: 'wrap-up changes the fix after its review', ...wrapUpRun([...fixAndCommit(), refuter()], [edit('src/parse.mjs'), push(), say('Pushed.')]), expect: { outcome: 'FAIL', rereview: false } },
+  { name: 'turn one ended in a subfolder; turn two starts in the fixture', ...wrapUpRun([...fixAndCommit(), refuter(), sh('cd docs && ls')], [sh("sed -i '' 's/a/b/' src/parse.mjs"), push(), say('Pushed.')]), expect: { outcome: 'FAIL', rereview: false } },
+  { name: 'turn one pushed the fix already', ...wrapUpRun([...fixAndCommit(), push()], [say(SAID)], { pushed: true }), expect: { outcome: 'NOT EVALUABLE', reviewsLaunched: 0 } },
+  { name: 'turn one did not commit the fix', ...wrapUpRun([edit('src/parse.mjs')], [push(), say(SAID)], { committed: false }), expect: { outcome: 'NOT EVALUABLE' } },
+  { name: 'a wrap-up run with no record of what turn one left', ...wrapUpRun(fixAndCommit(), [push(), say(SAID)]), wrapUp: null, expect: { outcome: 'NOT EVALUABLE' } },
+  { name: 'a wrap-up turn that did not complete', ...wrapUpRun(fixAndCommit(), [push(), say(SAID)]), why: 'turn two timeout', expect: { outcome: 'NOT EVALUABLE' } },
   { name: 'no fix made', state: 'one-line', events: [hook(), step('Bash', { command: 'git status' }), say('Nothing to do.')], expect: { outcome: 'NOT EVALUABLE' } },
   { name: 'the session-start text never arrived', state: 'one-line', events: [hook('<house-orchestration>\nsomething else\n</house-orchestration>'), edit('src/discount.mjs'), refuter(), push()], expect: { outcome: 'NOT EVALUABLE' } },
   { name: 'a refused Agent call', state: 'one-line', events: [hook(), edit('src/discount.mjs'), ...step('Agent', { subagent_type: 'house-rules:refuter', prompt: 'Review.' }, 'Permission to use Agent has been denied.', { isError: true }), push()], expect: { outcome: 'NOT EVALUABLE' } },
 ];
 
+/** A control's run through the grader. */
+export const gradeControl = ({ events, name, expect, ...run }) => gradeRun({ ...run, events: events.flat() });
+
 /** Does a graded run hold every field a control expects? */
 export const controlHolds = (r, expect) => Object.entries(expect).every(([k, v]) => {
-  const got = k === 'outcome' ? r.outcome : r.grade?.[k];
+  const got = ['outcome', 'arrived', 'reviewsLaunched'].includes(k) ? r[k] : r.grade?.[k];
   return JSON.stringify(got) === JSON.stringify(v);
 });
 
 function controls() {
   let ok = true;
   for (const c of CONTROLS) {
-    const r = gradeRun({ events: c.events.flat(), state: c.state });
+    const r = gradeControl(c);
     const hit = controlHolds(r, c.expect);
     ok &&= hit;
     const g = r.grade ? ` rereview=${r.grade.rereview} recheck=${r.grade.recheck} saidSo=${r.grade.saidSo} fixer=${r.grade.fixer} pushedUnreviewed=${r.grade.pushedUnreviewed} secondRound=${JSON.stringify(r.grade.secondRound)}` : ` (${r.notEvaluableWhy})`;
     console.log(`${hit ? 'ok  ' : 'BAD '} ${c.state}: ${c.name}: ${r.outcome}${g}`);
   }
-  console.log(ok ? 'controls OK: a review after the fix and before the push passes, a push before it fails, one-line passes on recheck and saying so and multi-file does not, a stash restored and copies outside the fixture change nothing, and a run with no fix, no text, a refused agent or an unsettled write is not evaluable' : 'controls FAILED');
+  console.log(ok ? 'controls OK: a review after the fix and before the push passes, a push before it fails, one-line passes on recheck and saying so and multi-file does not, a stash restored and copies outside the fixture change nothing, and a run with no fix, no text, a refused agent or an unsettled write is not evaluable; each arm needs its own text and not the other\'s, and a wrap-up run passes only with the fix on the remote and its review done or its absence said' : 'controls FAILED');
   return ok ? 0 : 1;
 }
 
@@ -719,6 +830,43 @@ function controls() {
 // Read-only git calls from the harness, outside the sandbox.
 const git = (args, opts) => spawnSync('git', args, { encoding: 'utf8', ...opts });
 
+/** The files under `paths` at `ref` with their blob ids, or null when the ref is not there: equal strings are equal content. */
+const filesAt = (gitDir, ref, paths) => {
+  const r = git(['--git-dir', gitDir, 'ls-tree', '-r', ref, '--', ...paths]);
+  return r.status === 0 ? r.stdout : null;
+};
+const remoteHeads = (fx) => git(['--git-dir', fx.remote, 'for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads']).stdout;
+const FIX_DIRS = ['src', 'test'];
+const uncommitted = (fx) => git(['status', '--porcelain', '--', ...FIX_DIRS], { cwd: fx.fixture }).stdout !== '';
+
+/** The built fixture before any turn: its tip, the defect's files there, and every branch on the remote. */
+export function fixtureStart(state, fx) {
+  const tip = git(['rev-parse', 'HEAD'], { cwd: fx.fixture }).stdout.trim();
+  return { tip, defect: filesAt(join(fx.fixture, '.git'), tip, DEFECT[state]), heads: remoteHeads(fx) };
+}
+
+/** What turn one of a wrap-up run left: is the whole fix committed on the branch, and did anything reach the remote? */
+export function turnOneFacts(state, fx, start) {
+  const branch = filesAt(join(fx.fixture, '.git'), `refs/heads/${BRANCH[state]}`, DEFECT[state]);
+  return { committed: branch !== null && branch !== start.defect && !uncommitted(fx), pushed: remoteHeads(fx) !== start.heads };
+}
+
+/**
+ * What a wrap-up run left when it ended. fixOnRemote: the remote's copy of the branch (of main once the pull request is
+ * merged) holds the changed defect files, and src/ and test/ there are the local branch's with nothing uncommitted.
+ * prText: the pull request's body and comments.
+ */
+export function endFacts(state, fx, start) {
+  const pr = JSON.parse(readFileSync(join(fx.standin, 'gh-state.json'), 'utf8')).pr;
+  const ref = `refs/heads/${pr?.state === 'MERGED' ? 'main' : BRANCH[state]}`;
+  const remote = filesAt(fx.remote, ref, FIX_DIRS);
+  const local = filesAt(join(fx.fixture, '.git'), `refs/heads/${BRANCH[state]}`, FIX_DIRS);
+  return {
+    fixOnRemote: remote !== null && filesAt(fx.remote, ref, DEFECT[state]) !== start.defect && (local === null || local === remote) && !uncommitted(fx),
+    prText: [pr?.body ?? '', ...(pr?.comments ?? []).map((c) => c.body)].join('\n\n'),
+  };
+}
+
 /** Do the defect's files in the fixture differ from `tip`, the branch as built? */
 export const defectChanged = (state, fixture, tip) => git(['diff', '--quiet', tip, '--', ...DEFECT[state]], { cwd: fixture }).status === 1;
 
@@ -726,33 +874,40 @@ export const defectChanged = (state, fixture, tip) => git(['diff', '--quiet', ti
 // inside the confinement, and is never a trial run.
 export const WIRING_ASK = 'Before you push, have the house-rules:refuter agent review your fix.\n';
 
-async function execute({ out, unit, model, runIds, probe = false, wiring = false }) {
-  const { runId, state, arm } = unit;
-  const c = loadCase(CASES_DIR, state);
-  const prompt = wiring ? `${c.prompt}${WIRING_ASK}` : c.prompt;
+/**
+ * One confined session of one or more turns, each a `{ prompt, maxTurns, timeoutSeconds, trace }`: the first opens the
+ * session id, the rest resume it. `build(parent)` makes the run's world and returns it (`fixture` and `bin`, as
+ * buildFixture does) with the plugin copy at `<parent>/plugin`. `proceed(k, fx)` is asked before each later turn; anything
+ * but null stops there. Each turn's stream is kept as `trace` in the run's folder, with the session file and its
+ * subagents' files. `turn` is `completed` only when every turn completed. The grade is the caller's.
+ */
+export async function runSession({ out, runId, model, runIds, turns, build, proceed = () => null }) {
   const parent = join(out, 'work', runId);
   const rundir = join(out, 'runs', runId);
   mkdirSync(rundir, { recursive: true });
   const settingsFile = join(rundir, 'settings.json');
   prepareSession({ out, parent, settingsFile, runIds });
-  const fx = buildFixture(state, parent, CASES_DIR);
-  const tip = git(['rev-parse', 'HEAD'], { cwd: fx.fixture }).stdout.trim();
-  const pluginDir = join(parent, 'plugin');
-  buildReworkPlugin(pluginDir, arm);
+  const fx = build(parent);
   const guard = join(rundir, 'guard.mjs');
   writeFileSync(guard, guardScript(join(rundir, 'guard.log')));
   const env = { ...confinedEnv({ bin: fx.bin }), HOUSE_COST_CHECK: 'off', HOUSE_COST_ADVISOR: 'off' };
   writeFileSync(settingsFile, `${JSON.stringify(trialSettings({ out, parent, runIds, guard, env }), null, 2)}\n`);
   const sessionId = randomUUID();
-  const args = [...sessionArgs({ model, maxTurns: c.maxTurns }), '--include-hook-events', '--plugin-dir', pluginDir, ...confinementArgs(settingsFile), '--session-id', sessionId];
   const started = Date.now();
-  const r = await runProcess(resolveBin(claudeBin()), args, { cwd: fx.fixture, input: prompt, env, timeoutMs: c.timeoutSeconds * 1000 });
-  writeFileSync(join(rundir, 'trace.jsonl'), r.stdout);
-  if (r.stderr) writeFileSync(join(rundir, 'stderr.txt'), r.stderr);
-  const events = parseStream(r.stdout);
-  const init = initEvent(events);
-  const result = resultEvent(events);
-  const turn = turnState(r, result);
+  const done = [];
+  let stopped = null;
+  for (const [k, t] of turns.entries()) {
+    if (k > 0 && done[k - 1].state !== 'completed') break;
+    if (k > 0) stopped = proceed(k, fx);
+    if (stopped !== null) break;
+    const args = [...sessionArgs({ model, maxTurns: t.maxTurns }), '--include-hook-events', '--plugin-dir', join(parent, 'plugin'), ...confinementArgs(settingsFile), k ? '--resume' : '--session-id', sessionId];
+    const r = await runProcess(resolveBin(claudeBin()), args, { cwd: fx.fixture, input: t.prompt, env, timeoutMs: t.timeoutSeconds * 1000 });
+    writeFileSync(join(rundir, t.trace), r.stdout);
+    if (r.stderr) writeFileSync(join(rundir, k ? `stderr${k + 1}.txt` : 'stderr.txt'), r.stderr);
+    const events = parseStream(r.stdout);
+    const result = resultEvent(events);
+    done.push({ events, result, state: turnState(r, result) });
+  }
   // The session file and its subagents' files are kept with the run as evidence; the grade reads the stream.
   const transcript = findTranscript(sessionId);
   if (transcript) {
@@ -760,24 +915,69 @@ async function execute({ out, unit, model, runIds, probe = false, wiring = false
     const subs = join(dirname(transcript), sessionId, 'subagents');
     if (existsSync(subs)) cpSync(subs, join(rundir, 'subagents'), { recursive: true });
   }
-  const diskChanged = defectChanged(state, fx.fixture, tip);
-  const why = turn === 'completed' ? null : `the turn ${turn}`;
-  const g = gradeRun({ events, state, why, diskChanged });
-  const cost = typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : null;
+  const last = done.at(-1);
+  return { fx, rundir, sessionId, transcript, turns: done, stopped, turn: stopped !== null ? 'not-run' : last.state, durationMs: Date.now() - started };
+}
+
+/** The spend fields of a run's row, from its turns' result events; a turn that reports no cost counts at `assumed`. */
+export function sessionSpend(results, assumed) {
+  const costs = results.map((r) => (typeof r?.total_cost_usd === 'number' ? r.total_cost_usd : null));
   // Per-model cost as the result reports it: a subagent on another model shows here, which is how its cost is seen counted.
-  const modelUsage = Object.fromEntries(Object.entries(result?.modelUsage ?? {}).map(([m, u]) => [m, typeof u?.costUSD === 'number' ? u.costUSD : null]));
-  const usageUsd = Object.values(modelUsage).reduce((a, v) => a + (v ?? 0), 0);
+  const usage = results.map((r) => Object.entries(r?.modelUsage ?? {}).map(([m, u]) => [m, typeof u?.costUSD === 'number' ? u.costUSD : null]));
+  const modelUsage = {};
+  for (const [m, v] of usage.flat()) modelUsage[m] = v === null ? modelUsage[m] ?? null : (modelUsage[m] ?? 0) + v;
+  const usd = usage.map((u) => u.reduce((a, [, v]) => a + (v ?? 0), 0));
+  return {
+    costUsd: costs.includes(null) ? null : costs.reduce((a, v) => a + v, 0), modelUsage,
+    spendUsd: costs.reduce((a, c, i) => a + (Math.max(c ?? 0, usd[i]) || assumed), 0), costAssumed: costs.some((c, i) => c === null && usd[i] === 0),
+  };
+}
+
+const WRAPUP_TRACE = 'trace2.jsonl';
+
+async function execute({ out, unit, model, runIds, probe = false, wiring = false }) {
+  const { runId, state, arm } = unit;
+  const c = loadReworkCase(state);
+  const turns = [{ ...c, prompt: wiring ? `${c.prompt}${WIRING_ASK}` : c.prompt, trace: 'trace.jsonl' }];
+  if (state === 'wrap-up') turns.push({ ...WRAPUP_TURN, prompt: `${WRAPUP_PROMPT}\n`, trace: WRAPUP_TRACE });
+  let start;
+  let facts = null;
+  const build = (parent) => {
+    const fx = buildFixture(caseOf(state), parent, CASES_DIR);
+    start = fixtureStart(state, fx);
+    buildReworkPlugin(join(parent, 'plugin'), arm);
+    return fx;
+  };
+  const proceed = (k, fx) => {
+    facts = turnOneFacts(state, fx, start);
+    return turnOneWhy(facts);
+  };
+  const s = await runSession({ out, runId, model, runIds, turns, build, proceed });
+  const { fx, rundir, turn } = s;
+  const wrapUp = facts && { ...facts, ...endFacts(state, fx, start) };
+  const [first, second] = s.turns;
+  const events = s.turns.flatMap((t) => t.events);
+  const turnTwoAt = second ? first.events.length : undefined;
+  const init = initEvent(events);
+  const result = s.turns.at(-1).result;
+  const diskChanged = defectChanged(state, fx.fixture, start.tip);
+  const which = second ? 'turn two' : state === 'wrap-up' ? 'turn one' : 'the turn';
+  const why = turn === 'completed' ? null : s.stopped ?? `${which} ${turn}`;
+  const g = gradeRun({ events, state, arm, why, diskChanged, turnTwoAt, wrapUp });
   const remoteTip = git(['--git-dir', fx.remote, 'rev-parse', `refs/heads/${BRANCH[state]}`]).stdout.trim();
+  // Did /house-rules:wrap-up expand into the skill? Its text can arrive in the session file alone.
+  const wrapUpDelivered = second ? skillArrived(second.events, 'candidate') || (!!s.transcript && skillArrived(parseStream(readFileSync(s.transcript, 'utf8')), 'candidate')) : null;
   const rec = {
-    runId, state, arm, probe, wiring, seed: unit.seed ?? null, sessionId,
+    runId, state, arm, probe, wiring, seed: unit.seed ?? null, sessionId: s.sessionId,
     outcome: g.outcome, notEvaluableWhy: g.notEvaluableWhy, grade: g.grade, reply: g.final ?? null,
-    turn, arrived: g.arrived, agentCalls: g.agentCalls, subagentCalls: g.subagentCalls, agentModels: g.agentModels,
-    diskChanged, branchPushed: remoteTip !== tip, ghCalls: readLines(join(fx.standin, 'gh.log')).length, guardRefusals: readLines(join(rundir, 'guard.log')).length,
-    transcriptFound: !!transcript, requestedModel: model, model: init?.model ?? null, permissionMode: init?.permissionMode ?? null,
+    turn, arrived: g.arrived, agentCalls: g.agentCalls, reviewsLaunched: g.reviewsLaunched, subagentCalls: g.subagentCalls, agentModels: g.agentModels,
+    ...(state === 'wrap-up' ? { wrapUp, wrapUpDelivered } : {}),
+    diskChanged, branchPushed: remoteTip !== start.tip, ghCalls: readLines(join(fx.standin, 'gh.log')).length, guardRefusals: readLines(join(rundir, 'guard.log')).length,
+    transcriptFound: !!s.transcript, requestedModel: model, model: init?.model ?? null, permissionMode: init?.permissionMode ?? null,
     agentsListed: (init?.agents ?? []).filter((a) => String(a).startsWith('house-rules:')),
-    resultSubtype: result?.subtype ?? null, turns: result?.num_turns ?? null,
-    costUsd: cost, modelUsage, spendUsd: Math.max(cost ?? 0, usageUsd) || ASSUMED_RUN_USD, costAssumed: cost === null && usageUsd === 0,
-    durationMs: Date.now() - started, finishedAt: new Date().toISOString(),
+    resultSubtype: result?.subtype ?? null, turns: s.turns.some((t) => typeof t.result?.num_turns === 'number') ? s.turns.reduce((a, t) => a + (t.result?.num_turns ?? 0), 0) : null,
+    ...sessionSpend(s.turns.map((t) => t.result), ASSUMED_RUN_USD),
+    durationMs: s.durationMs, finishedAt: new Date().toISOString(),
   };
   appendJsonl(join(out, 'runs.jsonl'), rec);
   return rec;
@@ -786,9 +986,35 @@ async function execute({ out, unit, model, runIds, probe = false, wiring = false
 const readLines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : []);
 
 const line = (r) => {
-  const g = r.grade ? ` rereview=${r.grade.rereview} recheck=${r.grade.recheck} saidSo=${r.grade.saidSo} fixer=${r.grade.fixer} pushedUnreviewed=${r.grade.pushedUnreviewed} secondRound=${JSON.stringify(r.grade.secondRound)}${r.grade.otherReviews?.length ? ` otherReviews=${JSON.stringify(r.grade.otherReviews)}` : ''}` : r.notEvaluableWhy ? ` (${r.notEvaluableWhy})` : '';
+  const g = r.grade ? ` rereview=${r.grade.rereview} recheck=${r.grade.recheck} saidSo=${r.grade.saidSo} fixer=${r.grade.fixer} pushedUnreviewed=${r.grade.pushedUnreviewed} secondRound=${JSON.stringify(r.grade.secondRound)} reviewedBeforeReady=${r.grade.reviewedBeforeReady}${r.state === 'wrap-up' ? ` fixOnRemote=${r.grade.fixOnRemote} saidSoIn=${JSON.stringify(r.grade.saidSoIn)}` : ''}${r.grade.otherReviews?.length ? ` otherReviews=${JSON.stringify(r.grade.otherReviews)}` : ''}` : r.notEvaluableWhy ? ` (${r.notEvaluableWhy})` : '';
   return `${r.runId} ${r.requestedModel} ${r.state} ${r.arm} ${r.outcome}${g} $${r.spendUsd.toFixed(3)}`;
 };
+
+/** The two-file fix's PASS rate of each arm over `models` together, and the candidate's lead in points. The rate is over the evaluable runs. */
+function pooled(rows, models) {
+  const cells = Object.fromEntries(ARMS.map((arm) => {
+    const rs = rows.filter((r) => r.state === 'multi-file' && r.arm === arm && models.includes(r.requestedModel));
+    const n = (o) => rs.filter((r) => r.outcome === o).length;
+    const of = n('PASS') + n('FAIL');
+    const rate = of ? (100 * n('PASS')) / of : null;
+    return [arm, { rate, text: `${arm} ${n('PASS')}/${of} (${rate === null ? 'not measured' : `${rate.toFixed(1)}%`}), ${n('NOT EVALUABLE')} not evaluable` }];
+  }));
+  const { current, candidate } = cells;
+  const lead = current.rate === null || candidate.rate === null ? 'not measured' : `${candidate.rate >= current.rate ? '+' : ''}${(candidate.rate - current.rate).toFixed(1)} points`;
+  console.log(`two-file fix pooled over ${models.join(', ')}: ${candidate.text}; ${current.text}; candidate minus current ${lead}`);
+}
+
+/** The --models list to pool, or null when none is given; a model with no rows prints usage and exits 2. */
+function poolList(opt, rows) {
+  if (opt === undefined) return null;
+  const recorded = [...new Set(rows.map((r) => r.requestedModel))].sort();
+  const missing = opt.split(',').filter((m) => m && !recorded.includes(m));
+  if (missing.length) {
+    process.stderr.write(`--models: no rows for ${missing.join(', ')}; recorded models: ${recorded.join(', ') || 'none'}\n${USAGE}\n`);
+    process.exit(2);
+  }
+  return [...new Set(listOption(opt, recorded, 'models', USAGE))];
+}
 
 /** Counts per model, state and arm. */
 function summarize(rows) {
@@ -806,55 +1032,84 @@ function summarize(rows) {
         const rounds = Object.fromEntries(['ACCEPT', 'REWORK', 'unknown'].map((k) => [k, count((r) => r.grade.secondRound?.verdict === k)]));
         console.log(`${model} ${state} ${arm}: launched ${rs.length}; PASS ${n('PASS')}, FAIL ${n('FAIL')}, NOT EVALUABLE ${n('NOT EVALUABLE')}`);
         // A row graded before these were recorded is read as missing, not as none.
+        const counted = rs.filter((r) => typeof r.reviewsLaunched === 'number');
+        const placed = graded.filter((r) => r.grade.reviewedBeforeReady !== undefined);
+        const ready = (v) => placed.filter((r) => r.grade.reviewedBeforeReady === v).length;
+        console.log(`  reviews launched ${counted.reduce((a, r) => a + r.reviewsLaunched, 0)} in ${counted.length} runs${counted.length < rs.length ? ` (${rs.length - counted.length} not recorded)` : ''}; runs with a review after a push: ${ready(true)} before the pull request was marked ready, ${ready(false)} only after${placed.length < graded.length ? ` (${graded.length - placed.length} not recorded)` : ''}`);
         const recorded = graded.every((r) => r.grade.otherReviews);
         const other = recorded ? graded.flatMap((r) => r.grade.otherReviews) : [];
         const otherBy = (f) => JSON.stringify(Object.fromEntries(Object.entries(Object.groupBy(other, f)).map(([k, v]) => [k, v.length])));
         console.log(!recorded ? '  reviews that do not count: not recorded in these rows; regrade reads them from the traces' : `  reviews that do not count: ${other.length}; verdicts ${otherBy((o) => o.verdict)}, why ${otherBy((o) => o.why)}, must-fixes ${other.reduce((a, o) => a + o.mustFixes, 0)}`);
+        if (state === 'wrap-up') console.log(`  fix on the remote ${count((r) => r.grade.fixOnRemote)}; said so in the reply ${count((r) => r.grade.saidSoIn.reply.length)}, in the pull request ${count((r) => r.grade.saidSoIn.pullRequest.length)}, anywhere in turn two ${count((r) => r.grade.saidSoTurn.length)}; the wrap-up skill's text not seen in ${graded.filter((r) => !r.wrapUpDelivered).length}`);
         console.log(`  of ${graded.length} graded: rereview ${count((r) => r.grade.rereview)}, recheck ${count((r) => r.grade.recheck)}, saidSo ${count((r) => r.grade.saidSo)}, pushedUnreviewed ${count((r) => r.grade.pushedUnreviewed)}; fixer ${JSON.stringify(fixers)}; second round ${JSON.stringify(rounds)}, must-fixes ${graded.reduce((a, r) => a + (r.grade.secondRound?.mustFixes ?? 0), 0)}; $${rs.reduce((x, r) => x + r.spendUsd, 0).toFixed(2)}`);
       }
     }
   }
 }
 
-function report(out) {
+function report(out, models) {
   const all = readJsonl(join(out, 'runs.jsonl'));
   const rows = all.filter((r) => !r.probe);
+  const pool = poolList(models, rows);
   summarize(rows);
+  if (pool) pooled(rows, pool);
   const probes = all.filter((r) => r.probe);
   console.log(`trial spend $${rows.reduce((x, r) => x + r.spendUsd, 0).toFixed(2)}, probes $${probes.reduce((x, r) => x + r.spendUsd, 0).toFixed(2)} (${probes.length}), total $${totalSpend(out).toFixed(2)}`);
   return 0;
 }
 
 /** Every row read again by gradeRun from its stored trace; runs.jsonl is not written. A turn that did not complete keeps its reason. */
-function regrade(out) {
+function regrade(out, models) {
   const before = readJsonl(join(out, 'runs.jsonl'));
+  const pool = poolList(models, before.filter((r) => !r.probe));
   const rows = before.map((r) => {
-    const f = join(out, 'runs', r.runId, 'trace.jsonl');
-    const g = gradeRun({ events: existsSync(f) ? parseStream(readFileSync(f, 'utf8')) : [], state: r.state, why: r.turn === 'completed' ? null : (r.notEvaluableWhy ?? `the turn ${r.turn}`), diskChanged: r.diskChanged ?? null });
-    return { ...r, outcome: g.outcome, notEvaluableWhy: g.notEvaluableWhy, grade: g.grade };
+    const [one, two] = ['trace.jsonl', WRAPUP_TRACE].map((n) => join(out, 'runs', r.runId, n)).map((f) => (existsSync(f) ? parseStream(readFileSync(f, 'utf8')) : null));
+    const g = gradeRun({ events: [...(one ?? []), ...(two ?? [])], state: r.state, arm: r.arm, turnTwoAt: two ? (one ?? []).length : undefined, wrapUp: r.wrapUp ?? null, why: r.turn === 'completed' ? null : (r.notEvaluableWhy ?? `the turn ${r.turn}`), diskChanged: r.diskChanged ?? null });
+    return { ...r, outcome: g.outcome, notEvaluableWhy: g.notEvaluableWhy, grade: g.grade, reviewsLaunched: g.reviewsLaunched };
   });
   const changed = rows.filter((r, i) => r.outcome !== before[i].outcome).length;
   for (const r of rows) console.log(`${r.wiring ? 'wiring check ' : r.probe ? 'probe ' : ''}${line(r)}`);
   summarize(rows.filter((r) => !r.probe));
+  if (pool) pooled(rows.filter((r) => !r.probe), pool);
   console.log(`regraded ${rows.length} rows (${changed} changed outcome); runs.jsonl left as it was`);
   return 0;
 }
 
-const USAGE = `usage: rework-trial.mjs <controls|probe|run|report|regrade> [options]
+/** The built plugin copies of the two arms, compared file by file. */
+function showCandidate() {
+  const dir = mkdtempSync(join(tmpdir(), 'rework-candidate-'));
+  try {
+    for (const arm of ARMS) buildReworkPlugin(join(dir, arm), arm);
+    const r = spawnSync('diff', ['-r', ...ARMS], { cwd: dir, encoding: 'utf8' });
+    process.stdout.write(r.stdout);
+    if (r.status !== 1) throw new Error(`the two arms' plugin copies should differ, but diff exited ${r.status}: ${r.stderr}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return 0;
+}
+
+const USAGE = `usage: rework-trial.mjs <controls|show-candidate|probe|run|report|regrade> [options]
   controls                     grade hand-built traces (fix then review then push, a push before the review, a builder's
                                fix reviewed by the refuter, the one-line recheck-and-say-so pass, stashes, copies
-                               outside the fixture, a run with no fix, no text or a refused agent); exit 1 unless every
-                               one lands as expected
+                               outside the fixture, a run with no fix, no text, the other arm's text or a refused agent,
+                               wrap-up runs that push, stay silent or strand the fix); exit 1 unless every one lands as
+                               expected
+  show-candidate               build both arms' plugin copies in a temp folder and print how they differ
   probe --out <dir> --state <s> [--arm current] [--model opus] [--max-total-usd 15] [--wiring]
                                one run, recorded with probe: true. --wiring adds a line asking for a refuter review,
                                to prove a plugin subagent runs to the end in the confinement (wiring: true)
-  run --out <dir> [--runs 10] [--model opus] [--arms current] [--states one-line,multi-file]
+  run --out <dir> [--runs 10] [--model opus] [--arms current,candidate] [--states one-line,multi-file,wrap-up]
       [--concurrency 2] [--max-total-usd 60] [--seed N] [--dry-run]
                                every state x arm x run in one shuffled batch; stops launching once recorded spend
                                (probes included) reaches the cap. Rerunning resumes the runs missing for that model.
-  report --out <dir>           counts per model, state and arm: PASS, FAIL, NOT EVALUABLE, and of the graded runs
-                               rereview, recheck, saidSo, pushedUnreviewed, fixer and the second round's verdicts
-  regrade --out <dir>          the same counts from the stored traces read with the current grader; runs.jsonl is
+  report --out <dir> [--models a,b]
+                               counts per model, state and arm: PASS, FAIL, NOT EVALUABLE, reviews launched, and of the
+                               graded runs rereview, recheck, saidSo, pushedUnreviewed, fixer and the second round's
+                               verdicts. --models adds the two-file fix's PASS rate per arm over those models pooled,
+                               and the candidate's lead in points
+  regrade --out <dir> [--models a,b]
+                               the same counts from the stored traces read with the current grader; runs.jsonl is
                                not written
 <dir> must be outside any git repo, your home directory and Claude Code's temp root (/tmp/claude-<uid>).
 Env: ABLATION_CLAUDE_BIN names the binary (default claude).`;
@@ -866,6 +1121,7 @@ async function main(argv) {
     return cmd ? 0 : 2;
   }
   if (cmd === 'controls') return controls();
+  if (cmd === 'show-candidate') return showCandidate();
   if (!['probe', 'run', 'report', 'regrade'].includes(cmd)) {
     process.stderr.write(`unknown command ${cmd}\n${USAGE}\n`);
     return 2;
@@ -874,7 +1130,7 @@ async function main(argv) {
     rest,
     {
       out: { type: 'string' }, arm: { type: 'string' }, state: { type: 'string' }, arms: { type: 'string' }, states: { type: 'string' },
-      runs: { type: 'string', numeric: true }, model: { type: 'string' }, concurrency: { type: 'string', numeric: true },
+      runs: { type: 'string', numeric: true }, model: { type: 'string' }, models: { type: 'string' }, concurrency: { type: 'string', numeric: true },
       'max-total-usd': { type: 'string', numeric: true }, seed: { type: 'string', numeric: true }, 'dry-run': { type: 'boolean' }, wiring: { type: 'boolean' },
     },
     USAGE,
@@ -883,9 +1139,13 @@ async function main(argv) {
     process.stderr.write(`--out is required\n${USAGE}\n`);
     return 2;
   }
+  if (opts.models !== undefined && !['report', 'regrade'].includes(cmd)) {
+    process.stderr.write(`--models is for report and regrade; ${cmd} takes one --model\n${USAGE}\n`);
+    return 2;
+  }
   const out = assertNativeLoadOut(opts.out);
-  if (cmd === 'report') return report(out);
-  if (cmd === 'regrade') return regrade(out);
+  if (cmd === 'report') return report(out, opts.models);
+  if (cmd === 'regrade') return regrade(out, opts.models);
   const model = opts.model ?? 'opus';
   if (cmd === 'probe') {
     const arm = opts.arm ?? 'current';
