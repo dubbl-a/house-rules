@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Fixed
+
+- **`cleanup-worktree.sh` also reads the list of merged PRs before refusing (#882).** A merged worktree whose branch was pushed under another name could be refused when neither the branch-name lookup nor the commit lookup answered, the likely cause being GitHub's commit-to-PR association lagging the merge past the retries. When neither shows a merge at HEAD, the script now reads `gh pr list --state merged` and keeps only an entry whose head is the worktree HEAD exactly. A pass found that way deletes no remote branch, and a failed call adds nothing. It reaches a repo's vendored script on its next `/house-rules:sync`.
+
 ## [0.30.2] - 2026-12-21
 
 A patch under ADR 0012: nothing here is in ADR 0011's breaking class. The `AGENTS.md` block's instruction to other agents now covers reviews as well as edits (#893), since a review edits nothing and so never met the old "before editing a file" condition. Upgrading from 0.30.1: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and rewrites that one line of the block in each adopter's `AGENTS.md`.
