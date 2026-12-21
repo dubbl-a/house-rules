@@ -577,6 +577,53 @@ function agentsBlock(raw) {
   return { status: 'ok', lines, markers, begin: begins[0], end: ends[0], body: lines.slice(begins[0] + 1, ends[0]).join('\n') };
 }
 
+// ADR 0026: a repo that targets another agent keeps its instructions in
+// AGENTS.md, and root CLAUDE.md is a wrapper whose `@AGENTS.md` line imports
+// them. True when CLAUDE.md has such a line outside fenced code blocks and code
+// spans, the two places Claude Code skips when it expands an import. The
+// checks that read the root file by the name CLAUDE.md (the rules table, the
+// TODO scan, the length budget) all ask this one question, so none goes silent
+// when the content moves.
+function claudeImportsAgents(repoRoot) {
+  let inFence = false;
+  for (const line of safeRead(join(repoRoot, 'CLAUDE.md')).split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) { inFence = !inFence; continue; }
+    if (inFence) continue;
+    if (/(^|\s)@(\.\/)?AGENTS\.md(?=\s|$)/.test(line.replace(/`[^`]*`/g, ''))) return true;
+  }
+  return false;
+}
+
+// One file's lines as {n, text}, n being the 1-based line number in the file,
+// with a trailing empty element from a final newline dropped and, when `skip`
+// is an agentsBlock() result with status ok, the managed block (markers
+// included) left out: it is generated, so it is not the repo's text to scan or
+// trim.
+function numberedLines(raw, skip) {
+  const lines = raw.split('\n');
+  if (lines.length && lines[lines.length - 1] === '') lines.pop();
+  return lines.map((text, i) => ({ n: i + 1, text }))
+    .filter(({ n }) => !skip || n - 1 < skip.begin || n - 1 > skip.end);
+}
+
+// AGENTS.md's lines outside the managed block when CLAUDE.md imports it, else
+// null. An absent AGENTS.md reads as no lines.
+function importedAgentsLines(repoRoot) {
+  if (!claudeImportsAgents(repoRoot)) return null;
+  const raw = safeRead(join(repoRoot, 'AGENTS.md'));
+  const blk = agentsBlock(raw);
+  return numberedLines(raw, blk.status === 'ok' ? blk : null);
+}
+
+// The root instruction text the CLAUDE.md-named checks scan: CLAUDE.md, plus
+// AGENTS.md outside the managed block when CLAUDE.md imports it.
+function rootInstructionSources(repoRoot) {
+  const sources = [{ path: 'CLAUDE.md', lines: numberedLines(safeRead(join(repoRoot, 'CLAUDE.md')), null) }];
+  const agents = importedAgentsLines(repoRoot);
+  if (agents) sources.push({ path: 'AGENTS.md', lines: agents });
+  return sources;
+}
+
 // True when this document carries the managed header render writes: the
 // first line, or the first line after a closing frontmatter fence, is an
 // HTML comment opening with `house-managed`. This is the only marker a
@@ -1078,7 +1125,7 @@ function collectComponentBasenames(allTracked, roots, exts) {
   return out;
 }
 
-// #277: the root CLAUDE.md's domain-rules table copies each rule file's
+// #277: the root CLAUDE.md's (or, under ADR 0026, the AGENTS.md it imports) domain-rules table copies each rule file's
 // `paths:` globs by hand, so a render that changes a file's globs leaves the
 // row stale and nothing says so. A row is matched to a rule file by the
 // `.claude/rules/house/...md` path in its first cell; its second cell's backticked
@@ -1089,37 +1136,37 @@ function collectComponentBasenames(allTracked, roots, exts) {
 // often a hand summary (brace shorthand, a glob family) that would never match.
 function checkRulesTable(ctx) {
   const findings = [];
-  const raw = safeRead(join(ctx.repoRoot, 'CLAUDE.md'));
-  if (!raw) return findings;
-  let inFence = false;
-  let inComment = false;
-  raw.split('\n').forEach((line, idx) => {
-    if (/^\s*```/.test(line)) { inFence = !inFence; return; }
-    if (inFence) return;
-    // A row inside an HTML comment (the skeleton's own TODO block) is not live.
-    if (inComment) { if (line.includes('-->')) inComment = false; return; }
-    const open = line.indexOf('<!--');
-    if (open !== -1 && !line.includes('-->', open)) { inComment = true; return; }
-    if (!line.trimStart().startsWith('|')) return;
-    const cells = line.split('|').map((c) => c.trim());
-    const file = (cells[1] || '').match(/\.claude\/rules\/house\/[^\s)`\]]+\.md/);
-    if (!file) return;
-    const rowGlobs = [...(cells[2] || '').matchAll(/`([^`]+)`/g)].map((m) => m[1].trim().replace(/^["']|["']$/g, ''));
-    if (rowGlobs.length === 0) return;
-    const ruleAbs = join(ctx.repoRoot, file[0]);
-    if (!existsSync(ruleAbs)) return;
-    const { globs } = parseRuleFrontmatterPaths(safeRead(ruleAbs));
-    if (globs.length === 0) return;
-    const rowSet = new Set(rowGlobs);
-    const ruleSet = new Set(globs);
-    const missing = globs.filter((g) => !rowSet.has(g));
-    const extra = rowGlobs.filter((g) => !ruleSet.has(g));
-    if (missing.length === 0 && extra.length === 0) return;
-    const parts = [];
-    if (missing.length) parts.push(`missing ${missing.map((g) => `\`${g}\``).join(', ')}`);
-    if (extra.length) parts.push(`lists ${extra.map((g) => `\`${g}\``).join(', ')}, which ${file[0]} no longer loads on`);
-    findings.push(mk('drift', 'CLAUDE.md', idx + 1, 'rules table', `the "Loads when working in" cell for ${file[0]} disagrees with that file's \`paths:\` frontmatter: ${parts.join('; ')}. Copy the globs from that file's \`paths:\` frontmatter.`));
-  });
+  for (const { path: docPath, lines } of rootInstructionSources(ctx.repoRoot)) {
+    let inFence = false;
+    let inComment = false;
+    for (const { n, text: line } of lines) {
+      if (/^\s*```/.test(line)) { inFence = !inFence; continue; }
+      if (inFence) continue;
+      // A row inside an HTML comment (the skeleton's own TODO block) is not live.
+      if (inComment) { if (line.includes('-->')) inComment = false; continue; }
+      const open = line.indexOf('<!--');
+      if (open !== -1 && !line.includes('-->', open)) { inComment = true; continue; }
+      if (!line.trimStart().startsWith('|')) continue;
+      const cells = line.split('|').map((c) => c.trim());
+      const file = (cells[1] || '').match(/\.claude\/rules\/house\/[^\s)`\]]+\.md/);
+      if (!file) continue;
+      const rowGlobs = [...(cells[2] || '').matchAll(/`([^`]+)`/g)].map((m) => m[1].trim().replace(/^["']|["']$/g, ''));
+      if (rowGlobs.length === 0) continue;
+      const ruleAbs = join(ctx.repoRoot, file[0]);
+      if (!existsSync(ruleAbs)) continue;
+      const { globs } = parseRuleFrontmatterPaths(safeRead(ruleAbs));
+      if (globs.length === 0) continue;
+      const rowSet = new Set(rowGlobs);
+      const ruleSet = new Set(globs);
+      const missing = globs.filter((g) => !rowSet.has(g));
+      const extra = rowGlobs.filter((g) => !ruleSet.has(g));
+      if (missing.length === 0 && extra.length === 0) continue;
+      const parts = [];
+      if (missing.length) parts.push(`missing ${missing.map((g) => `\`${g}\``).join(', ')}`);
+      if (extra.length) parts.push(`lists ${extra.map((g) => `\`${g}\``).join(', ')}, which ${file[0]} no longer loads on`);
+      findings.push(mk('drift', docPath, n, 'rules table', `the "Loads when working in" cell for ${file[0]} disagrees with that file's \`paths:\` frontmatter: ${parts.join('; ')}. Copy the globs from that file's \`paths:\` frontmatter.`));
+    }
+  }
   return findings;
 }
 
@@ -1529,12 +1576,11 @@ function checkDrift(ctx) {
 
 function checkTodo(ctx) {
   const findings = [];
-  const abs = join(ctx.repoRoot, 'CLAUDE.md');
-  if (!existsSync(abs) || specialFileKind(abs)) return { findings, warnings: [] };
-  const lines = readFileSync(abs, 'utf8').split('\n');
-  lines.forEach((line, idx) => {
-    if (line.includes('TODO:')) findings.push(mk('todo', 'CLAUDE.md', idx + 1, 'todo', line.trim()));
-  });
+  for (const { path: docPath, lines } of rootInstructionSources(ctx.repoRoot)) {
+    for (const { n, text } of lines) {
+      if (text.includes('TODO:')) findings.push(mk('todo', docPath, n, 'todo', text.trim()));
+    }
+  }
   return { findings, warnings: [] };
 }
 
@@ -2094,11 +2140,19 @@ function checkLengths(ctx) {
     const claudeLimit = limits['CLAUDE.md'];
     const configuredLines = typeof claudeLimit === 'number' ? claudeLimit
       : (isPlainObject(claudeLimit) && typeof claudeLimit.lines === 'number' ? claudeLimit.lines : null);
-    const claudeCount = countLinesExcludingFrontmatter(readFileSync(join(ctx.repoRoot, 'CLAUDE.md'), 'utf8'));
+    const ownCount = countLinesExcludingFrontmatter(readFileSync(join(ctx.repoRoot, 'CLAUDE.md'), 'utf8'));
+    // ADR 0026: when CLAUDE.md imports AGENTS.md, what loads is both, so the
+    // budget counts AGENTS.md's lines outside the generated block too. An
+    // AGENTS.md with a lengthLimits entry of its own is measured there, so it
+    // is left out here and never reported twice.
+    const imported = importedAgentsLines(ctx.repoRoot);
+    const countAgents = imported !== null && !Object.prototype.hasOwnProperty.call(limits, 'AGENTS.md');
+    const claudeCount = ownCount + (countAgents ? imported.length : 0);
+    const split = countAgents ? ` (CLAUDE.md ${ownCount} plus ${imported.length} in AGENTS.md outside the house-managed block, which CLAUDE.md imports)` : '';
     if (configuredLines === null) {
-      warnings.push(mk('lengths', 'CLAUDE.md', null, 'length', `${claudeCount} lines, no CLAUDE.md limit set in house.json (house target ${HOUSE_CLAUDE_MD_TARGET}). Set modules.docs.config.lengthLimits["CLAUDE.md"] so the budget is measured, not omitted.`));
+      warnings.push(mk('lengths', 'CLAUDE.md', null, 'length', `${claudeCount} lines${split}, no CLAUDE.md limit set in house.json (house target ${HOUSE_CLAUDE_MD_TARGET}). Set modules.docs.config.lengthLimits["CLAUDE.md"] so the budget is measured, not omitted.`));
     } else if (claudeCount > configuredLines) {
-      warnings.push(mk('lengths', 'CLAUDE.md', null, 'length', `${claudeCount} lines over the ${configuredLines}-line limit. CLAUDE.md is not ratchet-eligible; split the excess into paths-scoped rule files (file a trim follow-up). Warns until it clears.`));
+      warnings.push(mk('lengths', 'CLAUDE.md', null, 'length', `${claudeCount} lines${split} over the ${configuredLines}-line limit. CLAUDE.md is not ratchet-eligible; split the excess into paths-scoped rule files (file a trim follow-up). Warns until it clears.`));
     }
   }
 

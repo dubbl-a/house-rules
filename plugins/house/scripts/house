@@ -1164,7 +1164,7 @@ function buildAgentsBlock(plan, pluginVersion) {
     '## House rules',
     '',
     'These rules live in `.claude/rules/house/`. Claude Code loads them automatically by path.',
-    'Other agents: before editing a file matching a module\'s globs, read that module\'s rule file.',
+    'Other agents: before editing a file, run `node .house/check.mjs --coload-for <repo-relative path>` and read every rule file it lists, repo-authored ones included. Before your first write, run `node .house/check.mjs --floor-status`; if it does not print `floor: ARMED`, stop and tell the user.',
   ];
   for (const [mod, rules] of byModule) {
     const globs = [...new Set(rules.flatMap((r) => r.globs))];

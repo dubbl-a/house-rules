@@ -189,7 +189,7 @@ list yourself rather than ask Claude whether the rule appears.
 `.claude/rules/`, and neither has a `paths:` equivalent. A repo that lists them in `house.json`'s
 `targets` key gets a house-managed block in its root `AGENTS.md` instead: one section per module,
 naming the same globs render wrote into that rule's `paths:`, the rule file, and its headings, and
-telling the agent to read the rule file before editing a matching file (ADR 0015). The scoping is
+telling the agent to run the checker's `--coload-for` matcher before editing a file and read the rule files it lists (ADR 0015, ADR 0026). The scoping is
 advisory there: nothing loads the rule for the agent, and neither agent emits a load event, so
 `house doctor` reports those targets as unverified. Text outside the block's markers is the repo's
 own and is never checked. Gemini CLI reads `GEMINI.md` by default, so a `gemini` target also needs
@@ -257,6 +257,13 @@ that file has no Codex-specific edit. Add `"codex"` to `targets` in `house.json`
 `/house-rules:sync` or `house render --apply`; render then writes the `AGENTS.md` block, which Codex
 reads natively (ADR 0015). There is no `codex plugin validate` subcommand, so nothing can load-check
 the manifest short of installing it.
+
+Codex never reads `CLAUDE.md`, so a repo that adds `"codex"` to `targets` should author its own root
+instructions in `AGENTS.md`, above the block, and make `CLAUDE.md` a title, an `@AGENTS.md` line, and
+only the lines that apply to Claude Code alone (ADR 0026). The checker follows that import for the
+rules-table drift check, the TODO scan, and the `CLAUDE.md` length budget. The block tells Codex to
+run `node .house/check.mjs --coload-for <path>` before editing a file and `--floor-status` before its
+first write; neither is verified to be followed, which is the same gap as the routing table's.
 
 `.codex-plugin/plugin.json` is the manifest. Codex 0.164.0 source tries a root `plugin.json` only if it
 carries an Agent Plugins schema, then `.codex-plugin/plugin.json`, then `.claude-plugin/plugin.json`,
