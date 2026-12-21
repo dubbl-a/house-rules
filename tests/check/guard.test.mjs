@@ -261,6 +261,17 @@ test('guard floor: branchPolicy direct with the github module off reports nothin
   assert.equal((json.warnings || []).filter((x) => x.family === 'guard').length, 0);
 });
 
+// #888: this family reads the working tree, the hooks read HEAD first.
+test('guard: an uncommitted house.json edit is one info line saying the committed policy governs, and a committed one is silent', () => {
+  const said = (dir) => (run(dir, ['--only=guard', '--json']).json.info || []).filter((i) => /uncommitted edits/.test(i.message));
+  const dir = floorSandbox(houseJson());
+  assert.equal(said(dir).length, 0, 'a clean house.json says nothing');
+  writeFileSync(join(dir, 'house.json'), houseJson({ branchPolicy: 'direct', deviations: [{ kind: 'branch-policy', what: 'x', why: 'y', decided: '2026-08-25' }] }));
+  const i = said(dir);
+  assert.equal(i.length, 1);
+  assert.match(i[0].message, /read house\.json at HEAD/);
+});
+
 test('guard floor: the floor verdict is independent of the three session verdicts', () => {
   // A reachable session guard plus a rendered floor: the family is silent.
   const quiet = floorSandbox(houseJson());
