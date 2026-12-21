@@ -10,6 +10,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 - With the git-hook floor unarmed, the branch guard now refuses a `git push` refspec with no `:` when any `remote.<name>.push` is set, whichever remote is named, since git can send it to the branch that config names, a protected one included (#875). `<branch>:<branch>` stays allowed. `HEAD` and tag names are refused with it in such a repo; a repo with no such config sees no change. It reaches adopters with a plugin update.
 - The guard's refusal after a `cd $(...)` now names the target as `$(...)` instead of a bare `$` (#850). It reaches adopters with a plugin update.
+- The claude-code sessions rule on disagreeing sources now says its anchor, the deploy guard chain, comes with the deployment module. In a repo without that module the anchor named a file that was not there. It reaches a repo on its next `/house-rules:sync`.
 
 ## [0.30.2] - 2026-12-21
 
