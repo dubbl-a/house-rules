@@ -9,11 +9,11 @@ This repo IS the conventions package; it dogfoods itself. `house.json` and `.cla
 - Take the recommended or documented option by default; accept a deviation only with a stated reason, and act on Anthropic's published guidance without asking for a second source.
 - When a change fixes this repo's own gate, tests or tooling, say how it reaches adopters, and express any limit as a share of the machine.
 
-<!-- house-managed:begin v0.30.1 DO NOT EDIT between these markers: house render rewrites it; text outside them is yours. Propose upstream, or house render --force-managed AGENTS.md -->
+<!-- house-managed:begin v0.30.2 DO NOT EDIT between these markers: house render rewrites it; text outside them is yours. Propose upstream, or house render --force-managed AGENTS.md -->
 ## House rules
 
 These rules live in `.claude/rules/house/`. Claude Code loads them automatically by path.
-Other agents: before editing a file, run `node .house/check.mjs --coload-for <repo-relative path>` and read every rule file it lists, repo-authored ones included. Before your first commit, run `node .house/check.mjs --floor-status`; if it prints `floor: NOT ARMED`, tell the user before you commit.
+Other agents: before editing a file or reviewing a change to it, run `node .house/check.mjs --coload-for <repo-relative path>` and read every rule file it lists, repo-authored ones included; to review a plan that names no files, search `.claude/rules/` by topic. Before your first commit, run `node .house/check.mjs --floor-status`; if it prints `floor: NOT ARMED`, tell the user before you commit.
 
 ### docs
 Applies to: `CLAUDE.md`, `AGENTS.md`, `README.md`, `CHANGELOG.md`, `.claude/rules/**`, `.claude/skills/**`, `.claude/commands/**`, `docs/**`

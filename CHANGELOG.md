@@ -6,6 +6,14 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.30.2] - 2026-12-21
+
+A patch under ADR 0012: nothing here is in ADR 0011's breaking class. The `AGENTS.md` block's instruction to other agents now covers reviews as well as edits (#893), since a review edits nothing and so never met the old "before editing a file" condition. Upgrading from 0.30.1: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and rewrites that one line of the block in each adopter's `AGENTS.md`.
+
+### Changed
+
+- The `AGENTS.md` block now tells another agent to load the matching rules before reviewing a change or a plan, not only before editing (#893).
+
 ## [0.30.1] - 2026-12-21
 
 A patch under ADR 0012: nothing here is in ADR 0011's breaking class. It finishes the `AGENTS.md` root shape of ADR 0026 (#883): the docs and claude-code rules load on `AGENTS.md`, a new adopter that targets another agent is set up that way, and the checker measures an imported `AGENTS.md` exactly once. All six adopters in the preflight set moved their root text into `AGENTS.md` before this release, and a fresh headless Claude Code session in each logged `AGENTS.md` loading through the import. Upgrading from 0.30.0: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and, in a repo with an `AGENTS.md`, adds it to the docs and claude-code rules' `paths:` and the block's `Applies to` lines.

@@ -189,7 +189,7 @@ list yourself rather than ask Claude whether the rule appears.
 `.claude/rules/`, and neither has a `paths:` equivalent. A repo that lists them in `house.json`'s
 `targets` key gets a house-managed block in its root `AGENTS.md` instead: one section per module,
 naming the same globs render wrote into that rule's `paths:`, the rule file, and its headings, and
-telling the agent to run the checker's `--coload-for` matcher before editing a file and read the rule files it lists (ADR 0015, ADR 0026). The scoping is
+telling the agent to run the checker's `--coload-for` matcher before editing a file or reviewing a change to it and read the rule files it lists (ADR 0015, ADR 0026). The scoping is
 advisory there: nothing loads the rule for the agent, and neither agent emits a load event, so
 `house doctor` reports those targets as unverified. Text outside the block's markers is the repo's
 own and tamper never checks it; the rules-table drift check, the TODO scan and the `CLAUDE.md`
