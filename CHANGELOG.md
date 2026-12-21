@@ -8,7 +8,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [0.30.0] - 2026-12-20
 
-A breaking-class release under ADR 0012 (below 1.0 the breaking class of ADR 0011 takes the minor): the git-hook floor now decides the branch policy from the branch it governs and arms under `direct` too (ADR 0027), which refuses two cases it used to allow and so tightens its deny set. It also lets a repo author its root instructions in `AGENTS.md` while the checker follows the import (ADR 0026). Upgrading from 0.29.0: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and brings the new hook text, the arming script and the new line in the `AGENTS.md` block.
+A breaking-class release under ADR 0012 (below 1.0 the breaking class of ADR 0011 takes the minor): the git-hook floor now decides the branch policy from the branch it governs and arms under `direct` too (ADR 0027), which refuses cases it used to allow and so tightens its deny set. It also lets a repo author its root instructions in `AGENTS.md` while the checker follows the import (ADR 0026). Upgrading from 0.29.0: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and brings the new hook text, the arming script and the new line in the `AGENTS.md` block.
 
 ### Changed
 
