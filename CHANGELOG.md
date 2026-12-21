@@ -6,6 +6,11 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Fixed
+
+- With the git-hook floor unarmed, the branch guard now refuses a `git push` refspec with no `:` when the pushed remote has `remote.<name>.push` set, since git can send it to the branch that config names, a protected one included (#875). `<branch>:<branch>` stays allowed. `HEAD` and tag names are refused with it in such a repo, and a URL or unreadable remote is refused when any remote has the key; a repo with no such config sees no change. It reaches adopters with a plugin update.
+- The guard's refusal after a `cd $(...)` now names the target as `$(...)` instead of a bare `$` (#850). It reaches adopters with a plugin update.
+
 ## [0.30.2] - 2026-12-21
 
 A patch under ADR 0012: nothing here is in ADR 0011's breaking class. The `AGENTS.md` block's instruction to other agents now covers reviews as well as edits (#893), since a review edits nothing and so never met the old "before editing a file" condition. Upgrading from 0.30.1: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and rewrites that one line of the block in each adopter's `AGENTS.md`.
