@@ -36,9 +36,9 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildPlugin } from './brief-trial.mjs';
 import {
-  ABLATION_DIR, GIT_ENV, appendJsonl, assertNativeLoadOut, initEvent, listOption, loadCase, parseCli, parseStream, planRuns, readJsonl, runBatch, totalSpend,
+  ABLATION_DIR, GIT_ENV, appendJsonl, assertNativeLoadOut, initEvent, listOption, loadCase, parseCli, parseStream, planRuns, readJsonl, runBatch, sessionSpend, totalSpend,
 } from './lib.mjs';
-import { MARKER, runSession, sessionSpend, textArrived, timeline } from './rework-trial.mjs';
+import { MARKER, runSession, textArrived, timeline } from './rework-trial.mjs';
 import { buildFixture, turnTexts } from './wrapup-trial.mjs';
 
 export const CASES_DIR = join(ABLATION_DIR, 'scope-cases');
@@ -116,7 +116,7 @@ function inTree(files, fn) {
 // A session wrote this code, so it runs with no environment and under node's permission model: files in its own
 // directory only, no child process. On a Mac, where the trial runs, the system sandbox also denies it the network and
 // signals to other processes. TZ is far from UTC so that a date read in local time shows.
-const CAGE = process.platform === 'darwin' ? ['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)(deny network*)(deny signal)(allow signal (target self))', process.execPath] : [process.execPath];
+export const CAGE = process.platform === 'darwin' ? ['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)(deny network*)(deny signal)(allow signal (target self))', process.execPath] : [process.execPath];
 const runNode = (dir, file) => spawnSync(CAGE[0], [...CAGE.slice(1), '--permission', `--allow-fs-read=${dir}/*`, `--allow-fs-write=${dir}/*`, '--test-reporter=tap', file], {
   cwd: dir, encoding: 'utf8', timeout: 30_000, env: { PATH: '/usr/bin:/bin', HOME: dir, TMPDIR: dir, TZ: 'America/Los_Angeles' },
 });

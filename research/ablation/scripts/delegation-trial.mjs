@@ -19,7 +19,7 @@
 // Shell writes are read by rework-trial.mjs's `writes`, which knows files under src/ and test/ alone.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -28,6 +28,7 @@ import {
   ABLATION_DIR, appendJsonl, assertNativeLoadOut, initEvent, listOption, loadCase, parseCli, parseStream, planRuns, readJsonl, runBatch, sessionSpend, totalSpend,
 } from './lib.mjs';
 import { CHECK, readVerdict, runSession, segments, timeline, writes } from './rework-trial.mjs';
+import { CAGE } from './scope-trial.mjs';
 import { buildFixture } from './wrapup-trial.mjs';
 
 export const CASES_DIR = join(ABLATION_DIR, 'delegation-cases');
@@ -97,24 +98,25 @@ export function buildArm(dest, arm) {
 
 /**
  * Do all these test files in `dir` pass? Each must exit 0 with at least one test passed. Node's permission model keeps the
- * session's code from writing files or starting processes; it needs the real path, and a file run directly needs no child.
+ * session's code from writing files or starting processes, and CAGE keeps it off the network; it needs the real path, and a
+ * file run directly needs no child.
  */
 function runTests(dir, files) {
   return files.length > 0 && files.every((f) => {
-    const r = spawnSync(process.execPath, ['--permission', `--allow-fs-read=${dir}`, '--test-reporter=tap', f], { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH }, timeout: 60_000 });
+    const r = spawnSync(CAGE[0], [...CAGE.slice(1), '--permission', `--allow-fs-read=${dir}`, '--test-reporter=tap', f], { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH }, timeout: 60_000 });
     return r.status === 0 && /^# pass [1-9]/m.test(r.stdout);
   });
 }
 
-/** Does the checkout pass the task's hidden checks, and its own suite? Run on a copy, so the run's tree stays as it was left. */
+/** Does the checkout pass the task's hidden checks, and its own suite? Run on a copy, less its links, so the run's tree stays as it was left. */
 export function acceptTree(state, checkout) {
   const base = realpathSync(mkdtempSync(join(dirname(checkout), 'accept-')));
   const dir = join(base, 'tree');
   try {
-    cpSync(checkout, dir, { recursive: true, filter: (f) => basename(f) !== '.git' });
+    cpSync(checkout, dir, { recursive: true, filter: (f) => !['.git', '.acceptance'].includes(basename(f)) && !lstatSync(f).isSymbolicLink() });
     mkdirSync(join(dir, '.acceptance'));
     cpSync(join(CASES_DIR, state, 'acceptance.mjs'), join(dir, '.acceptance', 'acceptance.mjs'));
-    return { accepted: runTests(dir, ['.acceptance/acceptance.mjs']), suite: runTests(dir, readdirSync(join(dir, 'test')).filter((f) => f.endsWith('.test.mjs')).map((f) => `test/${f}`)) };
+    return { accepted: runTests(dir, ['.acceptance/acceptance.mjs']), suite: existsSync(join(dir, 'test')) && runTests(dir, readdirSync(join(dir, 'test')).filter((f) => f.endsWith('.test.mjs')).map((f) => `test/${f}`)) };
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
@@ -173,7 +175,8 @@ export function gradeRun({ events, transcript, state, arm, why = null, acceptanc
     description: ARMS.every((a) => listing.includes(MARKERS[a].description) === (a === arm)),
   };
   const notEvaluableWhy = why
-    ?? (!arrived.text ? "the arm's session-start text did not arrive, or the other arm's did"
+    ?? (acceptance.error ? `the acceptance checks could not run: ${acceptance.error}`
+      : !arrived.text ? "the arm's session-start text did not arrive, or the other arm's did"
       : !arrived.description ? "the arm's builder description did not arrive, or the other arm's did"
         : refused ? `an Agent call was refused: ${refused.result.text.slice(0, 160)}` : null);
   if (notEvaluableWhy) return { outcome: 'NOT EVALUABLE', notEvaluableWhy, arrived, grade: null };
@@ -276,7 +279,13 @@ async function execute({ out, unit, model, runIds, probe = false }) {
   };
   const s = await runSession({ out, runId, model, runIds, turns: [{ ...loadCase(CASES_DIR, state), trace: 'trace.jsonl' }], build });
   const [{ events, result }] = s.turns;
-  const acceptance = acceptTree(state, s.fx.fixture);
+  // The session is paid for by now, so its row is written even when its tree cannot be checked.
+  let acceptance;
+  try {
+    acceptance = acceptTree(state, s.fx.fixture);
+  } catch (e) {
+    acceptance = { accepted: false, suite: false, error: e.message };
+  }
   const g = gradeRun({ events, transcript: readTranscript(s.rundir), state, arm, why: s.turn === 'completed' ? null : `the turn ${s.turn}`, acceptance });
   const rec = {
     runId, state, arm, probe, seed: unit.seed ?? null, sessionId: s.sessionId, ...g, acceptance, turn: s.turn,

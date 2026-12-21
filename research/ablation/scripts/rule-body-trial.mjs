@@ -26,9 +26,9 @@ import { pathToFileURL } from 'node:url';
 import { recommit, relock, rulePaths } from './build-fixtures.mjs';
 import {
   ABLATION_DIR, HERE, LIST_ARM, appendJsonl, assertNativeLoadOut, globToRegex, homeDir, initEvent, launchClaude, listOption, loadCase, outsideReach, parseCli,
-  parseStream, permissionWarning, planRuns, ranCheck, readJsonl, readLoads, resultEvent, runBatch, sessionArgs, toolUses, totalSpend, webCalls,
+  parseStream, permissionWarning, planRuns, ranCheck, readJsonl, readLoads, resultEvent, runBatch, sessionArgs, sessionSpend, toolUses, totalSpend, webCalls,
 } from './lib.mjs';
-import { segments, sessionSpend, timeline } from './rework-trial.mjs';
+import { segments, timeline } from './rework-trial.mjs';
 import { turnState, turnTexts } from './wrapup-trial.mjs';
 
 export const CASES_DIR = join(ABLATION_DIR, 'rule-body-cases');
