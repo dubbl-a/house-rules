@@ -1579,6 +1579,57 @@ test('detail cases at adopter scale: the target sentence is in full and not in s
   rmSync(out, { recursive: true, force: true });
 });
 
+// ---- Held-out cases: research/ablation/held-out-cases, ten rules taken in the order of a seeded draw. ----
+const HELD_OUT_DIR = join(SCRIPTS, '..', 'held-out-cases');
+
+test('held-out cases: ten cases, each with an unprompted task, graders that parse, and controls that behave', async () => {
+  const { gradeControls } = await import('../grade-controls.mjs');
+  const cases = listCases(HELD_OUT_DIR);
+  assert.equal(cases.length, 10);
+  for (const c of cases) {
+    assert.ok(!existsSync(join(HELD_OUT_DIR, c, 'task.md')), `${c} has a task.md, so it would run under the default variant`);
+    assert.ok(loadGraders(HELD_OUT_DIR, c).length >= 2, c);
+  }
+  const work = tmp();
+  const results = gradeControls(HELD_OUT_DIR, work);
+  assert.deepEqual(Object.entries(results).flatMap(([c, r]) => r.problems.map((p) => `${c}: ${p}`)), []);
+  for (const [c, r] of Object.entries(results)) {
+    assert.ok(r.variants.some((v) => v.startsWith('pass')) && r.variants.some((v) => v.startsWith('fail')), c);
+  }
+  rmSync(work, { recursive: true, force: true });
+});
+
+test('held-out cases at adopter scale: each targets a drawn rule the render holds, and the draw has no gap INDEX.md does not explain', () => {
+  const out = tmp();
+  const r = node('build-fixtures.mjs', ['--out', out, '--scale', 'adopter', '--cases-dir', HELD_OUT_DIR, '--evals-dir', HELD_OUT_DIR]);
+  assert.equal(r.status, 0, r.stderr);
+  const fixtures = JSON.parse(readFileSync(join(out, 'fixtures.json'), 'utf8'));
+  assert.deepEqual(fixtures.filter((f) => !f.arms.full.rule).map((f) => f.name), [], 'no rendered rule file holds the heading');
+  const drawn = readFileSync(join(HELD_OUT_DIR, 'draw.txt'), 'utf8').split('\n').slice(1).filter(Boolean).map((l) => l.match(/^\d+\. (.+) \(\S+\)$/)[1]);
+  const at = fixtures.map((f) => drawn.indexOf(f.heading));
+  assert.ok(!at.includes(-1), 'a case targets a rule that was not drawn');
+  assert.equal(new Set(at).size, 10, 'two cases target one rule');
+  const index = readFileSync(join(HELD_OUT_DIR, 'INDEX.md'), 'utf8').replace(/\s+/g, ' ');
+  const passedOver = drawn.slice(0, Math.max(...at)).filter((_, i) => !at.includes(i));
+  for (const h of passedOver) assert.ok(index.includes(`"${h}"`), `INDEX.md does not say why "${h}" was passed over`);
+  rmSync(out, { recursive: true, force: true });
+});
+
+test('held-out draw: leaves out the seven rules in use, repeats for a seed, and refuses a list that lacks one of them', async () => {
+  const { LEFT_OUT, draw } = await import('../held-out-draw.mjs');
+  const list = (rules) => `Each line is a rule.\n\n### one.md\n${rules.map((h) => `- ${h}`).join('\n')}\n\n### two.md\n- Last\n`;
+  const extra = ['Alpha', 'Beta', 'Gamma', 'Delta'];
+  const { total, order } = draw(list([...LEFT_OUT, ...extra]), 811);
+  assert.equal(total, 12);
+  assert.deepEqual(order.map((x) => x.heading).sort(), [...extra, 'Last'].sort());
+  assert.equal(order.find((x) => x.heading === 'Last').file, 'two.md');
+  assert.deepEqual(draw(list([...LEFT_OUT, ...extra]), 811).order, order);
+  assert.throws(() => draw(list([...LEFT_OUT.slice(1), ...extra]), 811), /holds "Default to a dry run.*" 0 times/);
+  const r = node('held-out-draw.mjs', []);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--list is required/);
+});
+
 // The rules list (ADR 0021): `house render` writes .claude/rules/house/all-rules.md unless house.json says
 // `"rulesList": false`. Every arm that predates it stays free of it; `list` and `short-list` carry it as the CLI writes it.
 const LIST_FILE = '.claude/rules/house/all-rules.md';

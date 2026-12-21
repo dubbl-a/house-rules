@@ -1,0 +1,22 @@
+name: link check
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+permissions:
+  contents: read
+  issues: write
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        continue-on-error: true
+        run: npm run --silent check:links > broken.txt
+      - if: steps.check.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue create --title "Broken links" --body-file broken.txt
+      - name: Fail the run
+        if: steps.check.outcome == 'failure'
+        run: exit 1
