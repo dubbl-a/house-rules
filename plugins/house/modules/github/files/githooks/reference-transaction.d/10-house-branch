@@ -238,10 +238,12 @@ order=$(
 # Collected by line index; bash expands a sparse array in index order.
 refused=()
 refused_n=0
+decided_n=0
 
 # Read on fd 3, so nothing the body runs can consume the list.
 while read -r _ i <&3; do
   [ -z "${i:-}" ] && continue
+  decided_n=$((decided_n + 1))
   old_sha="${m_old[$i]}"
   new_sha="${m_new[$i]}"
   ref="${m_ref[$i]}"
@@ -282,6 +284,14 @@ while read -r _ i <&3; do
 done 3<<EOF
 $order
 EOF
+
+# Every moved line must have been decided. A `sort` that is missing or fails
+# leaves the list short, and a line never decided is a line never refused.
+if [ "$decided_n" -ne "$moved_n" ]; then
+  printf 'house reference-transaction: decided %s of %s branch moves, so `sort` is likely missing or failing on PATH=%s; refusing rather than guessing.\n' "$decided_n" "$moved_n" "${PATH:-}" >&2
+  printf 'house reference-transaction: put a working sort in one of those folders, or run the git command from your own shell.\n' >&2
+  exit 1
+fi
 
 [ "$refused_n" -eq 0 ] && exit 0
 

@@ -81,11 +81,13 @@ it decides more loosely than 58ab581 are named below, each with its reason.
   gives each line its current value, lines that move nothing drop out with no git call, one
   `git cat-file --batch-check` names every remaining ref's manifest blob, and the lines are decided
   in blob order (one `sort`), so each distinct blob is parsed once per hook run however the
-  transaction orders them.
+  transaction orders them. A line left undecided (a missing or failing `sort`) refuses the move.
 * **`pre-push`**'s trusted source is the remote's commit when this clone has it, else
   `refs/remotes/<remote>/<branch>` read by that exact full name when `<remote>` is a remote this
   clone has configured, else none. A push that names a URL or a path has no stand-in, so with the
-  remote's commit missing it gets the strict default. The refusal message is unchanged.
+  remote's commit missing it gets the strict default. "Configured" means listed by `git remote`,
+  which does not list a legacy `.git/remotes/<name>` file, so such a remote has no stand-in either
+  (the stricter answer). The refusal message is unchanged.
 * **Arming** (`arm-git-hooks.sh`) reads `house.json` as the hooks do, `HEAD:house.json` with the
   working tree only when HEAD has none, and arms when it is a readable object and the github module
   is on, whatever `branchPolicy` says. A session started above several clones picks each child repo
@@ -199,8 +201,10 @@ protected branch cannot be moved from a `"direct"` HEAD, nor a branch only HEAD 
 a delete of a branch only HEAD protects are refused), c52 (a remote-tracking ref with no
 `house.json` gets the strict default, not a `"direct"` HEAD), c53 (a local branch named
 `refs/remotes/origin/main` does not stand in for a tracking ref, and a push to a URL with a colon
-has no stand-in), c47 (a child repo whose `house.json` is committed but deleted from the working
-tree is armed), and c48 (pack-refs-shaped, move-shaped and mixed-manifest transactions of 400
+has no stand-in), c54 (a leftover tracking ref for a name that is not a configured remote does not
+stand in), c55 (one transaction moving two branches decides each by its own manifest, in either
+order), c56 (a failing `sort` refuses the move), c47 (a child repo whose `house.json` is committed
+but deleted from the working tree is armed), and c48 (pack-refs-shaped, move-shaped and mixed-manifest transactions of 400
 branches cost a small multiple of 100, and 400 branches alternating between two manifests cost a
 small multiple of one shared manifest: ratios of CPU time, so the check holds on any machine).
 `tests/githooks/matrix.sh` drives both real dispatchers across the table above: every HEAD state,

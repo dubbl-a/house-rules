@@ -981,6 +981,60 @@ if [[ "$RT_SUPPORTED" -eq 1 ]]; then
   expect_refused "c50: a branch only HEAD protects, with an unreadable house.json of its own, cannot move" \
     "no remote has" "$r" branch -f release feat/x
 
+  # One transaction moving two branches whose tips carry different manifests:
+  # each line is decided by its own branch's reading, never by the line read
+  # before it. rel's tip says pr and protects rel and x1; x1's tip says
+  # direct. So rel is refused and x1 is not, in either input order, and a hook
+  # that reused one reading for both lines gets one of them wrong.
+  r="$TMP_ROOT/c55"; new_adopted_repo "$r" pr
+  for b in rel x1; do
+    git -C "$r" checkout -q -b "$b" master
+    if [[ "$b" == rel ]]; then
+      printf '{"branchPolicy": "pr", "protectedBranches": ["main", "rel", "x1"], "carveOuts": []}\n' >"$r/house.json"
+    else
+      printf '{"branchPolicy": "direct", "protectedBranches": ["main", "rel", "x1"], "carveOuts": []}\n' >"$r/house.json"
+    fi
+    unguarded "$r" add house.json
+    unguarded "$r" commit -m "$b manifest"
+  done
+  unguarded "$r" checkout -q master
+  unguarded "$r" checkout -q -b feat/x
+  stage "$r" "src/x.js" "unpublished"
+  git -C "$r" commit -q -m "unpublished"
+  onto=$(git -C "$r" rev-parse HEAD)
+  printf 'update refs/heads/rel %s\nupdate refs/heads/x1 %s\n' "$onto" "$onto" >"$TMP_ROOT/c55.fwd"
+  printf 'update refs/heads/x1 %s\nupdate refs/heads/rel %s\n' "$onto" "$onto" >"$TMP_ROOT/c55.rev"
+  for order in fwd rev; do
+    label="c55: a two-branch transaction ($order order) refuses rel by its own manifest and not x1 by its own"
+    run_git "$r" update-ref --stdin <"$TMP_ROOT/c55.$order"
+    if [[ "$RUN_CODE" -eq 0 ]]; then
+      fail "$label" "expected git to be refused, it succeeded: $RUN_OUT"
+    elif [[ "$RUN_OUT" != *"refs/heads/rel ->"* ]]; then
+      fail "$label" "the refusal did not name rel: $RUN_OUT"
+    elif [[ "$RUN_OUT" == *"refs/heads/x1 ->"* ]]; then
+      fail "$label" "the refusal named x1, whose own manifest says direct: $RUN_OUT"
+    else
+      pass "$label"
+    fi
+  done
+
+  # A line the hook never decided is a line it never refused, so a `sort`
+  # that fails must refuse the move, not allow it. Here sort exits 1 and the
+  # moved branch is unprotected, which a working hook allows.
+  r="$TMP_ROOT/c56"; new_adopted_repo "$r" pr
+  git -C "$r" branch -q feat/y master
+  git -C "$r" checkout -q -b feat/x
+  stage "$r" "src/x.js" "unpublished"
+  git -C "$r" commit -q -m "unpublished"
+  mkdir -p "$TMP_ROOT/c56-bin"
+  printf '#!/bin/sh\nexit 1\n' >"$TMP_ROOT/c56-bin/sort"
+  chmod +x "$TMP_ROOT/c56-bin/sort"
+  expect_ok "c56: with a working sort, the unprotected move is allowed" \
+    "$r" branch -f feat/y feat/x
+  unguarded "$r" branch -f feat/y master
+  PATH="$TMP_ROOT/c56-bin:$PATH" expect_refused "c56: with a sort that fails, the hook refuses rather than leave the move undecided" \
+    "refusing rather than guessing" "$r" branch -f feat/y feat/x
+
   # Cost. pack-refs and gc hand this hook every branch at once with no old
   # value stated, and a transaction can move many branches. The hook must stay
   # linear in the number of lines: a lookup that scanned the whole ref list per
@@ -1064,6 +1118,10 @@ else
     "c49: a direct HEAD does not loosen a branch whose own commit says pr and lists it" \
     "c50: a direct HEAD cannot move a protected branch whose own house.json is unreadable" \
     "c50: a branch only HEAD protects, with an unreadable house.json of its own, cannot move" \
+    "c55: a two-branch transaction (fwd order) refuses rel by its own manifest and not x1 by its own" \
+    "c55: a two-branch transaction (rev order) refuses rel by its own manifest and not x1 by its own" \
+    "c56: with a working sort, the unprotected move is allowed" \
+    "c56: with a sort that fails, the hook refuses rather than leave the move undecided" \
     "c48: a pack-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one" \
     "c48: a move-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one" \
     "c48: a mixed-shaped transaction of 400 branches costs a small multiple of 100, not a quadratic one" \
@@ -1196,6 +1254,27 @@ expect_refused "c53: a local branch named like a tracking ref does not stand in 
 git -C "$r.git" update-ref refs/heads/main "$main_sha"
 expect_refused "c53: a push to a URL with a colon has no stand-in, so the strict default decides" \
   "is not in this clone" "$r" push --force "file://$r.git" feat/d:refs/heads/main
+
+# Only a configured remote's tracking ref stands in. Here the push names `up`,
+# a path to a repo and not a configured remote, while a leftover
+# refs/remotes/up/main points at a commit that says `direct`. With no stand-in
+# the strict default decides and main is refused; reading the leftover would
+# allow it. HEAD commits `direct` and protects only master.
+r="$TMP_ROOT/c54"; new_adopted_repo "$r" pr
+git init -q --bare "$r/up"
+clone_of "$r" "$TMP_ROOT/c54-clone"
+git -C "$TMP_ROOT/c54-clone" checkout -q -b main origin/master
+echo "main work" >"$TMP_ROOT/c54-clone/src/main.js"
+git -C "$TMP_ROOT/c54-clone" add -A
+git -C "$TMP_ROOT/c54-clone" commit -q -m "main work"
+git -C "$TMP_ROOT/c54-clone" push -q "$r/up" main
+unguarded "$r" checkout -q -b feat/d master
+printf '{"branchPolicy": "direct", "protectedBranches": ["master"], "carveOuts": []}\n' >"$r/house.json"
+unguarded "$r" add house.json
+unguarded "$r" commit -m "direct, protecting only master"
+unguarded "$r" update-ref refs/remotes/up/main feat/d
+expect_refused "c54: a leftover tracking ref for a name that is not a configured remote does not stand in" \
+  "is not in this clone" "$r" push --force up feat/d:refs/heads/main
 
 fi
 if part_on 3; then
