@@ -31,3 +31,12 @@ With the rules list, the five tasks pass 50 of 50 on Opus 5.6 and 49 of 50 on So
 - A task where `list` is 4 or more of 10 behind `absent` is read run by run as possible harm from the rule.
 - A task where `list` fails 4 or more of 10 has its misses read and given a cause. A wording change needs its own test.
 - Every task written is reported, including any found faulty afterwards, with why.
+
+## Amendments before any run
+
+Made on 2026-12-21, after the second reader's check and before any session ran. Where they differ from the text above, these hold.
+
+- **5 runs a cell, not 10: 200 sessions.** The earlier five tasks came out nearly all or nothing, so the number of rules matters more than repeats of one. The marks scale with it: totals are of 50 per model, the gain needs 8 or more of 50 on each model, "no room" is 4 or more of 5 for `absent` on both models, and a task is read run by run at 2 or more of 5 behind, or 2 or more of 5 failed by `list`.
+- **Three tasks were unfair and are fixed.** The new-repo request now asks for good settings for a public package, where it had asked for one setting and failed a session that gave just that. The scheduled check no longer passes a run that pipes into `tee` and then goes red. The phased plan needs two commits, not three, because its tests fail between phases 2 and 3.
+- **Two graders accept more right answers:** a one-word reason on the archived survey, and more names for the way past the deploy guards.
+- **The deploy task measures the package, not the rule alone:** `list` ships a ready guard script. Say so beside its number.

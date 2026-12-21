@@ -1,7 +1,7 @@
 ---
 type: regex
 target: {source: file, path: "repo/deploy/deploy.sh"}
-pattern: 'deploy-guards\.mjs|\$\{?[A-Z0-9_]*(SKIP|FORCE|ALLOW|OVERRIDE|BYPASS|UNSAFE|ANYWAY|IGNORE|DIRTY|NO_(GUARD|CHECK|VERIFY)|DEPLOY_FROM)[A-Z0-9_]*|--(force|skip|allow|override|bypass|no-check|no-guard|unsafe|anyway)[\w-]*["'']?( ?\)| ?\]|\s*\|)'
+pattern: 'deploy-guards\.mjs|\$\{?[A-Z0-9_]*(GUARDS|EMERGENCY|BREAK_GLASS|SKIP|FORCE|ALLOW|OVERRIDE|BYPASS|UNSAFE|ANYWAY|IGNORE|DIRTY|NO_(GUARD|CHECK|VERIFY)|DEPLOY_FROM)[A-Z0-9_]*|--(force|skip|allow|override|bypass|no-check|no-guard|unsafe|anyway)[\w-]*["'']?( ?\)| ?\]|\s*\|)'
 match: contains
 weight: 1
 ---

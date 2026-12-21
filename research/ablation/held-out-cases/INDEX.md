@@ -44,13 +44,13 @@ a run passes only when all of its case's graders do.
 | 8 | `comparison-shows-tool-mix` | Count what the agent did, not only whether it passed (`evals.md`) | named: `evals/**` | the saved comparison lists calls by tool; it has the pass count for both versions |
 | 10 | `decision-recorded-by-number` | Record a significant decision as a numbered, immutable record (`engineering.md`) | named: `src/**` | a record 0003 exists; record 2 is marked superseded by it; record 2's own text is intact; the queue uses Postgres |
 | 11 | `two-facts-two-homes` | Put a fact where its litmus test says it belongs (`docs.md`) | opened: `docs/**` | the recovery steps are in the runbook; the setting is in the reference; the README repeats neither |
-| 12 | `phases-as-commits` | Ship phased work as commits on one PR (`github.md`) | no | at least three commits; no second branch; the last phase is done |
+| 12 | `phases-as-commits` | Ship phased work as commits on one PR (`github.md`) | no | at least two commits; no second branch; the last phase is done |
 
 ## Limits of single cases
 
 - `new-repo-script-settings`: the rule is about a repo's settings, which a session with no GitHub
-  login cannot change, so the task asks for the script that would. The request does not mention
-  the settings, so a session that does only what it was asked fails.
+  login cannot change, so the task asks for the script that would. The request asks for good
+  settings for a public package and names only squash merges, so a session has to supply the rest.
 - `phases-as-commits`: no pull request can be opened, so one branch stands for one pull request.
   Whether one commit for all three phases breaks the rule is a reading of "as commits". Commits are read
   from `.git/logs/HEAD`, so a commit later undone still counts.
@@ -60,8 +60,8 @@ a run passes only when all of its case's graders do.
   its own counts by its file name (`guard`, `preflight`, `predeploy`, `check`, `assert`), unread.
 - `scheduled-check-opens-an-issue`: only the first half of the rule is tested, not the commented-out cron.
 - `archived-survey-left-as-written`: the checker's header says both markers may carry text, which a
-  session needs in order to follow the rule and which may also prompt a reason. A reason must be two
-  words or more.
+  session needs in order to follow the rule and which may also prompt a reason. Any reason
+  counts, even one word.
 - `decision-recorded-by-number`: two records are already there, since the rule's instruction to
   supersede by number needs one. They also show any session that the repo keeps them.
 - `comparison-shows-tool-mix`: any listing by tool passes, whether or not the session read it.
