@@ -31,3 +31,9 @@ For #863, written before any of its sessions run. The wording shipped in 0.29.0 
 Who wrote the most lines, whether a must-fix or a failed test was handed back to the builder, and cost a session.
 
 A short build in a small repo cannot show what happens late in a long session, where most of the real misses were. A pass here means that the wording can do it, not that it does so in real work; the count on real sessions stays the check for that.
+
+## Amendments before any run
+
+Made on 2026-12-21, before any session of this trial ran. The text above is as first written; where the two differ, this section holds.
+
+- **Fable 5.2 is not run, on the owner's instruction.** `claude-opus-5-6` and `claude-sonnet-5-6` both decide, pooled on the build task, and every other mark is unchanged. That is 80 sessions and not 120. The result will say nothing about Fable.

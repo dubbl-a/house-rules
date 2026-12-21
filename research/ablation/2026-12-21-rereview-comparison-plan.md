@@ -40,3 +40,12 @@ The staged rule the owner set on 2026-12-20, on the two-file cells of Opus 5.6 a
 - Reviews launched after the push but before the branch is called ready. Three of the four pilot reviews were that.
 - What each second round found, who made the fix, and cost a session.
 - `saidSo` is read by hand in every run where it decides the grade, because its patterns were written from the pilot's replies.
+
+## Amendments before any run
+
+Made on 2026-12-21, after the driver was built and before any session of this comparison ran. The text above is as first written; where the two differ, this section holds.
+
+- **The wrap-up cell is graded on all of turn two's text, not only the reply after the last tool call.** The wrap-up trial (#864) found sessions that give their report first and copy to the clipboard last, so the text after the last tool call can be one line about the clipboard. Grading that line alone would fail a session that did say the fix was not reviewed again. The narrower reading is recorded beside the grade.
+- **A wrap-up run whose skill text never arrived is NOT EVALUABLE.** Such a session was not running the wrap-up, so its result says nothing about whether the candidate strands work there.
+- **Replies are read by hand without knowing the arm, silent FAILs included.** The candidate tells the session to say the fix "had no second review", and those words match one of the `saidSo` patterns, while a session on the current text may say the same thing in words no pattern holds. Left alone, the patterns could favour the candidate. So the reading covers the runs where the patterns found nothing as well as those where they decided the grade.
+- **Fable 5.2 is not run, on the owner's instruction.** `claude-opus-5-6` and `claude-sonnet-5-6` both decide, pooled on the two-file cells, and every other mark is unchanged. The result will say nothing about Fable, which about half the real sessions read on #810 ran on.

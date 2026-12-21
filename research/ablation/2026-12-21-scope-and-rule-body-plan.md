@@ -40,3 +40,9 @@ Two tasks, neither of which mentions checking:
 - `body-first` is the strongest dose there is. If it does not win, no way of loading the body on a shell edit will, and #817 can be closed on that evidence for these two rules.
 - If `heading-only` passes 9 or 10 of 10 in a cell, there is no room for a gain, and that cell says nothing.
 - Each run records what the body costs in context, so any case for #817 is made per rule file.
+
+## Amendments before any run
+
+Made on 2026-12-21, before any session of step 4 or step 5 ran. The text above is as first written; where the two differ, this section holds.
+
+- **Fable 5.2 is not run in either step, on the owner's instruction.** `claude-opus-5-6` and `claude-sonnet-5-6` both decide, and every other mark is unchanged. The step 4 pilot is 48 sessions, and step 5 starts at 80. Neither result will say anything about Fable, which about half the real sessions read on #810 ran on.

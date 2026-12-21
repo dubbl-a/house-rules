@@ -18,3 +18,10 @@ For #811, written before any of its sessions run. The last figures (41 of 50 on 
 - **A regression from the trimmed text** is suspected where `list` is 4 or more of 10 below the 2026-12-15 figure for the same task and model family. The model version changed too, so that would call for a run of the old text on the new model, not a conclusion.
 - Comparisons with the 5.5 figures are across batches and versions, are described as such, and are never pooled.
 - No rule is retired on this run (ADR 0016).
+
+## Amendments during the batch
+
+Made on 2026-12-21, while the batch was running. The text above is as first written; where the two differ, this section holds.
+
+- **Fable 5.2 is not run, on the owner's instruction,** so the batch is 200 sessions and not 300. This was decided after the Opus 5.6 sessions were graded and before any Fable session started. The result will say nothing about Fable.
+- **`docs-ride-along-listed` runs in a batch of its own, after the other four tasks,** because its fixture was built later.
