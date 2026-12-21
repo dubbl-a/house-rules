@@ -1100,13 +1100,31 @@ if [[ "$RT_SUPPORTED" -eq 1 ]]; then
   bare="$TMP_ROOT/c58-bare"
   git clone -q --no-checkout --filter=blob:none "file://$r.git" "$bare" 2>/dev/null
   install_floor "$bare"
+  # A treeless clone holds neither master's house.json nor the tree naming it.
+  # Its HEAD is `direct` on dev, and has no house.json on bare-dev.
+  treeless="$TMP_ROOT/c58-treeless"
+  git clone -q --filter=tree:0 -b dev "file://$r.git" "$treeless" 2>/dev/null
+  git -C "$treeless" config user.email test@example.com
+  git -C "$treeless" config user.name "House Floor Test"
+  git -C "$treeless" config commit.gpgsign false
+  git -C "$treeless" branch -q --no-track master origin/master
+  stage "$treeless" "src/x.js" "unpublished"
+  git -C "$treeless" commit -q -m "unpublished"
+  git -C "$treeless" checkout -q -b bare-dev
+  git -C "$treeless" rm -q house.json
+  git -C "$treeless" commit -q -m "no house.json"
+  git -C "$treeless" checkout -q dev
   arm "$partial"
   arm "$bare"
+  arm "$treeless"
   # A second remote that is still there, holding the same branches.
   cp -R "$r.git" "$TMP_ROOT/c58-other.git"
   mv "$r.git" "$TMP_ROOT/c58-gone.git"
   if git -C "$partial" cat-file -e master:house.json 2>/dev/null; then
     fail "c58: fixture" "master's house.json is readable offline, so nothing below tests a missing blob"
+  fi
+  if git -C "$treeless" cat-file -e "master^{tree}" 2>/dev/null; then
+    fail "c58: fixture" "master's tree is readable offline, so nothing below tests a missing tree"
   fi
   expect_refused "c58: offline, a branch whose house.json blob was never fetched is not judged by a direct HEAD" \
     "no remote has" "$partial" branch -f master dev
@@ -1126,6 +1144,12 @@ if [[ "$RT_SUPPORTED" -eq 1 ]]; then
   onto=$(git -C "$bare" commit-tree -p HEAD -m unpublished "HEAD^{tree}")
   expect_refused "c58: offline, a HEAD whose own house.json was never fetched refuses rather than read as not adopted" \
     "cannot be read" "$bare" update-ref refs/heads/master "$onto"
+  expect_refused "c58: offline and treeless, a branch whose tree was never fetched is not judged by a direct HEAD" \
+    "no remote has" "$treeless" branch -f master dev
+  unguarded "$treeless" branch -f master origin/master
+  unguarded "$treeless" checkout -q bare-dev
+  expect_refused "c58: offline and treeless, a HEAD with no house.json does not fail a branch open" \
+    "no remote has" "$treeless" branch -f master bare-dev
 
   # Cost. pack-refs and gc hand this hook every branch at once with no old
   # value stated, a transaction can move many branches, and a fetch into a
@@ -1232,6 +1256,8 @@ else
     "c58: offline, one unfetched house.json does not hide the readable one of a later line" \
     "c58: offline from its promisor, a push over a remote commit whose house.json was never fetched is not judged by a direct HEAD" \
     "c58: offline, a HEAD whose own house.json was never fetched refuses rather than read as not adopted" \
+    "c58: offline and treeless, a branch whose tree was never fetched is not judged by a direct HEAD" \
+    "c58: offline and treeless, a HEAD with no house.json does not fail a branch open" \
     "c48: a pack-shaped transaction costs in proportion to its lines, start-up cost aside" \
     "c48: a move-shaped transaction costs in proportion to its lines, start-up cost aside" \
     "c48: a mixed-shaped transaction costs in proportion to its lines, start-up cost aside" \

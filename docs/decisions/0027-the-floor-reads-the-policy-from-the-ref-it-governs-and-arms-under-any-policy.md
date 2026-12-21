@@ -170,17 +170,19 @@ missing and `refs/remotes/<remote>/<branch>` still points at a commit whose `hou
 `"direct"`, `pre-push` decides from that, even after the remote has moved to `"pr"`. Only a fetch
 could know better, and no hook fetches; the remote's branch protection covers it.
 
-Partial clones, probed for #888 with real `--filter=blob:none` clones of a local remote. Online, git
-fetches a `house.json` blob on demand when a hook reads it, and every answer matches a full clone's.
-Offline, the blob cannot be read although git can name it. The hooks took that for a branch with no
+Partial clones, probed for #888 with real `--filter=blob:none` and `--filter=tree:0` clones of a
+local remote. Online, git fetches a `house.json` on demand when a hook reads it, and every answer
+matches a full clone's. Offline, a blob or tree that was never fetched cannot be read, though the
+commit naming it is there. The hooks took that for a branch with no
 `house.json` and gave HEAD's reading, so a `"direct"` HEAD could move `master` or push over it, and a
 HEAD whose own blob was missing read as not adopted; and because `git cat-file --batch-check` dies on
-the first such blob, every later line of the same transaction lost its manifest too. Now a manifest
-git can name and cannot read is unreadable: the strict default for a governed branch, a refusal at
-HEAD (c58). Residue: the strict default knows no name that only the unread manifest protects, so
-offline a `release` listed nowhere else can still be moved or pushed, where a full clone refuses; and
-in a treeless clone (`--filter=tree:0`) offline, git cannot even name the blob, so
-`reference-transaction` still gives HEAD's reading. The remote's branch protection covers both.
+the first such object, every later line of the same transaction lost its manifest too. Now such a
+manifest is unreadable: the strict default for a governed branch, a refusal at HEAD (c58). The hook
+leaves git's lazy fetching on for the reads that follow a failed one, because with it off git reports
+an unfetched tree as a path that is not there; the cost is a failed fetch or two per moved commit,
+offline only. Residue: the strict default knows no name that only the unread manifest protects, so
+offline a `release` listed nowhere else can still be moved or pushed, where a full clone refuses. The
+remote's branch protection covers it.
 
 Residue: deleting a protected branch and creating it again at another commit passes
 `reference-transaction`, as it did before this record. A deletion and a creation are each allowed
@@ -231,7 +233,7 @@ but deleted from the working tree is armed), and c48 (pack-refs-shaped, move-sha
 fetch-shaped transactions cost in proportion to their lines once the start-up cost is taken off, and
 branches alternating between two manifests cost a small multiple of one shared manifest: ratios of
 CPU time, so the check holds on any machine). Added for #888: c57 (refusals print in the
-transaction's order) and c58 (the offline partial clone above).
+transaction's order) and c58 (the offline blobless and treeless clones above).
 `tests/githooks/matrix.sh` drives both real dispatchers across the table above: every HEAD state,
 every trusted-source state, each with and without a `docs/*` carve-out where it has a policy, a
 branch named by HEAD only, the source only, both, neither, or `master`, for a move, a docs-only

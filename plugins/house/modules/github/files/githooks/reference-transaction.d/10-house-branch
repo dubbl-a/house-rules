@@ -222,12 +222,12 @@ $({ printf '%s\n' 'HEAD:house.json'; printf '%s:house.json\n' "${m_cur[@]}"; } |
 EOF
 
 # git answers every line, so a short answer means it died: in a partial clone,
-# on the first manifest it had to fetch and could not. The lines it never
-# answered are read one by one below, by name, so a manifest that is here is
-# still read and one that is not is unreadable rather than absent. The fetch
-# has just failed, so those reads do not try it again.
+# on the first manifest, or tree holding one, it had to fetch and could not. The
+# lines it never answered are read one by one below, by name, so a manifest that
+# is here is still read and one that is not is unreadable rather than absent.
+# Those reads may try the fetch again, on purpose: with lazy fetching off, git
+# reports a tree it does not have as a path that is not there.
 if [ "$blob_i" -lt "$moved_n" ]; then
-  export GIT_NO_LAZY_FETCH=1
   [ "$blob_i" -lt 0 ] && blob_i=0
   while [ "$blob_i" -lt "$moved_n" ]; do
     m_blob[blob_i]="${m_cur[$blob_i]}:house.json"
