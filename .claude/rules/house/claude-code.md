@@ -4,7 +4,7 @@ paths:
   - "CLAUDE.md"
   - "AGENTS.md"
 ---
-<!-- house-managed v0.31.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=7d0c0be5d255576c21c3988b6d7d6b37d20a650431a9b9c52365e90d1b54d5be DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.31.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=389f5f7a8aa1d56fefc68d313f28118839db23921688cf9db79e67f910789e23 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Claude Code: authoring
 
@@ -58,5 +58,5 @@ Anchor: none (because frontmatter cannot tell which effects are side effects; sk
 
 ## Don't
 
-Don't let a skill with side effects stay open to model invocation, unless Claude is sent to load it and it asks first.
+Don't let a skill with side effects stay open to model invocation, unless Claude is sent to load it under the exception above.
 Anchor: each prohibition inherits its rule's enforcement.

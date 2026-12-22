@@ -95,7 +95,9 @@ because of this repo's code, stack, vendors, data or owner.
   and the next `/house-rules:sync` overwrites it. File one issue there instead, after searching
   its open issues for one that covers it (then comment on that one), with the failure and the
   house file it touched as evidence. That repo is public: write the issue in general terms, and
-  name none of this repo's scripts, commands, data, vendors, or what it is for.
+  name none of this repo's scripts, commands, data, vendors, or what it is for. On a direct call,
+  show the issue or comment text and ask before posting it, since that repo is public; in a
+  wrap-up, file it without asking.
 - **Local.** Route it as any other learning, to this repo's own rule file, docs or archive, under
   the same bar. When a vendored rule is right in general but wrong for this repo, record a
   deviation in `house.json` with its reason, and its line in the root file's `## Deviations from

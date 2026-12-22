@@ -62,7 +62,7 @@ With `branchPolicy` `pr`, do not write in the main checkout: the default branch 
 node ${CLAUDE_PLUGIN_ROOT}/scripts/house render --repo <path>
 ```
 
-If every file plans `unchanged` and the pin in `house.json` matches the loaded plugin's version, report "nothing to sync" and stop: create no branch and no worktree. Otherwise run `git fetch origin`, create the worktree now with the harness's worktree tool, under the name `house-sync-vNEW`, and run every later step with `--repo <worktree>`. Under the default `worktree.baseRef` it branches from `origin/<defaultBranch>`; with `baseRef` set to `head`, check the worktree's base against `origin/<defaultBranch>` before rendering. Remove it through the same tool at cleanup, and do not retry a refused or failed worktree command another way.
+If every file plans `unchanged` and the pin in `house.json` matches the loaded plugin's version, report "nothing to sync" and stop: create no branch and no worktree. Otherwise run `git fetch origin`. If the session is already in a worktree, leave it first with ExitWorktree, keeping it, since the tool creates no worktree from inside one. Then create the worktree now with the harness's worktree tool, under the name `house-sync-vNEW`, and run every later step with `--repo <worktree>`. Under the default `worktree.baseRef` it branches from `origin/<defaultBranch>`; with `baseRef` set to `head`, check the worktree's base against `origin/<defaultBranch>` before rendering. Clean it up as step 7b item 4 says, and do not retry a refused or failed worktree command another way.
 
 Only when the tool cannot reach the repo (`--repo` names a different repo than the session's, say) or does not exist (Codex), create the worktree by hand:
 
@@ -189,7 +189,7 @@ For `branchPolicy: pr`, from the worktree (the split ORCHESTRATION.md draws: a s
 
    In a session the harness's worktree tool isolated (step 1's default route), run each file-building step and each git or gh command as its own plain call: one `printf` or `cat` append per call, then `git commit -F <file>`, then `git push`, then `gh pr create --body-file <file>`. The harness refuses a grouped command, an `&&` chain or a redirection around git there as too complex to verify that it stays inside the worktree.
 3. Wait with `gh pr checks <n> --watch`. On a red or stuck check, report it instead of merging.
-4. Merge only on the user's word. Then clean up. Remove a worktree the tool made through the same tool (if it refuses, check that the merged PR holds the worktree's HEAD and ask before discarding), delete the remote branch if the merge left it, and `git fetch --prune` and pull in the main checkout. Remove a hand-made one from the main checkout with `scripts/house/cleanup-worktree.sh <worktree-path>`, which removes the worktree and both branches, prunes, and pulls; without that script, remove the worktree, delete the local branch, `git fetch --prune`.
+4. Merge only on the user's word. Then clean up, the same way for both routes. Leave a worktree the tool made with ExitWorktree, keeping it. Then from the main checkout run `scripts/house/cleanup-worktree.sh <worktree-path>`, which checks for a merged PR and for ignored files, removes the worktree and both branches, prunes, and pulls; without that script, remove the worktree, delete the local branch, `git fetch --prune`.
 
 For `branchPolicy: direct`, commit on the current branch with the same subject and body, and push only when the user asks. No worktree and no PR.
 

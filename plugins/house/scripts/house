@@ -783,7 +783,7 @@ function buildProposedManifest(repoRoot, pluginVersion, modules, probe) {
   };
 }
 
-function wiringInstructionLines() {
+function wiringInstructionLines(version) {
   return [
     'Wiring (paste into the target repo):',
     '  package.json scripts:',
@@ -792,7 +792,7 @@ function wiringInstructionLines() {
     '  CI step:',
     '    node .house/check.mjs',
     '  Plugin install (once per machine):',
-    '    claude plugin install house-rules --marketplace dubbl-a/house-rules --scope user',
+    `    claude plugin install house-rules --marketplace dubbl-a/house-rules#v${version} --scope user`,
     '  Arm the git hooks once per clone (render --apply and every session start also do this):',
     '    git config core.hooksPath "$(pwd)/.githooks"',
     '  Next step: `house render --apply` to vendor the rules this manifest turns on.',
@@ -814,7 +814,7 @@ function cmdInit(args) {
   const proposed = buildProposedManifest(repoRoot, pluginVersion, modules, probe);
 
   if (args.json) {
-    console.log(JSON.stringify({ proposed, probe, moduleWarnings, wiring: wiringInstructionLines() }, null, 2));
+    console.log(JSON.stringify({ proposed, probe, moduleWarnings, wiring: wiringInstructionLines(pluginVersion) }, null, 2));
   } else {
     for (const w of moduleWarnings) console.log(`warning: ${w}`);
     for (const line of ignoredDestWarningLines(probe.ignoredHouseDests)) console.log(line);
@@ -831,7 +831,7 @@ function cmdInit(args) {
       console.log(`targets: ${proposed.targets.join(', ')} (this repo has an AGENTS.md, so render adds the house-managed block to it; keep the repo's own instructions in AGENTS.md above the block and import them from CLAUDE.md with an \`@AGENTS.md\` line, per ADR 0026. Remove "targets" from house.json to stay Claude-Code-only)`);
       console.log('');
     }
-    for (const line of wiringInstructionLines()) console.log(line);
+    for (const line of wiringInstructionLines(pluginVersion)) console.log(line);
   }
 
   if (args.apply) {

@@ -46,8 +46,9 @@ what the code does. Delete this heading if there are none yet.
 - Branch and open a PR for every change, even solo work and even a
   one-line fix; never commit directly to the default branch.
 - Work in a worktree for every change, entered through the harness's
-  worktree tool before the first edit. Never create a branch in the main
-  checkout, not even for a one-commit change.
+  worktree tool before the first edit, or made with `git worktree add` in a
+  harness that has none. Never create a branch in the main checkout, not
+  even for a one-commit change.
 - Run `git worktree list` before creating one, and continue in the
   worktree that already exists rather than opening a second for the same
   branch. Name its directory after the branch with slashes flattened to

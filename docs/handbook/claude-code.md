@@ -472,7 +472,8 @@ and which asks before it launches or extends one; `revise-docs`, which the wrap-
 Claude to, and which shows an edit and waits before saving it unless told to make it or run from a
 wrap-up; and `trim-memory`, which the auto-memory rule and the harness's shorten reminder send
 Claude to, and which spends nothing on a fan-out and only adds and moves index lines after a
-backup. One gap is left open: `revise-docs` files its upstream issue with no ask of its own.
+backup. Called directly, `revise-docs` also shows the text of an upstream issue or comment and
+asks before posting it, since that repo is public; in a wrap-up it files without asking (ADR 0025).
 
 ## Set the model explicitly on every subagent and workflow agent
 

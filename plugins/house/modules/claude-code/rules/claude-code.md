@@ -51,5 +51,5 @@ Anchor: none (because frontmatter cannot tell which effects are side effects; sk
 
 ## Don't
 
-Don't let a skill with side effects stay open to model invocation, unless Claude is sent to load it and it asks first.
+Don't let a skill with side effects stay open to model invocation, unless Claude is sent to load it under the exception above.
 Anchor: each prohibition inherits its rule's enforcement.
