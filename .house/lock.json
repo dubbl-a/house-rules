@@ -28,7 +28,7 @@
       "path": ".claude/rules/house/docs.md",
       "module": "docs",
       "source": "modules/docs/rules/docs.md",
-      "bodySha256": "f933731b52312f0a24e4a1c858c4089e6de0300125968d8873aa3988965420ba"
+      "bodySha256": "ea57d5bb995fc7c63fdbff60ee618e0c4ff5126475bda269d530fbdd7a6efcb1"
     },
     {
       "path": ".claude/rules/house/engineering.md",
@@ -46,7 +46,7 @@
       "path": ".claude/rules/house/evals.md",
       "module": "evals",
       "source": "modules/evals/rules/evals.md",
-      "bodySha256": "9a62999d37bf686981f2564bffa91848e577a6d96eda6e3837cc89c6529697ab"
+      "bodySha256": "b6a843d7f8d909dfcd2b2680b7e509ca5ef947bf2cb0840cda65885ae527b7de"
     },
     {
       "path": ".claude/rules/house/github.md",

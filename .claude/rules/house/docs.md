@@ -8,7 +8,7 @@ paths:
   - ".claude/skills/**"
   - "docs/**"
 ---
-<!-- house-managed v0.31.0 module=docs source=modules/docs/rules/docs.md body-sha256=fec48ebbb3a719fc918017193c286bd525f6ffdd40bf1e378ab82b8608595531 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.31.0 module=docs source=modules/docs/rules/docs.md body-sha256=3eef666c2fb2417833c915236c9df204135c637f23440eaba2b3e0bf06f28ad8 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Maintaining the docs
 
@@ -25,7 +25,7 @@ Anchor: `npm run check:docs` resolves every backticked token in a scanned doc, a
 
 ## Put a fact where its litmus test says it belongs
 
-Give working rules, a runbook, strategy, the changelog, reference, and orientation each their own document (the README for a landing human, the archive for a dated observation), restating neither the code nor the manifest, and index a reference set with a start-here pointer; say outright when a method doc is meant to be copied, and keep its worked examples: moves transfer, tables do not.
+Give working rules, a runbook, strategy, the changelog, reference, and orientation each their own document (the README for a landing human, the archive for a dated observation), restating neither the code nor the manifest; say outright when a method doc is meant to be copied, and keep its worked examples: moves transfer, tables do not.
 Route auto memory by the same test: personal working preferences and collaboration feedback stay there, and a fact that would be true and needed for another person or machine belongs in the repo.
 Keep the four documentation modes apart (tutorial, how-to, reference, explanation); a document trying to be all four serves none.
 Give a work stream's state one home and link to it from the others instead of copying it, since copies of fast-changing state drift.
@@ -61,7 +61,7 @@ Anchor: `npm run check:house` (lengths and ratchet) tightens on every shrink, so
 
 ## Opt a point-in-time doc out with a file-level reason
 
-Scan the archive tier by default: a repo's docs are checked for drift unless it says otherwise. Opt a point-in-time document out at file level with its reason in the marker: a day-captured survey, a superseded design doc, a spec with deliberate forward references. Stale names there are a record, not a bug; never fix one.
+Scan the archive tier by default: a repo's docs are checked for drift unless it says otherwise. Opt a point-in-time document out at file level with its reason in the marker: a day-captured survey, a superseded design doc, a spec with deliberate forward references.
 Set `scanArchive: false` in `house.json` to keep a repo's prior opt-in posture (an archive tier excluded wholesale, not marked file by file) instead of scan-by-default; this is a real difference in what gets caught, so say plainly which posture it runs.
 The file-level marker covers drift only; the em-dash scan ignores it, so a verbatim record keeps its punctuation through a `modules.docs.config.emDash.exclude` entry with its reason.
 Open such a file with its contract: read each entry as an observation from its date, and keep the rule it taught in the rule file. Head a superseded doc with a banner naming what happened instead of deleting it, and state the supersession inside the new doc.

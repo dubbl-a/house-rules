@@ -62,7 +62,7 @@ Anchor: the instrument's own tests replace the session spawn with a throwing stu
 
 ## Count what the agent did, not only whether it passed
 
-Print the tool-call mix per arm, such as searches, document opens, shell reads, and verification calls, beside the outcome measures, and read it before adopting a change, because a prompt change can alter behaviour nobody asked about while every outcome measure stays flat.
+Print the tool-call mix per arm, such as searches, document opens, shell reads, and verification calls, beside the outcome measures, because a prompt change can alter behaviour nobody asked about while every outcome measure stays flat.
 Anchor: a per-arm tool-call count printed from the saved transcripts beside the outcome measures, with a test asserting both arms carry it.
 
 ## Split a score gap into its causes from the transcripts before building to close it

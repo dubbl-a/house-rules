@@ -48,13 +48,13 @@
 - Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build
   Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable, because free-form prose drifts silently when the thing is renamed. Check a claim against the code before you anchor it, since a real token can sit beside a claim that was never true. When a claim cannot be anchored, generalize it to stay true after the next refactor.
 - Put a fact where its litmus test says it belongs
-  Give working rules, a runbook, strategy, the changelog, reference, and orientation each their own document (the README for a landing human, the archive for a dated observation), restating neither the code nor the manifest, and index a reference set with a start-here pointer; say outright when a method doc is meant to be copied, and keep its worked examples: moves transfer, tables do not.
+  Give working rules, a runbook, strategy, the changelog, reference, and orientation each their own document (the README for a landing human, the archive for a dated observation), restating neither the code nor the manifest; say outright when a method doc is meant to be copied, and keep its worked examples: moves transfer, tables do not.
 - State a rule as imperative, why, anchor, receipts, and keep dates, names, and measured numbers out of it
   Write each rule as an imperative heading that is itself the rule, then a one-clause why, then the line naming what enforces it, then a pointer to its receipt. A reader who disagrees needs the why and the evidence in front of them, or the rule gets worked around, not revised.
 - Keep files under budget: cut instead of appending, trim on a fixed cadence, split only to narrow what loads, and raise a ceiling only with a written reason
   Hold every document to its own ceiling: root file, rule files, README, skill bodies, handbook chapters. The Claude Code docs say a file over 200 lines "may reduce adherence", and every loaded line costs context on each read.
 - Opt a point-in-time doc out with a file-level reason
-  Scan the archive tier by default: a repo's docs are checked for drift unless it says otherwise. Opt a point-in-time document out at file level with its reason in the marker: a day-captured survey, a superseded design doc, a spec with deliberate forward references. Stale names there are a record, not a bug; never fix one.
+  Scan the archive tier by default: a repo's docs are checked for drift unless it says otherwise. Opt a point-in-time document out at file level with its reason in the marker: a day-captured survey, a superseded design doc, a spec with deliberate forward references.
 - Ship the docs and changelog edit in the same PR as the change
   When a change adds or renames a script, an env variable, an endpoint behavior, or a maintenance step, its docs edit ships in the same pull request; one opened afterward drifts. Say in the body that you checked when no edit was needed, and ship every artifact produced, including ones the script's own instructions forget.
 - Don't
@@ -118,7 +118,7 @@
 - Deny the eval session what the project allows, and fail a run whose results contain the key
   Pass every project allow, project skill tool grant, and project server the eval does not itself grant as a command-line deny, and turn off from the command line any project hook the eval does not measure, since a print-mode run uses a project's skill grants, servers, hooks, and env block even in a folder it never trusted, a trusted folder adds its allows, and a broad allow written for daily work is an open door in a measurement.
 - Count what the agent did, not only whether it passed
-  Print the tool-call mix per arm, such as searches, document opens, shell reads, and verification calls, beside the outcome measures, and read it before adopting a change, because a prompt change can alter behaviour nobody asked about while every outcome measure stays flat.
+  Print the tool-call mix per arm, such as searches, document opens, shell reads, and verification calls, beside the outcome measures, because a prompt change can alter behaviour nobody asked about while every outcome measure stays flat.
 - Split a score gap into its causes from the transcripts before building to close it
   Read the failing transcripts and estimate how much of a gap each cause explains: the agent missed material a good answer needed, the label asks for more than a good answer needs, or the measure miscounted; only the first is the agent's to fix.
 - Fingerprint what two arms compare, and print every field that differs
