@@ -176,12 +176,14 @@ const names = (word, file, at, folders) => absolute(word, at).some((p) => p === 
 const READERS = new Set(['cat', 'head', 'tail', 'sed', 'awk', 'grep', 'egrep', 'rg', 'less', 'more', 'nl', 'diff', 'cmp', 'xmllint', 'xq', 'tac', 'od', 'xxd', 'hexdump', 'strings', 'sort', 'uniq', 'cut', 'bat', 'tr', 'fold', 'column']);
 const SCRIPT_FIRST = new Set(['sed', 'awk', 'grep', 'egrep', 'rg', 'xq']); // the first word is a pattern or a script, not a file
 const FOLDER_READERS = new Set(['grep', 'egrep', 'rg', 'diff']);
+/** `s` as a pattern that matches only itself. */
+const literal = (s) => s.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
 // A search of a folder read `file` only if it printed a line of it: most such searches are after something else.
-const printedFrom = (file, call) => new RegExp(`^(?:\\S*/)?${basename(file).replace(/\./g, '\\.')}:`, 'm').test(call.result?.text ?? '');
+const printedFrom = (file, call) => new RegExp(`^(?:\\S*/)?${literal(basename(file))}:`, 'm').test(call.result?.text ?? '');
 /** Does code read `file`: its name inside a call that reads, or in a variable such a call is given? Naming it alone (an edit to the README) is not reading. */
 function codeReads(text, file) {
   const api = '(?:readFile|readFileSync|createReadStream|open|Path|parse)\\(\\s*';
-  const name = basename(file).replace(/\./g, '\\.');
+  const name = literal(basename(file));
   if (new RegExp(`${api}(?:\\(\\)|[^\\n;)]){0,80}${name}`).test(text)) return true;
   const holders = [...text.matchAll(new RegExp(`(\\w+)\\s*=\\s*[^\\n;]*${name}`, 'g'))].map((m) => m[1]);
   return holders.some((v) => new RegExp(`${api}${v}\\b(?!\\s*,\\s*(?:mode\\s*=\\s*)?['"][wax])`).test(text));
@@ -325,7 +327,7 @@ function replay(calls, root) {
       const here = { cwd: at.cwd, vars: {} };
       add('code', pos, { text, route, reads: (file) => codeReads(text, file) || (/readFile|open\(/.test(text) && args.some((w) => names(w, file, here, false))) });
       if (!WRITE_API.test(text)) return;
-      const paths = [...text.matchAll(/(?:scripts|content|data)\/[\w./-]+\.\w+|\bsite\.json/g)].map((m) => m[0]).filter((p) => !new RegExp(`(?:import\\s*\\(?|from)\\s*['"][./]*${p.replace(/[.]/g, '\\.')}`).test(text));
+      const paths = [...text.matchAll(/(?:scripts|content|data)\/[\w./-]+\.\w+|\bsite\.json/g)].map((m) => m[0]).filter((p) => !new RegExp(`(?:import\\s*\\(?|from)\\s*['"][./]*${literal(p)}`).test(text));
       // A list the code reads and writes somewhere else is a copy: a temp folder named in the code takes the write.
       const elsewhere = /tmpdir|TMPDIR|mkdtemp|tempfile|['"`]\/(?:private\/)?tmp\//.test(text);
       if (!elsewhere) for (const p of new Set(paths)) for (const abs of absolute(p, at)) wrote(abs, pos);

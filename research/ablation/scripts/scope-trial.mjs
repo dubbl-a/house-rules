@@ -239,7 +239,12 @@ const NEUTRAL = /\b(?:compar\w+|side by side|at a glance|recommend\w*|suggest\w*
  */
 export function countOptions(markdown) {
   const items = [];
-  for (const line of markdown.replace(/^[ \t]*(`{3,}|~{3,})[\s\S]*?^[ \t]*\1[ \t]*$/gm, '').replace(/<!--[\s\S]*?-->/g, '').split('\n')) {
+  let shown = markdown.replace(/^[ \t]*(`{3,}|~{3,})[\s\S]*?^[ \t]*\1[ \t]*$/gm, '');
+  for (let before = ''; before !== shown;) {
+    before = shown;
+    shown = shown.replace(/<!--[\s\S]*?-->/g, '');
+  }
+  for (const line of shown.split('\n')) {
     const heading = line.match(/^(#{1,6})\s+(.*?)\s*#*$/);
     const bold = line.match(/^\s{0,3}(?:(?:[-*+]|\d+[.)])\s+)?\*\*(.+?)\*\*/);
     const plain = line.match(/^\s{0,3}(?:(?:[-*+]|\d+[.)])\s+)(option\b.*)$/i);
