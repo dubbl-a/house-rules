@@ -2337,6 +2337,7 @@ test('#58 init: the wiring block names the once-per-clone arming command', () =>
   const r = runCli(cliPath, ['init', '--repo', repo]);
   assert.equal(r.code, 0, r.out + r.err);
   assert.match(r.out, /git config core\.hooksPath "\$\(pwd\)\/\.githooks"/);
+  assert.match(r.out, /--marketplace dubbl-a\/house-rules#v9\.9\.9 --scope user/, 'the install command is pinned to the loaded release (#921)');
   assert.ok(JSON.parse(runCli(cliPath, ['init', '--repo', repo, '--json']).out).wiring
     .some((l) => l.includes('core.hooksPath')), '--json wiring carries the same line');
 });
@@ -2486,6 +2487,25 @@ test('targets: the block names --floor-status only where render vendors the git-
   const noFloor = blockFor(buildTargetsFixture(), 'pr', { 'claude-code': { enabled: true, config: {} }, alpha: { enabled: true, config: {} } });
   assert.doesNotMatch(noFloor, /--floor-status/, 'no github module, no floor');
   assert.match(noFloor, COLOAD);
+});
+
+// #895: Codex spawns agents only when an applicable AGENTS.md or skill asks, so
+// the block asks. Claude Code loads the same text through `@AGENTS.md`, so the
+// paragraph is addressed to other agents.
+test('targets: the block asks other agents to delegate a multi-file change and have a fresh agent review it', () => {
+  const { cliPath } = buildTargetsFixture();
+  const repo = targetsRepo();
+  writeHouseJson(repo, targetsHouse(['claude-code', 'codex']));
+  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.equal(r.code, 0, r.out + r.err);
+  const paragraph = readFileSync(join(repo, 'AGENTS.md'), 'utf8').split('\n').find((l) => /explicitly asks for delegation/.test(l));
+  assert.ok(paragraph, 'the block holds the delegation request');
+  assert.match(paragraph, /^Other agents, where your host can spawn agents:/);
+  assert.match(paragraph, /spawn a worker to implement it from a written brief/);
+  assert.match(paragraph, /spawn a new agent to review it/);
+  // Codex forks the parent's history into a spawned agent unless told not to.
+  assert.match(paragraph, /without this conversation's history and given only the request and the diff/);
+  assert.match(paragraph, /quick, targeted edit yourself/);
 });
 
 test('targets: a hand edit inside the block is refused and --force-managed AGENTS.md restores it; an edit outside is never refused', () => {

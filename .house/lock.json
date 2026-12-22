@@ -4,7 +4,7 @@
       "path": ".claude/rules/house/claude-code.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code.md",
-      "bodySha256": "e5f0e5a561cc3bfc708ef40faadab9a62101880bf34013fc733802d9e9de1f3e"
+      "bodySha256": "8873be82258e5e4a1325245e35ddb02605d277bca332fd92e3d637dceb426818"
     },
     {
       "path": ".claude/rules/house/claude-code-hooks.md",
@@ -16,7 +16,7 @@
       "path": ".claude/rules/house/claude-code-sessions.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code-sessions.md",
-      "bodySha256": "2204a2c2807ad0fd524728e0045416776841b5f5a087833884ab77aae24abc95"
+      "bodySha256": "61e8eed1f9974489b045c427d8e641bb5d8a2f75464c9e0502b5147768d7cff3"
     },
     {
       "path": "scripts/house/check-deep-research-upstream.mjs",
@@ -163,7 +163,7 @@
       "source": "targets",
       "kind": "block",
       "sep": "",
-      "bodySha256": "060dc7ed964cfa690aefec185eda1a11cec2296549e0c06acc7a80d91956a8fa"
+      "bodySha256": "ddd3391544e8774c4df56b0c156d34e61d9ba1fa5835df3312584ee3e065794d"
     }
   ],
   "scaffolds": [

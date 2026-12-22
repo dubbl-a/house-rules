@@ -134,12 +134,12 @@ test('autoCompactStatus: tokens is the set window in tokens, and null when none 
   assert.equal(autoCompactStatus({ env: {}, configDir: configWith(perModelSettings()) }).tokens, null, 'an unresolved per-model window has no number (negative control)');
 });
 
-test('doctor: no window set names the 400K auto default and the full window, and points at the rule', () => {
+test('doctor: no window set names the 400K auto default and the full window, with advice the rule is not credited with', () => {
   const line = doctor(repo());
   assert.match(line, /^auto-compact: on, no window set; it fires at the default window: auto, near 400K on most current 1M models as Claude Code 2\.1\.334 rolls it out, and near the full model window otherwise; /);
   assert.match(line, /where \/autocompact shows the full window, run \/autocompact <size> for that model, which saves per model in user settings and beats a top-level autoCompactWindow there/);
   assert.doesNotMatch(line, /below the default/, 'the default is no longer always the full window (negative control)');
-  assert.match(line, /Keep a session to one task/);
+  assert.doesNotMatch(line, /Keep a session to one task/, 'the rule says nothing about the window size (#921)');
 });
 
 test('doctor: a project settings file is read, local over project over user', () => {
@@ -213,7 +213,7 @@ test('autoCompactStatus: CLAUDE_AUTOCOMPACT_PCT_OVERRIDE counts from 1 to 99 (10
 
 test('doctor: a per-model window is reported as set per model, never as no window', () => {
   const line = doctor(repo(), { settings: perModelSettings() });
-  assert.match(line, /^auto-compact: on, window not resolved: modelSettings in user settings holds a per-model autoCompactWindow, which beats a top-level one, and doctor does not know the running model; if \/autocompact shows the full window for the model you run, .+ says to keep auto-compact below the full model window, so where \/autocompact shows the full window, run \/autocompact <size> for that model, which saves per model in user settings and beats a top-level autoCompactWindow there$/);
+  assert.match(line, /^auto-compact: on, window not resolved: modelSettings in user settings holds a per-model autoCompactWindow, which beats a top-level one, and doctor does not know the running model; if \/autocompact shows the full window for the model you run, run \/autocompact <size> for that model, which saves per model in user settings and beats a top-level autoCompactWindow there$/);
   assert.doesNotMatch(line, /window \d/, 'no number is printed for an unresolved per-model window');
 });
 

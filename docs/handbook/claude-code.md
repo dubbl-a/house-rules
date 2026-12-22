@@ -288,6 +288,57 @@ editing a file, and, where render vendors the git-hook floor for a `branchPolicy
 `--floor-status` before its first commit and tell the user if it prints `floor: NOT ARMED`; neither
 is verified to be followed, which is the same gap as the routing table's.
 
+The block also asks other agents to delegate (issue #895). Codex's own instructions tell it not to
+spawn sub-agents unless the user, an `AGENTS.md`, or a skill explicitly asks, and a multi-file change
+had been built and checked by one agent. The paragraph asks for a worker to implement a substantive
+multi-file change from a written brief, then for a new agent to review it, started without the
+conversation's history and given only the request and the diff, and keeps a quick, targeted edit
+inline. It names the history because Codex's `spawn_agent` forks the parent's by default: under an
+earlier wording that asked only for a fresh agent that did not write the change, every reviewer
+inherited the parent's turns. It opens "Other agents" because Claude Code reads the same text through
+the `@AGENTS.md` import.
+
+It was run on 2026-12-21 with codex-cli 0.179.0 (`codex exec`, gpt-6.2-sol at medium effort), each run
+in its own repo, with no prompt naming agents or review. Token figures are input tokens for the parent
+plus the agents it spawned, from the session rollouts.
+
+In a small synthetic adopter:
+
+- A multi-file change, block without the paragraph: delegated in 0 of 3, at 0.19 to 0.37 million.
+- The same change with it: a builder spawned before the first edit and a reviewer after the builder's
+  last edit, in 3 of 3. Each reviewer was spawned with `fork_turns="none"`, which the paragraph does
+  not name, and its rollout held none of the parent's prompt, messages or tool calls. These ran at 0.87
+  to 1.12 million, about 2.4 times the median without delegation.
+- A one-line edit: stayed inline in 3 of 3, at 0.14 to 0.17 million.
+
+In a scratch clone of this repo, on a smaller change (one new flag with its tests and docs):
+
+- Block without the paragraph: delegated in 0 of 2, at 0.94 to 1.06 million.
+- With it: delegated in 0 of 3, at 0.59 to 1.20 million. The paragraph was in context and Codex made
+  the change itself without mentioning delegation.
+
+In a later clone of this repo, on a new command with two options, tests and docs in five files:
+
+- Block without the paragraph: not delegated in the 1 run that finished, at 2.3 million.
+- With it: a builder spawned before the first edit in 3 of 3. Both runs that got as far as a review
+  spawned a new reviewer with `fork_turns="none"`. The one that finished used 8.6 million. The other
+  two were cut off by a Codex usage limit, one while its builder was still working.
+
+This points to the size of the change, not of the repo, as what kept the flag inline: it was about 40
+lines, which "quick, targeted" can fairly cover. With the paragraph moved to the top of the clone's
+`AGENTS.md`, one run delegated that same flag, at 4.3 million, and a second was cut off by the limit
+before any edit or spawn. The paragraph stays in the block, so that a small edit stays cheap.
+
+An edit that grows past its prompt, in the synthetic adopter (a date format that an importer also
+reads): a builder spawned before the first edit in 3 of 3, and a new reviewer in both runs that
+finished, at 0.69 million each. The third was cut off by the same limit.
+
+These are few runs, and four more that the limit stopped before they did any work are not counted. Not
+run: a second control on the larger change, the Codex app or TUI, another model or effort level, Gemini CLI. The reviewer's brief is
+encrypted in the rollout, so what the parent put in it is not checked. All runs were on one machine,
+with its user-level `AGENTS.md`, MCP servers and an installed copy of this plugin, and each project
+marked untrusted for the run. It is a request to the model, and nothing enforces it.
+
 `.codex-plugin/plugin.json` is the manifest. Codex 0.164.0 source tries a root `plugin.json` only if it
 carries an Agent Plugins schema, then `.codex-plugin/plugin.json`, then `.claude-plugin/plugin.json`,
 then `.cursor-plugin/plugin.json`. Before this manifest existed, Codex loaded the Claude Code one,
@@ -414,6 +465,15 @@ backgrounded fork runs with the narrower tool set of background subagents
 gate has to stay where the person can answer, so the plugin's bootstrap, sync, wrap-up,
 cost-advisor, revise-docs, test-audit and run-deep-research skills, each of which waits for the person before it
 applies, merges, picks a path, saves an edit, or starts a run, set `background: false`.
+
+Three shipped skills stay open to the model under the rule's exception (#921): `run-deep-research`,
+which the sessions rule and the orchestration text send Claude to before a `/deep-research` run,
+and which asks before it launches or extends one; `revise-docs`, which the wrap-up skill sends
+Claude to, and which shows an edit and waits before saving it unless told to make it or run from a
+wrap-up; and `trim-memory`, which the auto-memory rule and the harness's shorten reminder send
+Claude to, and which spends nothing on a fan-out and only adds and moves index lines after a
+backup. Called directly, `revise-docs` also shows the text of an upstream issue or comment and
+asks before posting it, since that repo is public; in a wrap-up it files without asking (ADR 0025).
 
 ## Set the model explicitly on every subagent and workflow agent
 
@@ -1158,6 +1218,10 @@ repo-e's `reviews/2026-07-24-writing-efficacy-review.md` states the hybrid proto
 directly: the system was judged first against its own rules, then calibrated against current
 external guidance with sources listed, and "mechanical fixes apply directly in this commit;
 everything judgment-level ships here as a proposal and lands only on the maintainer's approval."
+The rule no longer follows the first half of that protocol (#921): the reviewer stays read-only
+and the session or a builder fixes what it finds, because a reviewer that edits is reviewing its
+own work, and the plugin's refuter agent and orchestration text already say it does not fix. The
+half about proposals stands.
 
 A repo-a memory item covers the failure mode on the other side of an interrupt:
 interrupting a turn kills in-flight workflow agents, so the correct recovery is to prefer inline
@@ -1472,8 +1536,9 @@ A `modelSettings.<model>.autoCompactWindow` beats the top-level setting in the s
 entry, `"auto"` included, leaves the window unresolved and it prints no number. A bare `CLAUDE_CODE_AUTO_COMPACT_WINDOW=200` is 200
 tokens, so it counts as ignored, and a set percent override lowers the trigger, so neither tool
 says it fires near the full window. Neither reads managed settings, `--autocompact` or
-`/autocompact`, any of which can still decide the window. The rule recommends no token figure: how far below the full model window depends on the
-model and the work. Issues #595 and #597 cite benchmark and system-card figures for why a
+`/autocompact`, any of which can still decide the window. The rule names no window and no token
+figure: since 2026-12-16 (#835) it says only to keep auto-compact on as the backstop, and how far
+below the full model window to compact depends on the model and the work. Issues #595 and #597 cite benchmark and system-card figures for why a
 smaller window helps; those are not verified in this repo, and #595's triage says to check them
 before they enter a receipt. One adopter chose 500000 as a judgment, not a measurement.
 
@@ -1491,10 +1556,12 @@ instruction files pass about 180K tokens. A top-level `autoCompactWindow` is a w
 model", so it replaces `auto`: the adopter's 500000 can now compact those models later than leaving
 it unset would. But "A window you saved for a model with `/autocompact` takes precedence over this
 key in the same file for that model", and the one-time 400K prompt's Keep answer saves 1M per
-model, so a top-level window does not lower a model that already has its own entry. The rule's
-aim, a backstop below the full window, is unchanged, so it now says the default meets it on those
-models as the change rolls out, and, where `/autocompact` shows the full window, to run
-`/autocompact <size>` for that model. Doctor and the cost advisor know neither the running model
+model, so a top-level window does not lower a model that already has its own entry. At that
+release the rule's aim, a backstop below the full window, was unchanged, so its text then said the
+default met it on those models as the change rolled out, and, where `/autocompact` showed the full
+window, to run `/autocompact <size>` for that model. The rule has since dropped both (#835), so
+that advice is now doctor's and the cost advisor's own, and neither credits the rule with it
+(#921). Doctor and the cost advisor know neither the running model
 nor whether the rollout reached the session, so their "no window set" lines name both defaults,
 and doctor says when a set window is above 400K.
 
