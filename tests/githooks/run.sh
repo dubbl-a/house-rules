@@ -1207,6 +1207,9 @@ if [[ "$RT_SUPPORTED" -eq 1 ]]; then
   label="c59: and refused with a relative GIT_COMMON_DIR"
   GIT_COMMON_DIR=c59/.git c59_move c59
   if [[ "$RUN_CODE" -ne 0 && "$RUN_OUT" == *"no remote has"* ]]; then pass "$label"; else fail "$label" "exit $RUN_CODE: $RUN_OUT"; fi
+  label="c59: and refused with a relative GIT_OBJECT_DIRECTORY"
+  GIT_OBJECT_DIRECTORY=c59/.git/objects c59_move c59
+  if [[ "$RUN_CODE" -ne 0 && "$RUN_OUT" == *"no remote has"* ]]; then pass "$label"; else fail "$label" "exit $RUN_CODE: $RUN_OUT"; fi
   label="c59: and refused with an awk that fails"
   PATH="$TMP_ROOT/c59-bin:$PATH" c59_move c59
   if [[ "$RUN_CODE" -ne 0 && "$RUN_OUT" == *"refusing rather than guessing"* ]]; then pass "$label"; else fail "$label" "exit $RUN_CODE: $RUN_OUT"; fi
@@ -1329,6 +1332,7 @@ else
     "c59: with an awk that fails, a repo with no commit and no house.json is not refused" \
     "c59: with a working awk, a relative GIT_DIR and a work tree elsewhere, the move of master is refused" \
     "c59: and refused with a relative GIT_COMMON_DIR" \
+    "c59: and refused with a relative GIT_OBJECT_DIRECTORY" \
     "c59: and refused with an awk that fails" \
     "c59: with an awk that fails, the same move in a repo with no house.json is not refused" \
     "c48: a pack-shaped transaction costs in proportion to its lines, start-up cost aside" \

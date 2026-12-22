@@ -64,7 +64,7 @@
       "path": "scripts/house/cleanup-worktree.sh",
       "module": "github",
       "source": "modules/github/files/cleanup-worktree.sh",
-      "bodySha256": "3c2f6f8824c3d57c30cac628078f6efdf1e95bb6d10e15370786eddf9836f7c2"
+      "bodySha256": "e7921dc31914ac27d109401bd96af9b645e0928476cdf71154baae693242857d"
     },
     {
       "path": "scripts/house/arm-git-hooks.sh",
@@ -94,7 +94,7 @@
       "path": ".githooks/house-lib.sh",
       "module": "github",
       "source": "modules/github/files/githooks/house-lib.sh",
-      "bodySha256": "48660f39f51ace0785c9da384d72a13a26afacbfd1d8e99a142097b7b540150b"
+      "bodySha256": "81a9f308007f9cee09f662e0e1331cf2020dd61b7ad31d7fe05ffb75664fb39b"
     },
     {
       "path": ".githooks/pre-commit.d/10-house-branch",

@@ -1126,6 +1126,18 @@ test('cleanup-worktree.sh: every merged head is compared, so one missing locally
   assertRemovedAsAncestor(res, 'integration');
 });
 
+test('cleanup-worktree.sh: a merged PR head that only a replace ref makes a descendant of HEAD is refused', () => {
+  const res = runCleanupWithFakeGh({
+    commit: commitFile,
+    prHead: ({ wt }) => {
+      const merged = headOfChild(wt, `${headOf(wt)}~1`);
+      execFileSync('git', ['-C', wt, 'replace', merged, descendantHead({ wt })]);
+      return merged;
+    },
+  });
+  assertKept(res, /is not an ancestor of it/);
+});
+
 // The head is on origin only, and the clone is set up to download a missing
 // object on demand, so a comparison that allowed that would pass, not refuse.
 test('cleanup-worktree.sh: a merged PR head held only by origin is refused and not downloaded', () => {

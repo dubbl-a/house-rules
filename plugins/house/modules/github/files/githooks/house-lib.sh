@@ -16,8 +16,8 @@
 # With lazy fetching off, git reports a tree a partial clone never fetched as
 # a path that is not there, which reads as a repo with no house.json (#913).
 unset GIT_NO_LAZY_FETCH
-# A relative path in either names nothing once a read runs `git -C` (#916).
-for _var in GIT_DIR GIT_COMMON_DIR; do
+# A relative path in any of these names nothing once a read runs `git -C` (#916).
+for _var in GIT_DIR GIT_COMMON_DIR GIT_OBJECT_DIRECTORY; do
   case "${!_var:-}" in
     "" | /* | ?:/*) ;;
     *) export "$_var=$PWD/${!_var}" ;;

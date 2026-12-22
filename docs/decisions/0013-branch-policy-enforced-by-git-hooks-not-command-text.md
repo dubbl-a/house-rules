@@ -174,9 +174,9 @@ whose hooks are newer than the plugin, still reads as unarmed, since nothing vou
 Its refusals say that the copies differ and that git may be enforcing the policy, instead of calling
 the floor broken (#913).
 
-Unarmed, a push option whose value is quoted, escaped or expanded, or whose name is clustered (`-fo`)
-or cut short (`--push-o`), is refused even when the push names its branch, since the words of that
-value could be counted as one. Any quoted `-o` in the same command counts. The refusal asks for `--push-option=<value>` with a plain value (#913, #916).
+Unarmed, a push with a push option is refused even when it names its branch: the shell can write the
+option's value too many ways to tell its words from a refspec, and each check that tried to read them
+let another spelling through (#913, #916). Armed, git reads the option itself.
 
 ### Confirmation
 

@@ -561,7 +561,6 @@ crashed_on_exit() {
 # SOH keeps the substitutions, since the map back would turn it into a newline.
 # The sed applies the same four replacements in the same order, bytewise.
 if [[ "$MODE" == bash ]]; then
-  cmd_raw="$cmd"
   path_bytes "$cmd"
   if (( PATH_BYTES > 4096 )) && [[ "$cmd" == *\\* && "$cmd" != *$'\x01'* ]]; then
     _soh=$'\x01'
@@ -1370,7 +1369,7 @@ set_arm_suffix() {
     files)
       arm_suffix=" The git-hook floor is armed but not intact here: one of its vendored files is missing, not executable, edited, or uncommitted, so git is not enforcing the policy. Restore it with house render --apply, and house doctor reports what is wrong with it." ;;
     copies)
-      arm_suffix=" The git-hook floor here is complete and committed, but its files differ from the installed house plugin's copy, so this hook cannot confirm it; git may well be enforcing the policy. If this repo's hooks are newer than the plugin, update the plugin; if they are older, run house render --apply from a current plugin." ;;
+      arm_suffix=" The git-hook floor's files here differ from the installed house plugin's copy, so this hook cannot confirm it; git may well be enforcing the policy. If this repo's hooks are newer than the plugin, update the plugin; if they are older, run house render --apply from a current plugin." ;;
     *) arm_suffix='' ;;
   esac
 }
@@ -1476,30 +1475,21 @@ history_decision() {
 # repo with any `remote.<name>.push` set (#875), and under
 # `push.default=upstream` one whose branch tracks a protected branch (#899).
 push_decision() {
-  local tok part refspecs='' remote_seen=0 skip_next=0
+  local tok part refspecs='' remote_seen=0
   local word nwords=0 target_next=0 bare='' rp pd up
-  # A push option in a short cluster or cut short (`--push-o`), or one whose
-  # value is quoted, escaped or expanded in the command as typed: the words of
-  # that value would be counted as a refspec (#913, #916).
-  # Looked for anywhere in the command: finding the push's own part can miss.
-  local o='(-o|--push-option)' q="[\"'\\\\\`\$]"
-  local unread="$q$o|[[:space:]]${o}[=[:space:]]*[^[:space:];&|]*$q"
   while IFS= read -r tok; do
     [[ -n "$tok" ]] || continue
-    if [[ "$skip_next" -eq 1 ]]; then skip_next=0; continue; fi
-    if [[ "$tok" =~ ^-[^-o]+o || ( "$tok" == --pu* && "$tok" != --push-option* ) || ( "$tok" =~ ^$o && "$cmd_raw" =~ $unread ) ]]; then
-      deny "Refusing a push whose option '$tok' this hook cannot read, so it cannot tell the option's value from a branch (house.json at $toplevel). Write it as --push-option=<value>, the value one plain word with no quotes, backslashes or expansions, or arm the floor and let git decide.${arm_suffix}"
-    fi
     case "$tok" in
       --all|--mirror|--branches|--prune)
         deny "Refusing: '$tok' can move a protected branch without naming it (house.json at $toplevel). Push one feature branch by name and open a PR.${arm_suffix}" ;;
-      # Only the flags whose value is a SEPARATE token are skipped. git's
-      # other value-taking push options (--receive-pack=, --exec=, --repo=)
-      # are `=`-joined, and treating them as separate would swallow the token
-      # after them, which could be the protected branch itself. A redirection
-      # target that starts with `-` ends here too, so the word after it counts,
-      # and a target named `-o` takes no value.
-      -o|--push-option) skip_next=$((1 - target_next)); target_next=0; continue ;;
+      # A push option, in any spelling: the shell can write its value too many
+      # ways to tell its words from a remote or a refspec (#913, #916).
+      -o*|-[!-]*o*|--pu*)
+        deny "Refusing a push with a push option ('$tok'): without the git-hook floor, this hook cannot tell the option's value from a branch (house.json at $toplevel). Drop the option, or arm the floor and let git decide.${arm_suffix}" ;;
+      # No other flag swallows the token after it, which could be the protected
+      # branch itself: --receive-pack=, --exec= and --repo= are `=`-joined. A
+      # redirection target that starts with `-` ends here too, so the word
+      # after it counts.
       -*) target_next=0; continue ;;
     esac
     # git receives neither a redirection nor its target (#899): `word` is what

@@ -391,9 +391,10 @@ else
       while read -r pr_state pr_head pr_ref; do
         [[ "$pr_state" == "MERGED" ]] || continue
         # 0: ancestor, 1: not one, anything else: the commit is not here.
-        # GIT_NO_LAZY_FETCH keeps a partial clone from downloading it.
+        # GIT_NO_LAZY_FETCH keeps a partial clone from downloading it, and a
+        # replace ref must not pass for the history GitHub merged.
         ancestor_status=0
-        GIT_NO_LAZY_FETCH=1 git -C "$ABS_WT" merge-base --is-ancestor "$local_head" "$pr_head" >/dev/null 2>&1 || ancestor_status=$?
+        GIT_NO_LAZY_FETCH=1 git --no-replace-objects -C "$ABS_WT" merge-base --is-ancestor "$local_head" "$pr_head" >/dev/null 2>&1 || ancestor_status=$?
         if [[ $ancestor_status -eq 0 ]]; then
           # A branch-lookup line carries no ref: its head ref is $BRANCH.
           ancestor_ref="${pr_ref:-$BRANCH}"

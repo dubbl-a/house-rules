@@ -791,8 +791,7 @@ for _s in 'origin feat/m' '-u origin feat/m' 'origin refs/heads/feat/m' 'origin 
   'origin v1' 'origin feat/m:feat/m feat/n' 'origin feat/m>/dev/null' \
   '../x.git feat/m' '$R feat/m' 'other feat/m' '--repo other origin feat/m' \
   '--delete origin feat/m' 'origin tag v1' \
-  'origin feat/m:feat/m >& - feat/n' 'origin feat/m:feat/m > -o x feat/n' \
-  'origin feat/m:feat/m > -o feat/n'; do
+  'origin feat/m:feat/m >& - feat/n'; do
   expect_deny "unarmed: push $_s with remote.origin.push set names no destination" \
     "$(mk_payload "git push $_s" "$m")" "remote.origin.push" "<branch>:<branch>"
 done
@@ -855,22 +854,17 @@ for _s in 'origin v1 2>&1' 'origin feat/q > out.log' '-u origin feat/q 2>/dev/nu
   expect_allow "unarmed: push $_s from master names its refspec" \
     "$(mk_payload "git push $_s" "$q")"
 done
-# #913, #916: the words of a push option value this guard cannot read are not
-# a remote or a refspec.
-for _s in '-o "a b" origin' "-o'a b' origin" '--push-option="a b" origin' '"--push-option=a b" origin' \
-  '-o a\ b origin' '-fo x origin' '--push-o x origin' '-o $(echo a b) origin' '2>&1 -o "a b" origin'; do
-  expect_deny "unarmed: push $_s from master has an option value the guard cannot read" \
-    "$(mk_payload "git push $_s" "$q")" "--push-option=<value>"
+# #913, #916: a push option is refused in any spelling, since its value could
+# be read as a remote or a refspec.
+for _s in '-o ci.skip origin v1' '-o "a b" origin' '-""o a origin' '-fo x origin' '--push-o x origin' \
+  '--push-option={a,origin} v1'; do
+  expect_deny "unarmed: push $_s holds a push option" \
+    "$(mk_payload "git push $_s" "$q")" "with a push option"
 done
-expect_deny "unarmed: push -o x origin from master names no refspec" \
-  "$(mk_payload "git push -o x origin" "$q")" "no refspec"
 git -C "$q" checkout -q -b feat/q
 git -C "$q" config push.default current
-for _s in 'git push -o ci.skip origin feat/q' 'git commit -m "x" && git push -o ci.skip origin feat/q' \
-  'git push --push-option=ci.skip origin "feat/q"' \
-  'git push --force --follow-tags origin feat/q'; do
-  expect_allow "unarmed: a push option read as one plain word: $_s" "$(mk_payload "$_s" "$q")"
-done
+expect_allow "unarmed: a long flag with an o in it is not a push option" \
+  "$(mk_payload "git push --force --follow-tags -u origin feat/q" "$q")"
 expect_allow "unarmed: a redirected bare push under push.default=current" \
   "$(mk_payload "git push origin 2>&1" "$q")"
 
