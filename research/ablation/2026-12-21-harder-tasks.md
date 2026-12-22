@@ -71,7 +71,7 @@ None of these moves an instruction into or out of the candidates.
 ## How sure
 
 - 0 misses in 20 still fits a true miss rate of up to about 14%, and 0 in 30 up to about 10% (95%, one-sided). Runs of one task resemble each other, so the real uncertainty is wider.
-- Every miss was read, from the judge's reason or from the file. For the candidates, every run was checked by hand or by a search on `decision-2`, `decision-3`, `decision-4` and `unchanged-2`, and a sample was read on the other four.
+- Every miss was read, from the judge's reason or from the file. For the candidates, every run was checked by hand or by a search on `archive-2`, `decision-2`, `decision-3`, `decision-4` and `unchanged-2`, and a sample was read on the other three.
 - One request a session in a small repo, with no other rules loaded. Long sessions, where most real misses on #810 were, are not covered. Neither is Opus.
 
 ## Run
