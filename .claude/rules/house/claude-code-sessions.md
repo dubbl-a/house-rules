@@ -4,7 +4,7 @@ paths:
   - "CLAUDE.md"
   - "AGENTS.md"
 ---
-<!-- house-managed v0.30.2 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=99b4654b685f88c2434522ec0433fedbeba742a0f4650fd1bda0c1e794f81660 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.31.0 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=99b4654b685f88c2434522ec0433fedbeba742a0f4650fd1bda0c1e794f81660 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Claude Code: sessions
 

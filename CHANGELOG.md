@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-21
+
+A breaking-class release under ADR 0012 (below 1.0 the breaking class of ADR 0011 takes the minor): the branch guard and the git-hook floor refuse pushes and branch moves they used to allow, which widens their deny sets. With the floor unarmed, the guard refuses a push with an option that takes a value, such as `-o ci.skip` (#913, #916), and a push with no destination where git's own config could send it to a protected branch (#875, #899); the floor refuses a branch move whose policy it could not read (#888, #904, #913, #916). It also prices Opus 5.6 and Sonnet 5.6 in `house cost` and the idle-prompt hold. Upgrading from 0.30.2: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and brings the new hook text, the arming and cleanup scripts, the checker and two reworded rules.
+
 ### Fixed
 
 - **The git-hook floor no longer mistakes a `house.json` it cannot read for one that is not there, in an offline partial clone (#888).** In a clone made with `--filter=blob:none` or `--filter=tree:0`, a branch's `house.json` may never have been fetched, and offline git cannot read it. `reference-transaction` and `pre-push` then gave the checked-out branch's policy, so from a branch that commits `direct`, `master` could be moved onto an unmerged commit or pushed over; a HEAD whose own `house.json` was not fetched read as a repo that never adopted house. Such a manifest now counts as unreadable: the strict default (`pr`, `master`, `main` and HEAD's names) for a governed branch, and a refusal, with the command that fetches it, at HEAD. Online partial clones and full clones decide as before. Offline, a move of many branches in such a clone is slower, since git tries the fetch again for each one. Open: a name only the unread manifest protects is not known offline (ADR 0027). It reaches a repo's vendored hooks on its next `/house-rules:sync`.
