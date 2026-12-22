@@ -177,6 +177,7 @@ the floor broken (#913).
 Unarmed, a push with a push option is refused even when it names its branch: the shell can write the
 option's value too many ways to tell its words from a refspec, and each check that tried to read them
 let another spelling through (#913, #916). Armed, git reads the option itself.
+An option name the shell builds, as by brace expansion, is still not read: listed, not fixed.
 
 ### Confirmation
 
