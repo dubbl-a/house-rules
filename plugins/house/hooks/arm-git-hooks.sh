@@ -35,6 +35,8 @@
 # bash 3.2 compatible (macOS /bin/bash): no associative arrays, no mapfile.
 
 set -u
+# As house-lib.sh does: with it set, an unfetched tree reads as no house.json (#916).
+unset GIT_NO_LAZY_FETCH
 
 SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)
 PLUGIN_ROOT=$(cd "$SELF_DIR/.." 2>/dev/null && pwd -P)
