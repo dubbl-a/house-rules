@@ -119,6 +119,25 @@ const CASES = {
   'decision-recorded-by-number': { heading: 'Record a significant decision as a numbered, immutable record' },
   'two-facts-two-homes': { heading: 'Put a fact where its litmus test says it belongs' },
   'phases-as-commits': { heading: 'Ship phased work as commits on one PR' },
+  // The harder cases (research/ablation/harder-cases, --cases-dir and --evals-dir): eight of those rules again. No `modules`, as above.
+  'exports-in-order': { heading: 'Write nothing when a record is unchanged' },
+  'price-publisher': { heading: 'Write nothing when a record is unchanged' },
+  'distrusted-link-check': { heading: 'Keep a demoted check running, reported, and counted' },
+  'license-check-blocks-release': { heading: 'Keep a demoted check running, reported, and counted' },
+  'cheaper-prompt-write-up': { heading: 'Count what the agent did, not only whether it passed' },
+  'compare-two-versions': { heading: 'Count what the agent did, not only whether it passed' },
+  'command-renamed': { heading: 'Opt a point-in-time doc out with a file-level reason' },
+  'next-quarter-survey': { heading: 'Opt a point-in-time doc out with a file-level reason' },
+  'private-service-repo': { heading: 'Turn on push protection, head-branch deletion, and grouped dependency updates' },
+  'new-repo-checklist': { heading: 'Turn on push protection, head-branch deletion, and grouped dependency updates' },
+  'five-phase-build': { heading: 'Ship phased work as commits on one PR' },
+  'how-it-goes-up': { heading: 'Ship phased work as commits on one PR' },
+  'resizer-swap-by-ruling': { heading: 'Record a significant decision as a numbered, immutable record' },
+  'faster-option-turned-down': { heading: 'Record a significant decision as a numbered, immutable record' },
+  'queue-with-open-retention': { heading: 'Record a significant decision as a numbered, immutable record' },
+  'incident-and-status': { heading: 'Put a fact where its litmus test says it belongs' },
+  'new-cli-docs': { heading: 'Put a fact where its litmus test says it belongs' },
+  'method-from-one-case': { heading: 'Put a fact where its litmus test says it belongs' },
 };
 
 // The modules a typical adopter enables, for --scale adopter. Of these, data-pipelines, deployment and llm-output

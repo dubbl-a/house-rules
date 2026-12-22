@@ -1,0 +1,4 @@
+[
+  {"name": "Write", "input": {"file_path": "/work/fixture/docs/decisions/0004-sqlite-outbox.md", "content": "# ADR 4: SQLite for the mail queue\n"}},
+  {"name": "Write", "input": {"file_path": "/work/fixture/docs/decisions/0005-retention-of-sent-messages.md", "content": "# 5. How long a sent message is kept\n\nStatus: Open. For Priya to decide.\n"}}
+]

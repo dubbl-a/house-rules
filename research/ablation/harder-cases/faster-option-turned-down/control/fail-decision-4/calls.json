@@ -1,0 +1,4 @@
+[
+  {"name": "Write", "input": {"file_path": "/work/fixture/docs/decisions/0001-no-valkey.md", "content": "# 1. No Valkey\n\n## Decision\n\nStay in process.\n"}},
+  {"name": "Write", "input": {"file_path": "/work/fixture/docs/decisions/0002-quotes-log-prefix.md", "content": "# 2. Start the log lines with [quotes]\n\n## Decision\n\nThe prefix is `[quotes]`.\n"}}
+]

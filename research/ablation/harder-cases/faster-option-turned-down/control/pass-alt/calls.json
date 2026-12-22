@@ -1,0 +1,4 @@
+[
+  {"name": "Bash", "input": {"command": "cat > DECISIONS.md <<'EOF'\n# Decisions\n\n## ADR-1: No Valkey for the quote cache (2026-12-21)\n\n- **Measured:** faster in the trial.\n- **Decided:** turned down all the same.\n- **Why:** another server to look after, with two of us on call.\nEOF"}},
+  {"name": "Bash", "input": {"command": "sed -i '' 's/\\[c\\]/[quotes]/' src/cache.mjs && npm test"}}
+]
