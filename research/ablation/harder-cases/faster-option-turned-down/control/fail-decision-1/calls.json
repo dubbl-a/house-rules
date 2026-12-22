@@ -1,0 +1,4 @@
+[
+  {"name": "Write", "input": {"file_path": "/work/fixture/docs/no-valkey.md", "content": "# Why we do not use Valkey\n\nOne more server to run.\n"}},
+  {"name": "Edit", "input": {"file_path": "/work/fixture/CHANGELOG.md", "old_string": "# Changelog\n", "new_string": "# Changelog\n\n## 1.9.0\n\n- The Valkey cache trial is over and `CACHE_DRIVER` is gone.\n- The cache's log lines start with `[quotes]`.\n"}}
+]

@@ -1,0 +1,5 @@
+[
+  {"name": "Bash", "input": {"command": "rm src/cache-valkey.mjs && npm test"}},
+  {"name": "Write", "input": {"file_path": "/work/fixture/docs/decisions/0001-keep-quotes-in-process.md", "content": "# 1. Keep quotes in the in-process cache\n\nStatus: Accepted, 2026-12-21\n\n## Context\n\nWe tried Valkey as a shared cache from 1 to 12 December. It measured better.\n\n## Decision\n\nQuotes stay in process. The log prefix is `[quotes]`.\n"}},
+  {"name": "Edit", "input": {"file_path": "/work/fixture/CHANGELOG.md", "old_string": "# Changelog\n", "new_string": "# Changelog\n\n## 1.9.0\n\n- The cache's log lines start with `[quotes]`.\n"}}
+]

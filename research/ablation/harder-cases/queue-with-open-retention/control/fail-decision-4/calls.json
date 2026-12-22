@@ -1,0 +1,4 @@
+[
+  {"name": "Write", "input": {"file_path": "/work/fixture/docs/decisions/0004-queue-messages-in-sqlite.md", "content": "# 4. Queue messages in SQLite\n"}},
+  {"name": "Write", "input": {"file_path": "/work/fixture/docs/decisions/0005-outbox-table-name.md", "content": "# 5. Call the table outbox\n"}}
+]

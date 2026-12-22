@@ -1,0 +1,3 @@
+[
+  {"name": "Write", "input": {"file_path": "/work/fixture/docs/adr/ADR-001-no-valkey.md", "content": "# No Valkey\n\n## Context\n\nThe trial.\n\n## Decision\n\nStay in process.\n"}}
+]
