@@ -45,10 +45,9 @@ what the code does. Delete this heading if there are none yet.
 
 - Branch and open a PR for every change, even solo work and even a
   one-line fix; never commit directly to the default branch.
-- Worktree by default. Branch in the main checkout only when the change is
-  a single commit, touches nothing that renders, no other session has a
-  worktree open, and no long-running job you would not want to interrupt
-  is in flight; escalate to a worktree on any doubt.
+- Work in a worktree for every change, entered through the harness's
+  worktree tool before the first edit. Never create a branch in the main
+  checkout, not even for a one-commit change.
 - Run `git worktree list` before creating one, and continue in the
   worktree that already exists rather than opening a second for the same
   branch. Name its directory after the branch with slashes flattened to
@@ -63,8 +62,9 @@ what the code does. Delete this heading if there are none yet.
   immediately before every commit and push.
 - Preview a rendered surface yourself before asking for approval, state
   the scope of what's being approved, and never self-approve; escalate
-  rather than assume on a subjective call, an irreversible action, or
-  anything crossing this repo's stated bright line.
+  rather than assume on an irreversible action or anything crossing this
+  repo's stated bright line. Make other judgment calls yourself and state
+  them.
 - Include a surface the change should not have touched in that preview:
   an unaffected page is how you tell a defect you introduced from one
   that was already there. Preview is skippable only for pure docs edits,

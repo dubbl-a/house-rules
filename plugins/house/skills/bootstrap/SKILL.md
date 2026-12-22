@@ -178,9 +178,11 @@ Propose what `init` printed: every module's `enabled` is `true` or `false`, the 
 checker accepts. `init` already settles a detect module from its own `detectPaths`, so the skill
 does not guess on the repo's behalf. To leave an optional module undecided, leave its key out of
 `modules`: render then lists it under "available", and render and the checker warn once its
-`detectPaths` match this repo. Core modules (`docs`, `engineering`, `github`, `claude-code`) are always on. Print the full
-proposed `house.json` body, not a summary, so the person reviewing it can read every field
-before anything is written.
+`detectPaths` match this repo. Five modules are on by default (`docs`, `engineering`, `github`,
+`claude-code`, `testing`). Each can be turned off, but the checker fails a default-on module that is
+off with no `deviations` entry of kind `disabled-module` carrying its `module`, `what`, `why` and
+`decided` date. Print the full proposed `house.json` body, not a summary, so the person reviewing it
+can read every field before anything is written.
 
 With `branchPolicy` "pr", ask who will work in the repo and propose the matching `guard` record, so
 the checker's `[guard]` warning is answered by a choice and not left open. Each record needs
@@ -232,7 +234,8 @@ being committed.
 ## Print the wiring
 
 After a successful apply, print this block verbatim so it is copy-pasteable into a plain
-terminal. Fill in nothing; the person adapts it to their `package.json` and workflow file.
+terminal. Fill in only `<version>`, with the `version` in the repo's `house.json`, so the install
+is pinned to a release tag; the person adapts the rest to their `package.json` and workflow file.
 
 ```
 Add to package.json scripts:
@@ -243,7 +246,7 @@ Add a CI step that runs:
   node .house/check.mjs
 
 Install the plugin once per machine:
-  claude plugin install house-rules --marketplace dubbl-a/house-rules --scope user
+  claude plugin install house-rules --marketplace dubbl-a/house-rules#v<version> --scope user
 
 Arm the git hooks once per clone (render --apply and every session start also do this):
   git config core.hooksPath "$(pwd)/.githooks"

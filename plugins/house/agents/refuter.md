@@ -49,7 +49,8 @@ You have no Edit or Write tools. You do not fix what you find. You report it.
 
 ## Output contract
 
-Under 1500 tokens.
+Under 1500 tokens. Never drop a must-fix to fit this or a brief's budget; shorten ATTACKED and
+NOTED first.
 
 ```
 ## VERDICT

@@ -466,6 +466,14 @@ gate has to stay where the person can answer, so the plugin's bootstrap, sync, w
 cost-advisor, revise-docs, test-audit and run-deep-research skills, each of which waits for the person before it
 applies, merges, picks a path, saves an edit, or starts a run, set `background: false`.
 
+Three shipped skills stay open to the model under the rule's exception (#921): `run-deep-research`,
+which the sessions rule and the orchestration text send Claude to before a `/deep-research` run,
+and which asks before it launches or extends one; `revise-docs`, which the wrap-up skill sends
+Claude to, and which shows an edit and waits before saving it unless told to make it or run from a
+wrap-up; and `trim-memory`, which the auto-memory rule and the harness's shorten reminder send
+Claude to, and which spends nothing on a fan-out and only adds and moves index lines after a
+backup. One gap is left open: `revise-docs` files its upstream issue with no ask of its own.
+
 ## Set the model explicitly on every subagent and workflow agent
 
 repo-a's `bootstrap-candidate.md` states the requirement as a hard stop: "this command
@@ -1209,6 +1217,10 @@ repo-e's `reviews/2026-07-24-writing-efficacy-review.md` states the hybrid proto
 directly: the system was judged first against its own rules, then calibrated against current
 external guidance with sources listed, and "mechanical fixes apply directly in this commit;
 everything judgment-level ships here as a proposal and lands only on the maintainer's approval."
+The rule no longer follows the first half of that protocol (#921): the reviewer stays read-only
+and the session or a builder fixes what it finds, because a reviewer that edits is reviewing its
+own work, and the plugin's refuter agent and orchestration text already say it does not fix. The
+half about proposals stands.
 
 A repo-a memory item covers the failure mode on the other side of an interrupt:
 interrupting a turn kills in-flight workflow agents, so the correct recovery is to prefer inline
@@ -1523,8 +1535,9 @@ A `modelSettings.<model>.autoCompactWindow` beats the top-level setting in the s
 entry, `"auto"` included, leaves the window unresolved and it prints no number. A bare `CLAUDE_CODE_AUTO_COMPACT_WINDOW=200` is 200
 tokens, so it counts as ignored, and a set percent override lowers the trigger, so neither tool
 says it fires near the full window. Neither reads managed settings, `--autocompact` or
-`/autocompact`, any of which can still decide the window. The rule recommends no token figure: how far below the full model window depends on the
-model and the work. Issues #595 and #597 cite benchmark and system-card figures for why a
+`/autocompact`, any of which can still decide the window. The rule names no window and no token
+figure: since 2026-12-16 (#835) it says only to keep auto-compact on as the backstop, and how far
+below the full model window to compact depends on the model and the work. Issues #595 and #597 cite benchmark and system-card figures for why a
 smaller window helps; those are not verified in this repo, and #595's triage says to check them
 before they enter a receipt. One adopter chose 500000 as a judgment, not a measurement.
 
@@ -1542,10 +1555,12 @@ instruction files pass about 180K tokens. A top-level `autoCompactWindow` is a w
 model", so it replaces `auto`: the adopter's 500000 can now compact those models later than leaving
 it unset would. But "A window you saved for a model with `/autocompact` takes precedence over this
 key in the same file for that model", and the one-time 400K prompt's Keep answer saves 1M per
-model, so a top-level window does not lower a model that already has its own entry. The rule's
-aim, a backstop below the full window, is unchanged, so it now says the default meets it on those
-models as the change rolls out, and, where `/autocompact` shows the full window, to run
-`/autocompact <size>` for that model. Doctor and the cost advisor know neither the running model
+model, so a top-level window does not lower a model that already has its own entry. At that
+release the rule's aim, a backstop below the full window, was unchanged, so its text then said the
+default met it on those models as the change rolled out, and, where `/autocompact` showed the full
+window, to run `/autocompact <size>` for that model. The rule has since dropped both (#835), so
+that advice is now doctor's and the cost advisor's own, and neither credits the rule with it
+(#921). Doctor and the cost advisor know neither the running model
 nor whether the rollout reached the session, so their "no window set" lines name both defaults,
 and doctor says when a set window is above 400K.
 

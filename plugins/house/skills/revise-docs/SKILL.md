@@ -18,9 +18,8 @@ surface it touches, an incident to the repo archive.
 
 ## Earn the text first
 
-A rule, a skill, the root file and session-start text load into later sessions that never needed
-what a line says, and a longer rule set is followed less well, so most learnings earn no text
-there. A new or changed instruction in one of them earns text only when all four hold:
+A rule, a skill, the root file and session-start text load into, and are paid for by, later
+sessions that never needed what a line says, so most learnings earn no text there. A new or changed instruction in one of them earns text only when all four hold:
 
 1. **A session got it wrong without it**, seen in this session: a mistake, a failed command, a
    builder's failure, or an owner correction. A risk foreseen but not seen fails.
