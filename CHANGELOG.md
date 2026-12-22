@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.31.1] - 2026-12-21
+
+A patch under ADR 0012: nothing here is in ADR 0011's breaking class, since no rule heading, config slot or deny set changes. The shipped text was audited for Opus 5.6 (#921), the `AGENTS.md` block asks other agents to delegate a multi-file change and have it reviewed (#895), and three instructions Sonnet 5.6 follows unprompted are cut from the docs and eval rules (#821). Upgrading from 0.31.0: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, brings the reworded rules, and adds the delegation paragraph to the `AGENTS.md` of a repo that targets `codex` or `gemini`.
+
 ### Added
 
 - **The `AGENTS.md` block asks other agents to delegate a multi-file change (#895).** Codex spawns sub-agents only when asked, by the user or by an `AGENTS.md` or skill, so it built and checked multi-file work alone. The block now asks, where the host can spawn agents, for a worker to implement a substantive multi-file change from a written brief and a new agent, started without the conversation's history, to review it, with a quick, targeted edit staying inline. On codex-cli 0.179.0, in a small synthetic adopter, it delegated a multi-file change in 3 of 3 runs (0 of 3 without the paragraph) with a reviewer that started clean, at about 2.4 times the input tokens, and kept a one-line edit inline in 3 of 3. In a clone of this repo it started a builder for a new command in 3 of 3 runs (0 of 1 without the paragraph; runs a usage limit stopped before any work are not counted), and both runs that reached a review used a new reviewer; the one that finished used 8.6 million input tokens against 2.3 million without delegation. A flag of about 40 lines there stayed inline in 3 of 3. The handbook's "Adopting on Codex" holds the runs and limits. It reaches a repo that targets `codex` or `gemini` on its next `/house-rules:sync`.
