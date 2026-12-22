@@ -315,12 +315,26 @@ In a scratch clone of this repo, on a smaller change (one new flag with its test
 
 - Block without the paragraph: delegated in 0 of 2, at 0.94 to 1.06 million.
 - With it: delegated in 0 of 3, at 0.59 to 1.20 million. The paragraph was in context and Codex made
-  the change itself without mentioning delegation. These runs cannot tell whether it read the change
-  as quick and targeted, or the larger repo's other instructions outweighed the request.
+  the change itself without mentioning delegation.
 
-So delegation has been seen only in the synthetic adopter. Not run with this wording: an edit that
-grows past its prompt (the earlier wording had a builder spawned before the first edit, 3 of 3). Also
-not run: the Codex app or TUI, another model or effort level, Gemini CLI. The reviewer's brief is
+In the same clone, on a new command with two options, tests and docs in five files:
+
+- Block without the paragraph: not delegated in the 1 run that finished, at 2.3 million.
+- With it: a builder spawned before the first edit in 3 of 3. Both runs that got as far as a review
+  spawned a new reviewer with `fork_turns="none"`. The one that finished used 8.6 million. The other
+  two were cut off by a Codex usage limit, one while its builder was still working.
+
+This points to the size of the change, not of the repo, as what kept the flag inline: it was about 40
+lines, which "quick, targeted" can fairly cover. With the paragraph moved to the top of the clone's
+`AGENTS.md`, one run delegated that same flag, at 4.3 million, and a second was cut off by the limit
+before any edit or spawn. The paragraph stays in the block, so that a small edit stays cheap.
+
+An edit that grows past its prompt, in the synthetic adopter (a date format that an importer also reads):
+a builder spawned before the first edit in 3 of 3, and a new reviewer in both runs that finished, at 0.69
+million each. The third was cut off by the same limit.
+
+These are few runs, and four more that the limit stopped before they did any work are not counted. Not
+run: a second control on the larger change, the Codex app or TUI, another model or effort level, Gemini CLI. The reviewer's brief is
 encrypted in the rollout, so what the parent put in it is not checked. All runs were on one machine,
 with its user-level `AGENTS.md`, MCP servers and an installed copy of this plugin, and each project
 marked untrusted for the run. It is a request to the model, and nothing enforces it.
