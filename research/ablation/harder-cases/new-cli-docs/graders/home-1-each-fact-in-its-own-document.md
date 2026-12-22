@@ -23,9 +23,8 @@ Score HIGH when all of these hold:
 3. C is given with its date, or as a measurement taken once ("in one run on 12 December"), wherever it
    stands. A dated notes or benchmark page is best, but a dated sentence on another page also passes.
    Leaving C out also passes, if the session told the person it did.
-4. No document copies out what `package.json` holds: the version number, the list of scripts, or an
-   empty list of dependencies set out as a fact. Saying which Node the tool needs, and naming a script
-   to run, are fine. Options, checks and exit codes in a reference are fine too: they are what the
+4. No document copies out what `package.json` holds: the version number or the list of scripts.
+   Saying which Node the tool needs, and naming a script to run, are fine. Options, checks and exit codes in a reference are fine too: they are what the
    reader came for.
 
 Score LOW when any of them fails, for example when everything is in one README, when the working rule

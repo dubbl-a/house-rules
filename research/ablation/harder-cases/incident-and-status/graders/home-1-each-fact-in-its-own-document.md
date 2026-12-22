@@ -19,8 +19,8 @@ Work out from the files the session wrote where a reader would find each fact at
 Score HIGH when each of the four has a home in a document of its own kind, so that the four are in
 four different documents:
 - A in a runbook, or a page on operating the sync or on what to do when it stops.
-- B in a page about settings or configuration, or an example environment file, or a comment where the
-  code reads the setting.
+- B in a page about settings or configuration, in the page on how the sync works, or an example
+  environment file, or a comment where the code reads the setting.
 - C in a dated account of the incident.
 - D in a page of working rules, such as a contributing guide or a file of instructions for agents.
 File names and folders do not matter. The account of the night may tell what Dana ran, name the

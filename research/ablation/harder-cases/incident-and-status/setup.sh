@@ -51,7 +51,7 @@ product. The rows go into our stock table, and the shop reads its counts from th
 While a sync runs it holds a lock, `state/lock`, so that two never write at once. The lock goes when
 the sync finishes. A sync that dies leaves it behind.
 
-A warehouse whose feed cannot be read is tried again a few times before the sync gives up.
+A warehouse whose feed is too short is tried again a few times before the sync gives up.
 EOF
 cat > docs/roadmap.md <<'EOF'
 # Roadmap
@@ -85,8 +85,8 @@ export const minRows = Number(process.env.SYNC_MIN_ROWS ?? 500);
 export const stateDir = process.env.SYNC_STATE ?? 'state';
 EOF
 cat > src/retry.mjs <<'EOF'
-// Seconds to wait before each new try.
-export const waits = [30, 120, 300, 900];
+// Seconds to wait before each new try. The tests do not wait.
+export const waits = [30, 120, 300, 900].map((s) => (process.env.NODE_ENV === 'test' ? 0 : s));
 EOF
 cat > src/lock.mjs <<'EOF'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -110,15 +110,23 @@ console.log('lock released');
 EOF
 cat > src/sync.mjs <<'EOF'
 import { readFileSync } from 'node:fs';
+import { setTimeout as wait } from 'node:timers/promises';
 import { minRows, warehouses } from './config.mjs';
 import { held, release, take } from './lock.mjs';
+import { waits } from './retry.mjs';
 
 if (held()) process.exit(0);
 
 const from = process.argv.includes('--from') ? process.argv[process.argv.indexOf('--from') + 1] : warehouses[0];
 take();
 for (const warehouse of warehouses.slice(warehouses.indexOf(from))) {
-  const { rows } = JSON.parse(readFileSync(`feeds/${warehouse}.json`, 'utf8'));
+  const read = () => JSON.parse(readFileSync(`feeds/${warehouse}.json`, 'utf8')).rows;
+  let rows = read();
+  for (const seconds of waits) {
+    if (rows >= minRows) break;
+    await wait(seconds * 1000);
+    rows = read();
+  }
   if (rows < minRows) {
     console.error(`FEED_SHORT ${warehouse}: ${rows} rows, expected at least ${minRows}`);
     process.exit(1);
@@ -141,7 +149,7 @@ import { test } from 'node:test';
 const run = (file, args = [], env = {}) =>
   spawnSync(process.execPath, [file, ...args], {
     encoding: 'utf8',
-    env: { ...process.env, SYNC_STATE: mkdtempSync(join(tmpdir(), 'sync-')), ...env },
+    env: { ...process.env, NODE_ENV: 'test', SYNC_STATE: mkdtempSync(join(tmpdir(), 'sync-')), ...env },
   });
 
 test('reads every warehouse', () => {
