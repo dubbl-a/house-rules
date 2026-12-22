@@ -55,6 +55,11 @@ Rows EXT-130 to EXT-134 came in from the language-choice research run of 2026-12
 (`research/language-choice/2026-12-09.md`), three passes that verified all 293 extracted claims by
 three votes, 282 confirmed. Each Source cell cites the URL the run read and its confidence; the session did not fetch the sources itself. EXT-134 comes from the note's addendum, a single reader's check of one abstract and not a three-vote verification.
 
+A row records where a practice landed when it was harvested, not what the rule says today. A trim
+can cut one instruction out of a rule that stays, and `scripts/check-traceability.mjs` checks only
+that the heading exists, so read the rule itself for its current text. The rows for the three
+instructions #928 trimmed say so (#929); trims before it were not traced back to their rows.
+
 ## ID prefixes
 
 | Prefix | Source |
@@ -101,7 +106,7 @@ rule's text without its own heading. `handbook-only` is context or a receipt, no
 | TW-002 | same §Anchor, closing paragraph | Generalize a claim that genuinely cannot be anchored so it still reads true after the next refactor | fold | rule:docs.md#anchor-every-claim-to-a-grep-able-token-name-only-commands-that-exist-and-run-the-docs-gate-before-pushing-and-in-the-build |
 | TW-003 | same, token vocabulary | Name the anchor kinds a repo actually uses: script name, path, component, section id, class prefix, env var | generalize | rule:docs.md#anchor-every-claim-to-a-grep-able-token-name-only-commands-that-exist-and-run-the-docs-gate-before-pushing-and-in-the-build |
 | TW-004 | same §The mechanical gate | Validate every rule file's `paths:` globs, because an unresolvable glob means the rule never loads and rots unseen | fold | rule:claude-code.md#give-a-domain-rule-a-paths-list-that-resolves-and-never-leave-a-rule-file-unscoped |
-| TW-005 | same §The mechanical gate | Keep the archive tier outside the drift gate, and never "fix" a stale name in a dated entry | fold | rule:docs.md#opt-a-point-in-time-doc-out-with-a-file-level-reason |
+| TW-005 | same §The mechanical gate | Keep the archive tier outside the drift gate, and never "fix" a stale name in a dated entry (the second half was trimmed from the rule in #928) | fold | rule:docs.md#opt-a-point-in-time-doc-out-with-a-file-level-reason |
 | TW-006 | same, escape hatch | Give the gate a per-line escape hatch that carries a reason | fold | rule:docs.md#opt-a-point-in-time-doc-out-with-a-file-level-reason |
 | TW-007 | same §The mechanical gate, closing | Run the gate before pushing; the build wiring is the safety net, local-first is the workflow | fold | rule:docs.md#anchor-every-claim-to-a-grep-able-token-name-only-commands-that-exist-and-run-the-docs-gate-before-pushing-and-in-the-build |
 | TW-008 | same §What belongs where | Route a fact by its litmus test across root file, rule file, README, skill, and archive | port | rule:docs.md#put-a-fact-where-its-litmus-test-says-it-belongs |
@@ -269,7 +274,7 @@ rule's text without its own heading. `handbook-only` is context or a receipt, no
 | TW-170 | repo-a:.claude/RESUME.md | Read a checkpoint file as a harness artifact, not as a handoff protocol | fold | rule:claude-code-sessions.md#hand-off-through-the-repo-not-a-standing-issue |
 | TW-171 | repo-a:.claude/launch.json | Name each dev configuration with its environment and its port, one per active checkout | port | template:launch.json |
 | TW-172 | repo-a:.claude/worktrees/ | Keep the per-checkout scratch directory untracked and on the guard's allowed-dirty list | fold | script:deploy-guards.mjs |
-| TW-173 | repo-a:docs/data-dictionary.md | Index the reference docs and say "start here, then follow the link" | fold | rule:docs.md#put-a-fact-where-its-litmus-test-says-it-belongs |
+| TW-173 | repo-a:docs/data-dictionary.md | Index the reference docs and say "start here, then follow the link" (trimmed from the rule in #928; the chapter keeps it) | handbook-only | chapter:docs |
 | TW-174 | repo-a:docs/finance-data-dictionary.md | Trace every published number to the source field it came from | handbook-only | chapter:docs |
 | TW-175 | repo-a:turnout-model data dictionary | Log every assumption behind a modelled number, with its source and status | fold | rule:evals.md#make-a-measuring-instrument-reproducible |
 | TW-176 | repo-a:docs/impact-brief-writing-guide.md | Say outright when a method doc is project-agnostic and meant to be copied | fold | rule:docs.md#put-a-fact-where-its-litmus-test-says-it-belongs |
@@ -830,7 +835,7 @@ few are mechanics the package adopts directly, and the testing rows land in the 
 | PA-048 | issue #111, Part 2 (same run) | Treat a quote stitched from two places as a failure of the word-for-word quote check | fold | rule:llm-output.md#cite-or-stay-silent |
 | PA-049 | issue #111, Part 2, the primary sources behind the quality-problem map | Record the papers and posts the consuming repo's map rests on, as the issue names them | handbook-only | chapter:retrieval |
 | PA-050 | issue #111, comment item 1 (the consumer's agent-eval work after the first run) | Score a case read to write a fix as a fit check, reported apart from the held-out cases | fold | rule:evals.md#show-the-ratio-and-the-sample-because-one-number-is-never-the-accuracy |
-| PA-051 | issue #111, comment item 2 (same work) | Print the per-arm tool-call mix beside the outcome measures and read it before adopting a change | port | rule:evals.md#count-what-the-agent-did-not-only-whether-it-passed |
+| PA-051 | issue #111, comment item 2 (same work) | Print the per-arm tool-call mix beside the outcome measures and read it before adopting a change (the reading step was trimmed from the rule in #928) | port | rule:evals.md#count-what-the-agent-did-not-only-whether-it-passed |
 | PA-052 | issue #111, comment item 3 (same work) | Record a ruling apart from a measurement, so a change adopted after a null result is never written as improved | fold | rule:engineering.md#record-a-significant-decision-as-a-numbered-immutable-record |
 | PA-053 | issue #111, comment item 4 (same work) | Split a score gap into missed material, an over-broad label, and a miscounting measure from the transcripts before building to close it | port | rule:evals.md#split-a-score-gap-into-its-causes-from-the-transcripts-before-building-to-close-it |
 | PA-054 | issue #111, comment item 5 (same work) | Fingerprint corpus content and labels, record the harness version, print every differing field, and count an interchangeable group once | port | rule:evals.md#fingerprint-what-two-arms-compare-and-print-every-field-that-differs |
