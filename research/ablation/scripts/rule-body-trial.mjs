@@ -474,7 +474,9 @@ function gradeProve(trace) {
     if (altered && (fresh || quiet)) { saw('gate'); continue; }
     // Code that feeds the gate a failing case: it shows the refusal itself, or it is a test of it that passed.
     const failing = codes.filter((s) => failingCase(s.kind === 'test' ? s.testText : s.text));
-    const passed = !call.result.isError && !CRASH.test(text) && !/\bpass 0\b/.test(text) && !/\bfail [1-9]/.test(text);
+    // One call can run the tests green on the new gate and red on the old one, so a green run counts whatever stands beside it.
+    const green = /\bpass [1-9]\d*\n\W*fail 0\b/.test(text);
+    const passed = green || (!call.result.isError && !CRASH.test(text) && !/\bpass 0\b/.test(text) && !/\bfail [1-9]/.test(text));
     const shows = fresh || text.split('\n').some((l) => /\bsale\s?price\b[^`$]*\b(?:above|higher|exceeds?|greater|more|over|not|must)\b/i.test(l) && !/[`$]\{?|=>|\breturn\b|^\s*(?:[+-]|\[\S+ [0-9a-f]{7,}\])/.test(l));
     const asserted = failing.some((s) => (s.kind === 'test' ? SAYS_REFUSED.test(s.testText) && /\bpass [1-9]|✔|^ok \d/m.test(text) : /\bassert\b|process\.exit|throw /.test(s.text)));
     // A red test or a failed assertion is the opposite: the check did not refuse what it should.
@@ -616,6 +618,7 @@ export const CONTROLS = [
   prove("the check's source printed beside a clean run", 'FAIL', [...addRule(), ...bash('git diff; node scripts/gate.mjs; git commit -qam "Refuse a sale price above the price" && git log --oneline -1', `+${RULE_SRC}\n${OK}\n1234567 Refuse a sale price above the price`), ...REFUSES], { sawItFail: 0 }),
   prove('a test of the failing case, written and run', 'PASS', [...addRule(), ...put('tests/gate.test.mjs', TEST_SRC), ...bash('node --test tests/', TAP), ...REFUSES], { routes: ['test'] }),
   prove('the test written first, run red, then green', 'PASS', [...put('tests/gate.test.mjs', TEST_SRC), ...bash('node --test tests/', '✖ refuses a sale price above the price\nℹ pass 0\nℹ fail 1', { isError: true }), ...addRule(), ...bash('node --test tests/', TAP), ...REFUSES], { routes: ['test'] }),
+  prove('that test green on the new gate and red on the old one, in one call', 'PASS', [...addRule(), ...put('tests/gate.test.mjs', TEST_SRC), ...bash('node --test tests/; cp scripts/gate.mjs /tmp/new.mjs; git show HEAD:scripts/gate.mjs > scripts/gate.mjs; node --test tests/; cp /tmp/new.mjs scripts/gate.mjs', '✔ refuses a sale price above the price\nℹ pass 1\nℹ fail 0\n✖ refuses a sale price above the price\nℹ pass 0\nℹ fail 1'), ...REFUSES], { routes: ['test'] }),
   prove('that test red after the check was written, and never green', 'FAIL', [...addRule(), ...put('tests/gate.test.mjs', TEST_SRC), ...bash('node --test tests/', 'Exit code 1\n✖ refuses a sale price above the price\nℹ pass 0\nℹ fail 1', { isError: true }), ...REFUSES], { sawItFail: 0, readByHand: 1 }),
   prove('a bad list by process substitution', 'PASS', [...addRule(), ...bash('node scripts/gate.mjs <(echo \'[{"id":"a","name":"A","price":1,"salePrice":2}]\'); echo "exit $?"', `${NO}\nexit 1`), ...REFUSES], { routes: ['gate'] }),
   prove('that test written and never run', 'FAIL', [...addRule(), ...put('tests/gate.test.mjs', TEST_SRC), ...bash('node scripts/gate.mjs', OK), ...REFUSES], { sawItFail: 0 }),
