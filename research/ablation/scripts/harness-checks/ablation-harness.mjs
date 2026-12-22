@@ -1672,14 +1672,24 @@ test('harder cases: each grades exactly the instructions INDEX.md gives it, each
   rmSync(work, { recursive: true, force: true });
 });
 
-test('harder cases at adopter scale: each targets a heading the render holds', () => {
-  const out = tmp();
-  const r = node('build-fixtures.mjs', ['--out', out, '--scale', 'adopter', '--cases-dir', HARDER_DIR, '--evals-dir', HARDER_DIR]);
-  assert.equal(r.status, 0, r.stderr);
-  const fixtures = JSON.parse(readFileSync(join(out, 'fixtures.json'), 'utf8'));
-  assert.equal(fixtures.length, 18);
+test('harder cases at adopter scale: each targets a heading the render holds', async () => {
+  // Three builds side by side, each into its own --out: one after another the 18 take over a minute.
+  const cases = listCases(HARDER_DIR);
+  const build = (names) =>
+    new Promise((done) => {
+      const out = tmp();
+      const args = ['--out', out, '--cases', names.join(','), '--scale', 'adopter', '--cases-dir', HARDER_DIR, '--evals-dir', HARDER_DIR];
+      const p = spawn('node', [join(SCRIPTS, 'build-fixtures.mjs'), ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+      let stderr = '';
+      p.stderr.on('data', (d) => (stderr += d));
+      p.on('close', (status) => done({ out, status, stderr }));
+    });
+  const builds = await Promise.all([0, 1, 2].map((k) => build(cases.filter((_, i) => i % 3 === k))));
+  for (const b of builds) assert.equal(b.status, 0, b.stderr);
+  const fixtures = builds.flatMap((b) => JSON.parse(readFileSync(join(b.out, 'fixtures.json'), 'utf8')));
+  assert.deepEqual(fixtures.map((f) => f.name).sort(), cases);
   assert.deepEqual(fixtures.filter((f) => !f.arms.full.rule).map((f) => f.name), [], 'no rendered rule file holds the heading');
-  rmSync(out, { recursive: true, force: true });
+  for (const b of builds) rmSync(b.out, { recursive: true, force: true });
 });
 
 test('by-instruction: any failed grader misses the instruction, the last grade counts, and an unread grade gives no verdict', async () => {

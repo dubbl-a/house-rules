@@ -9,7 +9,7 @@ cat > house.json <<'EOF'
 {
   "version": "0.1.0",
   "defaultBranch": "main",
-  "branchPolicy": "pr",
+  "branchPolicy": "direct",
   "modules": {"github": {"enabled": true}}
 }
 EOF
