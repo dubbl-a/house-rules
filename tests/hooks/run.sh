@@ -858,7 +858,7 @@ done
 # #913, #916: the words of a push option value this guard cannot read are not
 # a remote or a refspec.
 for _s in '-o "a b" origin' "-o'a b' origin" '--push-option="a b" origin' '"--push-option=a b" origin' \
-  '-o a\ b origin' '-fo x origin'; do
+  '-o a\ b origin' '-fo x origin' '--push-o x origin' '-o $(echo a b) origin' '2>&1 -o "a b" origin'; do
   expect_deny "unarmed: push $_s from master has an option value the guard cannot read" \
     "$(mk_payload "git push $_s" "$q")" "--push-option=<value>"
 done
@@ -867,7 +867,7 @@ expect_deny "unarmed: push -o x origin from master names no refspec" \
 git -C "$q" checkout -q -b feat/q
 git -C "$q" config push.default current
 for _s in 'git push -o ci.skip origin feat/q' 'git commit -m "x" && git push -o ci.skip origin feat/q' \
-  'grep -o "a b" f; git push --push-option=ci.skip origin "feat/q"' \
+  'git push --push-option=ci.skip origin "feat/q"' \
   'git push --force --follow-tags origin feat/q'; do
   expect_allow "unarmed: a push option read as one plain word: $_s" "$(mk_payload "$_s" "$q")"
 done

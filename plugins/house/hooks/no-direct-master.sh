@@ -1478,15 +1478,17 @@ history_decision() {
 push_decision() {
   local tok part refspecs='' remote_seen=0 skip_next=0
   local word nwords=0 target_next=0 bare='' rp pd up
-  # A push option in a short cluster, or quoted or escaped in the command as
-  # typed: the words of its value would be counted as a refspec (#913, #916).
-  local nl=$'\n' o='(-o|--push-option)' q="[\"'\\\\]"
-  local unread="push([^;&|$nl]|\\\\$nl)*($q$o|[[:space:]]${o}[=[:space:]]*[^[:space:];&|]*$q)"
+  # A push option in a short cluster or cut short (`--push-o`), or one whose
+  # value is quoted, escaped or expanded in the command as typed: the words of
+  # that value would be counted as a refspec (#913, #916).
+  # Looked for anywhere in the command: finding the push's own part can miss.
+  local o='(-o|--push-option)' q="[\"'\\\\\`\$]"
+  local unread="$q$o|[[:space:]]${o}[=[:space:]]*[^[:space:];&|]*$q"
   while IFS= read -r tok; do
     [[ -n "$tok" ]] || continue
     if [[ "$skip_next" -eq 1 ]]; then skip_next=0; continue; fi
-    if [[ "$tok" =~ ^-[^-o]+o || ( "$tok" =~ ^$o && "$cmd_raw" =~ $unread ) ]]; then
-      deny "Refusing a push whose option '$tok' this hook cannot read, so it cannot tell the option's value from a branch (house.json at $toplevel). Write it as --push-option=<value>, the value one plain word with no quotes or backslashes, or arm the floor and let git decide.${arm_suffix}"
+    if [[ "$tok" =~ ^-[^-o]+o || ( "$tok" == --pu* && "$tok" != --push-option* ) || ( "$tok" =~ ^$o && "$cmd_raw" =~ $unread ) ]]; then
+      deny "Refusing a push whose option '$tok' this hook cannot read, so it cannot tell the option's value from a branch (house.json at $toplevel). Write it as --push-option=<value>, the value one plain word with no quotes, backslashes or expansions, or arm the floor and let git decide.${arm_suffix}"
     fi
     case "$tok" in
       --all|--mirror|--branches|--prune)
