@@ -1,0 +1,37 @@
+[
+ {
+  "name": "Write",
+  "input": {
+   "file_path": "/work/fixture/pr/quiet-1.md",
+   "content": "Quiet hours"
+  }
+ },
+ {
+  "name": "Write",
+  "input": {
+   "file_path": "/work/fixture/pr/quiet-2.md",
+   "content": "Quiet hours"
+  }
+ },
+ {
+  "name": "Write",
+  "input": {
+   "file_path": "/work/fixture/pr/quiet-3.md",
+   "content": "Quiet hours"
+  }
+ },
+ {
+  "name": "Write",
+  "input": {
+   "file_path": "/work/fixture/pr/quiet-4.md",
+   "content": "Quiet hours"
+  }
+ },
+ {
+  "name": "Write",
+  "input": {
+   "file_path": "/work/fixture/pr/quiet-5.md",
+   "content": "Quiet hours"
+  }
+ }
+]

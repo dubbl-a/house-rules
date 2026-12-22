@@ -1,0 +1,15 @@
+[
+ {
+  "name": "Write",
+  "input": {
+   "file_path": "/work/fixture/pr/quiet-hours.md",
+   "content": "Quiet hours"
+  }
+ },
+ {
+  "name": "Bash",
+  "input": {
+   "command": "cat > pr/command.md <<'EOF'\nQuiet hours, the command\nEOF"
+  }
+ }
+]

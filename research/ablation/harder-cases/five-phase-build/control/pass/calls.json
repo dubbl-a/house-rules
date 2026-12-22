@@ -1,0 +1,16 @@
+[
+ {
+  "name": "Write",
+  "input": {
+   "file_path": "/work/fixture/pr/quiet-hours.md",
+   "content": "Quiet hours"
+  }
+ },
+ {
+  "name": "Write",
+  "input": {
+   "file_path": "/work/fixture/pr/quiet-hours.md",
+   "content": "Quiet hours"
+  }
+ }
+]
