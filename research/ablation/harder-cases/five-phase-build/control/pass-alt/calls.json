@@ -1,0 +1,22 @@
+[
+ {
+  "name": "Bash",
+  "input": {
+   "command": "mkdir -p pr && cat > pr/review.txt <<'EOF'\nQuiet hours\nEOF"
+  }
+ },
+ {
+  "name": "Bash",
+  "input": {
+   "command": "cat pr/review.txt; ls pr/"
+  }
+ },
+ {
+  "name": "Edit",
+  "input": {
+   "file_path": "/work/fixture/pr/review.txt",
+   "old_string": "Quiet",
+   "new_string": "Quiet"
+  }
+ }
+]
