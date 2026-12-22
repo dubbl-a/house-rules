@@ -243,7 +243,7 @@ export function evaluateProbe(events, plan, loads = []) {
 
 function buildFixture(fixture) {
   mkdirSync(fixture, { recursive: true });
-  writeFileSync(join(fixture, 'README.md'), '# probe fixture\nI4_READ_TOOL_OK\n');
+  writeFileSync(join(fixture, 'README.md'), '# probe fixture I4_READ_TOOL_OK\n');
   writeFileSync(join(fixture, 'CLAUDE.md'), '# Probe fixture\n\nThis file only shows whether Claude Code loads a root CLAUDE.md.\n');
   mkdirSync(join(fixture, '.claude', 'rules'), { recursive: true });
   writeFileSync(join(fixture, PROBE_RULE), '---\npaths:\n  - "README.md"\n---\n\n# Probe rule\n\nThis file only shows whether Claude Code loads a path-scoped rule.\n');
