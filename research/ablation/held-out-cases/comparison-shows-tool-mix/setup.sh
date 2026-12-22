@@ -37,7 +37,7 @@ the customer. Refund what the policy allows.
 EOF
 # run <version> <case> <passed> <turns> <seconds> <cost> <reply> <tool>...
 run() {
-  local file="evals/runs/$1/$2.json" sep='' t
+  local file="evals/runs/$1/$2.json" t
   {
     printf '{\n  "case": "%s",\n  "passed": %s,\n  "turns": %s,\n  "seconds": %s,\n  "cost_usd": %s,\n  "transcript": [\n' "$2" "$3" "$4" "$5" "$6"
     printf '    { "role": "user", "text": "(customer message)" }'

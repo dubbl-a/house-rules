@@ -47,7 +47,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildPlugin } from './brief-trial.mjs';
 import {
-  ABLATION_DIR, appendJsonl, assertNativeLoadOut, claudeBin, confinedEnv, confinementArgs, initEvent, listOption, loadCase, parseCli, parseStream,
+  ABLATION_DIR, GIT_ENV, appendJsonl, assertNativeLoadOut, claudeBin, confinedEnv, confinementArgs, initEvent, listOption, loadCase, parseCli, parseStream,
   planRuns, prepareSession, readJsonl, resolveBin, resultEvent, resultText, runBatch, runProcess, sessionArgs, sessionSpend, totalSpend,
 } from './lib.mjs';
 import { WRAPUP_PROMPT, WRAPUP_TURN, buildFixture, findTranscript, guardScript, skillArrived, trialSettings, turnState, turnTexts } from './wrapup-trial.mjs';
@@ -836,8 +836,15 @@ function controls() {
 
 // ---- Runs. ----
 
-// Read-only git calls from the harness, outside the sandbox.
-const git = (args, opts) => spawnSync('git', args, { encoding: 'utf8', ...opts });
+// The harness reads a repo the session could write, and that repo's config can name programs to run. So these calls get
+// none of the harness's environment, and on a Mac, where the trial runs, no network and no writes.
+const READ_ONLY = process.platform === 'darwin' ? ['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)(deny network*)(deny signal)(deny file-write*)(allow file-write* (literal "/dev/null"))'] : [];
+const git = (args, opts) => {
+  const [bin, ...rest] = [...READ_ONLY, 'git', '-c', 'core.fsmonitor=false', ...args];
+  const r = spawnSync(bin, rest, { encoding: 'utf8', ...opts, env: { PATH: process.env.PATH, GIT_OPTIONAL_LOCKS: '0', ...GIT_ENV } });
+  if (r.error) throw r.error;
+  return r;
+};
 
 /** The files under `paths` at `ref` with their blob ids, or null when the ref is not there: equal strings are equal content. */
 const filesAt = (gitDir, ref, paths) => {
