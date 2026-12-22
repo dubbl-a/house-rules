@@ -410,6 +410,45 @@ export function readJsonl(file) {
 
 export const appendJsonl = (file, obj) => appendFileSync(file, JSON.stringify(obj) + '\n');
 
+/**
+ * The spend fields of a run's row, from the result events of its session's turns (null for a turn that left none). A
+ * resumed turn's total_cost_usd and modelUsage hold the session so far, earlier turns included (measured on Claude Code
+ * 2.1.353 traces, where turn two's token counts are turn one's plus its own), so the last report counts once. A later turn
+ * that reports less than an earlier one cannot be holding it, so there the two are taken as separate and added:
+ * overstating the spend stops a batch early, understating it overruns the cap. A turn that reports no cost counts at
+ * `assumed`, unless a later report covers it.
+ */
+export function sessionSpend(results, assumed) {
+  const closed = [];
+  let last = null;
+  let silent = 0; // turns with no cost since `last`
+  let assumedTurns = 0;
+  for (const r of results) {
+    const cost = typeof r?.total_cost_usd === 'number' ? r.total_cost_usd : null;
+    // Per-model cost as the result reports it: a subagent on another model shows here, which is how its cost is seen counted.
+    const usage = Object.entries(r?.modelUsage ?? {}).map(([m, u]) => [m, typeof u?.costUSD === 'number' ? u.costUSD : null]);
+    const usd = Math.max(cost ?? 0, usage.reduce((a, [, v]) => a + (v ?? 0), 0));
+    if (!usd) {
+      silent++;
+      continue;
+    }
+    if (last && usd < last.usd) {
+      closed.push(last);
+      assumedTurns += silent;
+    }
+    last = { cost, usage, usd };
+    silent = 0;
+  }
+  assumedTurns += silent;
+  const parts = last ? [...closed, last] : [];
+  const modelUsage = {};
+  for (const [m, v] of parts.flatMap((p) => p.usage)) modelUsage[m] = v === null ? modelUsage[m] ?? null : (modelUsage[m] ?? 0) + v;
+  return {
+    costUsd: assumedTurns || !parts.length || parts.some((p) => p.cost === null) ? null : parts.reduce((a, p) => a + p.cost, 0), modelUsage,
+    spendUsd: parts.reduce((a, p) => a + p.usd, 0) + assumedTurns * assumed, costAssumed: assumedTurns > 0,
+  };
+}
+
 /** Dollars spent so far: run costs plus judge costs, errored runs at their assumed cost. */
 export function totalSpend(out) {
   const sum = (rows) => rows.reduce((a, r) => a + (r.spendUsd ?? 0), 0);
@@ -502,6 +541,8 @@ export const initEvent = (events) => events.find((e) => e.type === 'system' && e
 /** A warning when the session's init event does not report permissionMode dontAsk (the harness sets it, and a forced default drops the allowlist). */
 export const permissionWarning = (init) =>
   init?.permissionMode === 'dontAsk' ? null : `permission mode was ${init?.permissionMode ?? 'not reported'}, expected dontAsk`;
+/** Is an init event's plugin entry one that ships inside Claude Code? An entry with no path or source counts as not built in. */
+export const isBuiltInPlugin = (p) => p?.path === 'builtin' && typeof p.source === 'string' && p.source.endsWith('@builtin');
 export const resultEvent = (events) => [...events].reverse().find((e) => e.type === 'result');
 
 const asArray = (c) => (Array.isArray(c) ? c : typeof c === 'string' ? [{ type: 'text', text: c }] : []);
