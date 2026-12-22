@@ -1150,6 +1150,9 @@ if [[ "$RT_SUPPORTED" -eq 1 ]]; then
   expect_refused "c58: offline and treeless, a branch whose tree was never fetched is not judged by a direct HEAD" \
     "no remote has" "$treeless" branch -f master dev
   unguarded "$treeless" branch -f master origin/master
+  GIT_NO_LAZY_FETCH=1 expect_refused "c58: nor with git's lazy fetching off, where the tree reads as holding no house.json" \
+    "no remote has" "$treeless" branch -f master dev
+  unguarded "$treeless" branch -f master origin/master
   unguarded "$treeless" checkout -q bare-dev
   expect_refused "c58: offline and treeless, a HEAD with no house.json does not fail a branch open" \
     "no remote has" "$treeless" branch -f master bare-dev
@@ -1187,6 +1190,32 @@ if [[ "$RT_SUPPORTED" -eq 1 ]]; then
   arm "$TMP_ROOT/c59-unborn"
   PATH="$TMP_ROOT/c59-bin:$PATH" expect_ok "c59: with an awk that fails, a repo with no commit and no house.json is not refused" \
     "$TMP_ROOT/c59-unborn" commit -q --allow-empty -m first
+  # A relative GIT_DIR names nothing from a work tree elsewhere, so the
+  # manifest reads failed there and read as "no house.json" (#913, #916).
+  git -C "$TMP_ROOT/c59n" checkout -q -b feat/x
+  stage "$TMP_ROOT/c59n" "src/x.js" "unpublished"
+  git -C "$TMP_ROOT/c59n" commit -q -m "unpublished"
+  mkdir -p "$TMP_ROOT/c59-tree"
+  # c59_move <repo name>: moves its master to feat/x through a relative GIT_DIR.
+  c59_move() {
+    RUN_OUT=$(cd "$TMP_ROOT" && GIT_DIR="$1/.git" GIT_WORK_TREE="$TMP_ROOT/c59-tree" git update-ref refs/heads/master refs/heads/feat/x 2>&1)
+    RUN_CODE=$?
+  }
+  label="c59: with a working awk, a relative GIT_DIR and a work tree elsewhere, the move of master is refused"
+  c59_move c59
+  if [[ "$RUN_CODE" -ne 0 && "$RUN_OUT" == *"no remote has"* ]]; then pass "$label"; else fail "$label" "exit $RUN_CODE: $RUN_OUT"; fi
+  label="c59: and refused with a relative GIT_COMMON_DIR"
+  GIT_COMMON_DIR=c59/.git c59_move c59
+  if [[ "$RUN_CODE" -ne 0 && "$RUN_OUT" == *"no remote has"* ]]; then pass "$label"; else fail "$label" "exit $RUN_CODE: $RUN_OUT"; fi
+  label="c59: and refused with a relative GIT_OBJECT_DIRECTORY"
+  GIT_OBJECT_DIRECTORY=c59/.git/objects c59_move c59
+  if [[ "$RUN_CODE" -ne 0 && "$RUN_OUT" == *"no remote has"* ]]; then pass "$label"; else fail "$label" "exit $RUN_CODE: $RUN_OUT"; fi
+  label="c59: and refused with an awk that fails"
+  PATH="$TMP_ROOT/c59-bin:$PATH" c59_move c59
+  if [[ "$RUN_CODE" -ne 0 && "$RUN_OUT" == *"refusing rather than guessing"* ]]; then pass "$label"; else fail "$label" "exit $RUN_CODE: $RUN_OUT"; fi
+  label="c59: with an awk that fails, the same move in a repo with no house.json is not refused"
+  PATH="$TMP_ROOT/c59-bin:$PATH" c59_move c59n
+  if [[ "$RUN_CODE" -eq 0 ]]; then pass "$label"; else fail "$label" "exit $RUN_CODE: $RUN_OUT"; fi
 
   # Cost. pack-refs and gc hand this hook every branch at once with no old
   # value stated, a transaction can move many branches, and a fetch into a
@@ -1294,12 +1323,18 @@ else
     "c58: offline from its promisor, a push over a remote commit whose house.json was never fetched is not judged by a direct HEAD" \
     "c58: offline, a HEAD whose own house.json was never fetched refuses rather than read as not adopted" \
     "c58: offline and treeless, a branch whose tree was never fetched is not judged by a direct HEAD" \
+    "c58: nor with git's lazy fetching off, where the tree reads as holding no house.json" \
     "c58: offline and treeless, a HEAD with no house.json does not fail a branch open" \
     "c58: offline, one unfetched house.json does not hide the readable one of a later push line" \
     "c59: with a working awk, the unprotected move is allowed" \
     "c59: with an awk that fails, the hook refuses rather than allow a move it did not read" \
     "c59: with an awk that fails, a repo with no house.json is not refused" \
     "c59: with an awk that fails, a repo with no commit and no house.json is not refused" \
+    "c59: with a working awk, a relative GIT_DIR and a work tree elsewhere, the move of master is refused" \
+    "c59: and refused with a relative GIT_COMMON_DIR" \
+    "c59: and refused with a relative GIT_OBJECT_DIRECTORY" \
+    "c59: and refused with an awk that fails" \
+    "c59: with an awk that fails, the same move in a repo with no house.json is not refused" \
     "c48: a pack-shaped transaction costs in proportion to its lines, start-up cost aside" \
     "c48: a move-shaped transaction costs in proportion to its lines, start-up cost aside" \
     "c48: a mixed-shaped transaction costs in proportion to its lines, start-up cost aside" \
@@ -1838,6 +1873,13 @@ for c in "off:a working tree that turns the github module off" "treeless:a treel
     fail "$label" "core.hooksPath is [$(git -C "$TMP_ROOT/c60-${c%%:*}" config --get core.hooksPath)]"
   fi
 done
+git -C "$TMP_ROOT/c60-treeless" config --unset core.hooksPath
+GIT_NO_LAZY_FETCH=1 bash "$ARM" --repo "$TMP_ROOT/c60-treeless" >/dev/null 2>&1
+if [[ -n "$(git -C "$TMP_ROOT/c60-treeless" config --get core.hooksPath)" ]]; then
+  pass "c60: and a treeless clone with git's lazy fetching off (#916)"
+else
+  fail "c60: and a treeless clone with git's lazy fetching off (#916)" "core.hooksPath is unset"
+fi
 bash "$ARM" --repo "$TMP_ROOT/c60-none" >/dev/null 2>&1
 if [[ -z "$(git -C "$TMP_ROOT/c60-none" config --get core.hooksPath)" ]]; then
   pass "c60: a partial clone whose HEAD has no house.json is not armed"
@@ -1909,6 +1951,15 @@ for c in "none-blobless:a blobless clone with no house.json" "none-treeless:a tr
     fail "$label" "exit $RUN_CODE: $RUN_OUT"
   fi
 done
+# With GIT_NO_LAZY_FETCH set, git answers for an unfetched tree as it does for
+# a tree with no such path (#913).
+GIT_NO_LAZY_FETCH=1 c63_pre_commit treeless
+label="c63: with lazy fetching off, a HEAD whose tree was never fetched refuses the commit too"
+if [[ "$RUN_CODE" -ne 0 && "$RUN_OUT" == *"cannot be read"* ]]; then
+  pass "$label"
+else
+  fail "$label" "exit $RUN_CODE: $RUN_OUT"
+fi
 
 # Without the list of branches every line reads as a creation, which is
 # allowed, so a `for-each-ref` that fails must refuse (#904). git puts its own

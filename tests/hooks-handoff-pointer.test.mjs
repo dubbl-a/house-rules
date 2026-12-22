@@ -11,7 +11,7 @@ import './tmp-sandbox.mjs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, symlinkSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, chmodSync, symlinkSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -91,7 +91,7 @@ test('names each open PR with a handoff heading, with its worktree or none', () 
 });
 
 test('asks gh for the open PRs authored by the user, with the fields it reads', () => {
-  const args = spawnSync('cat', [join(root, 'gh-args')], { encoding: 'utf8' }).stdout;
+  const args = readFileSync(join(root, 'gh-args'), 'utf8');
   assert.match(args, /pr list --author @me --state open --json number,title,headRefName,body --limit 100$/m);
 });
 
@@ -188,7 +188,7 @@ test('names an open issue where the user wrote a handoff comment, and only that 
 });
 
 test('asks for open issues of this repo with the last few comments of each, in one call', () => {
-  const args = spawnSync('cat', [join(root, 'gh-api-issue-hit')], { encoding: 'utf8' }).stdout;
+  const args = readFileSync(join(root, 'gh-api-issue-hit'), 'utf8');
   assert.match(args, /^api graphql -F owner=\{owner\} -F name=\{repo\} -f query=/);
   assert.match(args, /states: OPEN/);
   assert.match(args, /first: 20/);

@@ -17,6 +17,11 @@ date: 2026-12-20
 > too, since absence cannot be known there. A failed `awk` or `git for-each-ref` while
 > `reference-transaction` reads the branch moves refuses the transaction, except in a repo with no
 > commit yet, or with no `house.json` in HEAD, the working tree or a branch the transaction names.
+> Two kinds of environment setting made `house.json` read as missing (#913, #916). The branch hooks and
+> arming now unset `GIT_NO_LAZY_FETCH`, under which git reports an unfetched tree as holding no such
+> path, and the hooks make a relative `GIT_DIR`, `GIT_COMMON_DIR` or object directory absolute,
+> which named nothing when read from a work tree elsewhere. Relative alternate object directories set
+> in the environment are not handled: listed, not fixed.
 
 ## Context and problem statement
 

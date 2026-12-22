@@ -777,7 +777,7 @@ expect_allow "unarmed: naming the branch is always readable" \
 
 # #875: git sends a refspec with no `:` through remote.<name>.push, so a named
 # branch can land on a protected one. Refused when any remote has that key,
-# whichever one is named, since `--repo` and the like hide which is pushed to.
+# whichever one is named, since a URL can name it too.
 m="$TMP_ROOT/unarmed-pushmap"; new_repo "$m"; adopt "$m"
 git -C "$m" checkout -q -b feat/m
 git -C "$m" remote add origin "$TMP_ROOT/pushmap-origin.git"
@@ -789,10 +789,9 @@ done
 git -C "$m" config remote.origin.push refs/heads/feat/m:refs/heads/master
 for _s in 'origin feat/m' '-u origin feat/m' 'origin refs/heads/feat/m' 'origin HEAD' \
   'origin v1' 'origin feat/m:feat/m feat/n' 'origin feat/m>/dev/null' \
-  '../x.git feat/m' '$R feat/m' 'other feat/m' '--repo other origin feat/m' \
+  '../x.git feat/m' '$R feat/m' 'other feat/m' \
   '--delete origin feat/m' 'origin tag v1' \
-  'origin feat/m:feat/m >& - feat/n' 'origin feat/m:feat/m > -o x feat/n' \
-  'origin feat/m:feat/m > -o feat/n'; do
+  'origin feat/m:feat/m >& - feat/n'; do
   expect_deny "unarmed: push $_s with remote.origin.push set names no destination" \
     "$(mk_payload "git push $_s" "$m")" "remote.origin.push" "<branch>:<branch>"
 done
@@ -827,12 +826,9 @@ for _s in 'origin feat/p:feat/p' 'origin feat/n' 'origin HEAD' 'origin @' 'origi
   expect_allow "unarmed: push $_s under push.default=upstream is not remapped to master" \
     "$(mk_payload "git push $_s" "$p")"
 done
-# No word exempts a refspec: `tag x:y` leaves the next word a branch, and
-# `--repo -d` makes `-d` that option's value.
-for _s in 'origin tag x:y feat/p' '--repo -d origin feat/p' '--receive-pack -d origin feat/p'; do
-  expect_deny "unarmed: push $_s under push.default=upstream still sends feat/p to master" \
-    "$(mk_payload "git push $_s" "$p")" "branch.feat/p.merge"
-done
+# No word exempts a refspec: `tag x:y` leaves the next word a branch.
+expect_deny "unarmed: push origin tag x:y feat/p under push.default=upstream still sends feat/p to master" \
+  "$(mk_payload "git push origin tag x:y feat/p" "$p")" "branch.feat/p.merge"
 # So a delete or a tag of that name, which moves no branch, is refused too.
 for _s in '-d origin feat/p' '--delete origin feat/p' 'origin --delete feat/p' 'origin tag feat/p'; do
   expect_deny "ACCEPTED FALSE DENY: push $_s under push.default=upstream (#899)" \
@@ -855,8 +851,18 @@ for _s in 'origin v1 2>&1' 'origin feat/q > out.log' '-u origin feat/q 2>/dev/nu
   expect_allow "unarmed: push $_s from master names its refspec" \
     "$(mk_payload "git push $_s" "$q")"
 done
+# #913, #916: an option that takes a value is refused in any spelling, since
+# its value could be read as a remote or a refspec.
+for _s in '-o ci.skip origin v1' '-o "a b" origin' '-""o a origin' '-fo x origin' '--push-o x origin' \
+  '--push-option={a,origin} v1' '--repo x origin' '--receive-pack x origin' '--exec x origin' \
+  '--recurse-submodules check origin'; do
+  expect_deny "unarmed: push $_s holds an option that takes a value" \
+    "$(mk_payload "git push $_s" "$q")" "that option's value"
+done
 git -C "$q" checkout -q -b feat/q
 git -C "$q" config push.default current
+expect_allow "unarmed: a long flag with an o in it is not a push option" \
+  "$(mk_payload "git push --force --follow-tags -u origin feat/q" "$q")"
 expect_allow "unarmed: a redirected bare push under push.default=current" \
   "$(mk_payload "git push origin 2>&1" "$q")"
 
@@ -2112,9 +2118,23 @@ if [[ -n "$GIT_NEW_DIR" ]]; then
   b="$TMP_ROOT/broken-edit"; mk_broken_floor "$b"
   printf '\n# tampered\n' >>"$b/.githooks/pre-push"
   expect_deny "not intact: an edited floor file makes a push naming master refusable again, and the message names house render --apply" \
-    "$(mk_payload "git push origin master" "$b")" "protected branch" "house render --apply"
+    "$(mk_payload "git push origin master" "$b")" "protected branch" "armed but not intact" "house render --apply"
   expect_deny_without "not intact: the message does NOT tell you to write core.hooksPath" \
     "$(mk_payload "git push origin master" "$b")" "git config core.hooksPath"
+  # #913: the same edit, committed: a whole floor that is not the installed
+  # plugin's copy. Still unarmed, but not reported as broken.
+  git -C "$b" add .githooks && git -C "$b" commit -q -m "newer hooks"
+  expect_deny "other copies: a committed floor that differs from the plugin's still reads as unarmed" \
+    "$(mk_payload "git push origin master" "$b")" "protected branch" "differ from the installed" "update the plugin" "house render --apply"
+  expect_deny_without "other copies: the message does not say git is not enforcing the policy" \
+    "$(mk_payload "git push origin master" "$b")" "not enforcing"
+  expect_deny "other copies: a verb the hook cannot read is still refused" \
+    "$(mk_payload "git lg" "$b")" "cannot be confirmed"
+  expect_deny_without "other copies: nor does that refusal say so" \
+    "$(mk_payload "git lg" "$b")" "not enforcing"
+  chmod -x "$b/.githooks/pre-commit"
+  expect_deny "other copies: one that also lost an execute bit is not intact" \
+    "$(mk_payload "git push origin master" "$b")" "armed but not intact"
 
   b2="$TMP_ROOT/broken-missing"; mk_broken_floor "$b2"
   rm -f "$b2/.githooks/pre-push.d/10-house-branch"
@@ -2639,6 +2659,29 @@ if [[ "$HOOK_CODE" -eq 0 && "$HOOK_OUT" == *'"deny"'* && "$HOOK_OUT" == *"disabl
 else
   fail "a hooks-path write behind a 200-line heredoc is denied under 30000 ms" "took ${_ms} ms CPU, code=$HOOK_CODE out=[$HOOK_OUT]"
 fi
+# #913: one clause holding many git commands was listed once for each of them,
+# and each listing read them all again: 200 took 19 s of CPU.
+_many_git=''
+for ((i = 0; i < 200; i++)); do _many_git+=" $_sg status"; done
+for _case in "feat/sc:allowed:" "master:denied: $_sg commit -m x"; do
+  _want="${_case#*:}"; _tail="${_want#*:}"; _want="${_want%%:*}"
+  git -C "$sc" checkout -q "${_case%%:*}"
+  cpu_mark _start
+  run_hook "$(mk_payload "echo$_many_git$_tail" "$sc")"
+  cpu_mark _end
+  _ms=$((_end - _start)); _got=allowed
+  [[ "$HOOK_OUT" == *'"deny"'* && "$HOOK_OUT" == *"Refusing to commit on 'master'"* ]] && _got=denied
+  [[ "$_got" == allowed && -n "$HOOK_OUT" ]] && _got=other
+  if [[ "$HOOK_CODE" -eq 0 && "$_got" == "$_want" && "$_ms" -lt 5000 ]]; then
+    pass "200 git commands in one clause$_tail are $_want in ${_ms} ms CPU"
+  else
+    fail "200 git commands in one clause$_tail are $_want under 5000 ms" "took ${_ms} ms CPU, code=$HOOK_CODE out=[$HOOK_OUT]"
+  fi
+done
+_us=$'\x1f'
+expect_deny "a 0x1f byte in one -C path does not hide a later directory" \
+  "$(mk_payload "$_sg -C x$_us$sc status \$($_sg -C $sc commit -m x)" "$q")" "Refusing to commit on 'master'"
+git -C "$sc" checkout -q feat/sc
 # Bytes that are not UTF-8 ahead of a denied clause. jq hands the hook U+FFFD
 # for them, so this payload is decided as written; the split itself is pinned
 # on raw bytes below.

@@ -925,11 +925,11 @@ compose_path() {
 # target instead of the payload cwd's repo. It changes the reason only.
 CD_COMPUTED=''
 collect_candidates() {
-  local text="$1" dir='' clause toks i n tok cdir cdv='' ccv
+  local text="$1" dir='' clause toks i n tok cdir cdv='' ccv listed nl=$'\n'
   split_clauses "$text"
   while IFS= read -r clause; do
     clause_tokens "$clause"
-    n="${#toks[@]}"; i=0
+    n="${#toks[@]}"; i=0; listed="$nl"
     while [[ "$i" -lt "$n" ]]; do
       tok="${toks[$i]}"; i=$((i + 1))
       case "$tok" in
@@ -966,7 +966,13 @@ collect_candidates() {
           *) break ;;
         esac
       done
-      CANDIDATES+="${cdir}${US}${clause}"$'\n'
+      # Once per directory: the scans read every git in a clause, so a copy for
+      # each one made the work grow with the cube of their number (#913). No
+      # directory holds a newline: a clause is one line.
+      case "$listed" in
+        *"$nl$cdir$nl"*) ;;
+        *) listed+="$cdir$nl"; CANDIDATES+="${cdir}${US}${clause}"$'\n' ;;
+      esac
       [[ -z "$ccv" ]] || CD_COMPUTED+="${clause}${US}${ccv}"$'\n'
       # Walk on: a second git in this clause is its own command.
     done
@@ -1260,7 +1266,7 @@ hooks_dir_files() {
   return 0
 }
 floor_is_armed() {
-  local hp resolved owner rel st tracked t tn=0
+  local hp resolved owner rel st tracked t tn=0 rc differs=0
   FLOOR_REASON='hookspath'
   hp=$(trap - ERR; git "${git_dir_arg[@]}" config --get core.hooksPath 2>/dev/null || true)
   [[ -n "$hp" ]] || return 1
@@ -1289,7 +1295,9 @@ floor_is_armed() {
   # the floor reads as not armed, which is the safe direction.
   for rel in $FLOOR_RELPATHS; do
     [[ -x "$resolved/$rel" ]] || return 1
-    cmp -s "$resolved/$rel" "$FLOOR_SRC/$rel" || return 1
+    rc=0; cmp -s "$resolved/$rel" "$FLOOR_SRC/$rel" || rc=$?
+    # 1 means the bytes differ; anything else is a comparison that never ran.
+    if [[ "$rc" -eq 1 ]]; then differs=1; elif [[ "$rc" -ne 0 ]]; then return 1; fi
   done
   # An untracked .d/00-mine or a modified 20-secrets means the hooks directory
   # in this checkout is not the one a PR reviewed. A session that wants to
@@ -1317,6 +1325,10 @@ floor_is_armed() {
   done <<<"$HD_LIST"
   st=$(trap - ERR; git -C "$owner" status --porcelain --untracked-files=all -- .githooks 2>/dev/null || true)
   [[ -z "$st" ]] || return 1
+  # Whole and committed, but not the installed plugin's copy: still not armed,
+  # since nothing here vouches for the bytes, but not broken either (#913).
+  FLOOR_REASON='copies'
+  [[ "$differs" -eq 0 ]] || return 1
   # Last, because it is the one failure a re-render cannot fix and because the
   # remedy for a floor that is simply not there is to arm it, not to upgrade.
   FLOOR_REASON='gitversion'
@@ -1356,6 +1368,8 @@ set_arm_suffix() {
       arm_suffix=" The git-hook floor is not armed in this checkout; arm it: git config core.hooksPath \"$MAIN_ROOT/.githooks\"$extra (house render --apply also does this)." ;;
     files)
       arm_suffix=" The git-hook floor is armed but not intact here: one of its vendored files is missing, not executable, edited, or uncommitted, so git is not enforcing the policy. Restore it with house render --apply, and house doctor reports what is wrong with it." ;;
+    copies)
+      arm_suffix=" The git-hook floor's files here differ from the installed house plugin's copy, so this hook cannot confirm it; git may well be enforcing the policy. If this repo's hooks are newer than the plugin, update the plugin; if they are older, run house render --apply from a current plugin." ;;
     *) arm_suffix='' ;;
   esac
 }
@@ -1395,16 +1409,17 @@ commit_decision() {
 # A verb this hook cannot read. Refused rather than guessed at, because with
 # no floor there is nothing behind it.
 unreadable_deny() {
-  local what="a computed git verb"
+  local what="a computed git verb" floor='is not enforcing the policy in this checkout'
+  [[ "$FLOOR_REASON" != copies ]] || floor='cannot be confirmed in this checkout'
   # After `-C $(...)` the clause split has freed the substitution's words, so
   # the "verb" read is one of them: name the target instead (#899).
   # shellcheck disable=SC2016 # a regex: the `$` is the literal one
   local sub='(^|[[:space:]])-C[[:space:]]+[^[:space:]]*\$([[:space:]]|$)'
   if [[ "${clause:-}" =~ $sub ]]; then
-    deny "Refusing a git command with a computed git target ('\$(...)'): this hook cannot tell which checkout it lands in or which verb it runs, and the git-hook floor that would decide is not enforcing the policy in this checkout. Use a literal path, or run the command from that checkout.${arm_suffix}"
+    deny "Refusing a git command with a computed git target ('\$(...)'): this hook cannot tell which checkout it lands in or which verb it runs, and the git-hook floor that would decide $floor. Use a literal path, or run the command from that checkout.${arm_suffix}"
   fi
   if [[ -n "${1:-}" ]]; then what="the git verb '$1', which is not one of git's own commands (an alias, or a typo)"; fi
-  deny "Refusing $what: this hook cannot tell what it does to a protected branch, and the git-hook floor that would decide is not enforcing the policy in this checkout. Aliases are never resolved here by design.${arm_suffix}"
+  deny "Refusing $what: this hook cannot tell what it does to a protected branch, and the git-hook floor that would decide $floor. Aliases are never resolved here by design.${arm_suffix}"
 }
 # While the floor IS armed an unknown verb is the floor's business, and with
 # the github module off nothing decides it, with one exception in every
@@ -1460,21 +1475,20 @@ history_decision() {
 # repo with any `remote.<name>.push` set (#875), and under
 # `push.default=upstream` one whose branch tracks a protected branch (#899).
 push_decision() {
-  local tok part refspecs='' remote_seen=0 skip_next=0
+  local tok part refspecs='' remote_seen=0
   local word nwords=0 target_next=0 bare='' rp pd up
   while IFS= read -r tok; do
     [[ -n "$tok" ]] || continue
-    if [[ "$skip_next" -eq 1 ]]; then skip_next=0; continue; fi
     case "$tok" in
       --all|--mirror|--branches|--prune)
         deny "Refusing: '$tok' can move a protected branch without naming it (house.json at $toplevel). Push one feature branch by name and open a PR.${arm_suffix}" ;;
-      # Only the flags whose value is a SEPARATE token are skipped. git's
-      # other value-taking push options (--receive-pack=, --exec=, --repo=)
-      # are `=`-joined, and treating them as separate would swallow the token
-      # after them, which could be the protected branch itself. A redirection
-      # target that starts with `-` ends here too, so the word after it counts,
-      # and a target named `-o` takes no value.
-      -o|--push-option) skip_next=$((1 - target_next)); target_next=0; continue ;;
+      # Every flag that takes a value, shortened or not (--push-option, --repo,
+      # --receive-pack, --recurse-submodules, --exec): the shell can write the
+      # value too many ways to tell its words from a remote or a refspec (#916).
+      -o*|-[!-]*o*|--pu*|--re*|--e*)
+        deny "Refusing a push with '$tok': without the git-hook floor, this hook cannot tell that option's value from a branch (house.json at $toplevel). Drop the option, or arm the floor and let git decide.${arm_suffix}" ;;
+      # A redirection target that starts with `-` ends here too, so the word
+      # after it counts.
       -*) target_next=0; continue ;;
     esac
     # git receives neither a redirection nor its target (#899): `word` is what
@@ -1535,8 +1549,7 @@ push_decision() {
     pd=$(trap - ERR; git "${git_dir_arg[@]}" config --get push.default 2>/dev/null || true)
     while IFS= read -r tok; do
       [[ -n "$tok" ]] || continue
-      # Any remote's key counts, whichever remote is named: `--repo` and other
-      # separate-value flags hide which one is pushed to.
+      # Any remote's key counts, whichever remote is named (a URL can name it too).
       if [[ -n "$rp" ]]; then
         branch_deny "Refusing a push of '$tok' with no destination: ${rp%% *} is set, so git can send it to the branch that config names, a protected one included (house.json at $toplevel). Name the destination as <branch>:<branch> (a tag as <tag>:<tag>; delete with git push <remote> :<branch>).${arm_suffix}"
       fi

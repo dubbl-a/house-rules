@@ -162,6 +162,24 @@ name whose branch tracks a protected branch is refused, though it moves no branc
 `git push <remote> :<branch>` deletes, and `<tag>:<tag>` pushes a tag. Exempting those words took
 parsing that other spellings slipped a branch push past (#899).
 
+One slow shape is left. A clause holding many `git` words was listed once per word and each listing
+read them all again: 200 took 19 s, and take 0.3 s since each clause is listed once per directory
+(#913). A clause whose `git` words each name a different directory still costs a full reading per
+directory: 25 took 2 s, 50 took 7 s and 100 took 23 s on one laptop under load, so about 40 outlast
+the guard's timeout, where `onFailure: "block"` is expected to refuse the call as above. Listed,
+not fixed: each directory needs its own decision, and no ordinary command has that shape.
+
+A floor that is complete and committed but differs from the installed plugin's copy, as in a clone
+whose hooks are newer than the plugin, still reads as unarmed, since nothing vouches for its bytes.
+Its refusals say that the copies differ and that git may be enforcing the policy, instead of calling
+the floor broken (#913).
+
+Unarmed, a push with an option that takes a value (`-o`, `--repo`, `--receive-pack`, `--exec`,
+`--recurse-submodules`) is refused even when it names its branch: the shell can write that value too
+many ways to tell its words from a refspec, and each check that tried to read them
+let another spelling through (#913, #916). Armed, git reads the option itself.
+An option name the shell builds, as by brace expansion, is still not read: listed, not fixed.
+
 ### Confirmation
 
 `tests/githooks/run.sh` runs real commits and real pushes against a bare remote and fixture repos,
