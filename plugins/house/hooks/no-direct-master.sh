@@ -1482,13 +1482,12 @@ push_decision() {
     case "$tok" in
       --all|--mirror|--branches|--prune)
         deny "Refusing: '$tok' can move a protected branch without naming it (house.json at $toplevel). Push one feature branch by name and open a PR.${arm_suffix}" ;;
-      # A push option, in any spelling: the shell can write its value too many
-      # ways to tell its words from a remote or a refspec (#913, #916).
-      -o*|-[!-]*o*|--pu*)
-        deny "Refusing a push with a push option ('$tok'): without the git-hook floor, this hook cannot tell the option's value from a branch (house.json at $toplevel). Drop the option, or arm the floor and let git decide.${arm_suffix}" ;;
-      # No other flag swallows the token after it, which could be the protected
-      # branch itself: --receive-pack=, --exec= and --repo= are `=`-joined. A
-      # redirection target that starts with `-` ends here too, so the word
+      # Every flag that takes a value, shortened or not (--push-option, --repo,
+      # --receive-pack, --recurse-submodules, --exec): the shell can write the
+      # value too many ways to tell its words from a remote or a refspec (#916).
+      -o*|-[!-]*o*|--pu*|--re*|--e*)
+        deny "Refusing a push with '$tok': without the git-hook floor, this hook cannot tell that option's value from a branch (house.json at $toplevel). Drop the option, or arm the floor and let git decide.${arm_suffix}" ;;
+      # A redirection target that starts with `-` ends here too, so the word
       # after it counts.
       -*) target_next=0; continue ;;
     esac
@@ -1550,8 +1549,7 @@ push_decision() {
     pd=$(trap - ERR; git "${git_dir_arg[@]}" config --get push.default 2>/dev/null || true)
     while IFS= read -r tok; do
       [[ -n "$tok" ]] || continue
-      # Any remote's key counts, whichever remote is named: `--repo` and other
-      # separate-value flags hide which one is pushed to.
+      # Any remote's key counts, whichever remote is named (a URL can name it too).
       if [[ -n "$rp" ]]; then
         branch_deny "Refusing a push of '$tok' with no destination: ${rp%% *} is set, so git can send it to the branch that config names, a protected one included (house.json at $toplevel). Name the destination as <branch>:<branch> (a tag as <tag>:<tag>; delete with git push <remote> :<branch>).${arm_suffix}"
       fi

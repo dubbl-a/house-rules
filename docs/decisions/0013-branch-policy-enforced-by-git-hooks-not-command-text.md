@@ -174,8 +174,9 @@ whose hooks are newer than the plugin, still reads as unarmed, since nothing vou
 Its refusals say that the copies differ and that git may be enforcing the policy, instead of calling
 the floor broken (#913).
 
-Unarmed, a push with a push option is refused even when it names its branch: the shell can write the
-option's value too many ways to tell its words from a refspec, and each check that tried to read them
+Unarmed, a push with an option that takes a value (`-o`, `--repo`, `--receive-pack`, `--exec`,
+`--recurse-submodules`) is refused even when it names its branch: the shell can write that value too
+many ways to tell its words from a refspec, and each check that tried to read them
 let another spelling through (#913, #916). Armed, git reads the option itself.
 An option name the shell builds, as by brace expansion, is still not read: listed, not fixed.
 

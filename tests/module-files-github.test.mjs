@@ -1099,7 +1099,7 @@ test('cleanup-worktree.sh: a commit-lookup PR merged at a head this clone does n
 
 // #915: a branch merged into another branch that shipped as one PR. HEAD is an
 // ancestor of that PR's head, so every commit in the worktree was in the PR.
-const headOfChild = (dir, parent) => execFileSync('git', ['-C', dir, 'commit-tree', '-p', parent, '-m', 'integration', `${parent}^{tree}`], { encoding: 'utf8', env: GIT_TEST_ENV }).trim();
+const headOfChild = (dir, parent) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit-tree', '-p', parent, '-m', 'integration', `${parent}^{tree}`], { encoding: 'utf8', env: GIT_TEST_ENV }).trim();
 const descendantHead = ({ wt }) => headOfChild(wt, headOf(wt));
 
 function assertRemovedAsAncestor(res, ref) {

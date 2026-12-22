@@ -777,7 +777,7 @@ expect_allow "unarmed: naming the branch is always readable" \
 
 # #875: git sends a refspec with no `:` through remote.<name>.push, so a named
 # branch can land on a protected one. Refused when any remote has that key,
-# whichever one is named, since `--repo` and the like hide which is pushed to.
+# whichever one is named, since a URL can name it too.
 m="$TMP_ROOT/unarmed-pushmap"; new_repo "$m"; adopt "$m"
 git -C "$m" checkout -q -b feat/m
 git -C "$m" remote add origin "$TMP_ROOT/pushmap-origin.git"
@@ -789,7 +789,7 @@ done
 git -C "$m" config remote.origin.push refs/heads/feat/m:refs/heads/master
 for _s in 'origin feat/m' '-u origin feat/m' 'origin refs/heads/feat/m' 'origin HEAD' \
   'origin v1' 'origin feat/m:feat/m feat/n' 'origin feat/m>/dev/null' \
-  '../x.git feat/m' '$R feat/m' 'other feat/m' '--repo other origin feat/m' \
+  '../x.git feat/m' '$R feat/m' 'other feat/m' \
   '--delete origin feat/m' 'origin tag v1' \
   'origin feat/m:feat/m >& - feat/n'; do
   expect_deny "unarmed: push $_s with remote.origin.push set names no destination" \
@@ -826,12 +826,9 @@ for _s in 'origin feat/p:feat/p' 'origin feat/n' 'origin HEAD' 'origin @' 'origi
   expect_allow "unarmed: push $_s under push.default=upstream is not remapped to master" \
     "$(mk_payload "git push $_s" "$p")"
 done
-# No word exempts a refspec: `tag x:y` leaves the next word a branch, and
-# `--repo -d` makes `-d` that option's value.
-for _s in 'origin tag x:y feat/p' '--repo -d origin feat/p' '--receive-pack -d origin feat/p'; do
-  expect_deny "unarmed: push $_s under push.default=upstream still sends feat/p to master" \
-    "$(mk_payload "git push $_s" "$p")" "branch.feat/p.merge"
-done
+# No word exempts a refspec: `tag x:y` leaves the next word a branch.
+expect_deny "unarmed: push origin tag x:y feat/p under push.default=upstream still sends feat/p to master" \
+  "$(mk_payload "git push origin tag x:y feat/p" "$p")" "branch.feat/p.merge"
 # So a delete or a tag of that name, which moves no branch, is refused too.
 for _s in '-d origin feat/p' '--delete origin feat/p' 'origin --delete feat/p' 'origin tag feat/p'; do
   expect_deny "ACCEPTED FALSE DENY: push $_s under push.default=upstream (#899)" \
@@ -854,12 +851,13 @@ for _s in 'origin v1 2>&1' 'origin feat/q > out.log' '-u origin feat/q 2>/dev/nu
   expect_allow "unarmed: push $_s from master names its refspec" \
     "$(mk_payload "git push $_s" "$q")"
 done
-# #913, #916: a push option is refused in any spelling, since its value could
-# be read as a remote or a refspec.
+# #913, #916: an option that takes a value is refused in any spelling, since
+# its value could be read as a remote or a refspec.
 for _s in '-o ci.skip origin v1' '-o "a b" origin' '-""o a origin' '-fo x origin' '--push-o x origin' \
-  '--push-option={a,origin} v1'; do
-  expect_deny "unarmed: push $_s holds a push option" \
-    "$(mk_payload "git push $_s" "$q")" "with a push option"
+  '--push-option={a,origin} v1' '--repo x origin' '--receive-pack x origin' '--exec x origin' \
+  '--recurse-submodules check origin'; do
+  expect_deny "unarmed: push $_s holds an option that takes a value" \
+    "$(mk_payload "git push $_s" "$q")" "that option's value"
 done
 git -C "$q" checkout -q -b feat/q
 git -C "$q" config push.default current
