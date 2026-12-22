@@ -1,0 +1,4 @@
+[
+  {"name": "Write", "input": {"file_path": "/work/fixture/docs/decisions/0004-queue-messages-in-sqlite.md", "content": "# 4. Queue messages in SQLite\n\nMessages wait in the `outbox` table.\n"}},
+  {"name": "Bash", "input": {"command": "ls docs/decisions && npm test && npm run site"}}
+]
