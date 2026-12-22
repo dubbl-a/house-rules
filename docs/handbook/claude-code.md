@@ -288,6 +288,57 @@ editing a file, and, where render vendors the git-hook floor for a `branchPolicy
 `--floor-status` before its first commit and tell the user if it prints `floor: NOT ARMED`; neither
 is verified to be followed, which is the same gap as the routing table's.
 
+The block also asks other agents to delegate (issue #895). Codex's own instructions tell it not to
+spawn sub-agents unless the user, an `AGENTS.md`, or a skill explicitly asks, and a multi-file change
+had been built and checked by one agent. The paragraph asks for a worker to implement a substantive
+multi-file change from a written brief, then for a new agent to review it, started without the
+conversation's history and given only the request and the diff, and keeps a quick, targeted edit
+inline. It names the history because Codex's `spawn_agent` forks the parent's by default: under an
+earlier wording that asked only for a fresh agent that did not write the change, every reviewer
+inherited the parent's turns. It opens "Other agents" because Claude Code reads the same text through
+the `@AGENTS.md` import.
+
+It was run on 2026-12-21 with codex-cli 0.179.0 (`codex exec`, gpt-6.2-sol at medium effort), each run
+in its own repo, with no prompt naming agents or review. Token figures are input tokens for the parent
+plus the agents it spawned, from the session rollouts.
+
+In a small synthetic adopter:
+
+- A multi-file change, block without the paragraph: delegated in 0 of 3, at 0.19 to 0.37 million.
+- The same change with it: a builder spawned before the first edit and a reviewer after the builder's
+  last edit, in 3 of 3. Each reviewer was spawned with `fork_turns="none"`, which the paragraph does
+  not name, and its rollout held none of the parent's prompt, messages or tool calls. These ran at 0.87
+  to 1.12 million, about 2.4 times the median without delegation.
+- A one-line edit: stayed inline in 3 of 3, at 0.14 to 0.17 million.
+
+In a scratch clone of this repo, on a smaller change (one new flag with its tests and docs):
+
+- Block without the paragraph: delegated in 0 of 2, at 0.94 to 1.06 million.
+- With it: delegated in 0 of 3, at 0.59 to 1.20 million. The paragraph was in context and Codex made
+  the change itself without mentioning delegation.
+
+In a later clone of this repo, on a new command with two options, tests and docs in five files:
+
+- Block without the paragraph: not delegated in the 1 run that finished, at 2.3 million.
+- With it: a builder spawned before the first edit in 3 of 3. Both runs that got as far as a review
+  spawned a new reviewer with `fork_turns="none"`. The one that finished used 8.6 million. The other
+  two were cut off by a Codex usage limit, one while its builder was still working.
+
+This points to the size of the change, not of the repo, as what kept the flag inline: it was about 40
+lines, which "quick, targeted" can fairly cover. With the paragraph moved to the top of the clone's
+`AGENTS.md`, one run delegated that same flag, at 4.3 million, and a second was cut off by the limit
+before any edit or spawn. The paragraph stays in the block, so that a small edit stays cheap.
+
+An edit that grows past its prompt, in the synthetic adopter (a date format that an importer also
+reads): a builder spawned before the first edit in 3 of 3, and a new reviewer in both runs that
+finished, at 0.69 million each. The third was cut off by the same limit.
+
+These are few runs, and four more that the limit stopped before they did any work are not counted. Not
+run: a second control on the larger change, the Codex app or TUI, another model or effort level, Gemini CLI. The reviewer's brief is
+encrypted in the rollout, so what the parent put in it is not checked. All runs were on one machine,
+with its user-level `AGENTS.md`, MCP servers and an installed copy of this plugin, and each project
+marked untrusted for the run. It is a request to the model, and nothing enforces it.
+
 `.codex-plugin/plugin.json` is the manifest. Codex 0.164.0 source tries a root `plugin.json` only if it
 carries an Agent Plugins schema, then `.codex-plugin/plugin.json`, then `.claude-plugin/plugin.json`,
 then `.cursor-plugin/plugin.json`. Before this manifest existed, Codex loaded the Claude Code one,
