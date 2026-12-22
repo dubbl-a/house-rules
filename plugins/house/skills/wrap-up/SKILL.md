@@ -117,8 +117,8 @@ a change goes through `/house-rules:revise-docs`.
 
 Lessons come before any merge too, so their edits ride the same pull request (a merge before the
 lessons forces a second pull request), and none of them asks the owner anything: approving a list
-of lessons costs the owner a round of replies, and a rule set that grows each session is followed
-less well. Run any end-of-session review a skill used in this session defines, then name the
+of lessons costs the owner a round of replies, and every line a rule set gains loads into, and is
+paid for by, later sessions that never needed it. Run any end-of-session review a skill used in this session defines, then name the
 session's lessons, each with its evidence (the `file:line`, command or message that showed it),
 and sort each by the bar in `/house-rules:revise-docs` ("Earn the text first"):
 

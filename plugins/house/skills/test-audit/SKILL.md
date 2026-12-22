@@ -24,12 +24,14 @@ can lag until the next sync.
    (`git symbolic-ref --short refs/remotes/origin/HEAD`). Stop if there is no remote: the CI
    survey and the PR step need one. The audit reads the default branch at origin, not the working
    tree.
-2. State the agent count and a rough cost before starting. The count is about 12 to 16 (survey,
-   up to 4 auditors and their re-reads, merge, up to 4 refuters, builder, reviewer, and 2 agents
-   per rework round, at most 2 rounds), fewer for a small suite: auditors number one per about
-   1500 test lines, capped at `maxAuditors` and the test-file count. Give a token range of about
-   75k to 350k per agent, so roughly 1M to 5M tokens for a full 4-auditor run, scaled down by
-   agent count for a smaller one. Label it rough: it is extrapolated from one adopter run (56 test
+2. State the agent count and a rough cost before starting. With no re-reads the count is 12 to 16
+   (survey, up to 4 auditors, merge, up to 4 refuters, builder, reviewer, and 2 agents per rework
+   round, at most 2 rounds), and at the defaults the ceiling is 28: an auditor that leaves lines
+   unread is sent back, up to 4 rounds in all, so the audit takes up to 16 agents rather than 4.
+   A small suite takes fewer: auditors number one per about 1500 test lines, capped at
+   `maxAuditors` and the test-file count. Give a token range of about 75k to 350k per agent, so
+   roughly 1M to 5.5M tokens for a full 4-auditor run with no re-reads and up to about 10M at 28
+   agents, scaled down by agent count for a smaller one. Label it rough: it is extrapolated from one adopter run (56 test
    files), where each finished agent left a 0.3 to 1.4 MB transcript, counted at 4 bytes per
    token. Say which agents run on Opus: the merge, every refuter, the reviewer, and the
    re-reviewer in each rework round. The survey, auditors, and builders run on Sonnet. Give no

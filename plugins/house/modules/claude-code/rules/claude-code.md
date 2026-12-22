@@ -14,7 +14,7 @@ Anchor: `node .house/check.mjs --only=lengths` warns, without failing, when the 
 ## Keep the auto-memory index to hooks, and hold it under its cap
 
 Write one line per memory as the cue to open the file, not the fact itself, since the index loads every session while the topic file loads only on demand. Put an instruction Claude must follow in a `CLAUDE.md` or a rule file, not the index, which Claude does not treat as instructions to follow exactly.
-Move any fact the index is the only copy of into its topic file before shortening the line; a trim that loses the fact is worse than the long line it replaced.
+Move any fact the index is the only copy of into its topic file before shortening the line, so no trim loses it.
 Keep the newer cue when a later memory supersedes an earlier one, and let the older topic file record the hand-off so the index never carries two answers.
 Run `house-rules:trim-memory` when the harness's shorten reminder or the checker warning appears, since everything past the load ceiling is dropped.
 Anchor: `node .house/check.mjs --only=lengths` warns, and never fails, when the index nears either load ceiling or carries a line too long to be a cue, and stays silent where no memory index exists.
@@ -22,7 +22,7 @@ Anchor: `node .house/check.mjs --only=lengths` warns, and never fails, when the 
 ## Give a domain rule a paths list that resolves, and never leave a rule file unscoped
 
 Scope every domain rule with `paths:` so a session that never touches the domain never pays for it, and make each glob's first segment resolve on disk: a rule whose glob matches nothing never loads, and the harness gives no warning.
-A rule file with no `paths:` is not unscoped, it is always-on at root-file priority, so if it belongs in every session move it into the root file instead; the one exception is the list of rule headings render writes beside the vendored rules, left without `paths:` so every session knows which rules exist.
+A rule file with no `paths:` is not unscoped, it is always-on at root-file priority, so if it belongs in every session move it into the root file, except the list of rule headings render writes beside the vendored rules so every session knows which rules exist.
 Confirm the scoping works before you count on it, by reading `/context all` yourself and checking that the rule is not listed at launch, since frontmatter that does not parse loads the rule in every session. Grep the rules directory when no matching file is open.
 Put a rule that must survive compaction in the root file, since a scoped rule is summarized away and returns only when a matching file is touched again.
 Anchor: check.mjs `drift` fails a rule file with no `paths:` list or a glob whose first segment is not in the tree, and `coload` caps the summed budget of the rules that match any one path.
@@ -33,7 +33,7 @@ Move a multi-step procedure and its reference material into a skill, where only 
 Give the skill a hazards section naming what has gone wrong.
 Put a hazard that guards an action (a write, a live edit, a send) where the action is taken too, a hook if it must hold, otherwise the path-scoped rule for the files involved, since a skill body loads only when invoked and the action is often taken without it.
 Write a few evaluations before the prose, so the skill fixes real gaps and not imagined ones, and keep personal rules out of it.
-Anchor: `node .house/check.mjs --only=lengths` caps a rule file far below what a procedure needs, so a procedure that grows has nowhere to hide.
+Anchor: `node .house/check.mjs --only=lengths` caps a rule file far below what a procedure needs.
 
 ## Keep a skill body short, its references one level deep, and its name equal to its directory
 
@@ -44,11 +44,12 @@ Anchor: check.mjs `lengths` warns on a skill body over 500 lines and on a descri
 
 ## Disable model invocation on a skill with side effects
 
-Set `disable-model-invocation: true` on any skill that writes, deploys, or spends; the harness then blocks a model-initiated call but cannot decide which effects count. For a skill whose file you do not edit, or one named `verify` or `simplify`, load the `house-rules:configure-claude-code` skill first (at `plugins/house/skills/configure-claude-code/SKILL.md` in the public `dubbl-a/house-rules` repo where the plugin is not installed).
+Set `disable-model-invocation: true` on any skill that writes, deploys, or spends; the harness then blocks a model-initiated call. For a skill whose file you do not edit, or one named `verify` or `simplify`, load the `house-rules:configure-claude-code` skill first (at `plugins/house/skills/configure-claude-code/SKILL.md` in the public `dubbl-a/house-rules` repo where the plugin is not installed).
+Leave open a skill a rule, skill or harness reminder sends Claude to load, and have it ask before it spends or does anything hard to undo.
 Make the later phases of a procedure explicit opt-in gates rather than an automatic continuation, and set `background: false` on a skill that waits for the person at such a gate.
 Anchor: none (because frontmatter cannot tell which effects are side effects; skill review is the check).
 
 ## Don't
 
-Don't let a skill with side effects stay open to model invocation.
+Don't let a skill with side effects stay open to model invocation, unless Claude is sent to load it under the exception above.
 Anchor: each prohibition inherits its rule's enforcement.

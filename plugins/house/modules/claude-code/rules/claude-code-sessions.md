@@ -24,7 +24,7 @@ Keep reviewing while a round returns a must-fix and stop at the first round that
 Before a third round, tell the user what each round found, what the next will check, and why the rounds are converging. When must-fixes sit inside the last round's fixes or one defect class keeps returning, the design is the problem: hand it to the user, offering a simplification pass that keeps the safety core and a check scoped to it. The user can stop or extend review at any point.
 Delegate file-heavy investigation the same way, so only the summary reaches the main context, and have the summary say how much was read.
 Before briefing research or a comparison, state the decision it serves, and ask when it is not stated; give a comparison agent a job-by-job table to fill, briefed to refute the session's current view.
-Let the reviewer apply mechanical fixes in its own commit, and land judgment-level changes as proposals.
+Keep the reviewer read-only: the session or a builder fixes what it finds, and judgment-level changes land as proposals.
 After an interrupt, work inline, and give the user the cost of a rerun before resuming a killed workflow: assume a full rerun unless the `house-rules:configure-claude-code` skill's resume rules show less. Recover a killed fan-out of plain agent calls from its transcripts rather than re-running it.
 Anchor: none (because a lens is prose, not a flag; the review report is the only artifact).
 
@@ -58,7 +58,7 @@ Anchor: the pre-tool branch guard at `plugins/house/hooks/no-direct-master.sh`, 
 
 Open an issue or ticket only for work someone will do; a standing one with nothing to act on is noise in the tracker, not a handoff.
 Never leave a handoff in auto memory or a checkpoint file the harness writes: memory never reaches another machine or a cloud session, and a checkpoint holds no state anyone can diff.
-Turn each next-cycle item into its own issue or ticket, after checking that an open one does not already cover it, so the tracker stays a list of work, not snapshots.
+Turn each next-cycle item into its own issue or ticket, after checking that an open one does not already cover it.
 Record a thing deferred by decision, with its reason, where the decision already lives (the CHANGELOG, a decision record, a code comment), and file an issue closed as not planned only when no such place exists; the rest is re-derivable from the default branch and merged PRs, except detail that cannot be committed or tracked (record IDs, rollback snapshot paths), which the wrap-up skill keeps in one gitignored `CURRENT.md` per workstream.
 Before ending, save every worktree (commit, push, confirm nothing ahead of upstream, a draft pull request if there is none), since a stash, an unpushed commit and the chat reach no one else.
 Then write a handoff for work that continues, replacing the last one: a `## Handoff` section in the pull request description, a comment on the Linear issue with a one-line pointer in that section for a Linear repo, or a comment on the tracker issue when no pull request exists. Keep it to goal, state, what failed, decisions with where each is recorded, one next step, and resume checks the next session runs before trusting it. Gate verdicts and counts are re-run from the recorded commit, never copied in.

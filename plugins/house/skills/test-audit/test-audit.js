@@ -39,9 +39,11 @@ export const meta = {
 //                branch name of letters, digits, . _ - and /, or the run throws
 //   maxReworks   cap on rework rounds, a non-negative integer (default 2; anything else is
 //                ignored with a log line)
-//   maxAuditors  cap on audit batches (default 4; a run is then about 12 agents:
-//                survey, auditors and their re-reads, merge, up to 4 refuters,
-//                builder, reviewer, plus 2 agents per rework round, at most 2 rounds)
+//   maxAuditors  cap on audit batches (default 4; with no re-reads a run is then 12
+//                to 16 agents: survey, auditors, merge, up to 4 refuters, builder,
+//                reviewer, plus 2 agents per rework round, at most 2 rounds. An
+//                auditor that leaves lines unread runs up to 4 rounds, so the
+//                ceiling is 28)
 
 const need = (name, ok, what) => {
   if (!ok) throw new Error(`args.${name} is required: ${what}`)

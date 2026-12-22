@@ -18,9 +18,8 @@ surface it touches, an incident to the repo archive.
 
 ## Earn the text first
 
-A rule, a skill, the root file and session-start text load into later sessions that never needed
-what a line says, and a longer rule set is followed less well, so most learnings earn no text
-there. A new or changed instruction in one of them earns text only when all four hold:
+A rule, a skill, the root file and session-start text load into, and are paid for by, later
+sessions that never needed what a line says, so most learnings earn no text there. A new or changed instruction in one of them earns text only when all four hold:
 
 1. **A session got it wrong without it**, seen in this session: a mistake, a failed command, a
    builder's failure, or an owner correction. A risk foreseen but not seen fails.
@@ -96,7 +95,9 @@ because of this repo's code, stack, vendors, data or owner.
   and the next `/house-rules:sync` overwrites it. File one issue there instead, after searching
   its open issues for one that covers it (then comment on that one), with the failure and the
   house file it touched as evidence. That repo is public: write the issue in general terms, and
-  name none of this repo's scripts, commands, data, vendors, or what it is for.
+  name none of this repo's scripts, commands, data, vendors, or what it is for. On a direct call,
+  show the issue or comment text and ask before posting it, since that repo is public; in a
+  wrap-up, file it without asking.
 - **Local.** Route it as any other learning, to this repo's own rule file, docs or archive, under
   the same bar. When a vendored rule is right in general but wrong for this repo, record a
   deviation in `house.json` with its reason, and its line in the root file's `## Deviations from
