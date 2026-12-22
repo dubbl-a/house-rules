@@ -317,7 +317,7 @@ In a scratch clone of this repo, on a smaller change (one new flag with its test
 - With it: delegated in 0 of 3, at 0.59 to 1.20 million. The paragraph was in context and Codex made
   the change itself without mentioning delegation.
 
-In the same clone, on a new command with two options, tests and docs in five files:
+In a later clone of this repo, on a new command with two options, tests and docs in five files:
 
 - Block without the paragraph: not delegated in the 1 run that finished, at 2.3 million.
 - With it: a builder spawned before the first edit in 3 of 3. Both runs that got as far as a review
@@ -329,9 +329,9 @@ lines, which "quick, targeted" can fairly cover. With the paragraph moved to the
 `AGENTS.md`, one run delegated that same flag, at 4.3 million, and a second was cut off by the limit
 before any edit or spawn. The paragraph stays in the block, so that a small edit stays cheap.
 
-An edit that grows past its prompt, in the synthetic adopter (a date format that an importer also reads):
-a builder spawned before the first edit in 3 of 3, and a new reviewer in both runs that finished, at 0.69
-million each. The third was cut off by the same limit.
+An edit that grows past its prompt, in the synthetic adopter (a date format that an importer also
+reads): a builder spawned before the first edit in 3 of 3, and a new reviewer in both runs that
+finished, at 0.69 million each. The third was cut off by the same limit.
 
 These are few runs, and four more that the limit stopped before they did any work are not counted. Not
 run: a second control on the larger change, the Codex app or TUI, another model or effort level, Gemini CLI. The reviewer's brief is
