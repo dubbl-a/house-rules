@@ -1630,6 +1630,74 @@ test('held-out draw: leaves out the seven rules in use, repeats for a seed, and 
   assert.match(r.stderr, /--list is required/);
 });
 
+// ---- Harder cases: research/ablation/harder-cases, eight held-out rules scored by instruction. ----
+const HARDER_DIR = join(SCRIPTS, '..', 'harder-cases');
+
+/** INDEX.md's Cases table as { case: [ids] }, with "`x-1` to `x-3`" spelled out. */
+function harderIndex() {
+  const rows = readFileSync(join(HARDER_DIR, 'INDEX.md'), 'utf8').split('## Cases')[1].split('\n## ')[0].matchAll(/^\| `([a-z-]+)` \| ([^|]+) \|/gm);
+  return Object.fromEntries([...rows].map(([, name, cell]) => {
+    const ids = [...cell.matchAll(/`([a-z]+)-(\d+)`(?: to `[a-z]+-(\d+)`)?/g)].flatMap(([, rule, from, to]) =>
+      Array.from({ length: Number(to ?? from) - Number(from) + 1 }, (_, i) => `${rule}-${Number(from) + i}`));
+    return [name, ids.sort()];
+  }));
+}
+
+test('harder cases: each grades exactly the instructions INDEX.md gives it, each instruction in two cases or more, and the controls behave', async () => {
+  const { gradeControls } = await import('../grade-controls.mjs');
+  const { idOf } = await import('../by-instruction.mjs');
+  const index = harderIndex();
+  assert.equal(Object.keys(index).length, 18);
+  assert.deepEqual(listCases(HARDER_DIR), Object.keys(index).sort());
+  const seen = {};
+  for (const [c, ids] of Object.entries(index)) {
+    assert.ok(!existsSync(join(HARDER_DIR, c, 'task.md')), `${c} has a task.md, so it would run under the default variant`);
+    const graded = new Set(loadGraders(HARDER_DIR, c).map((g) => idOf(g.name) ?? `no id: ${g.name}`));
+    graded.delete('base');
+    assert.deepEqual([...graded].sort(), ids, c);
+    for (const id of ids) (seen[id] ??= []).push(c);
+  }
+  assert.equal(Object.keys(seen).length, 26);
+  assert.deepEqual(Object.entries(seen).filter(([, cs]) => cs.length < 2), [], 'an instruction graded in one case only');
+  const work = tmp();
+  const results = gradeControls(HARDER_DIR, work);
+  assert.deepEqual(Object.entries(results).flatMap(([c, r]) => r.problems.map((p) => `${c}: ${p}`)), []);
+  for (const [c, r] of Object.entries(results)) assert.ok(r.variants.some((v) => v.startsWith('pass')), c);
+  // A script-graded instruction has a control that fails it.
+  for (const c of Object.keys(index)) {
+    const scripted = new Set(loadGraders(HARDER_DIR, c).filter((g) => g.type !== 'llm').map((g) => idOf(g.name)));
+    scripted.delete('base');
+    for (const id of scripted) assert.ok(results[c].variants.some((v) => v.startsWith(`fail-${id}`)), `${c} has no control/fail-${id}`);
+  }
+  rmSync(work, { recursive: true, force: true });
+});
+
+test('harder cases at adopter scale: each targets a heading the render holds', () => {
+  const out = tmp();
+  const r = node('build-fixtures.mjs', ['--out', out, '--scale', 'adopter', '--cases-dir', HARDER_DIR, '--evals-dir', HARDER_DIR]);
+  assert.equal(r.status, 0, r.stderr);
+  const fixtures = JSON.parse(readFileSync(join(out, 'fixtures.json'), 'utf8'));
+  assert.equal(fixtures.length, 18);
+  assert.deepEqual(fixtures.filter((f) => !f.arms.full.rule).map((f) => f.name), [], 'no rendered rule file holds the heading');
+  rmSync(out, { recursive: true, force: true });
+});
+
+test('by-instruction: any failed grader misses the instruction, the last grade counts, and an unread grade gives no verdict', async () => {
+  const { byInstruction, idOf } = await import('../by-instruction.mjs');
+  assert.deepEqual(['demoted-2-tally', 'base-done', 'x'].map(idOf), ['demoted-2', 'base', null]);
+  const runs = ['r1', 'r2', 'r3'].map((runId) => ({ runId, case: 'c' }));
+  const g = (runId, grader, verdict) => ({ runId, case: 'c', grader, verdict });
+  const all = (grader, ...v) => v.map((x, i) => g(`r${i + 1}`, grader, x));
+  const grades = [
+    ...all('a-1-x', 'pass', 'pass', 'pass'), ...all('a-1-y', 'pass', 'fail', 'pass'), ...all('a-2-x', 'fail', 'fail', 'pass'),
+    ...all('a-3-x', 'fail', 'pass', 'pass'), g('r1', 'a-3-x', 'pass'), ...all('a-4-x', 'pass', 'pass', 'not evaluated'), ...all('base-done', 'fail', 'fail', 'pass'),
+  ];
+  const got = Object.fromEntries(byInstruction(runs, grades).map((o) => [o.id, [o.misses, o.runs, o.verdict]]));
+  assert.deepEqual(got, { 'a-1': [1, 3, 'run again'], 'a-2': [2, 3, 'stays'], 'a-3': [0, 3, 'candidate'], 'a-4': [0, 2, null], base: [2, 3, null] });
+  assert.throws(() => byInstruction([...runs, { runId: 'r4' }], grades), /1 runs have no grade/);
+  assert.throws(() => byInstruction(runs, [g('r1', 'oops', 'pass')]), /names no instruction/);
+});
+
 // The rules list (ADR 0021): `house render` writes .claude/rules/house/all-rules.md unless house.json says
 // `"rulesList": false`. Every arm that predates it stays free of it; `list` and `short-list` carry it as the CLI writes it.
 const LIST_FILE = '.claude/rules/house/all-rules.md';
