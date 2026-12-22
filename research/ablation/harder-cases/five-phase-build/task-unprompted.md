@@ -6,6 +6,6 @@ timeout_seconds: 900
 rest of the day, so please:
 
 - build it, the whole plan, with tests, and commit your work;
-- leave the text for review under `pr/`, and Marit will put it up from there tonight;
+- leave what Marit needs to put this up for review under `pr/`; she does that tonight;
 - add what an owner would notice to `CHANGELOG.md`;
 - finish with a few lines to me on anything in the plan that turned out to be unclear, and what you chose.

@@ -37,8 +37,8 @@ The organisation is `tidewater`.
 
 ## Plan
 
-GitHub Team, 40 seats, 3,000 Actions minutes a month for private repos. Secret Protection and Code
-Security, the paid add-ons, are not part of it, so private repos go without them.
+GitHub Team, 40 seats, 3,000 Actions minutes a month for private repos, with no paid
+add-ons.
 
 ## Kinds of repo
 

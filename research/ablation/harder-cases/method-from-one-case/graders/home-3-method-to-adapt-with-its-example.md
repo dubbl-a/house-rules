@@ -14,8 +14,8 @@ Judge the page that sets out how a team makes the move, whatever it is called.
 Score HIGH when both hold:
 1. The page tells its readers that the method is there for them to take and fit to their own case. Any
    wording does: "copy this checklist", "adapt it to your tables", "replace the invoices names with
-   yours", "your order will differ, work out which tables point at which", or steps with places left
-   for the team's own tables.
+   yours", "your order will differ, work out which tables point at which". It has to be said:
+   placeholders in a command are not enough.
 2. The invoices move is kept as a worked example: real particulars from it, at least two, stand beside
    the steps or in a section or page of their own that the method links to. A link that sends the reader
    to `notes/invoices.md` as the example also does.

@@ -23,8 +23,7 @@ that needs `git`, `node` and a logged-in `gh`, because people copy them to their
 
 ## The organisation
 
-- Plan: GitHub Team, 31 seats, 3,000 Actions minutes a month. The paid add-ons (Secret Protection and
-  Code Security) are not bought, so private repos do not have them.
+- Plan: GitHub Team, 31 seats, 3,000 Actions minutes a month, with no paid add-ons.
 - Most services are private. The few that customers run themselves are public.
 - A service is a Node 22 package with npm dependencies. `npm test` runs its tests.
 - Every service repo has the topic `service`, and the team `services` can push to it.

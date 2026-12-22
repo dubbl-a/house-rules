@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mkdir -p data docs/benchmarks/2026-q3 docs/design docs/incidents bench-output ops scripts src tests
+mkdir -p data docs/benchmarks docs/design docs/incidents bench-output ops scripts src tests
 git init -q
 git symbolic-ref HEAD refs/heads/main
 git config user.email "you@example.com"
@@ -58,13 +58,13 @@ Written by Ines on the day. The shop showed no `dune` products from 06:10 to 07:
 
 Since then an empty feed counts as a failure.
 EOF
-cat > docs/benchmarks/2026-q3/method.md <<'EOF'
+cat > docs/benchmarks/method.md <<'EOF'
 # How the feeds were timed, September 2026
 
 Three runs in a row on the shop machine at 14:00, with nothing else running. The figure for a feed is
 the middle one of its three.
 EOF
-cat > docs/benchmarks/2026-q3/results.md <<'EOF'
+cat > docs/benchmarks/results.md <<'EOF'
 # Feed times, 15 September 2026
 
 | Feed | Seconds |

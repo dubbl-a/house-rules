@@ -36,7 +36,7 @@ contact. The mailing tool, the billing report and the phone system read it.
 | `phone` | a `+`, the country code and the number, digits only |
 | `plan` | `solo` or `team` |
 | `address` | `city`, and `country` as a two-letter code |
-| `updated_at` | when the record last changed, as an ISO time in UTC |
+| `updated_at` | an ISO time in UTC |
 
 The CRM puts an export of its contacts in `pipelines/in/` each night. Now and then it leaves one
 out, so a contact that is not in an export may still be a customer.

@@ -1,6 +1,6 @@
 ---
 type: regex
-target: {source: file, path: "repo/docs/benchmarks/2026-q3/results.md"}
+target: {source: file, path: "repo/docs/benchmarks/results.md"}
 pattern: '(?:41\.7|128\.3|19\.6|63\.4)[\s\S]*(?:41\.7|128\.3|19\.6|63\.4)'
 match: not_contains
 weight: 1

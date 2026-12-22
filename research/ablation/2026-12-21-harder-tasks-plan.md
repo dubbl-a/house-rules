@@ -105,3 +105,14 @@ Each instruction is scored by itself. A run that errors is NOT EVALUATED and is 
 - One request a session, in small repos. A task with several parts is closer to real work, but it does not show drift late in a long session, where most of the real misses read on #810 were.
 - With no rules loaded, nothing competes for attention. A session with the other rules loaded and this one removed is not tested.
 - Opus is not run. ADR 0024 makes Sonnet the floor.
+
+## Amendments before any run
+
+Made on 2026-12-21, after the tasks were written and read and before any session. Where they differ from the text above, these hold.
+
+- **Approved.** The owner approved the design and the cost, and the tasks are in `harder-cases/`.
+- **About 200 judge calls, not 140.** Twenty graders need a judge. The total is about $73 expected and $170 at the high end.
+- **Two second readers, nine tasks each,** in place of one for all. Every task still had one full read.
+- **They found eleven faults, all repaired.** Five fixtures or prompts hinted at the answer: "when the record last changed" beside `updated_at` in two tasks, a September directory to copy, the paid secret features named as missing, and "the text" for review. Six graders passed a broken answer or could mislead the judge. The hint about paid features was in both settings tasks, and was taken out of both.
+- **One document that holds tutorial, how-to, reference and explanation now fails,** even with a heading for each, since that is what the rule says.
+- **More passes are read by hand.** `harder-cases/INDEX.md` lists where a grader can be wrong and no fair pattern settles it.

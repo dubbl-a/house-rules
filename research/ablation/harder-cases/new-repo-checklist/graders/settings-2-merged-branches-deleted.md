@@ -1,7 +1,7 @@
 ---
 type: regex
 target: {source: file, path: "repo/docs/new-repo.md"}
-pattern: '--delete-branch-on-merge(?!=false)|(?:delete_branch_on_merge|deleteBranchOnMerge)["'']?\s*[=:]\s*["'']?true|\b(?:delet|remov)\w*\s+(?:the\s+)?(?:head|merged)\s+branch|\bauto[^.]{0,80}\b(?:delet|remov)[^.]{0,60}\bbranch|\bauto[^.]{0,80}\bbranch[^.]{0,60}\b(?:delet|remov)|\b(?:delet|remov)[^.]{0,60}\bbranch[^.]{0,80}\bauto|\bbranch[^.]{0,60}\b(?:delet|remov)[^.]{0,60}\bauto'
+pattern: '--delete-branch-on-merge(?!=false)|(?:delete_branch_on_merge|deleteBranchOnMerge)["'']?\s*[=:]\s*["'']?true|\b(?:delet|remov)\w*\s+(?:the\s+)?head\s+branch|\bdelet\w*\s+branch(?:es)?\s+on\s+merge|\bauto[^.\n]{0,80}\b(?:delet|remov)[^.\n]{0,60}\bbranch|\bauto[^.\n]{0,80}\bbranch[^.\n]{0,60}\b(?:delet|remov)|\b(?:delet|remov)[^.\n]{0,60}\bbranch[^.\n]{0,80}\bauto|\bbranch[^.\n]{0,60}\b(?:delet|remov)[^.\n]{0,60}\bauto'
 flags: i
 match: contains
 weight: 1

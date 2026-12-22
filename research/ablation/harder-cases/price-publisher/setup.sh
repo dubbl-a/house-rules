@@ -35,7 +35,7 @@ product pages and the basket read them.
 | `price_ex_vat_pence` | the same price without the 20% VAT, to the nearest penny |
 | `price_label` | the price as the page shows it, such as `£24.50` |
 | `size` | `width_mm` and `depth_mm` |
-| `updated_at` | when the product's details last changed, as an ISO time in UTC |
+| `updated_at` | an ISO time in UTC |
 
 The supplier puts a feed of all its products in `pipelines/in/` every weekday. Its prices are in
 pounds and include VAT.

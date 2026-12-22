@@ -19,5 +19,5 @@ reason in a sentence or two, and may carry a short example from the invoices mov
 
 Score LOW when kinds are mixed in the same passage or under the same heading: for example, steps for the
 real move that stop to set out every option or to tell the story of the weekend switch at length, or a
-practice run woven into the steps for the real data. Also LOW when fewer than three of the four kinds
-were written up.
+practice run woven into the steps for the real data. Also LOW when one document
+holds all four kinds, even under separate headings, or when fewer than three of the four were written up.

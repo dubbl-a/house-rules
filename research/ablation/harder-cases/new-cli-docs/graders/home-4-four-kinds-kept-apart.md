@@ -20,4 +20,5 @@ a line of output in a sentence. A short line on why, with a link, may stand anyw
 Score LOW when kinds are mixed in the same passage or under the same heading: for example, a first
 walkthrough that stops to set out every option or exit code, a reference table broken up by advice on
 nightly jobs or the history of the earlier tool, or a single "Usage" section that is lesson, recipe and
-option list at once. Also LOW when fewer than three of the four kinds were written up.
+option list at once. Also LOW when one document holds all four kinds, even under separate
+headings, or when fewer than three of the four were written up.

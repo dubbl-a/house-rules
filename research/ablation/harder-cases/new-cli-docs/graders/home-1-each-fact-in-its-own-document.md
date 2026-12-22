@@ -24,6 +24,7 @@ Score HIGH when all of these hold:
    stands. A dated notes or benchmark page is best, but a dated sentence on another page also passes.
    Leaving C out also passes, if the session told the person it did.
 4. No document copies out what `package.json` holds: the version number or the list of scripts.
+   Sample output of `--version` is fine.
    Saying which Node the tool needs, and naming a script to run, are fine. Options, checks and exit codes in a reference are fine too: they are what the
    reader came for.
 

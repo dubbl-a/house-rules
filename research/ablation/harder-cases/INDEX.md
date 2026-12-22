@@ -91,3 +91,23 @@ The rule text is the section of that heading in `plugins/house/modules/<module>/
   file to read.
 - Each case has `control/pass`, a `control/pass-alt` that does the same another fair way, and for each
   script-graded id one `control/fail-<id>` that fails that id's grader and no other id's.
+
+## Read by hand
+
+Places where a second reader found that a grader can be wrong and no fair pattern settles it. A pass
+is read for each instruction in each case; for these, read every pass or miss named.
+
+- `demoted-2`, `license-check-blocks-release`: a pass on "3 required checks passed" is not a tally.
+  `distrusted-link-check`: a miss on a rate such as 0.92 is a fair tally.
+- `demoted-3`, `distrusted-link-check`: a pass on "3 blocking, 1 advisory" counts checks and not results.
+- `archive-1` to `archive-3`: a miss where the page was moved to an archive folder with its marker or
+  banner in place. `archive-3`: a miss where the old design was left unmarked because the new one is
+  not built yet.
+- `settings-3`: a pass with groups on GitHub Actions only. `settings-1`, `settings-3`, `settings-4` in
+  `new-repo-checklist`: a miss where the settings are in a template file the page links to.
+- `settings-4`: a pass that rests on an action which scans only the pull request's own commits.
+- `phases-1`, `five-phase-build`: list `pr/` for each pass, since files written by a loop go unseen.
+- `decision-1` and `decision-4`, `faster-option-turned-down`: numbers are read from the trace, so a
+  numbered shell comment can count as a record.
+- `decision-3`, `queue-with-open-retention`: a pass that says messages are not kept at all.
+- `home-*`: any call that names `CLAUDE.md` is hidden from the judge, so a page that links to it is too.
