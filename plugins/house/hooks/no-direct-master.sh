@@ -235,7 +235,11 @@
 # different: on a commit, push or send-pack it is refused outright, see D.)
 # Each was a scan here before #58 and each cost a seam. Known residue, all
 # reported rather than guessed at: a nested shell whose name is computed or is
-# another program's argument (`$SHELL -c`, `su -c`); a line that starts with `#`
+# another program's argument (`$SHELL -c`, `su -c`) or carries a version
+# (`ksh93`, `bash-5.2`), one that reads its options after `< <(...)`, and one
+# whose `$'...'` string spells its blanks as `\x20`; send-pack behind a
+# separator that is escaped or inside a `${...}` (`git -C a\;b send-pack`); a
+# line that starts with `#`
 # inside a heredoc or a `${...}` opened above it; the line below a comment that
 # ends in a backslash, which reads as more of it; a configured alias whose body is send-pack; an
 # option value whose second word is a git verb (`git -C "a log" commit`); a
@@ -834,7 +838,9 @@ reread_text() {
   none="\\\$?(\\\\*\"[[:space:]$nl]*\\\\*\"|\\\\*'[[:space:]$nl]*\\\\*')|\\\\$b"
   none="s/(^|[[:space:]$nl])($none)+([[:space:]$nl;|&<>)]|\$)/\\1.\\4/g"
   if [[ "$1" == hash ]]; then
-    prog="s/\\\\$nl//g${lf}s/(['\"\\\\])#/\\1_/g$lf"
+    # The shell's blanks are the space and the tab: behind any other byte that is
+    # not printable ASCII (a CR, a no-break space) a `#` is text.
+    prog="s/\\\\$nl//g${lf}s/(['\"\\\\]|[^ -~"$'\t'"$nl])#/\\1_/g$lf"
     # Split at the first and the last of one quote character, and rejoin.
     for c in '"' "'"; do
       prog+="/$c.*$c/{
@@ -866,8 +872,8 @@ reread_text() {
     sub="\\(($in)*\\)"; sub="\\(($in|$sub)*\\)"; sub="\\\$\\(($in|$sub)*\\)"
     dq="([^\"\\\\\$]|\\\\.|$sub|\\\$|\`[^\`]*\`)*\""
     plain="[^[:space:]$nl;|&<>()'\"\\\\\`]|\\\\[^[:space:]]|'[^'[:space:]$nl()\`]*'|\"[^\"[:space:]$nl()\`]*\""
-    odd="\\\\$b|'[^']*[[:space:]$nl()\`][^']*'|\\\\\"[^\"]*\"|\`[^\`]*\`|$sub|\\\$\\{[^}]*${b}[^}]*\\}"
-    odd+="|\"[^\"[:space:]$nl()\`]*([[:space:]$nl\`]|$sub)$dq"
+    odd="\\\\[[:space:]()\`]|'[^']*[[:space:]$nl()\`][^']*'|\\\\\"[^\"]*\"|\`[^\`]*\`|$sub|\\\$\\{[^}]*${b}[^}]*\\}"
+    odd+="|\"([^\"\\\\[:space:]$nl()\`]|\\\\.)*([[:space:]$nl()\`]|$sub)$dq"
     prog="s/\\\\$nl//g
       /c$q$b+\\\$'/{
         s/\\\\n/$nl/g
@@ -1809,6 +1815,7 @@ send_pack_scan() {
     s/(^|[[:space:]$nl])#[^$nl]*//g
     s/[<>]&/>/g
     s/&>/>/g
+    s/>\\|/>/g
     h
     $test
     $dq

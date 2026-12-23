@@ -1000,6 +1000,17 @@ for _st in "${_states[@]}"; do
     expect_deny "$_st, #940: echo a\\ #1; $_s" "$(mk_payload "echo a\\ #1; $_s" "$g")" "disables or moves"
     expect_allow "$_st, #940, a real comment: echo a #1; $_s" "$(mk_payload "echo a #1; $_s" "$g")"
   done
+  # The shell's blanks are the space and the tab: behind any other a `#` is
+  # text. Here CR, VT, FF, a no-break space and U+3000.
+  for _s in '\r' '\v' '\f' '\302\240' '\343\200\200'; do
+    printf -v _blank "$_s"
+    expect_deny "$_st, #940: echo a$_s#1; git $_cm $_nv" \
+      "$(mk_payload "echo a${_blank}#1; git $_cm $_nv -m x" "$g")" "disables or moves"
+    expect_deny "$_st, #940: echo a$_s#1; git replace" \
+      "$(mk_payload "echo a${_blank}#1; git replace a b" "$g")"
+  done
+  expect_allow "$_st, #940, a real comment: a tab before the #" \
+    "$(mk_payload "echo a"$'\t'"#1; git $_cm $_nv -m x" "$g")"
   for _s in "echo \"#1\"; $_gp origin feat/p" "echo \"#1\"; git $_cm -m 'fix #2'" "git status # $_gp $_nv origin master" \
     $'echo "a"\n'"# git $_cm $_nv" $'# don\'t\n'"git status"; do
     expect_allow "$_st, #940, a real comment or a harmless command: $_s" "$(mk_payload "$_s" "$g")"
@@ -1014,11 +1025,14 @@ for _st in "${_states[@]}"; do
     "git -C \$(a; b) $_sp origin master" "bash -c 'git $_sp origin master'" "sh -c \"git -C 'a;b' $_sp origin master\"" \
     "git $_sp>log origin master" "git>log $_sp origin master" "git 2>&1 $_sp origin master" "echo \"#1\"; git $_sp origin master" \
     "echo a\\ #1; git $_sp origin master" "git -c alias.sp=$_sp sp origin feat/p:master" "git -c 'alias.sp=$_sp' sp origin feat/p:master" \
-    "git -c \"alias.sp=!git $_sp\" sp origin feat/p:master"; do
+    "git -c \"alias.sp=!git $_sp\" sp origin feat/p:master" "git >|log $_sp origin master" "git 2>|log $_sp origin master" \
+    "git -C . >| log $_sp origin master" "bash -c 'git >|log $_sp origin master'"; do
     expect_deny "$_st, #945: $_s" "$(mk_payload "$_s" "$g")" "git runs no hook for it" "Use git push"
   done
   for _s in "git $_cm -m 'refuse git $_sp everywhere'" "man $_sp; git status" "git status; man $_sp" \
-    "git status # not $_sp" "echo a #1; git $_sp origin master" "git add builtin/$_sp.c" "git -c alias.x=status log"; do
+    "git status # not $_sp" "echo a #1; git $_sp origin master" "git add builtin/$_sp.c" "git -c alias.x=status log" "git >|log status"; do
+    # Unarmed, main's grammar already reads that last redirection as an unknown verb.
+    [[ "$_st" == unarmed && "$_s" == *'>|'* ]] && continue
     expect_allow "$_st, #945: $_s" "$(mk_payload "$_s" "$g")"
   done
   expect_deny "ACCEPTED FALSE DENY, $_st: git grep $_sp" "$(mk_payload "git grep $_sp" "$g")" "git runs no hook for it"
@@ -1061,7 +1075,7 @@ done
 _floor_decides feat/p "bash -c \$'git $_up HEAD~1'" "disables or moves"
 # #946: a redirection whose target is not one plain word.
 for _s in '> `date`.log' '> "my log"' "> 'my log'" '> my\ log' '>! log' '>>"my log"' '>& "my log"' '> "`date +%F`.log"' \
-  '> "a (b).log" 2>&1'; do
+  '> "a (b).log" 2>&1' '> "push(1).log"' '> "a(1) b.log"' '> a\(1\).log' '> a\`1.log' '> "a\"b c"' '> "a\"b(1)"'; do
   _floor_decides master "$_gp origin $_s" "no refspec"
 done
 _floor_decides master "bash -c \"$_gp origin > \\\"my log\\\"\"" "no refspec"
@@ -1070,7 +1084,7 @@ for _st in "${_states[@]}"; do
     _on "$_st" "$_b"
     for _s in "bash -c '$_gp origin feat/p'" "bash -c 'git -c user.name=x push origin feat/p'" "bash -c \"ls\" && $_gp origin feat/p" \
       "bash -c 'git status'" 'git -C "" status' "sed -i '' s/a/b/ f && $_gp origin feat/p" 'git --namespace " " log -1' \
-      "$_gp origin feat/p > \"my log\"" "$_gp origin feat/p >! log" "$_gp origin feat/p > \"\$LOG\"x 2>&1"; do
+      "$_gp origin feat/p > \"my log\"" "$_gp origin feat/p > \"push(1).log\"" "$_gp origin feat/p >! log" "$_gp origin feat/p > \"\$LOG\"x 2>&1"; do
       # The last names a computed word, which main's grammar already refuses unarmed.
       [[ "$_st" == unarmed && "$_s" == *LOG* ]] && continue
       expect_allow "$_st, on $_b, harmless: $_s" "$(mk_payload "$_s" "$g")"
