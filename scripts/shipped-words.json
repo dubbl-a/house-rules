@@ -1,7 +1,21 @@
 {
-  "rules": 23979,
-  "orchestration": 1338,
+  "rules": 24006,
+  "orchestration": 1407,
   "raises": [
+    {
+      "text": "rules",
+      "from": 23979,
+      "to": 24006,
+      "why": "#944: the rule to put a Linear ID in the PR title had no public-repo exception, and publishing a private issue's text cannot be undone; a session that loads only the rule never sees the skill's check.",
+      "decided": "2026-12-23"
+    },
+    {
+      "text": "orchestration",
+      "from": 1338,
+      "to": 1407,
+      "why": "#950: the text allowed parallel work but never told the session to look for it, so ready independent jobs waited behind an unrelated builder; the new lines say when to look, what to send together, and the limits.",
+      "decided": "2026-12-23"
+    },
     {
       "text": "orchestration",
       "from": 1265,

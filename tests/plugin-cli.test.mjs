@@ -38,10 +38,19 @@ test('the CLI is executable on disk and in the git index', () => {
 test('the CLI run as an executable from another cwd matches node, output and exit code', () => {
   const cwd = join(ROOT, 'plugins');
   const args = ['doctor', '--repo', ROOT];
-  const viaNode = run('node', [CLI, ...args], { cwd });
-  const direct = run(CLI, args, { cwd });
+  // #931: doctor's two network lookups (the releases list, and `gh repo view`) are
+  // stubbed, so a rate limit on one run cannot make the two outputs differ.
+  const bin = scratch('house-bin-');
+  writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho \'{"deleteBranchOnMerge":true,"nameWithOwner":"o/r"}\'\n', { mode: 0o755 });
+  const releases = join(bin, 'releases.json');
+  writeFileSync(releases, JSON.stringify([{ tag_name: 'v0.0.1' }]));
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOUSE_RELEASES_FIXTURE: releases };
+  const viaNode = run('node', [CLI, ...args], { cwd, env });
+  const direct = run(CLI, args, { cwd, env });
   assert.equal(direct.status, viaNode.status);
   assert.equal(direct.stdout, viaNode.stdout);
+  assert.match(direct.stdout, /^latest release v0\.0\.1;/m);
+  assert.match(direct.stdout, /^head-branch deletion: on \(o\/r\)/m);
 });
 
 test('the CLI passes the exit code through for an unknown command', () => {

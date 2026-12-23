@@ -35,6 +35,7 @@
       "Read(./.env.*)",
       "Read(./**/.env)",
       "Read(./**/.env.*)",
+      "Read(!.env.example)",
       "Read(./.dev.vars)",
       "Read(./secrets/**)",
       "Read(./credentials/**)"

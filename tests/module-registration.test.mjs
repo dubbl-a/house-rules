@@ -105,6 +105,13 @@ test('every module is named in README.md, site/index.html, the issue template, t
   });
 });
 
+test('the skills list in site/index.html matches the folders under plugins/house/skills, both directions', () => {
+  const listed = [...read('site/index.html').matchAll(/<li><code>\/house-rules:([a-z0-9-]+)<\/code>/g)].map((m) => m[1]).sort();
+  const folders = readdirSync(join(ROOT, 'plugins/house/skills'), { withFileTypes: true })
+    .filter((d) => d.isDirectory()).map((d) => d.name).sort();
+  assert.deepEqual(listed, folders);
+});
+
 test('every stated module and rule count in README.md and site/index.html matches the module directories', () => {
   const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven',
     'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
