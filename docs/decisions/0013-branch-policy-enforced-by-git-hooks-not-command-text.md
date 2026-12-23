@@ -142,7 +142,8 @@ is allowed and git moves the protected branch (#875). Armed, `pre-push` sees the
 destination.
 
 Two more, each reproduced against the hook. The clause split frees the words of a `$(...)` after
-`-C`, so the verb behind it is not read as that command's verb: unarmed the guard refuses on one of the substitution's words, unless that word is a git command, as in
+`-C`, so the verb behind it is not read as that command's verb: unarmed the guard refuses on one of
+the substitution's words, unless that word is a git command, as in
 `git -C $(git rev-parse --show-toplevel) commit`, which is allowed; armed, the floor decides.
 Reading it needs the split to keep where a substitution ends (#899). And a `-m` message that
 spans lines, with the word `git` on the commit's own line, on a commit aimed with `-C <path>`, is
