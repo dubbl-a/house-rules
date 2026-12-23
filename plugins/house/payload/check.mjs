@@ -2059,6 +2059,11 @@ const MEMORY_INDEX_WARN_LINES = 140;
 const MEMORY_INDEX_WARN_BYTES = 17500;
 const MEMORY_INDEX_MAX_LINE_CHARS = 160;
 const CODEX_PROJECT_DOC_MAX_BYTES = 32768;
+// Antigravity's bundled rules doc caps each rule file, the root AGENTS.md
+// included, at 24,000 bytes after expanding `@[label](path)` includes, and
+// truncates on a line boundary past it. The includes are not expanded here, so
+// a file that uses them can be cut while under this size.
+const ANTIGRAVITY_RULE_FILE_MAX_BYTES = 24000;
 // Claude Code gives a file that loads on demand (a subdirectory CLAUDE.md or
 // CLAUDE.local.md, a rules file under a subdirectory's .claude/rules/, a
 // path-scoped rule) only its start past a per-file limit set by the context
@@ -2213,8 +2218,10 @@ function checkLengths(ctx) {
 
   // ADR 0015: Codex reads a repo's AGENTS.md files only up to a combined
   // project_doc_max_bytes, 32 KiB by default, and drops the rest without
-  // saying so. A warning, not a finding: the cap is a Codex setting a repo can
-  // raise, and most of the file is usually the adopter's own text.
+  // saying so. Antigravity's cap is lower (ANTIGRAVITY_RULE_FILE_MAX_BYTES).
+  // A warning, not a finding: a repo may use neither agent, Codex's cap is a
+  // setting it can raise, and most of the file is usually the adopter's own
+  // text. One warning names whichever caps the file passes.
   const agentsAbs = join(ctx.repoRoot, 'AGENTS.md');
   const agentsSpecial = specialFileKind(agentsAbs);
   if (agentsSpecial) {
@@ -2222,7 +2229,9 @@ function checkLengths(ctx) {
   } else if (existsSync(agentsAbs)) {
     const bytes = Buffer.byteLength(safeRead(agentsAbs), 'utf8');
     if (bytes > CODEX_PROJECT_DOC_MAX_BYTES) {
-      warnings.push(mk('lengths', 'AGENTS.md', null, 'length', `${bytes} bytes, over ${CODEX_PROJECT_DOC_MAX_BYTES}, which is Codex's default cap (project_doc_max_bytes) on the AGENTS.md text it reads; past it Codex silently drops the rest, the house-managed block included when it sits below the cut. Trim the file, or move the block nearer the top.`));
+      warnings.push(mk('lengths', 'AGENTS.md', null, 'length', `${bytes} bytes, over ${CODEX_PROJECT_DOC_MAX_BYTES}, which is Codex's default cap (project_doc_max_bytes) on the AGENTS.md text it reads, and over ${ANTIGRAVITY_RULE_FILE_MAX_BYTES}, Antigravity's cap on a rule file; past its cap each drops the end of the file, the house-managed block included when it sits below the cut. Antigravity's cap matters only if Antigravity is used on this repo. Trim the file, or move the block nearer the top.`));
+    } else if (bytes > ANTIGRAVITY_RULE_FILE_MAX_BYTES) {
+      warnings.push(mk('lengths', 'AGENTS.md', null, 'length', `${bytes} bytes, over ${ANTIGRAVITY_RULE_FILE_MAX_BYTES}, Antigravity's cap on a rule file; past it Antigravity drops the end of the file, the house-managed block included when it sits below the cut. This matters only if Antigravity is used on this repo. Trim the file, or move the block nearer the top.`));
     }
   }
 
@@ -2294,8 +2303,8 @@ function checkLengths(ctx) {
     let raw = readFileSync(abs, 'utf8');
     // #883: root AGENTS.md is measured outside the house-managed block, lines
     // and bytes, as the CLAUDE.md budget counts it: the block is generated, so
-    // a finding about its size would name nothing the repo can trim. Codex's
-    // whole-file cap is the CODEX_PROJECT_DOC_MAX_BYTES warning above.
+    // a finding about its size would name nothing the repo can trim. The
+    // whole-file caps are the AGENTS.md size warning above.
     const blk = file === 'AGENTS.md' ? agentsBlock(raw) : null;
     const outside = blk?.status === 'ok';
     if (outside) raw = [...blk.lines.slice(0, blk.begin), ...blk.lines.slice(blk.end + 1)].join('\n');
