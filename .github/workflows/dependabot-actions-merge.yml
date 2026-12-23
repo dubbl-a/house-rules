@@ -29,7 +29,7 @@
 # - Runs are read once, at the head commit. A check that registers after the
 #   read is not seen; the head-pinned merge and CLEAN narrow that window, they
 #   do not close it.
-# - Only the four repos in the matrix are covered. A new adopter is not picked
+# - Only the repos in the matrix are covered. A new adopter is not picked
 #   up until it is added here (and to release.yml's sync matrix).
 # - Dependabot PRs for npm or any non-workflow file are skipped, by design.
 #
@@ -70,6 +70,7 @@ jobs:
           - { repo: sb-takeover, branch: master }
           - { repo: arohi-workshop, branch: main }
           - { repo: secondarrow, branch: main }
+          - { repo: resume-tailor, branch: main }
     env:
       REPO: dubbl-a/${{ matrix.repo }}
       BASE: ${{ matrix.branch }}

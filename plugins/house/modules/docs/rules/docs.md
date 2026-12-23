@@ -38,6 +38,7 @@ Give a doc that a rule tells sessions to read at start a `lengthLimits` entry wi
 Raising a ceiling takes an entry naming the path, the old and new limit (the old must be the file's ratchet entry, or its configured limit when it has none, so a raise is spent once the file tightens), the reason, and the date decided, so it argues for itself in the diff, not as a quiet edit; it takes effect on its own, with no flag to run.
 When you add to a document, trade something out; a file that only grows is one nobody reads to the end. Cut any paragraph that records something happened rather than changes what the next session does.
 Trim on a fixed cadence, looking across the root file and the rule files for a section to delete, and let the ratchet hold the floor. A pass that finds no candidate cuts nothing, since the prompt to look is what does the work.
+Trim the root file with the `house-rules:trim-claude-md` skill, which tests the new text against the old, since a review alone can miss a lost line that was preventing a mistake.
 Know the bloat smells: a script walkthrough, a versioned stack list, a file-conventions list, three-level nesting, and example code that is not a workaround.
 Prune on evidence too: a rule that keeps getting ignored means the file is too long; a question the file already answers means the phrasing is ambiguous.
 Split a topic only when the split makes a session load less. Two files that always load together are worse than one: identical context, plus a second place a rule can hide.

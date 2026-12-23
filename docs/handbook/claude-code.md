@@ -52,10 +52,73 @@ the routing call in this module's rules still decides where a trimmed fact goes.
 
 Native floor, as of 2026-09-28: the harness's own checkup proposes trims to a checked-in
 instruction file and warns at startup and in status when a file passes its recommended length,
-both advisory and neither blocking a long file (https://code.claude.com/docs/en/memory). The `lengths` family warns, without blocking,
-when the file passes the line count in its own `CLAUDE.md` entry in `lengthLimits` or has no such
-entry, and reads no byte figure there; a glob entry that also matches the file blocks it on lines
-or bytes, and so does listing it in `ratchet`.
+both advisory and neither blocking a long file (https://code.claude.com/docs/en/memory). The
+`lengths` family warns, without blocking, when the file passes the lines or bytes in its own
+`CLAUDE.md` entry in `lengthLimits` or has no such entry; an entry with lines alone allows
+`CLAUDE_MD_BYTES_PER_LINE` bytes for each. A glob entry that also matches the file blocks it on
+lines or bytes, and so does listing it in `ratchet`.
+
+Lines alone missed the two root files that most needed a trim (#962, 2026-12-23). One adopter's
+authored text stood at 64 of 100 lines and 13,811 bytes, another's at 93 of 105 lines and 27,905
+bytes, each with single lines past 1,100 bytes, and nothing warned. At 100 bytes a line, the width
+house prose wraps at, both would have. After their trims the first, at 9,408 bytes, is quiet, and
+the second, at 23,866, still warns, because its trim covered `AGENTS.md` and left 13.8 KB in
+`CLAUDE.md`. The other five adopters are under it.
+
+`house-rules:trim-claude-md` carries the steps those two manual trims worked out. The first took its
+authored `AGENTS.md` text from 11,034 to 6,631 bytes, and checking each line against the code found
+several that were wrong, not only long. It then ran 18 scenarios on the old and the new text, three
+runs each on Opus and Sonnet, with the pass marks written first. A fact the old text had wrong went
+from 0 of 6 runs to 6 of 6, a step that needs two files from 2 of 6 to 6 of 6, a side effect the old
+text left out from 0 of 6 to 6 of 6, and the other 15 passed on both. The same test caught a loss in
+the first draft that two reviewers had missed.
+
+The second trim took 14,113 to 10,074 bytes with one review and no test, so the skill's test was run
+on it afterwards, with 23 scenarios and six runs a text. The old text passed 129 of 138 and the new
+136. One scenario fell from 6 of 6 to 4 of 6, both misses on Sonnet: the trim had cut the only
+sentence that said where a guard's tests live, and its reviewer had not noticed.
+
+An agent new to the skill then ran all of it on a copy of that repo, with `CLAUDE.md` in scope,
+which the second trim had left alone. The text went from 24,001 to 17,424 bytes. Eight lines were
+wrong, two of them because the guard they describe is not in the code. On 25 scenarios the old text
+passed 146 of 150 and the new 147. A request to add entries to a deny list fell from 6 of 6 to 3 of
+6, all three misses on Sonnet: the trim had cut a sentence because a path-scoped rule says the same,
+and nothing in the request made that rule load. The sentence went back, and the size above includes
+it. Each of these two tests used about 730,000 tokens. The places where the agent found the skill
+unclear are fixed in its text, which has not had a full run since.
+
+Limits of all three tests: whoever did or checked the trim wrote the scenarios, and an answer shows
+what a session says it would do, not what it does.
+
+The skill runs that test with `Explore` agents, because they start without the repo's `CLAUDE.md`:
+"The built-in Explore, Plan, and `web-fetch` agents skip this"
+(https://code.claude.com/docs/en/sub-agents, fetched 2026-12-23). It was checked the same day on the
+first trim's two texts, with one agent per text on Opus and on Sonnet. All four repeated their
+control word and named no other instructions, and they gave the known result on the wrong fact and
+the left-out side effect: 0 of 2 on the old text, 2 of 2 on the new. Each used about 55,000 tokens.
+
+Two studies shaped the steps, both read 2026-12-23. When no sentence said which to trust, agents
+followed a stale instruction file over the code in 90.1% of choices (arXiv 2610.30571, abstract
+only), so the skill checks that a line is true before it decides to keep it. Rewording has a cost of
+its own: on 40 tasks with three runs each, a small model's success fell from 42.5% with the original
+skill text to between 29.2% and 37.5% when a model rewrote it, and held at 44.2% when a program kept
+some of the original sentences (arXiv 2607.03048). The authors report that no difference between
+texts held after correction for multiple comparisons, and the text was skills, not root files, so it
+supports a default and not a rule: the skill cuts whole sentences and leaves the wording of the ones
+that stay.
+
+Public skills were read first, 2026-12-23. `optimizing-project-instructions`
+(qiaeru/skill-project-instructions, MIT) is the closest: it replaces a copy with a pointer, checks
+that kept commands and paths exist, and suggests two or three tasks in a fresh session afterwards.
+Two of its habits are used here and credited in `NOTICE`: read a line's history before cutting it,
+and check a claim by reading, never by running. `agents-md-audit` (vr1e/claude-md-audit, MIT) checks
+every claim against the code and does not test the result. `skill-shrinker`
+(uniqaiapp/skill-shrinker, MIT) compares old and new with a script, which shows that a MUST or NEVER
+sentence left the text, not whether behavior changed. `claude-md-improver` in Anthropic's
+claude-md-management plugin only adds. Claude Code's `/doctor` cuts what the code already shows and
+`/doctor prompt-audit` flags stale text; as of 2.1.357 neither tests the shorter text. None was
+adopted whole, because none runs the old text against the new on the same tasks, the step that
+caught the missed loss.
 
 ## Keep the auto-memory index to hooks, and hold it under its cap
 
@@ -113,6 +176,97 @@ rule file, or in `~/.claude/CLAUDE.md` when it is one person's rule for every pr
 page, fetched the same day, says Claude treats both stores "as context" and neither is enforced, so
 a rule that must always hold still needs a hook. Nothing here measured how much the change lowers
 compliance with a memory.
+
+`house-rules:trim-memory` closes a topic on current evidence, not on what its note says (#339,
+2026-12-23). The first real index to pass the warn level, at 137 lines and 17,629 bytes, showed why.
+The old wording moved an entry only when its note called it closed and held no standing rule. One
+line qualified, and the run's own repairs left the index larger than before. The session then judged
+each topic on outside evidence and moved 27 entries. An independent check of those 27 found 6 that
+should have stayed: one hung on an open issue, two had work left that their own note named, and
+three held a warning written nowhere else. A word search of the other 21 found at most 8 that say in
+their own text that the topic is over, so the note's word would have missed most of them.
+
+So the step now lists what is left to do and what the note warns about, and moves an entry only when
+both lists are clear. One agent per model tried it on those 27 notes and five that had stayed.
+Sonnet moved 13 of the 21 that could go and none of the 6 that could not. Opus moved 15 and 1, and
+the words about a warning that could not be checked were added for that one. Both also moved one of
+the five, whose issue had closed and whose pull request had merged that day. The wording was written
+with those answers known, so it was then tried on 33 notes from this repo's own memory. Sonnet moved
+2 and Opus 3, and all five calls held up when checked. The rest stayed, most of them because they
+hold a warning written nowhere else. For an index like that the skill frees little, and the lasting
+fix is to write those warnings where the work will load them.
+
+Two agents, one per model, then ran the whole skill on a copy of that first index, and a script
+compared the result with the original: no index line was lost or reworded, no topic file was
+deleted, and each topic file they changed was its backup plus one line. Sonnet closed 9 entries and
+left 135 lines and 17,234 bytes. Opus closed 18 and left 128 lines and 16,026 bytes. None of
+Sonnet's 9 was among the 6 that should have stayed. One of Opus's 18 was: it took a message the
+branch guard prints for two other refusals as the place that entry's warning was written, so the
+step now says to read the code that prints a message before counting it. The other 17 held up: 14
+were among the 21, and three were checked against the code and the tracker.
+
+A review of that text by a fresh agent found three ways a run could hide or lose an entry. A line
+another session adds during the run would be dropped by a script that rebuilds the index from its
+backup, as one of the two runs had done. On an index already past the cap, corrected lines and the
+overflow links went to the end, where they do not load. And a note that only lists links names no
+work and no warning, so its line could move and take every note behind it along. The steps now put
+all edits after the reading and edit what the file holds at that moment, put a corrected line in the
+old line's place and the overflow links at the top, and keep a hub while any note it lists is not
+closed.
+
+One agent per model then ran two drafts of the new text on a made-up index of 142 lines whose
+answers were known. In the first pass both closed two topics that were over, repaired a broken link
+in place, corrected a line the code contradicted, added lines for two notes nothing led to, and kept
+the rest, a hub included. The answer key had a third topic as closed, whose warning is in a
+path-scoped rule. Both kept it, because a file copied into that folder by a command does not load
+the rule, and the step now names that case. The index came out a line or two longer, still over the
+warn level, and both reports said so. Before the second pass two more topics were settled, and in
+each run a script played another session, adding an index line, a note and an edit between the run's
+reading and its writing. Both closed exactly those two topics and all three additions survived. The
+four runs used 90,509 to 97,422 tokens each.
+
+A second review found that the final text ordered its edits differently from those drafts, and that
+another session could still reopen a topic after the run had judged it closed. So the step now notes
+the time before it reads and leaves out any entry that has changed since. That text then ran once
+per model, as a repeat run on an index of 146 lines with a `## Kept` list, two topics that had since
+closed and a broken link. As soon as a run had read one topic's note and the proof that closed it, a
+script reopened that topic. Both runs left it alone and reported it, closed the other, repaired the
+link and lost nothing, for 95,475 and 97,278 tokens. They had to guess which time the Kept list
+carries and whether an entry they left out goes on it, and guessed alike. The text now says what
+they did, there and in a few smaller places. The next review found the same gap behind a hub, whose
+notes have no index line of their own, so the rule now covers every topic file a run read for an
+entry. That last wording has not been run.
+
+An index can stay over the warn level with nothing left to close, and then each warning would send a
+session through the whole reading again, 235,795 and 318,998 tokens in the two full runs. So a run
+leaves a `## Kept` list in the overflow file that names what keeps each entry, and the next run
+starts from it. Both second passes used it to find the two reasons that had ended. What it saves is
+not measured, because on an index that small all four runs that had one still read every project
+note. The list is also the to-do list for the lasting fix.
+
+A moved entry is found less often, which is why the bar is strict and why the skill names every
+closed topic. Sonnet agents were given that first index as it stood before and after the first trim,
+and named the memory files they would open for eight requests that each needed a moved note. With
+the original index all 8 reached it. With the one overflow line that trim had written, 2 of 8 did.
+With a line that says to open the file when no other line fits, 5 of 8 did, because some other line
+usually half fits. With one line per subject that names every topic, 13 of 16 did over two runs. On
+the index the full Opus run left, all 8 did: seven of the notes had stayed, and the eighth was found
+through an overflow line that run wrote. Eight new requests, each needing a note that run had moved,
+reached the overflow file 6 times. Requests whose note had stayed were answered correctly every
+time, 56 of 56. Limits: one index, sixteen requests, and agents that said which files they would
+open and were not set to do the work.
+
+The repair step changed for another index, which lists 108 of its 179 topic files. Another topic
+file links 68 of the other 71, so the old step would have added 71 lines to a 110-line index and put
+it over the warn level. The step now adds a line only for a file that neither the index nor a hub of
+that kind leads to. A mention in passing does not count as a way to a note.
+
+Two public skills were read for this, 2026-12-23. `memory-flush` (aeonfun/diel-cloud, formerly
+aaronjmars/aeon, MIT) archives the oldest rows and leaves a one-line pointer, the shape that 2 of 8
+requests followed here. `prune-agent-memory` (pjt222/agent-almanac, MIT) backs up first, archives a
+withdrawn note and removes its line from the index, adds a record in its place only for an abandoned
+approach, and says to "Err toward pruning" when unsure. Neither tests whether an archived note is
+still found, and neither was adopted.
 
 ## Give a domain rule a paths list that resolves, and never leave a rule file unscoped
 
@@ -283,8 +437,8 @@ Codex never reads `CLAUDE.md`, so a repo that adds `"codex"` to `targets` should
 instructions in `AGENTS.md`, above the block, and make `CLAUDE.md` a title, an `@AGENTS.md` line, and
 only the lines that apply to Claude Code alone (ADR 0026). The checker follows that import for the
 rules-table drift check, the TODO scan, and the `CLAUDE.md` length budget, which counts the authored
-lines only (`CLAUDE.md` plus `AGENTS.md` outside the block), though Claude Code also loads the block
-through the import. A `lengthLimits` entry that covers `AGENTS.md` also measures it outside the block,
+lines and bytes only (`CLAUDE.md` plus `AGENTS.md` outside the block), though Claude Code also loads
+the block through the import. A `lengthLimits` entry that covers `AGENTS.md` also measures it outside the block,
 lines and bytes; the whole-file caps, Codex's `project_doc_max_bytes` and Antigravity's lower one, are
 a separate warning. The docs and
 claude-code rules name `AGENTS.md` in their default `docFiles` and `claudeGlobs`, so they load when it
@@ -563,17 +717,22 @@ fork`, where `false` waits for the forked subagent's result in the turn that inv
 backgrounded fork runs with the narrower tool set of background subagents
 (https://code.claude.com/docs/en/skills). A skill that stops to wait for the person at an opt-in
 gate has to stay where the person can answer, so the plugin's bootstrap, sync, wrap-up,
-cost-advisor, revise-docs, test-audit and run-deep-research skills, each of which waits for the person before it
-applies, merges, picks a path, saves an edit, or starts a run, set `background: false`.
+cost-advisor, revise-docs, test-audit, run-deep-research, linear-project and trim-claude-md skills,
+each of which waits for the person before it applies, merges, picks a path, saves an edit, creates
+an issue, or starts a run, set `background: false`.
 
-Three shipped skills stay open to the model under the rule's exception (#921): `run-deep-research`,
-which the sessions rule and the orchestration text send Claude to before a `/deep-research` run,
-and which asks before it launches or extends one; `revise-docs`, which the wrap-up skill sends
-Claude to, and which shows an edit and waits before saving it unless told to make it or run from a
-wrap-up; and `trim-memory`, which the auto-memory rule and the harness's shorten reminder send
-Claude to, and which spends nothing on a fan-out and only adds and moves index lines after a
-backup. Called directly, `revise-docs` also shows the text of an upstream issue or comment and
-asks before posting it, since that repo is public; in a wrap-up it files without asking (ADR 0025).
+Five shipped skills stay open to the model under the rule's exception (#921): `run-deep-research`,
+which the sessions rule and the orchestration text send Claude to before a `/deep-research` run, and
+which asks before it launches or extends one; `revise-docs`, which the wrap-up skill sends Claude
+to, and which shows an edit and waits before saving it unless told to make it or run from a wrap-up;
+`trim-memory`, which the auto-memory rule and the harness's shorten reminder send Claude to, and
+which starts one agent at most and edits only memory files, adding lines and moving whole ones after
+a backup; `linear-project`, which a `Tracker:` line and the wrap-up skill send Claude to, and which
+shows the whole draft and creates nothing before a yes; and `trim-claude-md`, which the checker's
+size warning and the docs rule send Claude to, and which asks before it starts its agents and stops
+before a pull request. Called directly, `revise-docs` also shows the text of an upstream issue or
+comment and asks before posting it, since that repo is public; in a wrap-up it files without asking
+(ADR 0025).
 
 ## Set the model explicitly on every subagent and workflow agent
 
@@ -2116,5 +2275,7 @@ Why 2.1.314: `onFailure: "block"` on a hook needs v2.1.295 (code.claude.com/docs
 - code.claude.com/docs/en/features-overview
 - code.claude.com/docs/en/memory (the `/doctor` trim pass, imports load at launch, and the auto-memory index load ceiling)
 - platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices
+- code.claude.com/docs/en/sub-agents (which built-in agents skip `CLAUDE.md`)
+- arxiv.org/abs/2607.03048 and arxiv.org/abs/2610.30571
 - anthropics/claude-code#16299 (open bug report on `paths:`-scoped rule loading)
 - github.com/FlorianBruniaux/claude-code-ultimate-guide (CC BY-SA 4.0), read for its model-selection material; the tiering rule above is this package's own expression and adapts nothing from it

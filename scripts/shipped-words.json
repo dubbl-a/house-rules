@@ -1,7 +1,14 @@
 {
-  "rules": 24006,
+  "rules": 24037,
   "orchestration": 1407,
   "raises": [
+    {
+      "text": "rules",
+      "from": 24006,
+      "to": 24037,
+      "why": "#962: the docs rule said to trim on a cadence and never how, and one manual trim lost a line that two reviewers missed; the new sentence names the skill that tests for that.",
+      "decided": "2026-12-23"
+    },
     {
       "text": "rules",
       "from": 23979,
