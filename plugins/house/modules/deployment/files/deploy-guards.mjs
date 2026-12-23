@@ -20,7 +20,9 @@
  *     pending it is left out of the count, on the tip and on the PR head, with a
  *     line saying how many. Its workflow run's path tells it apart, not its
  *     name. If that lookup fails the run stays counted, and the guard refuses
- *     when such runs are the only passing ones.
+ *     when such runs are the only passing ones. Every page of a commit's check
+ *     runs is read, and the guard refuses when the distinct runs read do not
+ *     number what GitHub reports.
  *   assertPrProvenance — origin/<branch>'s tip commit must belong to a
  *     merged pull request. Skipped, with a line saying so, when the branch is
  *     requires a pull request at the remote (branch protection or a ruleset); when that
@@ -119,6 +121,35 @@ function ghApiJson(scriptName, apiPath, purpose) {
     ]);
     throw err; // unreachable (fail() exits), keeps control-flow analysis honest
   }
+}
+
+/**
+ * Every check run on a commit. GitHub answers a page at a time, so pages are
+ * read until `total_count` runs are in hand or one comes back empty. Exits via
+ * fail() unless the distinct run ids then number `total_count`: a run not read
+ * could be the failing one, and a repeated page must not make up the count.
+ */
+function allCheckRuns(scriptName, repo, sha, purpose) {
+  const runs = [];
+  let total;
+  for (let page = 1; ; page += 1) {
+    const body = ghApiJson(scriptName, `repos/${repo}/commits/${sha}/check-runs?per_page=100&page=${page}`, purpose);
+    total = body.total_count;
+    const pageRuns = body.check_runs ?? [];
+    runs.push(...pageRuns);
+    if (!Number.isInteger(total) || runs.length >= total || pageRuns.length === 0) break;
+  }
+  const distinct = new Set(runs.map((r) => r.id)).size;
+  if (distinct !== total) {
+    fail(scriptName, [
+      `refuses: could not read every check run on ${sha.slice(0, 8)}: read ${distinct} distinct, total_count is ${JSON.stringify(total) ?? 'missing'}.`,
+      ``,
+      `Runs still being created can move between pages. Run this again; if it persists, check`,
+      `\`gh api "repos/${repo}/commits/${sha}/check-runs?per_page=100"\`.`,
+      ...escapeHatchLines(scriptName),
+    ]);
+  }
+  return runs;
 }
 
 /**
@@ -270,8 +301,8 @@ function certifyByMergedPrHead(scriptName, repo, sha) {
     return;
   }
   const head = pr.headSha.slice(0, 8);
-  const headBody = ghApiJson(scriptName, `repos/${repo}/commits/${pr.headSha}/check-runs`, 'CI status of the PR head');
-  const headRuns = evaluateCiGreen(checkRunsToCount(scriptName, repo, pr.headSha, headBody.check_runs ?? []));
+  const headChecks = allCheckRuns(scriptName, repo, pr.headSha, 'CI status of the PR head');
+  const headRuns = evaluateCiGreen(checkRunsToCount(scriptName, repo, pr.headSha, headChecks));
   if (!headRuns.ok) {
     fail(scriptName, [
       headRuns.total === 0
@@ -316,8 +347,8 @@ export function assertCiGreen(scriptName, opts = {}) {
   const branch = opts.branch ?? resolveDefaultBranch();
   const sha = opts.sha ?? originRefSha(branch);
   const repo = opts.repo ?? resolveRepoSlug(scriptName);
-  const body = ghApiJson(scriptName, `repos/${repo}/commits/${sha}/check-runs`, 'CI status');
-  const result = evaluateCiGreen(checkRunsToCount(scriptName, repo, sha, body.check_runs ?? []));
+  const checks = allCheckRuns(scriptName, repo, sha, 'CI status');
+  const result = evaluateCiGreen(checkRunsToCount(scriptName, repo, sha, checks));
 
   if (!result.ok && result.total === 0) {
     certifyByMergedPrHead(scriptName, repo, sha);

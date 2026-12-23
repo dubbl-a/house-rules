@@ -161,16 +161,27 @@ test('assert-main-at-origin: DEPLOY_FROM=any with a reason bypasses the check an
  * A fake `gh` on PATH: `answers` maps an api path suffix to a JSON body; any other path exits 1.
  * A suffix whose value is `{ sequence: [...] }` answers each successive call with the next body
  * (the last one repeats), counting calls in a file so the answers survive separate gh processes.
+ * A plain `/check-runs` body is paged as GitHub pages it: `per_page` 30 unless asked, 100 at most,
+ * `page`, and a `total_count` (the list's length unless the body names one). Each run without an
+ * `id` gets one. A `sequence` body is sent as written.
  */
 function fakeGhEnv(answers) {
   const dir = mktemp('house-fake-gh-');
   const script = `#!/usr/bin/env node
 const { existsSync, readFileSync, writeFileSync } = require('node:fs');
 const answers = ${JSON.stringify(answers)};
-const p = process.argv[3];
+const [p, query] = process.argv[3].split('?');
 for (const [suffix, body] of Object.entries(answers)) {
   if (!p.endsWith(suffix)) continue;
   let out = body;
+  if (p.endsWith('/check-runs') && body.check_runs) {
+    const params = new URLSearchParams(query);
+    const size = Math.min(Number(params.get('per_page') || 30), 100);
+    const start = (Number(params.get('page') || 1) - 1) * size;
+    const all = body.check_runs.map((run, i) => ({ id: i + 1, ...run }));
+    const total = 'total_count' in body ? body.total_count : all.length;
+    out = { total_count: total, check_runs: all.slice(start, start + size) };
+  }
   if (body && Array.isArray(body.sequence)) {
     const counter = ${JSON.stringify(join(dir, 'count-'))} + encodeURIComponent(suffix);
     const n = existsSync(counter) ? Number(readFileSync(counter, 'utf8')) : 0;
@@ -320,6 +331,43 @@ test('deploy-guards: assertCiGreen refuses a zero-run tip with no merged PR whos
 test('deploy-guards: assertCiGreen still passes on a green tip without asking for the PR', () => {
   const res = runCiGreen({ [`/commits/${TIP}/check-runs`]: { check_runs: [okRun] } });
   assert.equal(res.status, 0, res.stderr);
+});
+
+// #935: GitHub answers check runs a page at a time, so a failure can sit on a
+// later page.
+const lateFailure = [...Array(100).fill(okRun), { name: 'late', conclusion: 'failure' }];
+
+test('deploy-guards: assertCiGreen refuses a failed run past the first page, on the tip and on the PR head (#935)', () => {
+  const cases = {
+    'on the tip': ciAnswers({ tipRuns: lateFailure }),
+    'on the PR head': ciAnswers({ headRuns: lateFailure }),
+  };
+  for (const [what, answers] of Object.entries(cases)) {
+    const res = runCiGreen(answers);
+    assert.equal(res.status, 1, what);
+    assert.match(res.stderr, /late: failure/, what);
+  }
+});
+
+test('deploy-guards: assertCiGreen passes a tip whose pages are all green (#935)', () => {
+  const res = runCiGreen({ [`/commits/${TIP}/check-runs`]: { check_runs: Array(250).fill(okRun) } });
+  assert.equal(res.status, 0, res.stderr);
+});
+
+test('deploy-guards: assertCiGreen refuses when the distinct runs read do not number total_count (#935)', () => {
+  const firstPage = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, ...okRun }));
+  const cases = {
+    'a higher total_count': { total_count: 2, check_runs: [okRun] },
+    'a lower total_count': { total_count: 0, check_runs: [okRun] },
+    'a non-numeric total_count': { total_count: '1', check_runs: [okRun] },
+    'no total_count': { sequence: [{ check_runs: [{ id: 1, ...okRun }] }] },
+    'a repeated page': { sequence: [{ total_count: 200, check_runs: firstPage }] },
+  };
+  for (const [what, body] of Object.entries(cases)) {
+    const res = runCiGreen({ [`/commits/${TIP}/check-runs`]: body });
+    assert.equal(res.status, 1, what);
+    assert.match(res.stderr, /could not read every check run/, what);
+  }
 });
 
 // #933: the check run of a Dependabot update job sits on the default branch's
