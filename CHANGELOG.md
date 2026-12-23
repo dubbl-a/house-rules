@@ -6,6 +6,16 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **`/house-rules:sync` no longer makes its worktree by hand for a session started inside a worktree (#924).** Tested on Claude Code 2.1.357, headless: a session started with `claude --worktree` leaves its worktree and makes a new one, and one started in an existing worktree's folder makes a new one without leaving. The by-hand commands now name the main checkout, so they cannot nest one worktree in another. Without the cleanup script, the skill now checks that the merged PR holds the worktree's HEAD and deletes a remote branch left behind. It reaches adopters with the plugin update.
+
+### Fixed
+
+- **The deploy guard no longer counts Dependabot update jobs as CI (#933).** GitHub puts such a job's run on the default branch's tip, so a failed or running one refused every deploy, and a lone successful one passed a tip no CI had checked. They are now left out, told apart by the workflow path GitHub gives them and not by name, so a tip with nothing else is certified by its merged pull request. When the guard cannot tell what the only passing runs are, it refuses. It reaches a repo on its next `/house-rules:sync`.
+- **`scan-dist-secrets.mjs` fails on an empty dist directory (#932).** It printed clean after reading nothing, as when a build moves its output and leaves the old directory behind. It now exits 1 and says to point `--dist-dir` at the build output. It reaches a repo on its next `/house-rules:sync`.
+- **`cleanup-worktree.sh` handles a locked worktree (#923).** A lock that names a dead process is released once every other check has passed. Any other lock is refused before anything is killed or removed, with the lock's reason and the `git worktree unlock` command. It reaches a repo on its next `/house-rules:sync`.
+
 ## [0.31.1] - 2026-12-21
 
 A patch under ADR 0012: nothing here is in ADR 0011's breaking class, since no rule heading, config slot or deny set changes. The shipped text was audited for Opus 5.6 (#921), the `AGENTS.md` block asks other agents to delegate a multi-file change and have it reviewed (#895), and three instructions Sonnet 5.6 follows unprompted are cut from the docs and eval rules (#821). Upgrading from 0.31.0: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, brings the reworded rules, and adds the delegation paragraph to the `AGENTS.md` of a repo that targets `codex` or `gemini`.
