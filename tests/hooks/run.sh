@@ -800,8 +800,6 @@ for _s in 'origin feat/m:feat/m' '-u origin feat/m:feat/m 2>&1' 'origin feat/m:f
   expect_allow "unarmed: push $_s names its destination" \
     "$(mk_payload "git push $_s" "$m")"
 done
-expect_allow "unarmed: send-pack never reads remote.<name>.push" \
-  "$(mk_payload "git send-pack ../bare.git feat/m" "$m")"
 git -C "$m" checkout -q master
 expect_deny "unarmed: a feature-branch push from master is remapped all the same" \
   "$(mk_payload "git push origin feat/m" "$m")" "remote.origin.push"
@@ -969,16 +967,147 @@ else
   skip "armed: the #920 pushes are left to the floor" "no git >= 2.28 on this box"
 fi
 
-# H1 (round-2 N1): send-pack is a push that pre-push never sees. Unarmed, the
-# push grammar reads it exactly like a push.
-expect_deny "unarmed: send-pack onto master is read like a push" \
-  "$(mk_payload "git send-pack ../bare.git feat/u:master" "$u")" "protected branch"
-expect_deny "unarmed: send-pack --all" \
-  "$(mk_payload "git send-pack --all ../bare.git" "$u")" "without naming it"
-expect_deny "unarmed: send-pack --mirror" \
-  "$(mk_payload "git send-pack --mirror ../bare.git" "$u")" "without naming it"
-expect_allow "unarmed: send-pack naming a feature branch on both sides" \
-  "$(mk_payload "git send-pack ../bare.git feat/u:feat/u" "$u")"
+# #934, #940, #941, #945, #946: five shapes the first reading of a command does
+# not see. The scans read the command again with them corrected, and that can
+# only add a refusal. A quoted `#` and send-pack count whether the floor is
+# armed or not; the rest is refused only where it is not. Every case runs in
+# both states, on both branches where the branch decides.
+_sp="send-""pack"; _nv="--no-""verify"; _hp="hooks""Path"
+_r5="$TMP_ROOT/unarmed-934"; new_repo "$_r5"; adopt "$_r5"
+git -C "$_r5" config push.default simple; git -C "$_r5" branch feat/p
+_a5="$TMP_ROOT/armed-934"; new_repo "$_a5"; adopt "$_a5"; arm_floor "$_a5" feat/p
+_states=(unarmed)
+if [[ -n "$GIT_NEW_DIR" ]]; then _states+=(armed); else
+  skip "armed: a quoted # and send-pack are refused, the rest is the floor's" "no git >= 2.28 on this box"
+fi
+_on() { # <state> <branch> -> sets g, and the git the hook sees
+  HOOK_PATH_PREFIX=''; g="$_r5"
+  if [[ "$1" == armed ]]; then HOOK_PATH_PREFIX="$GIT_NEW_DIR"; g="$_a5"; fi
+  git -C "$g" checkout -q "$2"
+}
+for _st in "${_states[@]}"; do
+  # #940: every way a word can start with a `#` that is no comment.
+  _on "$_st" master
+  for _s in 'echo "#1"; ' "echo '#1' && " 'echo "a #1"; ' 'echo \#1; ' 'echo \\#1; ' 'echo \"#1; ' 'echo "x "#1; ' \
+    $'echo "a\n #1"; ' $'echo "a \\\n#1"; ' $'echo \'a\n# b\' | ' "echo '\"' \" #1\"; " \
+    'echo a\ #1; ' $'echo a\\ \\\n#1; ' 'echo ${x:- #1}; ' 'echo `echo a` "b" c\ #1; '; do
+    expect_deny "$_st, on master, #940: a commit behind $_s" \
+      "$(mk_payload "${_s}git $_cm -m x" "$g")" "Refusing to commit on 'master'"
+  done
+  _on "$_st" feat/p
+  for _s in "$_gp $_nv origin feat/p" "git $_cm $_nv -m x" "git $_up HEAD~1" "git config core.$_hp /x"; do
+    expect_deny "$_st, #940: echo \"#1\"; $_s" "$(mk_payload "echo \"#1\"; $_s" "$g")" "disables or moves"
+    expect_deny "$_st, #940: echo a\\ #1; $_s" "$(mk_payload "echo a\\ #1; $_s" "$g")" "disables or moves"
+    expect_allow "$_st, #940, a real comment: echo a #1; $_s" "$(mk_payload "echo a #1; $_s" "$g")"
+  done
+  # The shell's blanks are the space and the tab: behind any other a `#` is
+  # text. Here CR, VT, FF, a no-break space and U+3000.
+  for _s in '\r' '\v' '\f' '\302\240' '\343\200\200'; do
+    printf -v _blank "$_s"
+    expect_deny "$_st, #940: echo a$_s#1; git $_cm $_nv" \
+      "$(mk_payload "echo a${_blank}#1; git $_cm $_nv -m x" "$g")" "disables or moves"
+    expect_deny "$_st, #940: echo a$_s#1; git replace" \
+      "$(mk_payload "echo a${_blank}#1; git replace a b" "$g")"
+  done
+  expect_allow "$_st, #940, a real comment: a tab before the #" \
+    "$(mk_payload "echo a"$'\t'"#1; git $_cm $_nv -m x" "$g")"
+  for _s in "echo \"#1\"; $_gp origin feat/p" "echo \"#1\"; git $_cm -m 'fix #2'" "git status # $_gp $_nv origin master" \
+    $'echo "a"\n'"# git $_cm $_nv" $'# don\'t\n'"git status"; do
+    expect_allow "$_st, #940, a real comment or a harmless command: $_s" "$(mk_payload "$_s" "$g")"
+  done
+  for _s in "echo \"a\" # git $_cm $_nv" "echo \$x # git $_cm $_nv" $'echo "a"\n'"# git $_cm $_nv"$'\necho "b"'; do
+    expect_deny "ACCEPTED FALSE DENY, $_st: a comment behind a quote or a \$, or between two quoted strings: $_s" \
+      "$(mk_payload "$_s" "$g")" "disables or moves"
+  done
+  # #945: no hook runs for send-pack, so nothing it stands behind excuses it.
+  for _s in "git $_sp origin feat/p:feat/p" "git $_sp origin feat/p:master>log" "git $_sp origin master>log" \
+    "git $_sp --all origin" "git -C \"\" $_sp origin master" "git --namespace \"a;b\" $_sp origin master" \
+    "git -C \$(a; b) $_sp origin master" "bash -c 'git $_sp origin master'" "sh -c \"git -C 'a;b' $_sp origin master\"" \
+    "git $_sp>log origin master" "git>log $_sp origin master" "git 2>&1 $_sp origin master" "echo \"#1\"; git $_sp origin master" \
+    "echo a\\ #1; git $_sp origin master" "git -c alias.sp=$_sp sp origin feat/p:master" "git -c 'alias.sp=$_sp' sp origin feat/p:master" \
+    "git -c \"alias.sp=!git $_sp\" sp origin feat/p:master" "git >|log $_sp origin master" "git 2>|log $_sp origin master" \
+    "git -C . >| log $_sp origin master" "bash -c 'git >|log $_sp origin master'"; do
+    expect_deny "$_st, #945: $_s" "$(mk_payload "$_s" "$g")" "git runs no hook for it" "Use git push"
+  done
+  for _s in "git $_cm -m 'refuse git $_sp everywhere'" "man $_sp; git status" "git status; man $_sp" \
+    "git status # not $_sp" "echo a #1; git $_sp origin master" "git add builtin/$_sp.c" "git -c alias.x=status log" "git >|log status"; do
+    # Unarmed, main's grammar already reads that last redirection as an unknown verb.
+    [[ "$_st" == unarmed && "$_s" == *'>|'* ]] && continue
+    expect_allow "$_st, #945: $_s" "$(mk_payload "$_s" "$g")"
+  done
+  expect_deny "ACCEPTED FALSE DENY, $_st: git grep $_sp" "$(mk_payload "git grep $_sp" "$g")" "git runs no hook for it"
+done
+# The shapes a floor makes up for: refused unarmed, left to git's hooks armed.
+_floor_decides() { # <branch> <command> <reason>
+  local st
+  for st in "${_states[@]}"; do
+    _on "$st" "$1"
+    if [[ "$st" == armed ]]; then expect_allow "armed, on $1, the floor decides: $2" "$(mk_payload "$2" "$g")"
+    else expect_deny "unarmed, on $1: $2" "$(mk_payload "$2" "$g")" "$3"; fi
+  done
+}
+# #934: a nested shell's -c string.
+for _s in "bash -c '$_gp origin master'" "bash -c \"$_gp origin master\"" "sh -c '$_gp origin feat/p:master'" \
+  "/bin/zsh -e -c '$_gp origin master'" "dash -c \"$_gp origin master\"" "ksh -c '$_gp origin master'" \
+  "bash -o pipefail -c '$_gp origin master'" "bash -eo pipefail -c '$_gp origin master'" "bash 2>/dev/null -c '$_gp origin master'" \
+  "bash -c \$'ls\\n$_gp origin master'" "bash -c \"sh -c '$_gp origin master'\"" "bash -c git\\ push\\ origin\\ master" \
+  "bash -c 'echo \"#1\"; $_gp origin master'" "bash -c '$_gp origin master' -c x"; do
+  _floor_decides feat/p "$_s" "targets protected branch 'master'"
+done
+_floor_decides master "bash -c 'git $_cm -m x'" "Refusing to commit on 'master'"
+_floor_decides master "sh -c 'git merge feat/p'" "writes onto a protected branch"
+# #941: an option whose value is an empty word, or one that is only blanks.
+for _s in '-C ""' "-C ''" '--namespace ""' '-C "" -c user.name=x' "-C \"\"''" '--namespace " "' '--namespace \ '; do
+  _floor_decides master "git $_s $_cm -m x" "Refusing to commit on 'master'"
+done
+# What is refused in every floor state is refused behind such a value too, and
+# nothing else is: `git -C "" commit` above is the floor's. Unarmed the first
+# reading had these, as an unknown verb, except the last.
+for _st in "${_states[@]}"; do
+  _on "$_st" feat/p
+  for _s in "git -C \"\" update-""ref refs/remotes/origin/master HEAD" "git -C \"\" $_up HEAD~1" 'git -C "" replace a b' \
+    "git --namespace ' ' $_up HEAD~1" 'git --namespace "" replace'; do
+    expect_deny "$_st, #941: $_s" "$(mk_payload "$_s" "$g")"
+  done
+  expect_allow "$_st, on feat/p: git -C \"\" $_cm -m x" "$(mk_payload "git -C \"\" $_cm -m x" "$g")"
+done
+# The other corrections stay out of an armed repo: here a \$'...' string.
+_floor_decides feat/p "bash -c \$'git $_up HEAD~1'" "disables or moves"
+# #946: a redirection whose target is not one plain word.
+for _s in '> `date`.log' '> "my log"' "> 'my log'" '> my\ log' '>! log' '>>"my log"' '>& "my log"' '> "`date +%F`.log"' \
+  '> "a (b).log" 2>&1' '> "push(1).log"' '> "a(1) b.log"' '> a\(1\).log' '> a\`1.log' '> "a\"b c"' '> "a\"b(1)"'; do
+  _floor_decides master "$_gp origin $_s" "no refspec"
+done
+_floor_decides master "bash -c \"$_gp origin > \\\"my log\\\"\"" "no refspec"
+# Reading a target as one word can start at a quoted `>` and take in the command
+# behind it, so that is a reading of its own and hides nothing from the others.
+for _s in 'echo "x >l";(' 'echo "a > b"; ('; do
+  _floor_decides feat/p "${_s}bash -c \"$_gp origin master\")" "targets protected branch 'master'"
+  _floor_decides master "${_s}git -C \"\" $_cm -m x)" "Refusing to commit on 'master'"
+done
+_floor_decides feat/p "echo \"a > b\"; bash -c \"$_gp origin master\"" "targets protected branch 'master'"
+_floor_decides master "echo \"a -> b\"; git -C \"\" $_cm -m x" "Refusing to commit on 'master'"
+for _st in "${_states[@]}"; do
+  for _b in feat/p master; do
+    _on "$_st" "$_b"
+    for _s in "bash -c '$_gp origin feat/p'" "bash -c 'git -c user.name=x push origin feat/p'" "bash -c \"ls\" && $_gp origin feat/p" \
+      "echo \"a > b\"; bash -c \"$_gp origin feat/p\"" "bash -c 'git status'" 'git -C "" status' "sed -i '' s/a/b/ f && $_gp origin feat/p" 'git --namespace " " log -1' \
+      "$_gp origin feat/p > \"my log\"" "$_gp origin feat/p > \"push(1).log\"" "$_gp origin feat/p >! log" "$_gp origin feat/p > \"\$LOG\"x 2>&1"; do
+      # The last names a computed word, which main's grammar already refuses unarmed.
+      [[ "$_st" == unarmed && "$_s" == *LOG* ]] && continue
+      expect_allow "$_st, on $_b, harmless: $_s" "$(mk_payload "$_s" "$g")"
+    done
+  done
+done
+HOOK_PATH_PREFIX=''
+# A `direct` repo and one with the github module off keep the disable list in
+# the later readings, and their send-pack.
+g="$TMP_ROOT/direct-934"; new_repo "$g"; adopt "$g" '{"branchPolicy":"direct"}'
+expect_deny "direct, #940: a hooks-path write behind a quoted #" \
+  "$(mk_payload "echo \"#1\"; git config core.$_hp /x" "$g")" "disables or moves"
+for _s in "bash -c '$_gp origin master'" "git $_sp origin master" "bash -c 'git $_sp origin master'"; do
+  expect_allow "direct: $_s" "$(mk_payload "$_s" "$g")"
+done
 
 # --- 9c. UNARMED: the verbs that write history without the word commit ---
 h="$TMP_ROOT/unarmed-history"; new_repo "$h"; adopt "$h"
@@ -3070,6 +3199,37 @@ for _case in \
     fail "a long single clause then a commit with $_what is denied under 3000 ms" "took ${_ms} ms CPU, code=$HOOK_CODE out=[$HOOK_OUT]"
   fi
 done
+
+# Text that sets off both later readings is scanned three times, and #945's
+# 3,000 redirected words cost a here-string each. On an M-series Mac these took
+# 1 to 2.2 s of CPU; the bound leaves room for a slow runner, as above, and
+# fails a quadratic one. Each ends in a refusal, so nothing was cut short.
+_again="echo \"#1\"; $_sg -C \"\" status; bash -c 'ls'; "
+_short=$(printf '%06000d' 0 | sed 's/0/ab /g')
+_glued=''
+for ((_i = 0; _i < 3000; _i++)); do _glued+=" refs/x:feat/w$_i>l"; done
+git -C "$sc" checkout -q master
+for _case in "a 70 KB one-line clause:echo $_blob" "6000 short words after a git:$_sg log $_short" \
+  "3000 quoted words:echo $(printf '%03000d' 0 | sed 's/0/"a b" /g')" "3000 redirected words on a push:${_sg} push origin$_glued"; do
+  cpu_mark _start
+  LC_ALL=C.UTF-8 run_hook "$(mk_stdin_payload "$_again${_case#*:}; $_sg -C \"\" $_cm -m x" "$sc")"
+  cpu_mark _end
+  _ms=$((_end - _start))
+  if [[ "$HOOK_CODE" -eq 0 && "$HOOK_OUT" == *'"deny"'* && "$HOOK_OUT" == *"Refusing to commit on 'master'"* && "$_ms" -lt "$_long_clause_ms" ]]; then
+    pass "${_case%%:*}, read three times, then a commit is denied in ${_ms} ms CPU, under ${_long_clause_ms}"
+  else
+    fail "${_case%%:*}, read three times, then a commit is denied under ${_long_clause_ms} ms" "took ${_ms} ms CPU, code=$HOOK_CODE out=[${HOOK_OUT:0:300}]"
+  fi
+done
+git -C "$sc" checkout -q feat/sc
+# A failing sed in a later reading must deny, not end the readings quietly.
+_shim="$TMP_ROOT/badsed"; mkdir -p "$_shim"
+printf '#!/bin/sh\ncase "$*" in *"_/g"*) exit 3 ;; esac\nexec %s "$@"\n' "$(command -v sed)" >"$_shim/sed"
+chmod +x "$_shim/sed"
+HOOK_PATH_PREFIX="$_shim"
+expect_deny "a failing sed in a later reading denies" "$(mk_payload "echo \"#1\"; $_sg status" "$sc")" "internal error"
+expect_allow "control: the same sed, and nothing to read again" "$(mk_payload "$_sg status" "$sc")"
+HOOK_PATH_PREFIX=''
 
 # ── the harness side of failing closed: the guard's entry in hooks.json ───
 # Every case above is the script's own decision. A guard that cannot start,

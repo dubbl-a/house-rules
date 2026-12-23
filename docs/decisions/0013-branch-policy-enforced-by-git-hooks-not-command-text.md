@@ -190,6 +190,56 @@ refused too: one with `-c push.autoSetupRemote=true`, one beside `diff <(...) <(
 `<(` in the same call, and one after `git switch -c push.x`. Run the push in a separate call, or arm
 the floor, where `pre-push` decides instead.
 
+Five more shapes got through because the cleanup that feeds the scans loses text the shell keeps
+(#934, #940, #941, #945, #946). Correcting that text in place made earlier versions allow commands
+they refuse, so once the first reading has let a command through, `decide_again` runs the same scans
+over a corrected copy (`reread_text`). A later reading can only add a refusal.
+
+Two of the five are refused whether the floor is armed or not. A `#` that may be text no longer hides
+the rest of its line, from the commit check or from the disable list. Counting quotes to find one goes
+wrong on `echo '"' " #1"`, and naming the spellings one by one missed `echo a\ #1`, so the class is
+read: a `#` with a quote, a backslash, a `$` or a backtick before it in its line, or with the same quote
+character somewhere before and after it. A real comment there is read too. And `git send-pack`, which no
+git hook sees, is refused wherever the word follows a `git` in the same clause: behind an empty option
+value, in a nested shell, behind a glued redirection, or in an inline alias (`-c alias.x=send-pack`).
+Unarmed it used to be read as a push and allowed onto a feature branch. `git grep send-pack` is refused
+with it.
+
+The other three are refused only where the floor is not armed: a command in the `-c` string of a
+nested shell; a commit or other branch-moving command behind an option whose value is an empty or
+blank quoted word, as in `git -C "" commit`; and a push from a protected branch that names no ref and
+redirects to a file whose name is not one plain word. Armed, git's hooks see each of them. What the
+guard refuses in every floor state, such as `git update-ref` on a protected branch or `git replace`, is
+refused behind an empty option value in an armed repo as well: there `git -C ""` reads as `git -C .` for
+those commands alone, and a commit or a push behind it is still the floor's.
+
+False refusals this adds: text that only mentions a refused command and stood behind a `#`, such as
+the rest of a pull request title, a comment behind a quoted word or a comment in a script written by
+heredoc, and, unarmed, text inside a nested shell's string. One that #920 already had and that was not listed here: a commit message that mentions
+a bare `-c` after `git`, in the same call as a push, as in
+`git commit -m "teach git -c handling" && git push origin feat/p`. Put the text in a file, or run the
+push in a separate call.
+
+Still not read, found while closing these and listed, not fixed: a nested shell whose name is computed
+or stands behind another program (`$SHELL -c`, `su -c`); a versioned shell name, such as `ksh93` or
+`bash-5.2`; a nested shell that reads its options after `< <(...)`, or whose `$'...'` string spells its
+blanks as `\x20`; `send-pack` behind a separator that is escaped or inside a `${...}`, as in
+`git -C a\;b send-pack`; unarmed, a push that names no ref and redirects to a file such as `"my log"`,
+behind a quoted string that holds a `>`, as in `echo "a > b"; git push origin > "my log"`;
+a line that starts with `#` inside a
+heredoc that also holds a `$(...)`, or inside a `${...}` opened on an earlier line; the line below a
+comment that ends in a backslash, which is read as more of the comment; a configured alias whose body is
+`send-pack`; an option value with a git verb as its second word, as in `git -C "a log" commit`; a
+redirection glued to `git` itself, as in `git>log commit`, except before `send-pack`; and the
+`git-send-pack` program run by its own path.
+
+The later readings cost time on a very long command that the first one allows. `sh` followed by 3,000
+`-o x > l` takes about 4 s, and 8 s unarmed with a quoted redirection target behind it, past the
+guard's timeout; the first reading takes 0.1 s. A command the first reading refuses is still refused as
+fast as before, so the timeout can only stop one that `main` allowed before this change. Listed, not
+fixed: no ordinary command has that shape, and a script of 1,000 lines with a quoted target on each
+takes about 3 s.
+
 ### Confirmation
 
 `tests/githooks/run.sh` runs real commits and real pushes against a bare remote and fixture repos,
