@@ -3202,7 +3202,7 @@ done
 git -C "$sc" checkout -q feat/sc
 # A failing sed in a later reading must deny, not end the readings quietly.
 _shim="$TMP_ROOT/badsed"; mkdir -p "$_shim"
-printf '#!/bin/sh\ncase "$*" in *"echo-never"*|*"_/g"*) exit 3 ;; esac\nexec %s "$@"\n' "$(command -v sed)" >"$_shim/sed"
+printf '#!/bin/sh\ncase "$*" in *"_/g"*) exit 3 ;; esac\nexec %s "$@"\n' "$(command -v sed)" >"$_shim/sed"
 chmod +x "$_shim/sed"
 HOOK_PATH_PREFIX="$_shim"
 expect_deny "a failing sed in a later reading denies" "$(mk_payload "echo \"#1\"; $_sg status" "$sc")" "internal error"
