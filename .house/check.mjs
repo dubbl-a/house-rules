@@ -2059,6 +2059,10 @@ const MEMORY_INDEX_WARN_LINES = 140;
 const MEMORY_INDEX_WARN_BYTES = 17500;
 const MEMORY_INDEX_MAX_LINE_CHARS = 160;
 const CODEX_PROJECT_DOC_MAX_BYTES = 32768;
+// The width house prose wraps at, so a file at its line limit with full lines
+// is this big; a CLAUDE.md entry with lines alone allows this many bytes for
+// each of them (#962).
+const CLAUDE_MD_BYTES_PER_LINE = 100;
 // Antigravity's bundled rules doc caps each rule file, the root AGENTS.md
 // included, at 24,000 bytes after expanding `@[label](path)` includes, and
 // truncates on a line boundary past it. The includes are not expanded here, so
@@ -2128,6 +2132,7 @@ function checkLengths(ctx) {
   }
 
   const warnings = [];
+  const info = [];
   const hasLimitFor = (f) => Object.keys(limits).some((pat) => (isGlobPattern(pat) ? globToRegExp(pat).test(f) : pat === f));
 
   // The files a lengthLimits entry actually measures, built before the
@@ -2149,7 +2154,7 @@ function checkLengths(ctx) {
     for (const f of matches) if (!isRulesList(ctx, f)) perFile.set(f, { limitLines, limitBytes });
   }
 
-  // CLAUDE.md loads every session, so its length is the highest-value budget
+  // CLAUDE.md loads every session, so its size is the highest-value budget
   // in the package. It is also not ratchet-eligible (ADR 0003) and not
   // trimmable inside a mechanical adoption, which is why an over-limit
   // CLAUDE.md is a WARNING here, not a finding: loud, but it does not block
@@ -2165,7 +2170,10 @@ function checkLengths(ctx) {
     const claudeLimit = limits['CLAUDE.md'];
     const configuredLines = typeof claudeLimit === 'number' ? claudeLimit
       : (isPlainObject(claudeLimit) && typeof claudeLimit.lines === 'number' ? claudeLimit.lines : null);
-    const ownCount = countLinesExcludingFrontmatter(readFileSync(join(ctx.repoRoot, 'CLAUDE.md'), 'utf8'));
+    // #962: lines alone miss a file whose lines each hold several sentences.
+    const configuredBytes = isPlainObject(claudeLimit) && typeof claudeLimit.bytes === 'number' ? claudeLimit.bytes : null;
+    const byteLimit = configuredBytes ?? (configuredLines === null ? null : configuredLines * CLAUDE_MD_BYTES_PER_LINE);
+    const own = numberedLines(stripFrontmatter(readFileSync(join(ctx.repoRoot, 'CLAUDE.md'), 'utf8')), null);
     // ADR 0026: when CLAUDE.md imports AGENTS.md, the count is the authored
     // lines: CLAUDE.md plus AGENTS.md outside the house-managed block. The
     // block is generated, so a warning about its lines would name nothing the
@@ -2176,13 +2184,36 @@ function checkLengths(ctx) {
     // counted here, so it is never reported zero times.
     const imported = importedAgentsLines(ctx.repoRoot);
     const countAgents = imported !== null && !perFile.has('AGENTS.md');
-    const claudeCount = ownCount + (countAgents ? imported.length : 0);
-    const split = countAgents ? ` (CLAUDE.md ${ownCount} plus ${imported.length} in AGENTS.md outside the house-managed block, which CLAUDE.md imports)` : '';
-    if (configuredLines === null) {
-      warnings.push(mk('lengths', 'CLAUDE.md', null, 'length', `${claudeCount} lines${split}, no CLAUDE.md limit set in house.json (house target ${HOUSE_CLAUDE_MD_TARGET}). Set modules.docs.config.lengthLimits["CLAUDE.md"] so the budget is measured, not omitted.`));
-    } else if (claudeCount > configuredLines) {
-      warnings.push(mk('lengths', 'CLAUDE.md', null, 'length', `${claudeCount} lines${split} over the ${configuredLines}-line limit. CLAUDE.md is not ratchet-eligible; split the excess into paths-scoped rule files (file a trim follow-up). Warns until it clears.`));
+    // Both counts come from one list of lines per file; a file's final
+    // newline is not counted.
+    const bytesOf = (lines) => Buffer.byteLength(lines.join('\n'), 'utf8');
+    const agents = countAgents ? imported : [];
+    const [ownCount, agentsCount] = [own.length, agents.length];
+    const [ownBytes, agentsBytes] = [own, agents].map((part) => bytesOf(part.map(({ text }) => text)));
+    const claudeCount = ownCount + agentsCount;
+    const claudeBytes = ownBytes + agentsBytes;
+    const split = (mine, theirs) => (countAgents ? ` (CLAUDE.md ${mine} plus ${theirs} in AGENTS.md outside the house-managed block, which CLAUDE.md imports)` : '');
+    if (byteLimit === null) {
+      warnings.push(mk('lengths', 'CLAUDE.md', null, 'length', `${claudeCount} lines${split(ownCount, agentsCount)}, no CLAUDE.md limit set in house.json (house target ${HOUSE_CLAUDE_MD_TARGET}). Set modules.docs.config.lengthLimits["CLAUDE.md"] so the budget is measured, not omitted.`));
+    } else {
+      const over = [];
+      if (configuredLines !== null && claudeCount > configuredLines) over.push(`${claudeCount} lines${split(ownCount, agentsCount)} over the ${configuredLines}-line limit`);
+      if (claudeBytes > byteLimit) {
+        const derived = configuredBytes === null ? ` (${CLAUDE_MD_BYTES_PER_LINE} bytes for each of the ${configuredLines} lines allowed)` : '';
+        over.push(`${claudeBytes} bytes${over.length ? '' : split(ownBytes, agentsBytes)} over the ${byteLimit}-byte limit${derived}`);
+      }
+      if (over.length) {
+        warnings.push(mk('lengths', 'CLAUDE.md', null, 'length', `${over.join(' and ')}. Run /house-rules:trim-claude-md to shorten it without losing a line that prevents a mistake, or move what only some files need into paths-scoped rule files. CLAUDE.md is not ratchet-eligible. Warns until it clears.`));
+      }
     }
+    // The size prints on every run, so a trim has its target before it starts.
+    const measured = (value, limit, unit) => (limit === null ? `${value} ${unit} (no limit)` : `${value} of ${limit} ${unit}`);
+    let blockNote = '';
+    if (imported !== null) {
+      const blk = agentsBlock(safeRead(join(ctx.repoRoot, 'AGENTS.md')));
+      if (blk.status === 'ok') blockNote = `; the house-managed block in AGENTS.md is ${bytesOf(blk.lines.slice(blk.begin, blk.end + 1))} bytes`;
+    }
+    info.push(mk('lengths', 'CLAUDE.md', null, 'headroom', `${measured(claudeCount, configuredLines, 'lines')}, ${measured(claudeBytes, byteLimit, 'bytes')}${blockNote}`));
   }
 
   // The auto-memory index is the other file that loads in full every session,
@@ -2229,9 +2260,9 @@ function checkLengths(ctx) {
   } else if (existsSync(agentsAbs)) {
     const bytes = Buffer.byteLength(safeRead(agentsAbs), 'utf8');
     if (bytes > CODEX_PROJECT_DOC_MAX_BYTES) {
-      warnings.push(mk('lengths', 'AGENTS.md', null, 'length', `${bytes} bytes, over ${CODEX_PROJECT_DOC_MAX_BYTES}, which is Codex's default cap (project_doc_max_bytes) on the AGENTS.md text it reads, and over ${ANTIGRAVITY_RULE_FILE_MAX_BYTES}, Antigravity's cap on a rule file; past its cap each drops the end of the file, the house-managed block included when it sits below the cut. Antigravity's cap matters only if Antigravity is used on this repo. Trim the file, or move the block nearer the top.`));
+      warnings.push(mk('lengths', 'AGENTS.md', null, 'length', `${bytes} bytes, over ${CODEX_PROJECT_DOC_MAX_BYTES}, which is Codex's default cap (project_doc_max_bytes) on the AGENTS.md text it reads, and over ${ANTIGRAVITY_RULE_FILE_MAX_BYTES}, Antigravity's cap on a rule file; past its cap each drops the end of the file, the house-managed block included when it sits below the cut. Antigravity's cap matters only if Antigravity is used on this repo. Trim the text outside the block with /house-rules:trim-claude-md, or move the block nearer the top.`));
     } else if (bytes > ANTIGRAVITY_RULE_FILE_MAX_BYTES) {
-      warnings.push(mk('lengths', 'AGENTS.md', null, 'length', `${bytes} bytes, over ${ANTIGRAVITY_RULE_FILE_MAX_BYTES}, Antigravity's cap on a rule file; past it Antigravity drops the end of the file, the house-managed block included when it sits below the cut. This matters only if Antigravity is used on this repo. Trim the file, or move the block nearer the top.`));
+      warnings.push(mk('lengths', 'AGENTS.md', null, 'length', `${bytes} bytes, over ${ANTIGRAVITY_RULE_FILE_MAX_BYTES}, Antigravity's cap on a rule file; past it Antigravity drops the end of the file, the house-managed block included when it sits below the cut. This matters only if Antigravity is used on this repo. Trim the text outside the block with /house-rules:trim-claude-md, or move the block nearer the top.`));
     }
   }
 
@@ -2296,7 +2327,6 @@ function checkLengths(ctx) {
   }
 
   const tighten = [];
-  const info = [];
   for (const [file, { limitLines, limitBytes }] of perFile) {
     const abs = join(ctx.repoRoot, file);
     if (!existsSync(abs) || specialFileKind(abs)) continue;

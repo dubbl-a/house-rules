@@ -135,3 +135,31 @@ test('agents import: the dot-slash form imports, and a fence or code span does n
   const quoted = sandbox({ 'CLAUDE.md': '# Repo\n\nWrite `@AGENTS.md` to import.\n\n```\n@AGENTS.md\n```\n', 'AGENTS.md': agents, 'house.json': houseJson({}) });
   assert.equal(findings(quoted, 'todo', 'todo').length, 0);
 });
+
+// #962: bytes are measured over the same lines as the line count.
+const sizeInfo = (dir) => parsed(dir, 'lengths').info.filter((x) => x.path === 'CLAUDE.md').map((x) => x.message);
+
+test('agents import #962: bytes count CLAUDE.md plus AGENTS.md, and the warning splits them', () => {
+  // IMPORT is 18 bytes and the AGENTS.md line 1000, final newlines not counted.
+  const agents = `${'x'.repeat(1000)}\n`;
+  const at = sandbox({ 'CLAUDE.md': IMPORT, 'AGENTS.md': agents, 'house.json': withLimits({ 'CLAUDE.md': { bytes: 1018 } }) });
+  assert.deepEqual(lengthWarnings(at), []);
+  const over = sandbox({ 'CLAUDE.md': IMPORT, 'AGENTS.md': agents, 'house.json': withLimits({ 'CLAUDE.md': { bytes: 1017 } }) });
+  assert.match(lengthWarnings(over)[0].message, /^1018 bytes \(CLAUDE\.md 18 plus 1000 in AGENTS\.md outside the house-managed block, which CLAUDE\.md imports\) over the 1017-byte limit\./);
+});
+
+test('agents import #962: a large managed block does not count toward the byte limit, and its size is printed', () => {
+  const managed = block('y'.repeat(5000));
+  const dir = sandbox({ 'CLAUDE.md': IMPORT, 'AGENTS.md': `Mine.\n${managed}\n`, 'house.json': withLimits({ 'CLAUDE.md': 10 }) });
+  assert.deepEqual(lengthWarnings(dir), []);
+  assert.deepEqual(sizeInfo(dir), [`4 of 10 lines, 23 of 1000 bytes; the house-managed block in AGENTS.md is ${managed.length} bytes`]);
+});
+
+test('agents import #962: an AGENTS.md with its own entry is left out of the CLAUDE.md bytes', () => {
+  const agents = `${'x'.repeat(2000)}\n`;
+  const counted = sandbox({ 'CLAUDE.md': IMPORT, 'AGENTS.md': agents, 'house.json': withLimits({ 'CLAUDE.md': 10 }) });
+  assert.equal(lengthWarnings(counted).length, 1, 'control: without its own entry it is counted');
+  const own = sandbox({ 'CLAUDE.md': IMPORT, 'AGENTS.md': agents, 'house.json': withLimits({ 'CLAUDE.md': 10, 'AGENTS.md': 100 }) });
+  assert.deepEqual(lengthWarnings(own), []);
+  assert.deepEqual(sizeInfo(own), ['3 of 10 lines, 18 of 1000 bytes']);
+});

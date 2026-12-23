@@ -558,6 +558,7 @@ test('lengths: a root AGENTS.md over 24000 bytes warns naming Antigravity, over 
   assert.match(both[0], /^32769 bytes/);
   assert.match(both[0], /Codex's default cap/);
   assert.match(both[0], /over 24000, Antigravity's cap/);
+  for (const message of [...agentsWarnings(24001), ...both]) assert.match(message, /Trim the text outside the block with \/house-rules:trim-claude-md, or move the block nearer the top\.$/);
 });
 
 // Claude Code gives an on-demand instruction file only its start past a
@@ -584,4 +585,71 @@ test('lengths: an on-demand instruction file over 40000 characters warns; at the
   assert.deepEqual(hit, ['.claude/rules/over.md', 'pkg/.claude/rules/sub.md', 'pkg/CLAUDE.md', 'pkg/x.claude/CLAUDE.md'], res.out);
   const pkg = res.json.warnings.find((x) => x.path === 'pkg/CLAUDE.md');
   assert.match(pkg.message, /^40001 characters, over 40000/);
+});
+
+// -- #962: the CLAUDE.md budget counts bytes as well as lines ----------------
+
+function claudeRun(body, limit, args = ['--json']) {
+  const dir = sandbox({
+    'CLAUDE.md': body,
+    'house.json': houseJson({ modules: { docs: { enabled: true, config: { lengthLimits: limit === undefined ? {} : { 'CLAUDE.md': limit } } } } }),
+  });
+  return run(dir, ['--only=lengths', ...args]);
+}
+const claudeOf = (json, list) => (json[list] || []).filter((x) => x.path === 'CLAUDE.md');
+const claudeWarnings = (body, limit) => {
+  const { code, out, json } = claudeRun(body, limit);
+  assert.equal(code, 0, out);
+  assert.deepEqual(claudeOf(json, 'findings'), [], 'the CLAUDE.md budget never fails a run');
+  return claudeOf(json, 'warnings').map((w) => w.message);
+};
+// One line of exactly `bytes` bytes; its final newline is not counted.
+const oneLine = (bytes) => `${'x'.repeat(bytes)}\n`;
+
+test('lengths #962: a CLAUDE.md under its line limit and over the derived byte limit warns and names the skill', () => {
+  const w = claudeWarnings(oneLine(1001), 10);
+  assert.equal(w.length, 1, w.join('\n'));
+  assert.match(w[0], /^1001 bytes over the 1000-byte limit \(100 bytes for each of the 10 lines allowed\)\./);
+  assert.doesNotMatch(w[0], /line limit/);
+  assert.match(w[0], /Run \/house-rules:trim-claude-md to shorten it without losing a line that prevents a mistake, or move what only some files need into paths-scoped rule files\. CLAUDE\.md is not ratchet-eligible\. Warns until it clears\.$/);
+  assert.deepEqual(claudeWarnings(oneLine(1000), 10), [], 'exactly at the limit is silent');
+});
+
+test('lengths #962: a configured bytes value replaces the derived one, above it or below it', () => {
+  assert.deepEqual(claudeWarnings(oneLine(1501), { lines: 10, bytes: 2000 }), []);
+  assert.deepEqual(claudeWarnings(oneLine(500), { lines: 10, bytes: 500 }), []);
+  const w = claudeWarnings(oneLine(501), { lines: 10, bytes: 500 });
+  assert.equal(w.length, 1, w.join('\n'));
+  assert.match(w[0], /^501 bytes over the 500-byte limit\./);
+  assert.doesNotMatch(w[0], /for each of/, 'a configured limit is not described as derived');
+});
+
+test('lengths #962: a bytes-only CLAUDE.md entry is measured and is not reported as no limit', () => {
+  const w = claudeWarnings(oneLine(501), { bytes: 500 });
+  assert.equal(w.length, 1, w.join('\n'));
+  assert.match(w[0], /^501 bytes over the 500-byte limit\./);
+  assert.deepEqual(claudeWarnings(oneLine(500), { bytes: 500 }), []);
+});
+
+test('lengths #962: lines and bytes both over make one warning that names each', () => {
+  const w = claudeWarnings(linesOf(30), { lines: 20, bytes: 100 });
+  assert.equal(w.length, 1, w.join('\n'));
+  assert.match(w[0], /^30 lines over the 20-line limit and 2\d\d bytes over the 100-byte limit\./);
+});
+
+test('lengths #962: a multi-byte character counts as its bytes, and frontmatter is not counted', () => {
+  const accented = `${'é'.repeat(5)}\n`; // 5 characters, 10 bytes
+  assert.match(claudeWarnings(accented, { bytes: 9 })[0], /^10 bytes over the 9-byte limit/);
+  assert.deepEqual(claudeWarnings(accented, { bytes: 10 }), []);
+  assert.deepEqual(claudeWarnings(`---\nnote: ${'y'.repeat(200)}\n---\nshort\n`, { bytes: 50 }), []);
+});
+
+test('lengths #962: the CLAUDE.md size prints on every run, over or under, and changes no count', () => {
+  const headroom = (body, limit) => claudeOf(claudeRun(body, limit).json, 'info').filter((x) => x.kind === 'headroom').map((x) => x.message);
+  assert.deepEqual(headroom(oneLine(500), 10), ['1 of 10 lines, 500 of 1000 bytes']);
+  assert.deepEqual(headroom(oneLine(1001), 10), ['1 of 10 lines, 1001 of 1000 bytes']);
+  assert.deepEqual(headroom(oneLine(500), { bytes: 900 }), ['1 lines (no limit), 500 of 900 bytes']);
+  assert.deepEqual(headroom(oneLine(500), undefined), ['1 lines (no limit), 500 bytes (no limit)']);
+  assert.match(claudeRun(oneLine(500), 10, []).out, /CLAUDE\.md \[headroom\] 1 of 10 lines, 500 of 1000 bytes  \(info\)[\s\S]*Summary: 0 finding\(s\), 0 warning\(s\)/);
+  assert.match(claudeRun(oneLine(1001), 10, []).out, /CLAUDE\.md \[headroom\][\s\S]*Summary: 0 finding\(s\), 1 warning\(s\)/);
 });

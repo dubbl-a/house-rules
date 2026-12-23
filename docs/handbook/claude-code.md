@@ -52,10 +52,57 @@ the routing call in this module's rules still decides where a trimmed fact goes.
 
 Native floor, as of 2026-09-28: the harness's own checkup proposes trims to a checked-in
 instruction file and warns at startup and in status when a file passes its recommended length,
-both advisory and neither blocking a long file (https://code.claude.com/docs/en/memory). The `lengths` family warns, without blocking,
-when the file passes the line count in its own `CLAUDE.md` entry in `lengthLimits` or has no such
-entry, and reads no byte figure there; a glob entry that also matches the file blocks it on lines
-or bytes, and so does listing it in `ratchet`.
+both advisory and neither blocking a long file (https://code.claude.com/docs/en/memory). The
+`lengths` family warns, without blocking, when the file passes the lines or bytes in its own
+`CLAUDE.md` entry in `lengthLimits` or has no such entry; an entry with lines alone allows
+`CLAUDE_MD_BYTES_PER_LINE` bytes for each. A glob entry that also matches the file blocks it on
+lines or bytes, and so does listing it in `ratchet`.
+
+Lines alone missed the two root files that most needed a trim (#962, 2026-12-23). One adopter's
+authored text stood at 64 of 100 lines and 13,811 bytes, another's at 93 of 105 lines and 27,905
+bytes, each with single lines past 1,100 bytes, and nothing warned. At 100 bytes a line, the width
+house prose wraps at, both would have. After their trims the first, at 9,408 bytes, is quiet, and
+the second, at 23,866, still warns, because its trim covered `AGENTS.md` and left 13.8 KB in
+`CLAUDE.md`. The other four adopters are under it.
+
+`house-rules:trim-claude-md` carries the steps those two manual trims worked out. The first took its
+authored `AGENTS.md` text from 11,034 to 6,631 bytes, and checking each line against the code found
+several that were wrong, not only long. It then ran 18 scenarios on the old and the new text, three
+runs each on Opus and Sonnet, with the pass marks written first. A fact the old text had wrong went
+from 0 of 6 runs to 6 of 6, a step that needs two files from 2 of 6 to 6 of 6, a side effect the old
+text left out from 0 of 6 to 6 of 6, and the other 15 passed on both. The same test caught a loss in
+the first draft that two reviewers had missed. The second took 14,113 to 10,074 bytes with one
+review and no such test. Limits: the session that did the trim wrote the scenarios, and they show
+what a session says it would do, not what it does.
+
+The skill runs that test with `Explore` agents, because they start without the repo's `CLAUDE.md`:
+"The built-in Explore, Plan, and `web-fetch` agents skip this"
+(https://code.claude.com/docs/en/sub-agents, fetched 2026-12-23). It was checked the same day on the
+first trim's two texts, with one agent per text on Opus and on Sonnet. All four repeated their
+control word and named no other instructions, and they gave the known result on the wrong fact and
+the left-out side effect: 0 of 2 on the old text, 2 of 2 on the new. Each used about 55,000 tokens.
+
+Two studies shaped the steps, both read 2026-12-23. When no sentence said which to trust, agents
+followed a stale instruction file over the code in 90.1% of choices (arXiv 2610.30571, abstract
+only), so the skill checks that a line is true before it decides to keep it. Rewording has a cost of
+its own: on 40 tasks with three runs each, a small model's success fell from 42.5% with the original
+skill text to between 29.2% and 37.5% when a model rewrote it, and held at 44.2% when a program kept
+some of the original sentences (arXiv 2607.03048). The authors report that no difference between
+texts held after correction for multiple comparisons, and the text was skills, not root files, so it
+supports a default and not a rule: the skill cuts whole sentences and leaves the wording of the ones
+that stay.
+
+Public skills were read first, 2026-12-23. `optimizing-project-instructions` (qiaeru/skill-claudemd,
+MIT) is the closest: it replaces a copy with a pointer, checks that kept commands and paths exist,
+and suggests two or three tasks in a fresh session afterwards. Two of its habits are used here and
+credited in `NOTICE`: read a line's history before cutting it, and check a claim by reading, never
+by running. `agents-md-audit` (vr1e/claude-md-audit, MIT) checks every claim against the code and
+does not test the result. `skill-shrinker` (uniqaiapp/skill-shrinker, MIT) compares old and new with
+a script, which shows that a MUST or NEVER sentence left the text, not whether behavior changed.
+`claude-md-improver` in Anthropic's claude-md-management plugin only adds. Claude Code's `/doctor`
+cuts what the code already shows and `/doctor prompt-audit` flags stale text; as of 2.1.357 neither
+tests the shorter text. None was adopted whole, because none runs the old text against the new on
+the same tasks, the step that caught the missed loss.
 
 ## Keep the auto-memory index to hooks, and hold it under its cap
 
@@ -283,8 +330,8 @@ Codex never reads `CLAUDE.md`, so a repo that adds `"codex"` to `targets` should
 instructions in `AGENTS.md`, above the block, and make `CLAUDE.md` a title, an `@AGENTS.md` line, and
 only the lines that apply to Claude Code alone (ADR 0026). The checker follows that import for the
 rules-table drift check, the TODO scan, and the `CLAUDE.md` length budget, which counts the authored
-lines only (`CLAUDE.md` plus `AGENTS.md` outside the block), though Claude Code also loads the block
-through the import. A `lengthLimits` entry that covers `AGENTS.md` also measures it outside the block,
+lines and bytes only (`CLAUDE.md` plus `AGENTS.md` outside the block), though Claude Code also loads
+the block through the import. A `lengthLimits` entry that covers `AGENTS.md` also measures it outside the block,
 lines and bytes; the whole-file caps, Codex's `project_doc_max_bytes` and Antigravity's lower one, are
 a separate warning. The docs and
 claude-code rules name `AGENTS.md` in their default `docFiles` and `claudeGlobs`, so they load when it
@@ -563,16 +610,20 @@ fork`, where `false` waits for the forked subagent's result in the turn that inv
 backgrounded fork runs with the narrower tool set of background subagents
 (https://code.claude.com/docs/en/skills). A skill that stops to wait for the person at an opt-in
 gate has to stay where the person can answer, so the plugin's bootstrap, sync, wrap-up,
-cost-advisor, revise-docs, test-audit and run-deep-research skills, each of which waits for the person before it
-applies, merges, picks a path, saves an edit, or starts a run, set `background: false`.
+cost-advisor, revise-docs, test-audit, run-deep-research, linear-project and trim-claude-md skills,
+each of which waits for the person before it applies, merges, picks a path, saves an edit, creates
+an issue, or starts a run, set `background: false`.
 
-Three shipped skills stay open to the model under the rule's exception (#921): `run-deep-research`,
+Five shipped skills stay open to the model under the rule's exception (#921): `run-deep-research`,
 which the sessions rule and the orchestration text send Claude to before a `/deep-research` run,
 and which asks before it launches or extends one; `revise-docs`, which the wrap-up skill sends
 Claude to, and which shows an edit and waits before saving it unless told to make it or run from a
-wrap-up; and `trim-memory`, which the auto-memory rule and the harness's shorten reminder send
-Claude to, and which spends nothing on a fan-out and only adds and moves index lines after a
-backup. Called directly, `revise-docs` also shows the text of an upstream issue or comment and
+wrap-up; `trim-memory`, which the auto-memory rule and the harness's shorten reminder send
+Claude to, and which spends nothing on a fan-out and only adds and moves index lines after a backup;
+`linear-project`, which a `Tracker:` line and the wrap-up skill send Claude to, and which shows the
+whole draft and creates nothing before a yes; and `trim-claude-md`, which the checker's size warning
+and the docs rule send Claude to, and which asks before it starts its agents and stops before a pull
+request. Called directly, `revise-docs` also shows the text of an upstream issue or comment and
 asks before posting it, since that repo is public; in a wrap-up it files without asking (ADR 0025).
 
 ## Set the model explicitly on every subagent and workflow agent
@@ -2116,5 +2167,7 @@ Why 2.1.314: `onFailure: "block"` on a hook needs v2.1.295 (code.claude.com/docs
 - code.claude.com/docs/en/features-overview
 - code.claude.com/docs/en/memory (the `/doctor` trim pass, imports load at launch, and the auto-memory index load ceiling)
 - platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices
+- code.claude.com/docs/en/sub-agents (which built-in agents skip `CLAUDE.md`)
+- arxiv.org/abs/2607.03048 and arxiv.org/abs/2610.30571
 - anthropics/claude-code#16299 (open bug report on `paths:`-scoped rule loading)
 - github.com/FlorianBruniaux/claude-code-ultimate-guide (CC BY-SA 4.0), read for its model-selection material; the tiering rule above is this package's own expression and adapts nothing from it
