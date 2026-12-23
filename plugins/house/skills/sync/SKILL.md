@@ -64,11 +64,11 @@ node ${CLAUDE_PLUGIN_ROOT}/scripts/house render --repo <path>
 
 If every file plans `unchanged` and the pin in `house.json` matches the loaded plugin's version, report "nothing to sync" and stop: create no branch and no worktree. Otherwise run `git fetch origin`. If the session is already in a worktree, leave it first with ExitWorktree, keeping it, since the tool creates no worktree from inside one. Then create the worktree now with the harness's worktree tool, under the name `house-sync-vNEW`, and run every later step with `--repo <worktree>`. Under the default `worktree.baseRef` it branches from `origin/<defaultBranch>`; with `baseRef` set to `head`, check the worktree's base against `origin/<defaultBranch>` before rendering. Clean it up as step 7b item 4 says, and do not retry a refused or failed worktree command another way.
 
-Only when the tool cannot reach the repo (`--repo` names a different repo than the session's, say), does not exist (Codex), or cannot make one because the session was launched inside a worktree and ExitWorktree cannot leave it, create the worktree by hand:
+Only when the tool cannot reach the repo (`--repo` names a different repo than the session's, say), does not exist (Codex), or cannot make one because the session was launched inside a worktree and ExitWorktree cannot leave it, create the worktree by hand in the main checkout, the first path `git -C <path> worktree list` prints:
 
 ```
-git -C <path> fetch origin
-git -C <path> worktree add .claude/worktrees/house-sync-vNEW -b house-sync-vNEW origin/<defaultBranch>
+git -C <main checkout> fetch origin
+git -C <main checkout> worktree add .claude/worktrees/house-sync-vNEW -b house-sync-vNEW origin/<defaultBranch>
 ```
 
 Inside the Bash sandbox on macOS and Linux, `git worktree add` and `git worktree remove` fail read-only, and so does a commit in a worktree the session was not started in or given; there, report it and do not retry the command another way. Step 0 has already passed, so nothing was written before this point. With any other `branchPolicy`, work in the repo as it stands.
@@ -189,7 +189,7 @@ For `branchPolicy: pr`, from the worktree (the split ORCHESTRATION.md draws: a s
 
    In a session the harness's worktree tool isolated (step 1's default route), run each file-building step and each git or gh command as its own plain call: one `printf` or `cat` append per call, then `git commit -F <file>`, then `git push`, then `gh pr create --body-file <file>`. The harness refuses a grouped command, an `&&` chain or a redirection around git there as too complex to verify that it stays inside the worktree.
 3. Wait with `gh pr checks <n> --watch`. On a red or stuck check, report it instead of merging.
-4. Merge only on the user's word. Then clean up, the same way for both routes. Leave a worktree the tool made with ExitWorktree, keeping it. Then from the main checkout run `scripts/house/cleanup-worktree.sh <worktree-path>`, which checks for a merged PR and for ignored files, removes the worktree and both branches, prunes, and pulls; without that script, remove the worktree, delete the local branch, `git fetch --prune`. Where the Bash sandbox refuses the removal, give the user the cleanup command to run and name the directory to run it in.
+4. Merge only on the user's word. Then clean up, the same way for both routes. Leave a worktree the tool made with ExitWorktree, keeping it. Then from the main checkout run `scripts/house/cleanup-worktree.sh <worktree-path>`, which checks for a merged PR and for ignored files, removes the worktree and both branches, prunes, and pulls; without that script, after checking the merged PR holds its HEAD, remove the worktree, delete the local branch and any remote branch left behind, then `git fetch --prune`. Where the Bash sandbox refuses the removal, give the user the cleanup command to run and name the directory to run it in.
 
 For `branchPolicy: direct`, commit on the current branch with the same subject and body, and push only when the user asks. No worktree and no PR.
 
