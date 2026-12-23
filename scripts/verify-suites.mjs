@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the long, independent suites of `npm run verify` side by side:
 // npm test, the guard hook tests, the git-hook floor tests, and the ablation
-// harness checks (about 95 s, so research/ablation/scripts/gate.mjs runs them
+// harness checks (minutes of CPU time, so research/ablation/scripts/gate.mjs runs them
 // only when the change touches the harness or what it builds from, and exits 0
 // at once otherwise; #837). None reads what
 // another writes (each builds its fixtures under its own mktemp directory), so
