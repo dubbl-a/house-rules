@@ -52,7 +52,7 @@
       "path": ".claude/rules/house/github.md",
       "module": "github",
       "source": "modules/github/rules/github.md",
-      "bodySha256": "d3284f55fc8ea4fe768c35c93719d4a80c46c761e8c50e0332610cc051fca071"
+      "bodySha256": "7546d6a8719e878006b58ef42d213e76b3f7dc2e6d670a7b8eb69bbbbf0c549d"
     },
     {
       "path": "scripts/house/scan-dist-secrets.mjs",

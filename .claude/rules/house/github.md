@@ -4,7 +4,7 @@ paths:
   - ".githooks/**"
   - ".env.example"
 ---
-<!-- house-managed v0.31.1 module=github source=modules/github/rules/github.md body-sha256=8f78aea7da51cff8ca7cbcdca6b8498681f830f7d35eb08813838ca2dddaa77e DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.31.1 module=github source=modules/github/rules/github.md body-sha256=7950791782eebdd0b38fd157f68c542b53836f0302bd222ca35754de30581547 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 
 # GitHub, CI, and credentials
@@ -68,6 +68,7 @@ Anchor: the rendered `.github/PULL_REQUEST_TEMPLATE.md`.
 A closed issue reads as done to every later reader, so an accidental close or a closing comment the repo does not bear out hides open work.
 Never put a closing keyword beside an issue number you mean to keep open: the platform closes it at merge whatever words sit in front, since negation is never parsed. Write "does not address" instead, and check the issue's state after merging any PR that mentions one.
 In a repo that tracks work in Linear, put the Linear ID in the PR title, with a closing word only when the PR finishes the issue and `Part of` plus the ID otherwise; a phased PR carries no closing word.
+In a public repo, first have the person check that Linear's **Public repositories** switch under **Comments in GitHub** is off, since linking can publish the issue's text.
 Before closing by hand, check each claim in the closing comment against the repo: the doc that records it, the commit that shipped it.
 Cut an issue list by finishing work, narrowing scope with a stated reason, or merging duplicates, never by closing to lower the count; a defect against the repo's own rules stays open.
 Anchor: none (because the platform parses the body at merge time, and no check can tell whether a closing comment's claims are true).

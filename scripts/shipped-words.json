@@ -1,7 +1,14 @@
 {
-  "rules": 23979,
+  "rules": 24006,
   "orchestration": 1409,
   "raises": [
+    {
+      "text": "rules",
+      "from": 23979,
+      "to": 24006,
+      "why": "#944: the rule to put a Linear ID in the PR title had no public-repo exception, and publishing a private issue's text cannot be undone; a session that loads only the rule never sees the skill's check.",
+      "decided": "2026-12-23"
+    },
     {
       "text": "orchestration",
       "from": 1338,
