@@ -19,12 +19,12 @@ checkable, and it takes a backup first.
    even from a worktree. With no `MEMORY.md`, say so and stop. "The index" below means `MEMORY.md`
    plus `memory-index-overflow.md` when that file exists. Note the time, then do all the reading
    first and all the edits together at the end, because another session may write here meanwhile.
-   When you come to edit, leave out every entry whose topic file was modified after that time or
-   whose line now reads differently: what you decided was about the older text, so it stays as it is
-   until the next run. Right before the edits, copy both files, and each topic file you will change,
-   into `<memory dir>/.backup/<ISO date and time>/`. Then edit what each file holds now, never what
-   it held when you first read it, and never rebuild one from the backup. Never overwrite an
-   existing backup. Nothing under `.backup/` is ever indexed.
+   When you come to edit, leave out an entry if its line now reads differently, or if any topic file
+   you read for it was modified after that time, a note behind a hub included: what you decided was
+   about the older text, so the entry stays as it is until the next run. Right before the edits, copy
+   both files, and each topic file you will change, into `<memory dir>/.backup/<ISO date and time>/`.
+   Then edit what each file holds now, never what it held when you first read it, and never rebuild
+   one from the backup. Never overwrite an existing backup. Nothing under `.backup/` is ever indexed.
 2. Read the warn level, `MEMORY_INDEX_WARN_LINES` and `MEMORY_INDEX_WARN_BYTES`, and the cue length,
    `MEMORY_INDEX_MAX_LINE_CHARS`, from `.house/check.mjs`, else
    `${CLAUDE_PLUGIN_ROOT}/payload/check.mjs`.
@@ -77,8 +77,9 @@ checkable, and it takes a backup first.
    with `type: reference`. At the end of that file, under `## Kept, checked <ISO date and time>` with
    the time you noted in step 1, name each project entry that stays and the open item or warning that
    keeps it, a hub standing for the notes it lists. List an entry you left out in step 1 as not
-   judged. This list replaces any earlier one, and a reason that still holds carries over. If no
-   entry qualifies, leave the index over the warn level and say so in the report.
+   judged, so the next run reads it in full. This list replaces any earlier one, and a reason that
+   still holds carries over. If no entry qualifies, leave the index over the warn level and say so in
+   the report.
 6. Correct what you have already read, without looking for more. When the code, or a newer rule or
    decision, contradicts a topic file in a way that would mislead the next session, add
    `> **Corrected <date>.** <what is true now, and the file that says so>` in the same place and
@@ -100,7 +101,7 @@ checkable, and it takes a backup first.
    changes, leave anything another session wrote, and report the failure.
 9. Report in a few skimmable lines, never a list to approve: lines and bytes of `MEMORY.md` before
    and after, "no line lost or reworded", the backup path, any check that failed, whether the index
-   is still over the warn level, the name of each entry moved or corrected, how many entries stayed
+   is still over the warn level, the name of each entry moved, corrected or left out, how many stayed
    only because a warning in them is not written where that work would load it (the Kept list names
    those warnings, and writing them into the repo's rules is the lasting fix), and any line still
    longer than `MEMORY_INDEX_MAX_LINE_CHARS`, left for a person to shorten. Then run the checker

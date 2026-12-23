@@ -35,9 +35,9 @@ test("another session's writes survive the edits", () => {
   assert.match(SKILL, /Then edit what each file holds now, never what it held when you first read it, and never rebuild one from the backup\./);
 });
 
-test('an entry another session changed after it was read waits for the next run', () => {
+test('an entry waits for the next run when anything read for it has changed since, a note behind a hub included', () => {
   assert.match(SKILL, /Note the time, then do all the reading first and all the edits together at the end,/);
-  assert.match(SKILL, /leave out every entry whose topic file was modified after that time or whose line now reads differently:/);
+  assert.match(SKILL, /leave out an entry if its line now reads differently, or if any topic file you read for it was modified after that time, a note behind a hub included:/);
 });
 
 test('a corrected line keeps its place, and the old one is kept where no later run replaces it', () => {

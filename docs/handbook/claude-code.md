@@ -233,7 +233,9 @@ closed and a broken link. As soon as a run had read one topic's note and the pro
 script reopened that topic. Both runs left it alone and reported it, closed the other, repaired the
 link and lost nothing, for 95,475 and 97,278 tokens. They had to guess which time the Kept list
 carries and whether an entry they left out goes on it, and guessed alike. The text now says what
-they did, there and in three smaller places, and that last wording has not been run.
+they did, there and in a few smaller places. The next review found the same gap behind a hub, whose
+notes have no index line of their own, so the rule now covers every topic file a run read for an
+entry. That last wording has not been run.
 
 An index can stay over the warn level with nothing left to close, and then each warning would send a
 session through the whole reading again, 235,795 and 318,998 tokens in the two full runs. So a run
