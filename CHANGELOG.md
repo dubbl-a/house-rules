@@ -6,8 +6,13 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Added
+
+- **`/house-rules:linear-project` runs a larger piece of work as a Linear project.** It says whether the work is a project, drafts the overview, milestones and issues and asks before creating them, picks the next issue by its blockers' state, and keeps the project's status true. For a public repo it asks the person to check that Linear's comment setting for public repositories is off before any pull request is linked. With it comes the line `Tracker: GitHub, larger projects in Linear`, in a repo's `CLAUDE.md` or the user's own. The handbook's GitHub chapter holds the hazards, and ADR 0028 the choice. It reaches adopters with the plugin update.
+
 ### Changed
 
+- **`/house-rules:wrap-up` handles a Linear issue in a repo that tracks on GitHub.** It reads both `Tracker:` values, from the repo's `CLAUDE.md` or the user's own, files an item that serves a Linear project in that project, updates and hands off on the Linear issue the work belongs to, and names that cancelling an issue closes its pull requests. It reaches adopters with the plugin update.
 - **`/house-rules:sync` no longer makes its worktree by hand for a session started inside a worktree (#924).** Tested on Claude Code 2.1.357, headless: a session started with `claude --worktree` leaves its worktree and makes a new one, and one started in an existing worktree's folder makes a new one without leaving. The by-hand commands now name the main checkout, so they cannot nest one worktree in another. Without the cleanup script, the skill now checks that the merged PR holds the worktree's HEAD and deletes a remote branch left behind. It reaches adopters with the plugin update.
 
 ### Fixed

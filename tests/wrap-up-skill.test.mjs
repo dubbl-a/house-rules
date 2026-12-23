@@ -22,6 +22,18 @@ test('the Handoff: CURRENT.md setting writes the whole handoff to the live file'
   assert.match(SKILL, /SessionStart handoff pointer names a non-empty gitignored\s+`CURRENT\.md`/);
 });
 
+test('the split Tracker setting is read from either CLAUDE.md, and its project work goes to Linear', () => {
+  assert.match(SKILL, /`Tracker: GitHub, larger projects in Linear`/);
+  assert.match(SKILL, /may sit in the user's own CLAUDE\.md instead, and the repo's wins/);
+  assert.match(SKILL, /An item that serves a Linear project becomes an issue there/);
+  assert.match(SKILL, /for any Linear issue the session's work belongs to/);
+});
+
+test('the tracker step after a merge carries the cancel hazard', () => {
+  const step = SKILL.slice(SKILL.indexOf('## 7. Tracker, after the merge'), SKILL.indexOf('## 8. Worktree cleanup'));
+  assert.match(step, /Cancelling an issue or marking it duplicate closes its open linked pull requests/);
+});
+
 test('a handoff comment on a tracker issue opens with the heading the pointer matches', () => {
   assert.match(SKILL, /a comment on the tracker issue, whose first line is `## Handoff`/);
 });

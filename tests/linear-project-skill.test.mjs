@@ -1,0 +1,46 @@
+// The linear-project skill writes to a tracker other people read and can load
+// without being asked. It is prose, so these tests pin the sentences whose loss
+// would do harm: the ask before creating, the public-repo comment-setting check,
+// the two traps a live test and the docs showed, and the stop on a partial create.
+
+import './tmp-sandbox.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const RAW = readFileSync(join(HERE, '..', 'plugins', 'house', 'skills', 'linear-project', 'SKILL.md'), 'utf8');
+// Line breaks in the prose are not part of the claim, so collapse them.
+const SKILL = RAW.replace(/\s+/g, ' ');
+const FRONTMATTER = RAW.split(/^---$/m)[1];
+
+test('the skill stays model-invocable, since a CLAUDE.md line and wrap-up send Claude to it', () => {
+  assert.match(FRONTMATTER, /^name: linear-project$/m);
+  assert.doesNotMatch(FRONTMATTER, /disable-model-invocation/);
+});
+
+test('nothing is created before the person says yes', () => {
+  assert.match(SKILL, /Show the whole draft and ask once, and create nothing before a yes\./);
+});
+
+test('a public repo has the comment setting checked before any pull request is linked', () => {
+  assert.match(SKILL, /`gh repo view <owner>\/<repo> --json visibility`/);
+  assert.match(SKILL, /check that the \*\*Public repositories\*\* switch under \*\*Comments in GitHub\*\* is off/);
+  assert.match(SKILL, /link no pull request from that repo until they confirm/);
+});
+
+test('a blocker is judged by its statusType, because a finished one still reads as a blocker', () => {
+  assert.match(SKILL, /Judge a blocker by its `statusType`, not by the relation/);
+});
+
+test('cancelling an issue is flagged as closing its pull requests', () => {
+  assert.match(SKILL, /Cancelling an issue or marking it duplicate closes its open linked pull requests/);
+  assert.match(SKILL, /read its `pullRequests` first/);
+});
+
+test('a create that fails partway stops, and the set is never rerun', () => {
+  assert.match(SKILL, /stop and list what exists/);
+  assert.match(SKILL, /Never rerun the whole set, which duplicates it/);
+});
