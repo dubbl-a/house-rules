@@ -333,10 +333,11 @@ test('an over-limit CLAUDE.md is a warning, never a blocking finding (not ratche
   const dir = sandbox({
     'package.json': '{"name":"x"}',
     'CLAUDE.md': Array.from({ length: 250 }, (_, i) => `line ${i}`).join('\n') + '\n',
-  }, { modules: { docs: { enabled: true, config: { lengthLimits: { 'CLAUDE.md': 100 } } } } });
+    'house.json': houseJson({ modules: { docs: { enabled: true, config: { lengthLimits: { 'CLAUDE.md': 100 } } } } }),
+  });
   const { code, out, json } = run(dir, ['--only=lengths', '--json']);
   assert.equal(code, 0, 'over-limit CLAUDE.md must not fail the gate');
-  assert.ok((json.warnings || []).some((w) => w.path === 'CLAUDE.md'), 'must warn');
+  assert.ok((json.warnings || []).some((w) => w.path === 'CLAUDE.md' && /250 lines/.test(w.message) && /100-line limit/.test(w.message)), `must warn about the overrun: ${out}`);
   assert.equal((json.findings || []).filter((f) => f.path === 'CLAUDE.md').length, 0, 'never a finding');
 });
 
@@ -344,7 +345,8 @@ test('a missing CLAUDE.md limit is a warning, so absence of config cannot hide t
   const dir = sandbox({
     'package.json': '{"name":"x"}',
     'CLAUDE.md': Array.from({ length: 250 }, (_, i) => `line ${i}`).join('\n') + '\n',
-  }, { modules: { docs: { enabled: true, config: {} } } });
+    'house.json': houseJson({ modules: { docs: { enabled: true, config: {} } } }),
+  });
   const { code, json } = run(dir, ['--only=lengths', '--json']);
   assert.equal(code, 0);
   assert.ok((json.warnings || []).some((w) => w.path === 'CLAUDE.md' && /no CLAUDE.md limit/.test(w.message)), 'missing limit must warn');
@@ -635,6 +637,12 @@ test('lengths #962: lines and bytes both over make one warning that names each',
   const w = claudeWarnings(linesOf(30), { lines: 20, bytes: 100 });
   assert.equal(w.length, 1, w.join('\n'));
   assert.match(w[0], /^30 lines over the 20-line limit and 2\d\d bytes over the 100-byte limit\./);
+});
+
+test('lengths #962: a last line with no final newline is counted', () => {
+  const w = claudeWarnings('one\ntwo', 1);
+  assert.equal(w.length, 1, w.join('\n'));
+  assert.match(w[0], /^2 lines over the 1-line limit\./);
 });
 
 test('lengths #962: a multi-byte character counts as its bytes, and frontmatter is not counted', () => {

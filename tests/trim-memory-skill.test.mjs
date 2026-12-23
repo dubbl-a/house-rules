@@ -1,7 +1,8 @@
 // The trim-memory skill edits auto memory with nobody reviewing it, and a moved
 // entry is found less often. It is prose, so these tests pin the sentences whose
 // loss would do harm: no rewording, the backup first, what may move and what
-// stays, how a moved topic is still found, and the self-check that restores.
+// stays, how a moved topic is still found, and a self-check that undoes only what
+// the run did.
 
 import './tmp-sandbox.mjs';
 import { test } from 'node:test';
@@ -27,11 +28,20 @@ test('an entry is never reworded', () => {
 });
 
 test('the backup comes before any edit, topic files included', () => {
-  assert.match(SKILL, /`<memory dir>\/\.backup\/<ISO date and time>\/` before any edit, and a topic file too before you change it\./);
+  assert.match(SKILL, /Right before the edits, copy both files, and each topic file you will change, into `<memory dir>\/\.backup\/<ISO date and time>\/`\./);
 });
 
-test('a file reached through an indexed file is not missing, so it gets no new line', () => {
-  assert.match(SKILL, /so a file reached that way is not missing\./);
+test("another session's writes survive the edits", () => {
+  assert.match(SKILL, /Then edit what each file holds now, never what it held when you first read it, and never rebuild one from the backup\./);
+});
+
+test('a corrected line keeps its place', () => {
+  assert.match(SKILL, /put a corrected line in its place and move the old line, unchanged, into the overflow file\./);
+});
+
+test('a file an indexed hub lists is not missing, and a mention in passing is not a way to it', () => {
+  assert.match(SKILL, /A file is reached when the index links it, or when an indexed hub lists it:/);
+  assert.match(SKILL, /A mention in passing does not count,/);
 });
 
 test('a line moves only when both lists are clear, and the note saying closed is checked', () => {
@@ -44,23 +54,28 @@ test('a warning that could not be checked keeps the whole entry', () => {
 });
 
 test('a path-scoped rule does not count for work that opens no matching file', () => {
-  assert.match(SKILL, /A path-scoped rule does not load for work done through a connector, a browser or a one-off command\./);
+  assert.match(SKILL, /A path-scoped rule does not load for work done through a connector, a browser or a one-off command, such as copying a file in\./);
 });
 
 test('a printed message counts only once its code has been read', () => {
   assert.match(SKILL, /a message the tool prints in that very case, once you have read the code that prints it\./);
 });
 
-test('feedback, user and reference entries stay', () => {
-  assert.match(SKILL, /Keep decisions still in force, seasonal notes that will matter again, and feedback, user and reference entries\./);
+test('the Kept list is checked, not trusted', () => {
+  assert.match(SKILL, /Check the reason the list gives: while it holds, the entry stays and needs no more reading\./);
 });
 
-test('the overflow file is linked with one line per subject that names every closed topic', () => {
-  assert.match(SKILL, /link that file from `MEMORY\.md` with one line per subject, each within the cue length\. Between them the lines name every closed topic in it,/);
+test('feedback, user and reference entries stay, and a hub with a note still open', () => {
+  assert.match(SKILL, /Keep decisions still in force, seasonal notes that will matter again, a hub while any note it lists is not closed, and feedback, user and reference entries\./);
 });
 
-test('a failed self-check restores the backup', () => {
-  assert.match(SKILL, /If any check fails, restore the backup,/);
+test('the overflow file is linked where it loads, by lines that name every closed topic', () => {
+  assert.match(SKILL, /link it from the top of `MEMORY\.md`'s entries, where a line always loads\./);
+  assert.match(SKILL, /Use as few lines as will name every closed topic in it, each within the cue length/);
+});
+
+test('a failed self-check undoes only what the run did', () => {
+  assert.match(SKILL, /If a check fails, undo this run's own changes, leave anything another session wrote, and report the failure\./);
 });
 
 test('the report is never a list to approve', () => {

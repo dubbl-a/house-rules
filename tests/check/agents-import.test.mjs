@@ -1,6 +1,8 @@
 import '../tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { symlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { sandbox, run, houseJson, writeUntracked } from './helpers.mjs';
 
 // ADR 0026: when root CLAUDE.md imports AGENTS.md, the three checks that read
@@ -162,4 +164,18 @@ test('agents import #962: an AGENTS.md with its own entry is left out of the CLA
   const own = sandbox({ 'CLAUDE.md': IMPORT, 'AGENTS.md': agents, 'house.json': withLimits({ 'CLAUDE.md': 10, 'AGENTS.md': 100 }) });
   assert.deepEqual(lengthWarnings(own), []);
   assert.deepEqual(sizeInfo(own), ['3 of 10 lines, 18 of 1000 bytes']);
+});
+
+test('agents import #962: a CLAUDE.md that is a link to AGENTS.md leaves the managed block out of its count', () => {
+  const managed = block('y'.repeat(5000));
+  const linked = (agents) => {
+    const dir = sandbox({ 'AGENTS.md': agents, 'house.json': withLimits({ 'CLAUDE.md': 10 }) });
+    symlinkSync('AGENTS.md', join(dir, 'CLAUDE.md'));
+    return dir;
+  };
+  const dir = linked(`Mine.\n${managed}\n`);
+  assert.deepEqual(lengthWarnings(dir), []);
+  assert.deepEqual(sizeInfo(dir), [`1 of 10 lines, 5 of 1000 bytes; the house-managed block in CLAUDE.md is ${managed.length} bytes`]);
+  const unmarked = linked(`Mine.\n${'y'.repeat(5000)}\n`);
+  assert.match(lengthWarnings(unmarked)[0].message, /^5006 bytes over the 1000-byte limit/, 'control: without the markers the same text is counted in full');
 });

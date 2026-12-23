@@ -15,72 +15,92 @@ checkable, and it takes a backup first.
 ## Default path
 
 1. Find the index: the memory directory this session was given, else
-   `<config dir>/projects/<project>/memory/MEMORY.md`, where `<project>` is the main checkout's
-   path even from a worktree. With no `MEMORY.md`, say so and stop. "The index" below means
-   `MEMORY.md` plus `memory-index-overflow.md` when that file exists. Copy both into
-   `<memory dir>/.backup/<ISO date and time>/` before any edit, and a topic file too before you
-   change it. Never overwrite an existing backup. Nothing under `.backup/` is ever indexed.
-2. Read the warn level, `MEMORY_INDEX_WARN_LINES` and `MEMORY_INDEX_WARN_BYTES`, and the cue
-   length, `MEMORY_INDEX_MAX_LINE_CHARS`, from `.house/check.mjs`, else
+   `<config dir>/projects/<project>/memory/MEMORY.md`, where `<project>` is the main checkout's path
+   even from a worktree. With no `MEMORY.md`, say so and stop. "The index" below means `MEMORY.md`
+   plus `memory-index-overflow.md` when that file exists. Do all the reading first and all the edits
+   together at the end, because another session may write here meanwhile. Right before the edits,
+   copy both files, and each topic file you will change, into
+   `<memory dir>/.backup/<ISO date and time>/`. Then edit what each file holds now, never what it
+   held when you first read it, and never rebuild one from the backup. Never overwrite an existing
+   backup. Nothing under `.backup/` is ever indexed.
+2. Read the warn level, `MEMORY_INDEX_WARN_LINES` and `MEMORY_INDEX_WARN_BYTES`, and the cue length,
+   `MEMORY_INDEX_MAX_LINE_CHARS`, from `.house/check.mjs`, else
    `${CLAUDE_PLUGIN_ROOT}/payload/check.mjs`.
-3. Repair by adding only, at the end of `MEMORY.md` so no existing line moves toward the load
-   ceiling. When a line's link is missing or does not resolve and it has one unambiguous target,
-   add a corrected line, unless the index already links that target. Add a line for each topic file
-   that nothing leads to: not the index, and not a topic file the index leads to. An index may list
-   one file that links several others on purpose, so a file reached that way is not missing. A
-   `[[name]]` counts as a link; match it to a file by name, reading `-` and `_` as the same.
-4. Only while `MEMORY.md` is over the warn level, decide which project entries are closed. The
-   `type` in a topic file's frontmatter says whether it is one, else its file name does. On a long
-   index the run can pass 200,000 tokens, so where you can start an agent, give one this whole step
-   and have it return, for each entry, a verdict, the evidence, and anything step 6 would correct.
-   Judge them all in one pass, since stopping at the level brings the warning back within days. Read
-   each topic file in full and, before deciding, list two things from it: every issue, pull request,
-   branch, job and follow-up it names, and every warning or instruction it gives. Its line may move
-   only when both lists are clear. Take them in this order, stop at the first item that fails, and
-   record which list kept the entry:
-   - **Nothing is left to do.** Look up each item, not only the ones in the title, with
-     `gh issue view` or `gh pr view` for each `#<number>`. Each is closed or merged with nothing
-     left over, or what it concerns is gone, works differently now, or belongs to a period that has
-     ended and will not come round again. The note's own "closed" or "still open" is a claim to
-     check, because notes are written while work is live and nobody goes back to them.
-   - **No warning lives only here.** For each one that is still true, find where else it is
-     written, and check that a session doing that work would have read it there: in the root file,
-     a rule file, a comment in the file the work changes, or a message the tool prints in that very
-     case, once you have read the code that prints it. A path-scoped rule does not load for work
-     done through a connector, a browser or a one-off command. One warning with no such place, or
-     one you could not check, keeps the whole entry, however small it looks beside the rest.
+3. Repair the index. A `[[name]]` is a link too; match it to a file by name, reading `-` and `_` as
+   the same.
+   - When a line's link is missing or does not resolve, and it has one unambiguous target that no
+     other line links, put a corrected line in its place and move the old line, unchanged, into the
+     overflow file. The corrected line keeps the old words and changes only what is wrong.
+   - Add a line, saying when to open it, for each topic file that nothing leads to. Put it at the
+     end, so no existing line moves toward the load ceiling. A file is reached when the index links
+     it, or when an indexed hub lists it: a note that is mainly a list of links, kept so one index
+     line can cover many files. A mention in passing does not count, because nobody looking for the
+     topic would open that note.
+4. Count `MEMORY.md` with step 3's lines in it. At or under the warn level, go to step 7. Over it,
+   decide which project entries are closed, the ones step 3 adds included. The `type` in a topic
+   file's frontmatter says whether it is one, else its file name does. On a long index the run can
+   pass 200,000 tokens, so where you can start an agent, give one this whole step and have it
+   return, for each entry, a verdict, the evidence, and anything step 6 would correct. Judge them
+   all in one pass, since stopping at the level brings the warning back within days.
+
+   When the overflow file has a `## Kept` list from an earlier run, start with the entries on it
+   whose topic files have not been modified since the time it gives. Check the reason the list
+   gives: while it holds, the entry stays and needs no more reading. Read every other topic file in
+   full, one whose reason has ended included. Before deciding, list two things from it: every issue,
+   pull request, branch, job and follow-up it names, and every warning or instruction it gives. Its
+   line may move only when both lists are clear. Take them in this order, stop at the first item
+   that fails, and record what kept the entry:
+   - **Nothing is left to do.** Look up each item where the project tracks it, not only the ones in
+     the title: `gh issue view` or `gh pr view` for each `#<number>`, in the repo the note means.
+     Each is closed or merged with nothing left over, or what it concerns is gone, works differently
+     now, or belongs to a period that has ended and will not come round again. The note's own
+     "closed" or "still open" is a claim to check, because notes are written while work is live and
+     nobody goes back to them.
+   - **No warning lives only here.** For each one that is still true, find where else it is written,
+     and check that a session doing that work would have read it there: in the root file, a rule
+     file, a comment in the file the work changes, or a message the tool prints in that very case,
+     once you have read the code that prints it. A path-scoped rule does not load for work done
+     through a connector, a browser or a one-off command, such as copying a file in. One warning
+     with no such place, or one you could not check, keeps the whole entry, however small it looks
+     beside the rest.
 
    A search that finds nothing is weak evidence, since the thing may have been renamed. Keep
-   decisions still in force, seasonal notes that will matter again, and feedback, user and
-   reference entries. When in doubt, keep it.
-5. For each closed entry, put one line and a blank line under its topic file's frontmatter,
-   `> **Closed, checked <date>.** <what closed it, and where each warning in it is now written>`,
-   so the next run and a later reader need not find out again. Then move its index line, unchanged,
-   into `memory-index-overflow.md` (with its own frontmatter). If no entry qualifies, leave the
-   index over the warn level and say so in the report.
+   decisions still in force, seasonal notes that will matter again, a hub while any note it lists is
+   not closed, and feedback, user and reference entries. When in doubt, keep it.
+5. For each closed entry, put this line, then a blank line, at the top of its topic file's body, so
+   the next run and a later reader need not find out again:
+   `> **Closed, checked <date>.** <what closed it, and where each warning in it is now written>`.
+   Then move its index line, unchanged, into the overflow file, which has frontmatter of its own
+   with `type: reference`. At the end of that file, under `## Kept, checked <ISO date and time>`,
+   name each project entry that stays and the open item or warning that keeps it, a hub standing for
+   the notes it lists. This list replaces any earlier one, and a reason that still holds carries
+   over. If no entry qualifies, leave the index over the warn level and say so in the report.
 6. Correct what you have already read, without looking for more. When the code, or a newer rule or
    decision, contradicts a topic file in a way that would mislead the next session, add
    `> **Corrected <date>.** <what is true now, and the file that says so>` in the same place and
-   leave the rest alone. A file that also gets a Closed line carries the correction in that line. If
-   the index line is wrong as well, add a corrected line. When you cannot tell which of the two is
-   newer, change nothing and name both in the report.
-7. Move each index line that a corrected line replaces into the overflow file too, unchanged. Then
-   link that file from `MEMORY.md` with one line per subject, each within the cue length. Between
-   them the lines name every closed topic in it, in the two or three words a request would use,
-   because a topic that no line names is rarely found again. A replaced line needs no name there,
-   since its corrected line is in `MEMORY.md`; when the file holds nothing else, one line saying
-   what it is will do. The lines that link the overflow file are the only ones a run may rewrite.
-8. Self-check before finishing: every line of the backed-up index except the overflow links appears
-   unchanged in `MEMORY.md` or the overflow file; `MEMORY.md` links the overflow file whenever it
-   exists, and names every closed topic in it; every added link resolves; and each topic file you
-   changed is its backup plus one dated line and a blank one. If any check fails, restore the
-   backup, delete an overflow file this run created, and report the failure.
-9. Report in a few skimmable lines, never a list to approve: lines and bytes before and after,
-   "nothing removed or reworded", the backup path, any check that failed, whether the index is
-   still over the warn level, the name of each entry moved or corrected, how many entries stayed
-   only because a warning in them is written nowhere else (writing those warnings into the repo's
-   rules is the lasting fix), and any line still longer than `MEMORY_INDEX_MAX_LINE_CHARS`, left for
-   a person to shorten. Then run the checker from step 2 with `--only=lengths`.
+   leave the rest alone. When its index line is wrong as well, replace the line as in step 3. A
+   closed entry needs neither: its Closed line carries the correction, and its index line only
+   moves. When you cannot tell which of the two is newer, change nothing and name both in the
+   report.
+7. When the overflow file exists, link it from the top of `MEMORY.md`'s entries, where a line always
+   loads. Use as few lines as will name every closed topic in it, each within the cue length and
+   with related topics together. Name a topic in the two or three words a request would use, because
+   a topic that no line names is rarely found again. A replaced line needs no name there, since its
+   corrected line is in `MEMORY.md`; when no topic in the file is closed, one line saying what it is
+   will do. These lines and the Kept list are the only ones a run may rewrite.
+8. Self-check before finishing: every line of the backed-up index, those lines and that list aside,
+   appears unchanged in `MEMORY.md` or the overflow file; `MEMORY.md` links the overflow file
+   whenever it exists, and names every closed topic in it; every link in a line this run wrote
+   resolves; and each topic file you changed is its backup plus one dated line and a blank one. A
+   difference another session made is not a failure: keep it. If a check fails, undo this run's own
+   changes, leave anything another session wrote, and report the failure.
+9. Report in a few skimmable lines, never a list to approve: lines and bytes of `MEMORY.md` before
+   and after, "no line lost or reworded", the backup path, any check that failed, whether the index
+   is still over the warn level, the name of each entry moved or corrected, how many entries stayed
+   only because a warning in them is written nowhere else (the Kept list names those warnings, and
+   writing them into the repo's rules is the lasting fix), and any line still longer than
+   `MEMORY_INDEX_MAX_LINE_CHARS`, left for a person to shorten. Then run the checker from step 2
+   with `--only=lengths`.
 
 ## Don't
 

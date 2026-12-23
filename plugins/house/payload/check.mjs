@@ -2173,7 +2173,11 @@ function checkLengths(ctx) {
     // #962: lines alone miss a file whose lines each hold several sentences.
     const configuredBytes = isPlainObject(claudeLimit) && typeof claudeLimit.bytes === 'number' ? claudeLimit.bytes : null;
     const byteLimit = configuredBytes ?? (configuredLines === null ? null : configuredLines * CLAUDE_MD_BYTES_PER_LINE);
-    const own = numberedLines(stripFrontmatter(readFileSync(join(ctx.repoRoot, 'CLAUDE.md'), 'utf8')), null);
+    // A CLAUDE.md that is a link to AGENTS.md holds the managed block in its
+    // own text; it is left out here as it is for an imported AGENTS.md.
+    const ownText = stripFrontmatter(readFileSync(join(ctx.repoRoot, 'CLAUDE.md'), 'utf8'));
+    const ownBlk = agentsBlock(ownText);
+    const own = numberedLines(ownText, ownBlk.status === 'ok' ? ownBlk : null);
     // ADR 0026: when CLAUDE.md imports AGENTS.md, the count is the authored
     // lines: CLAUDE.md plus AGENTS.md outside the house-managed block. The
     // block is generated, so a warning about its lines would name nothing the
@@ -2208,11 +2212,11 @@ function checkLengths(ctx) {
     }
     // The size prints on every run, so a trim has its target before it starts.
     const measured = (value, limit, unit) => (limit === null ? `${value} ${unit} (no limit)` : `${value} of ${limit} ${unit}`);
-    let blockNote = '';
-    if (imported !== null) {
-      const blk = agentsBlock(safeRead(join(ctx.repoRoot, 'AGENTS.md')));
-      if (blk.status === 'ok') blockNote = `; the house-managed block in AGENTS.md is ${bytesOf(blk.lines.slice(blk.begin, blk.end + 1))} bytes`;
-    }
+    const agentsBlk = imported === null ? null : agentsBlock(safeRead(join(ctx.repoRoot, 'AGENTS.md')));
+    const blockNote = Object.entries({ 'CLAUDE.md': ownBlk, 'AGENTS.md': agentsBlk })
+      .filter(([, blk]) => blk?.status === 'ok')
+      .map(([file, blk]) => `; the house-managed block in ${file} is ${bytesOf(blk.lines.slice(blk.begin, blk.end + 1))} bytes`)
+      .join('');
     info.push(mk('lengths', 'CLAUDE.md', null, 'headroom', `${measured(claudeCount, configuredLines, 'lines')}, ${measured(claudeBytes, byteLimit, 'bytes')}${blockNote}`));
   }
 

@@ -23,13 +23,29 @@ test('the skill stays model-invocable and in the conversation, since the checker
   assert.doesNotMatch(FRONTMATTER, /disable-model-invocation/);
 });
 
-test('the managed block and the rules list are never edited', () => {
-  assert.match(SKILL, /Never edit that block or `\.claude\/rules\/house\/all-rules\.md`; a sync writes both\./);
+test('the managed block and the files a sync writes are never edited', () => {
+  assert.match(SKILL, /Never edit that block, or any file other than `AGENTS\.md` that `\.house\/lock\.json` lists/);
 });
 
 test('the person is asked before anything is spent', () => {
   assert.match(SKILL, /Tell the person the sizes and the cost/);
-  assert.match(SKILL, /and ask for a go-ahead unless they already gave one\./);
+  assert.match(SKILL, /Ask for a go-ahead unless they already gave one\./);
+});
+
+test("the plugin's own checker is the fallback where the repo has not synced", () => {
+  assert.match(SKILL, /because the repo has not synced yet, run the copy at `\$\{CLAUDE_PLUGIN_ROOT\}\/payload\/check\.mjs` instead, here and in step 6\./);
+});
+
+test("the checker's control is a path it does catch", () => {
+  assert.match(SKILL, /in backticks and under a folder the repo has, such as `scripts\/nope\.sh`\./);
+});
+
+test('a second rerun is asked for', () => {
+  assert.match(SKILL, /and ask the person before a second such round\./);
+});
+
+test('the limit is raised only when nothing more can go', () => {
+  assert.match(SKILL, /When the text is still over the limit and only lines that prevent a mistake are left, raise the limit in `house\.json`/);
 });
 
 test('a line is checked by reading the code, never by running its command', () => {

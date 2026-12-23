@@ -222,8 +222,8 @@ evaluated, and rejected without copying, is docs/handbook/upstreams.md.
    user, and reference entries) were taken from that skill.
    No code or text from it is reproduced here.
 
-10. qiaeru/skill-claudemd, the optimizing-project-instructions skill.
-   https://github.com/qiaeru/skill-claudemd
+10. qiaeru/skill-project-instructions, the optimizing-project-instructions skill.
+   https://github.com/qiaeru/skill-project-instructions
    Licensed under the MIT License.
 
    Two habits in plugins/house/skills/trim-claude-md/SKILL.md (read a line's
