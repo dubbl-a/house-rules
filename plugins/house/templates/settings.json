@@ -32,9 +32,10 @@
       "Bash(git * --exec-path*)",
       "Bash(psql *\\!*)",
       "Read(./.env)",
+      "Read(./.env.*)",
       "Read(./**/.env)",
-      "Read(./**/.env.[a-df-z0-9_-]*)",
-      "Read(./**/.env.e[a-wyz0-9_.-]*)",
+      "Read(./**/.env.*)",
+      "Read(!.env.example)",
       "Read(./.dev.vars)",
       "Read(./secrets/**)",
       "Read(./credentials/**)"

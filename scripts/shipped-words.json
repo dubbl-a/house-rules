@@ -1,6 +1,6 @@
 {
   "rules": 24006,
-  "orchestration": 1408,
+  "orchestration": 1407,
   "raises": [
     {
       "text": "rules",
@@ -12,7 +12,7 @@
     {
       "text": "orchestration",
       "from": 1338,
-      "to": 1408,
+      "to": 1407,
       "why": "#950: the text allowed parallel work but never told the session to look for it, so ready independent jobs waited behind an unrelated builder; the new lines say when to look, what to send together, and the limits.",
       "decided": "2026-12-23"
     },
