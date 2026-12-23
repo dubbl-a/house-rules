@@ -12,7 +12,8 @@ says what else goes there. `Tracker: GitHub, larger projects in Linear` sends on
 to Linear and leaves other work on GitHub. `Tracker: Linear` sends all tracked work to Linear.
 
 Claude can load this skill on its own, so loading it is no permission to write: ask before creating
-anything in Linear.
+a project, or adding a batch of issues to one. Once the person has approved a project, its single
+issues, statuses, comments and updates need no further yes, except where a step below asks.
 
 ## Is it a project
 
@@ -40,8 +41,8 @@ When the work does not fit, say so and stop.
 
 Draft the whole project before writing any of it:
 
-- **Overview**: the outcome, what is in scope, what is out of scope, what "done when" means, and
-  links to the repos. Design detail the code depends on stays in the repo and is linked from here,
+- **Overview**: the outcome, what is in scope, what is out of scope, a "done when" list someone can
+  check, and links to the repos. Design detail the code depends on stays in the repo and is linked from here,
   so there is one copy.
 - **Milestones**: stages that each end in something that works.
 - **Issues**: each sized to one pull request that a session could do with no other context. Say
@@ -49,6 +50,9 @@ Draft the whole project before writing any of it:
 - **Blockers**: only where one issue really waits on another. A blocker used to express preferred
   order hides work that could start now; milestones and priority carry order.
 - **Labels**: one per repo when the project crosses repos.
+- **GitHub issues the project takes over**: list them in the draft. Each moves to a Linear issue that
+  links back to it, and the GitHub one is then closed with a comment naming the new ID, so there is
+  one copy. An issue other people follow stays open and is linked instead.
 
 Show the whole draft and ask once, and create nothing before a yes. Then:
 

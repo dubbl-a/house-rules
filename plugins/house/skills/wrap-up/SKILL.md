@@ -156,7 +156,9 @@ parsed when the merge lands, so the words must be right before it, not fixed aft
 - **Link each pull request to what it serves, in its title and body.** Use `Part of #N` or
   `Refs #N` for partial work, and a closing keyword only on the pull request that finishes its
   issue. Never write a closing word beside an ID meant to stay open: GitHub and Linear parse the
-  keyword and not the words around it, so "does not close #N" still closes it.
+  keyword and not the words around it, so "does not close #N" still closes it. Before a pull request
+  in a public repo names a Linear issue, make the comment-switch check in
+  `/house-rules:linear-project` ("Before the first write"), since Linear can publish the issue there.
 - **File each next-cycle item as an issue** after searching for one that already covers it
   (`gh issue list --search "<item summary>" --state open`, or the Linear equivalent); use that
   issue's number when one does. An issue exists for work someone will do, and a next-cycle item
