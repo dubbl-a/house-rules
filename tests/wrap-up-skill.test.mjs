@@ -146,3 +146,17 @@ test('the continuing path ends its report with a To continue section before the 
   assert.match(step, /To continue.*when.*where.*what to say.*how it closes/i, 'it has the four parts');
   assert.match(step, /merge path and the read-only stop skip it/, 'only the continuing path gets it');
 });
+
+test('a public repo gets the comment-switch check before a Linear issue is named there', () => {
+  assert.match(SKILL, /Before anything in a public repo names a Linear issue, make the comment-switch check/);
+  assert.match(SKILL, /with no ID or link, and the report gives the ID/, 'the handoff pointer does not leak past the check');
+});
+
+test('the handoff pointer cannot finish an open Linear issue at merge', () => {
+  assert.match(SKILL, /such as `Full handoff: part of ENG-123`/);
+  assert.match(SKILL, /Never write `Linear issue ENG-123` there/);
+});
+
+test('a Linear status the automation did not move is set by hand', () => {
+  assert.match(SKILL, /where the pull request was not linked or the status did not move, set it yourself/);
+});

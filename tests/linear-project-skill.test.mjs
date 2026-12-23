@@ -28,7 +28,10 @@ test('nothing is created before the person says yes', () => {
 test('a public repo has the comment setting checked before any pull request is linked', () => {
   assert.match(SKILL, /`gh repo view <owner>\/<repo> --json visibility`/);
   assert.match(SKILL, /check that the \*\*Public repositories\*\* switch under \*\*Comments in GitHub\*\* is off/);
-  assert.match(SKILL, /link no pull request from that repo until they confirm/);
+  assert.match(SKILL, /a pull request, commit or GitHub issue is linked, Linear can comment on it/);
+  assert.match(SKILL, /link nothing in that repo until they confirm/);
+  assert.match(SKILL, /keep the issue's ID and URL out of the repo's branches, commits, pull requests and issues/);
+  assert.match(SKILL, /In a public repo this waits for the switch check above/);
 });
 
 test('a blocker is judged by its statusType, because a finished one still reads as a blocker', () => {
@@ -43,4 +46,13 @@ test('cancelling an issue is flagged as closing its pull requests', () => {
 test('a create that fails partway stops, and the set is never rerun', () => {
   assert.match(SKILL, /stop and list what exists/);
   assert.match(SKILL, /Never rerun the whole set, which duplicates it/);
+});
+
+test('"linear issue" beside an ID is named as a closing word', () => {
+  assert.match(SKILL, /`linear issue ENG-123` is a closing word too/);
+});
+
+test('an issue whose pull request was not linked is still finished by hand', () => {
+  assert.match(SKILL, /After a merge, read the issue's status\./);
+  assert.match(SKILL, /set it Done yourself once the work is finished/);
 });

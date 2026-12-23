@@ -8,7 +8,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Added
 
-- **`/house-rules:linear-project` runs a larger piece of work as a Linear project.** It says whether the work is a project, drafts the overview, milestones and issues and asks before creating them, picks the next issue by its blockers' state, and keeps the project's status true. For a public repo it asks the person to check that Linear's comment setting for public repositories is off before any pull request is linked. With it comes the line `Tracker: GitHub, larger projects in Linear`, in a repo's `CLAUDE.md` or the user's own. The handbook's GitHub chapter holds the hazards, and ADR 0028 the choice. It reaches adopters with the plugin update.
+- **`/house-rules:linear-project` runs a larger piece of work as a Linear project.** It says whether the work is a project, drafts the overview, milestones and issues and asks before creating them, picks the next issue by its blockers' state, and keeps the project's status true. For a public repo it asks the person to check that Linear's comment setting for public repositories is off before anything there is linked. With it comes the line `Tracker: GitHub, larger projects in Linear`, in a repo's `CLAUDE.md` or the user's own. The handbook's GitHub chapter holds the hazards, and ADR 0028 the choice. It reaches adopters with the plugin update.
 
 ### Changed
 

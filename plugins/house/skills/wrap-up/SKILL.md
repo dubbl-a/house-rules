@@ -156,7 +156,7 @@ parsed when the merge lands, so the words must be right before it, not fixed aft
 - **Link each pull request to what it serves, in its title and body.** Use `Part of #N` or
   `Refs #N` for partial work, and a closing keyword only on the pull request that finishes its
   issue. Never write a closing word beside an ID meant to stay open: GitHub and Linear parse the
-  keyword and not the words around it, so "does not close #N" still closes it. Before a pull request
+  keyword and not the words around it, so "does not close #N" still closes it. Before anything
   in a public repo names a Linear issue, make the comment-switch check in
   `/house-rules:linear-project` ("Before the first write"), since Linear can publish the issue there.
 - **File each next-cycle item as an issue** after searching for one that already covers it
@@ -234,8 +234,9 @@ Only on a yes or "wrap up and merge". The risk is merging unproven work.
   `gh auth refresh -s project` for the user to run and carry on; do not run it yourself, because it
   opens a browser sign-in. The same applies on the continuing path for work still open.
 - **Linear, for any Linear issue the session's work belongs to**, through its MCP tool. Rely on the
-  pull request automation to move status, and add one comment on the issue only when state changed
-  in a way the PR link does not show. Whether a link moves the issue at merge differs by word, so
+  pull request automation to move status, then read it back: where the pull request was not linked
+  or the status did not move, set it yourself to match the work, since the issues it blocks wait on
+  it. Add one comment on the issue only when state changed in a way the PR link does not show. Whether a link moves the issue at merge differs by word, so
   keep to `Part of` for phased work. Cancelling an issue or marking it duplicate closes its open
   linked pull requests, so read them first and ask before doing either. For an issue in a project,
   keep the project's status and update as `/house-rules:linear-project` ("Keep it true") says.
@@ -290,8 +291,11 @@ take. A merged and finished pull request needs none; say so in the report.
 - Work tracked on GitHub: a `## Handoff` section in the pull request description, replaced on each
   wrap-up rather than appended, so the description never holds two stale ones.
 - Work tracked by a Linear issue: a comment on that issue, and the pull request's `## Handoff`
-  section holds only a one-line pointer to it. The SessionStart pointer reads the PR, so the
-  section must exist.
+  section holds only a one-line pointer to it, such as `Full handoff: part of ENG-123`. Never write
+  `Linear issue ENG-123` there: Linear reads that phrase as a closing word and finishes the issue at
+  merge. In a public repo whose comment switch is unconfirmed, the pointer says only that the
+  handoff is in Linear, with no ID or link, and the report gives the ID. The SessionStart pointer
+  reads the PR, so the section must exist.
 - No pull request (a research-only session): a comment on the tracker issue, whose first line is
   `## Handoff`. The SessionStart pointer finds a GitHub issue comment of yours by that heading, in
   the last three comments of the twenty most recently updated open issues, so post it on the issue
