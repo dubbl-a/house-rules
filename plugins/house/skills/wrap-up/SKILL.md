@@ -30,7 +30,10 @@ word to merge, per the rules below.
 
 ## Repo settings and extension
 
-A repo shapes this skill with lines in its CLAUDE.md, beside `Tracker: Linear` and `Project:`:
+A repo shapes this skill with lines in its CLAUDE.md, beside `Tracker:` and `Project:`.
+`Tracker: Linear` puts all tracked work in Linear, and `Tracker: GitHub, larger projects in Linear`
+only the larger projects. A `Tracker:` line may sit in the user's own CLAUDE.md instead, and the
+repo's wins.
 
 - `Handoff: CURRENT.md` keeps the whole handoff in the live file (step 9).
 - `Merge: explicit` never offers a merge on a plain "wrap up" (step 5).
@@ -147,17 +150,20 @@ its result; do not copy a verdict from earlier in the session, because the tree 
 
 ## 4. Tracker, before the merge
 
-The tracker is the one the repo's CLAUDE.md names, GitHub issues by default. A closing keyword is
+The tracker is the one the `Tracker:` line names, GitHub issues by default. A closing keyword is
 parsed when the merge lands, so the words must be right before it, not fixed after.
 
 - **Link each pull request to what it serves, in its title and body.** Use `Part of #N` or
   `Refs #N` for partial work, and a closing keyword only on the pull request that finishes its
   issue. Never write a closing word beside an ID meant to stay open: GitHub and Linear parse the
-  keyword and not the words around it, so "does not close #N" still closes it.
+  keyword and not the words around it, so "does not close #N" still closes it. Before anything
+  in a public repo names a Linear issue, make the comment-switch check in
+  `/house-rules:linear-project` ("Before the first write"), since Linear can publish the issue there.
 - **File each next-cycle item as an issue** after searching for one that already covers it
   (`gh issue list --search "<item summary>" --state open`, or the Linear equivalent); use that
   issue's number when one does. An issue exists for work someone will do, and a next-cycle item
-  that never becomes one is a list in prose the next session has to trust. An item about something
+  that never becomes one is a list in prose the next session has to trust. An item that serves a
+  Linear project becomes an issue there. An item about something
   house ships goes upstream instead, as `/house-rules:revise-docs` ("Upstream or local") says.
 - **Record anything deferred by decision, with its reason, where the decision already lives** (the
   CHANGELOG, a decision record, the code comment at the site), and point to it in the handoff. File
@@ -227,10 +233,13 @@ Only on a yes or "wrap up and merge". The risk is merging unproven work.
   skip a field already at the target. If the call fails for the missing scope, print
   `gh auth refresh -s project` for the user to run and carry on; do not run it yourself, because it
   opens a browser sign-in. The same applies on the continuing path for work still open.
-- **Linear, when CLAUDE.md says `Tracker: Linear`**, through its MCP tool. Rely on the pull
-  request automation to move status, and add one comment on the issue only when state changed in a
-  way the PR link does not show. Whether a link moves the issue at merge differs by word, so keep
-  to `Part of` for phased work.
+- **Linear, for any Linear issue the session's work belongs to**, through its MCP tool. Rely on the
+  pull request automation to move status, then read it back: where the pull request was not linked
+  or the status did not move, set it yourself to match the work, since the issues it blocks wait on
+  it. Add one comment on the issue only when state changed in a way the PR link does not show. Whether a link moves the issue at merge differs by word, so
+  keep to `Part of` for phased work. Cancelling an issue or marking it duplicate closes its open
+  linked pull requests, so read them first and ask before doing either. For an issue in a project,
+  keep the project's status and update as `/house-rules:linear-project` ("Keep it true") says.
 
 Then run the extension's after-tracker steps.
 
@@ -279,11 +288,14 @@ take. A merged and finished pull request needs none; say so in the report.
   gitignored live file (see "Keep uncommittable detail in one live file"), with no tracker comment
   and no PR `## Handoff` section. The SessionStart handoff pointer names a non-empty gitignored
   `CURRENT.md` in the main checkout to a new session, the three newest when there are more.
-- GitHub-only repo: a `## Handoff` section in the pull request description, replaced on each
+- Work tracked on GitHub: a `## Handoff` section in the pull request description, replaced on each
   wrap-up rather than appended, so the description never holds two stale ones.
-- Linear repo: a comment on the Linear issue, and the pull request's `## Handoff` section holds
-  only a one-line pointer to that issue. The SessionStart pointer reads the PR, so the section
-  must exist.
+- Work tracked by a Linear issue: a comment on that issue, and the pull request's `## Handoff`
+  section holds only a one-line pointer to it, such as `Full handoff: part of ENG-123`. Never write
+  `Linear issue ENG-123` there: Linear reads that phrase as a closing word and finishes the issue at
+  merge. In a public repo whose comment switch is unconfirmed, the pointer says only that the
+  handoff is in Linear, with no ID or link, and the report gives the ID. The SessionStart pointer
+  reads the PR, so the section must exist.
 - No pull request (a research-only session): a comment on the tracker issue, whose first line is
   `## Handoff`. The SessionStart pointer finds a GitHub issue comment of yours by that heading, in
   the last three comments of the twenty most recently updated open issues, so post it on the issue
