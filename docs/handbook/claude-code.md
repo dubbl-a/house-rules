@@ -254,7 +254,8 @@ hook silently, leaving the floor not armed. Skill descriptions are not in contex
 ships `agents/openai.yaml` with `policy.allow_implicit_invocation: false`, and
 `tests/codex-plugin.test.mjs` holds the two together. At 0.179.0, with no login, `codex debug
 prompt-input` listed all twelve plugin skills without those files and only the other seven with them
-in the five. A second run the same day, by the owner with `--dangerously-bypass-hook-trust` in a
+in the five, and with them a prompt naming `$house-rules:sync` still sent that skill's body to a
+stand-in model server. A second run the same day, by the owner with `--dangerously-bypass-hook-trust` in a
 scratch clone whose floor was not armed, confirmed the hook itself: the SessionStart command ran
 (so `${PLUGIN_ROOT}` was substituted), the floor read armed afterwards, and the model quoted the
 `house: armed git hooks` line from its context. On 2026-12-23 codex-cli 0.179.0 was probed with no
