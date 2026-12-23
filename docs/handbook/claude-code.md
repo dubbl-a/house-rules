@@ -250,8 +250,11 @@ from `skills/` as `house-rules:<name>`; `${CLAUDE_PLUGIN_ROOT}`, `PLUGIN_ROOT` a
 are unset in the shell Codex runs commands in, and the skills' fallback line runs `house check`
 correctly; the `AGENTS.md` block reaches model context; and `codex exec` skips an untrusted plugin
 hook silently, leaving the floor not armed. Skill descriptions are not in context at that version
-(names and paths only), and Codex has no `disable-model-invocation`, so every skill is offered to
-the model. A second run the same day, by the owner with `--dangerously-bypass-hook-trust` in a
+(names and paths only). Codex ignores `disable-model-invocation`, so each skill that sets it also
+ships `agents/openai.yaml` with `policy.allow_implicit_invocation: false`, and
+`tests/codex-plugin.test.mjs` holds the two together. At 0.179.0, with no login, `codex debug
+prompt-input` listed all twelve plugin skills without those files and only the other seven with them
+in the five. A second run the same day, by the owner with `--dangerously-bypass-hook-trust` in a
 scratch clone whose floor was not armed, confirmed the hook itself: the SessionStart command ran
 (so `${PLUGIN_ROOT}` was substituted), the floor read armed afterwards, and the model quoted the
 `house: armed git hooks` line from its context. On 2026-12-23 codex-cli 0.179.0 was probed with no
@@ -259,9 +262,7 @@ login, in scratch `CODEX_HOME` folders. The install reads `.codex-plugin/plugin.
 different version in each manifest, it reported that one. The `hooks/list` method of
 `codex app-server` listed one hook for the installed plugin, the SessionStart command from
 `hooks/codex-hooks.json`, and none from Claude Code's `hooks/hooks.json`; a copy with no Codex
-manifest, or with no `hooks` field in it, listed Claude Code's hooks instead. Not run live: the
-`/hooks` trust screen, whether the TUI asks again after an update, and whether the model picks `sync`
-or another side-effect skill unprompted.
+manifest, or with no `hooks` field in it, listed Claude Code's hooks instead.
 
 Use codex-cli 0.131.0 or later. That floor is read from source, not run: of the tags rust-v0.128.0,
 rust-v0.130.0 and rust-v0.131.0, only the last has both the `codex plugin add` command and the
@@ -376,10 +377,10 @@ line starting `house:` and always exits 0.
 
 What is not settled, and what to rely on instead:
 
-- Plugin hooks never run until the user trusts them in the TUI's `/hooks` screen, so the floor is not
-  armed silently on the first session. At 0.179.0 the trust hash covers the hook declaration and the
-  plugin's files, so each plugin update needs the review again: two installs that differ only in
-  version listed different `currentHash` values. `--dangerously-bypass-hook-trust` skips the review.
+- Plugin hooks never run until the user trusts them, so the floor is not armed silently on the first
+  session, and each plugin update needs the review again. At 0.179.0 in the TUI, after a version-only
+  update of a trusted hook, `hooks/list` said `modified` and the next launch opened on "Hooks need
+  review"; a relaunch with no update did not ask. `--dangerously-bypass-hook-trust` skips the review.
   Until then the vendored git-hook floor is armed only by `house render --apply`, and `house doctor`
   reports whether it is.
 - The hook fails open. Per Codex 0.179.0 source, exit 0 with plain stdout adds the trimmed text as model

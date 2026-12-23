@@ -14,7 +14,7 @@ import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -157,4 +157,48 @@ test('the skills that drive the CLI give Codex the node form, since bin/ on its 
   for (const d of ['doctor', 'sync', 'bootstrap']) {
     assert.match(readFileSync(join(PLUGIN, 'skills', d, 'SKILL.md'), 'utf8'), /On Codex,.*run `node <that directory>\/scripts\/house <args>`/, d);
   }
+});
+
+// Codex has no `disable-model-invocation`; its equivalent is a policy file beside
+// SKILL.md (issue #471). Codex ignores a file that does not parse and offers the
+// skill again, and the repo has no YAML parser, so the content is held exactly.
+const CODEX_POLICY = 'policy:\n  allow_implicit_invocation: false\n';
+
+function policyFindings(skillsDir) {
+  const out = [];
+  for (const name of readdirSync(skillsDir)) {
+    const front = readFileSync(join(skillsDir, name, 'SKILL.md'), 'utf8').split(/^---$/m)[1] ?? '';
+    const manual = /^disable-model-invocation:[ \t]*true[ \t]*$/m.test(front);
+    const file = join(skillsDir, name, 'agents', 'openai.yaml');
+    const policy = existsSync(file) ? readFileSync(file, 'utf8') : '';
+    if (manual && policy !== CODEX_POLICY) {
+      out.push(`${file}: ${name} sets disable-model-invocation: true, so write this file as exactly ${JSON.stringify(CODEX_POLICY)}`);
+    } else if (!manual && /allow_implicit_invocation:[ \t]*false/.test(policy)) {
+      out.push(`${file}: ${name} does not set disable-model-invocation: true, so delete this file or add that line to its SKILL.md`);
+    }
+  }
+  return out;
+}
+
+function skillFixture(manual, policy) {
+  const dir = mkdtempSync(join(tmpdir(), 'house-codex-skill-'));
+  mkdirSync(join(dir, 's', 'agents'), { recursive: true });
+  writeFileSync(join(dir, 's', 'SKILL.md'), `---\nname: s\n${manual ? 'disable-model-invocation: true\n' : ''}---\nbody\n`);
+  if (policy !== null) writeFileSync(join(dir, 's', 'agents', 'openai.yaml'), policy);
+  return dir;
+}
+
+test('every manual-only plugin skill carries the Codex policy file, and no other skill does', () => {
+  assert.deepEqual(policyFindings(join(PLUGIN, 'skills')), []);
+});
+
+test('the policy check passes a matched pair (positive control)', () => {
+  assert.deepEqual(policyFindings(skillFixture(true, CODEX_POLICY)), []);
+  assert.deepEqual(policyFindings(skillFixture(false, null)), []);
+});
+
+test('the policy check fails a mismatched or malformed pair (negative control)', () => {
+  assert.match(policyFindings(skillFixture(true, null)).join(), /openai\.yaml: s sets disable-model-invocation: true, so write/);
+  assert.match(policyFindings(skillFixture(false, CODEX_POLICY)).join(), /openai\.yaml: s does not set disable-model-invocation: true, so delete/);
+  assert.match(policyFindings(skillFixture(true, 'policy:\nallow_implicit_invocation: [false\n')).join(), /so write this file/);
 });
