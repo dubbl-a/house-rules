@@ -1591,6 +1591,78 @@ push_decision() {
   esac
 }
 
+# The add-only push check (#920). push_decision reads text whose `-c` values are
+# stripped and whose parentheses are blanked, so three spellings pass it that
+# can move a protected branch: config set by `-c`, a process substitution, and a
+# redirection glued to the ref. This check runs only on a `git push` that
+# push_decision let through, and it can only refuse: it records a reason in
+# PUSH_HELD, which is denied once every other refusal has had its turn. Keep it
+# apart from the text the other readers share: a change there to catch one of
+# these spellings can hide a command they refuse today.
+# It refuses a class rather than reading it, so harmless pushes are refused too:
+# ADR 0013 lists them. Under an armed floor it does not run.
+PUSH_HELD=''; PUSH_TEXT=''
+# push_text_read sets PUSH_TEXT, once per call, to what $cmd holds anywhere:
+#   conf  a `-c` whose key is in `push.`, `remote.` or `branch.`, quotes aside
+#   key   a `-c` among git's own options whose key is not a literal
+#   none  neither
+# The newlines go first, so a quoted value that spans lines is one word. For
+# `key`, every `-c` with a literal key is renamed `-C`, which also takes a value,
+# and a `-c` still standing in the options after a `git` is one nobody can read.
+push_text_read() {
+  local q="['\"]*" sp='[[:space:]]+' w opt
+  w="([^[:space:]'\"]|'[^']*'|\"[^\"]*\"|\\\$\(([^()]|\([^()]*\))*\)|\`[^\`]*\`)+"
+  opt="($q-(C|c|-git-dir|-work-tree|-namespace|-super-prefix|-attr-source)$q($sp$w)?|$q-$w)"
+  PUSH_TEXT=$(trap - ERR; printf '%s' "$cmd" | LC_ALL=C tr '\n' ' ' | LC_ALL=C sed -nE "
+    h
+    s/['\"]//g
+    /(^|[^A-Za-z0-9_-])-c$sp([Pp][Uu][Ss][Hh]|[Rr][Ee][Mm][Oo][Tt][Ee]|[Bb][Rr][Aa][Nn][Cc][Hh])\./{
+      s/.*/conf/p
+      b
+    }
+    g
+    s/(-$q)c($q$sp${q}[A-Za-z]['\"A-Za-z0-9-]*\.)/\1C\2/g
+    /(^|[^A-Za-z0-9_.-])git$q($sp$opt)*$sp$q-${q}c$q([^A-Za-z0-9_-]|\$)/{
+      s/.*/key/p
+      b
+    }
+    s/.*/none/p")
+}
+push_hold() {
+  local tok word part LC_ALL=C
+  [[ -z "$PUSH_HELD" ]] || return 0
+  # The word in front of a glued redirection is judged as a refspec is in
+  # push_decision, for refusal alone: it is never counted as one.
+  while IFS= read -r tok; do
+    case "$tok" in *[\<\>]*) word="${tok%%[<>]*}" ;; *) continue ;; esac
+    case "${word#+}" in
+      *:*) ;;
+      [Hh][Ee][Aa][Dd]|@|[Hh][Ee][Aa][Dd]'~'*|[Hh][Ee][Aa][Dd]'^'*|'@~'*|'@^'*)
+        if is_protected_branch "$branch"; then word="$branch"; fi ;;
+    esac
+    # shellcheck disable=SC2086 # deliberate split of a colon-joined refspec
+    for part in ${word//:/ }; do
+      part="${part#+}"; part="${part#refs/heads/}"; part="${part#heads/}"
+      if is_protected_branch "$part"; then
+        PUSH_HELD="Refusing: this push names protected branch '$part' in front of a redirection, in '$tok' (house.json at $toplevel). Push a feature branch and open a PR.${arm_suffix}"
+        return 0
+      fi
+    done
+  done <<<"$GV_ARGS"
+  [[ -n "$PUSH_TEXT" ]] || push_text_read
+  case "$PUSH_TEXT" in
+    none) ;;
+    *)
+      PUSH_HELD="Refusing a push with config on the command line: a '-c' in this command sets push.*, remote.* or branch.*, or a key this hook cannot read, and that config can send a push to a protected branch (house.json at $toplevel). Drop that '-c', or run it in a separate call if it is not the push's, or arm the floor and let git decide.${arm_suffix}"
+      return 0 ;;
+  esac
+  case "$cmd" in
+    *'<('*|*'>('*)
+      PUSH_HELD="Refusing a push with a process substitution ('<(...)' or '>(...)') in the same command: without the git-hook floor, this hook cannot tell its words from a branch (house.json at $toplevel). Redirect to a file or use a pipe, or run the push in a separate call, or arm the floor and let git decide.${arm_suffix}" ;;
+  esac
+  return 0
+}
+
 # E. Branching in the main checkout: a workspace rule, not a floor protection
 # (git state is shared across every peer session and the user holding this
 # checkout), so it sits behind the same policy gate as C and
@@ -1804,7 +1876,7 @@ run_branch_scans() {
       fi
       case "$GV_VERB" in
         commit) commit_decision ;;
-        push) if [[ "$armed" -eq 0 ]]; then push_decision; fi ;;
+        push) if [[ "$armed" -eq 0 ]]; then push_decision; push_hold; fi ;;
         # send-pack is a push no git hook sees: pre-push runs for `git push`
         # and for nothing else, so the floor cannot cover it at all. Armed, it
         # is refused outright; unarmed, the push grammar reads its refspecs.
@@ -2320,5 +2392,7 @@ done <<<"$CANDIDATES"
 for ((k = 0; k < ${#keys[@]}; k++)); do
   decide_for_target "${keys[$k]}" "${texts[$k]}"
 done
+# Nothing above refused: a push held by the add-only check (#920) is.
+[[ -z "$PUSH_HELD" ]] || deny "$PUSH_HELD"
 
 exit 0

@@ -141,11 +141,9 @@ typed, so a push naming a local symbolic ref under `refs/heads` that points at a
 is allowed and git moves the protected branch (#875). Armed, `pre-push` sees the resolved
 destination.
 
-Three more, each reproduced against the hook. A push config given inline, as in
-`git -c push.default=upstream push origin <branch>`, is not read, since the guard reads the
-repository's config; unarmed, git can move a protected branch (#899). The clause split frees the
-words of a `$(...)` after `-C`, so the verb behind it is not read as that command's verb: unarmed
-the guard refuses on one of the substitution's words, unless that word is a git command, as in
+Two more, each reproduced against the hook. The clause split frees the words of a `$(...)` after
+`-C`, so the verb behind it is not read as that command's verb: unarmed the guard refuses on one of
+the substitution's words, unless that word is a git command, as in
 `git -C $(git rev-parse --show-toplevel) commit`, which is allowed; armed, the floor decides.
 Reading it needs the split to keep where a substitution ends (#899). And a `-m` message that
 spans lines, with the word `git` on the commit's own line, on a commit aimed with `-C <path>`, is
@@ -179,6 +177,18 @@ Unarmed, a push with an option that takes a value (`-o`, `--repo`, `--receive-pa
 many ways to tell its words from a refspec, and each check that tried to read them
 let another spelling through (#913, #916). Armed, git reads the option itself.
 An option name the shell builds, as by brace expansion, is still not read: listed, not fixed.
+
+Three more pushes are refused unarmed by a separate check, `push_hold`, that runs only on a push every
+other scan let through (#920). It refuses a redirection glued to a protected ref, as in `master>log`;
+a command that holds a `-c` setting `push.*`, `remote.*` or `branch.*` config, or a `-c` among git's
+own options whose key it cannot read, since that config can pick the destination; and a command that
+holds a process substitution (`<(...)` or `>(...)`), whose words the guard cannot tell from refspecs.
+`--config-env` is on the disable list, so it is refused armed or not. The check can only add a
+refusal, and it leaves the text the other scans share alone, since a change there can hide a command
+they refuse. The last two classes are looked for anywhere in the command, so harmless pushes are
+refused too: one with `-c push.autoSetupRemote=true`, one beside `diff <(...) <(...)` or a quoted
+`<(` in the same call, and one after `git switch -c push.x`. Run the push in a separate call, or arm
+the floor, where `pre-push` decides instead.
 
 ### Confirmation
 
