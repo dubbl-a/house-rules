@@ -536,17 +536,28 @@ test('P7: an untracked rule file does not trigger the authored-rule nudge', () =
 });
 
 // Codex stops reading project docs past project_doc_max_bytes, 32 KiB by
-// default, so a root AGENTS.md past it has a tail no Codex session sees.
-test('lengths: a root AGENTS.md over 32768 bytes warns naming Codex\'s default cap; at the cap it does not', () => {
-  const over = sandbox({ 'house.json': houseJson(), 'AGENTS.md': 'x'.repeat(32769) });
-  const res = run(over, ['--only=lengths', '--json']);
-  assert.equal(res.code, 0, res.out);
-  const w = (res.json.warnings || []).filter((x) => x.path === 'AGENTS.md');
-  assert.equal(w.length, 1, res.out);
-  assert.match(w[0].message, /32769 bytes/);
-  assert.match(w[0].message, /Codex's default cap/);
-  const at = sandbox({ 'house.json': houseJson(), 'AGENTS.md': 'x'.repeat(32768) });
-  assert.ok(!(run(at, ['--only=lengths', '--json']).json.warnings || []).some((x) => x.path === 'AGENTS.md'));
+// default, and Antigravity cuts a rule file, AGENTS.md included, past 24,000
+// bytes, so a root AGENTS.md past either has a tail its sessions never see.
+test('lengths: a root AGENTS.md over 24000 bytes warns naming Antigravity, over 32768 naming Codex too; at 24000 it does not', () => {
+  const agentsWarnings = (size) => {
+    const dir = sandbox({ 'house.json': houseJson(), 'AGENTS.md': 'x'.repeat(size) });
+    const res = run(dir, ['--only=lengths', '--json']);
+    assert.equal(res.code, 0, res.out);
+    return (res.json.warnings || []).filter((x) => x.path === 'AGENTS.md').map((x) => x.message);
+  };
+  assert.deepEqual(agentsWarnings(24000), []);
+  for (const size of [24001, 32768]) {
+    const w = agentsWarnings(size);
+    assert.equal(w.length, 1, `${size}: ${w.join('\n')}`);
+    assert.match(w[0], new RegExp(`^${size} bytes, over 24000`));
+    assert.match(w[0], /Antigravity/);
+    assert.doesNotMatch(w[0], /Codex/);
+  }
+  const both = agentsWarnings(32769);
+  assert.equal(both.length, 1, both.join('\n'));
+  assert.match(both[0], /^32769 bytes/);
+  assert.match(both[0], /Codex's default cap/);
+  assert.match(both[0], /over 24000, Antigravity's cap/);
 });
 
 // Claude Code gives an on-demand instruction file only its start past a

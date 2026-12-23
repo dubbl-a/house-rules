@@ -207,7 +207,9 @@ own and tamper never checks it; the rules-table drift check, the TODO scan and t
 length budget do read it when `CLAUDE.md` imports `AGENTS.md` (ADR 0026). Gemini CLI reads `GEMINI.md` by default, so a `gemini` target also needs
 an `@AGENTS.md` import there, or `AGENTS.md` named in `.gemini/settings.json`'s `context.fileName`.
 
-On 2026-12-13 the Antigravity CLI target and plugin were removed untested: they never ran against a live `agy`. Codex CLI is now installed on the owner's machine (codex-cli 0.177.4, with OpenAI's Codex plugin for Claude Code), so the Codex plugin below can be tested live under issue #471.
+On 2026-12-13 the Antigravity CLI target and plugin were removed untested. Live tests on 2026-12-23,
+under "Using Antigravity" below, found the `AGENTS.md` block enough, so there is no `antigravity`
+target.
 
 ### Merged in: Give every rule file a paths list whose first segment resolves
 
@@ -281,7 +283,8 @@ only the lines that apply to Claude Code alone (ADR 0026). The checker follows t
 rules-table drift check, the TODO scan, and the `CLAUDE.md` length budget, which counts the authored
 lines only (`CLAUDE.md` plus `AGENTS.md` outside the block), though Claude Code also loads the block
 through the import. A `lengthLimits` entry that covers `AGENTS.md` also measures it outside the block,
-lines and bytes; Codex's whole-file cap is the separate `project_doc_max_bytes` warning. The docs and
+lines and bytes; the whole-file caps, Codex's `project_doc_max_bytes` and Antigravity's lower one, are
+a separate warning. The docs and
 claude-code rules name `AGENTS.md` in their default `docFiles` and `claudeGlobs`, so they load when it
 is edited. `house init` proposes `"targets": ["claude-code", "codex"]` for a repo that already has an
 `AGENTS.md`, and the skeleton render offers such a repo comes in this shape; a repo already offered
@@ -398,6 +401,43 @@ What is not settled, and what to rely on instead:
   plugin-root variable is set in its shell.
 - The PreToolUse branch guard and the orchestration, idle-cache, resume-cost, and instructions-loaded
   hooks are Claude Code only and are not ported, so there is no tool-call guard on Codex.
+
+### Using Antigravity
+
+There is no `antigravity` target, plugin or hook. Antigravity's CLI, `agy`, reads the root `AGENTS.md`,
+so the block that the `codex` target renders is what carries the rules to it. The results below are
+from live tests on 2026-12-23 with agy 1.6.1 to 1.6.3 (it updated itself during the tests) and Gemini 4
+Hydrogen, in throwaway clones of this repo. They are few runs; where no count is given, read a result
+as a single observation.
+
+- **The block was followed, in one run.** Asked to add one GitHub Actions workflow, with no mention of
+  rules, agy ran `node .house/check.mjs --coload-for .github/workflows/label-sync.yml` before writing,
+  opened the three rule files it listed (github, security, testing), and wrote a workflow with
+  read-only permissions and SHA-pinned actions.
+- **A long `AGENTS.md` is cut.** Antigravity's bundled rules doc says: "Each rule file is capped at
+  24,000 bytes (after expanding `@[label](path)` includes) and truncated on line boundaries when over
+  the cap." With agy 1.6.3, an `AGENTS.md` of 23,900 bytes reached the model whole; one of 24,600
+  bytes lost its last line, and the model said it was truncated by 618 bytes. The checker warns past
+  the cap; it measures the file as written, without expanding includes.
+- **Headless runs are not read-only by default.** `agy -p` with no mode set wrote a file and ran a
+  shell command without asking. `--sandbox` and `--mode auto` blocked the network but let a shell
+  command create a file outside the repo. With `--mode plan`, the first denied write ended the run
+  with an empty answer and exit code 0, so do not read the exit code as success.
+- **A read-only run.** A run held read-only when `--settings` set `agentMode` to "" and
+  `permissions.deny` to `write_file(*)`, `command(*)`, `execute_url(*)`, `download_url(*)` and
+  `mcp(*)`. That denies commands, so such a reviewer cannot run the `--coload-for` matcher: the caller
+  runs it and puts the listed rule files in the prompt. One review done that way found both planted
+  defects and cited the github rule by its heading.
+- **Cost varies widely; two reviews were measured.** That review, at high effort on a two-file diff, used
+  about 23 percent of a personal account's weekly quota and needed more than 100 seconds. One at
+  medium effort on a six-file diff used about 4 percent and took 31 seconds. Allow a long timeout, and
+  read `agy usage` before and after.
+- **Terms.** Google's FAQ (https://antigravity.google/docs/faq.md, fetched 2026-12-23) says that
+  "running the unmodified Antigravity CLI in headless mode (`agy -p`)", including "calling it as a tool
+  or subagent from another harness", "is permitted". Its terms (https://antigravity.google/terms, same
+  day), for use outside Team plans, say: "We use Interactions to evaluate, develop, and improve Google
+  and Alphabet research, products, services and machine learning technologies". The opt-out is Enable
+  Telemetry in agy's `/config`; check it before sending private code.
 
 ## Make a procedure a skill, not a rule
 
