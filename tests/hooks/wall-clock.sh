@@ -208,6 +208,16 @@ _blob=$(head -c 72000 /dev/zero | tr '\0' 'Q' | sed 's/\(.\{70\}\)/\1 /g')
 timed "72 KB one-line clause ahead of a hooks-path write" deny \
   "$(mk_payload "echo $_blob > /dev/null; $_g config core.$_hp /dev/null" "$sc")"
 
+# A quoted `#`, an empty option value and a nested shell each make the guard
+# read the text again, three readings in all.
+_again="echo \"#1\"; $_g -C \"\" status; bash -c 'ls'; "
+git -C "$sc" checkout -q master
+timed "72 KB one-line clause read three times, then a commit on master" deny \
+  "$(mk_payload "${_again}echo $_blob; $_g -C \"\" com""mit -m x" "$sc")"
+timed "5000 short words read three times, then a commit on master" deny \
+  "$(mk_payload "${_again}$_g log $(printf '%05000d' 0 | sed 's/0/ab /g'); $_g -C \"\" com""mit -m x" "$sc")"
+git -C "$sc" checkout -q feat/sc
+
 mkdir -p "$pg/many"
 for ((i = 0; i < 200; i++)); do mkdir -p "$pg/many/d$i"; done
 _many=$(for ((i = 0; i < 200; i++)); do printf '%s\n' "$pg/many/d$i/.gitkeep"; done | jq -R . | jq -s --arg last "$pg/zz/../.git/config" '{paths: (. + [$last])}')

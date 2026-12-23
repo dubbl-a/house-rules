@@ -190,6 +190,37 @@ refused too: one with `-c push.autoSetupRemote=true`, one beside `diff <(...) <(
 `<(` in the same call, and one after `git switch -c push.x`. Run the push in a separate call, or arm
 the floor, where `pre-push` decides instead.
 
+Five more shapes got through because the cleanup that feeds the scans loses text the shell keeps
+(#934, #940, #941, #945, #946). Correcting that text in place made earlier versions allow commands
+they refuse, so once the first reading has let a command through, `decide_again` runs the same scans
+over a corrected copy (`reread_text`). A later reading can only add a refusal.
+
+Two of the five are refused whether the floor is armed or not. A `#` that is quoted or escaped no
+longer hides the rest of its line, from the commit check or from the disable list. Counting quotes to
+find one goes wrong on `echo '"' " #1"`, so a `#` with the same quote character somewhere before and
+after it counts as quoted, and a real comment between two quoted strings is read too. And
+`git send-pack`, which no git hook sees, is refused wherever the word follows a `git` in the same
+clause: behind an empty option value, in a nested shell, or behind a glued redirection. Unarmed it
+used to be read as a push and allowed onto a feature branch. `git grep send-pack` is refused with it.
+
+The other three are refused only where the floor is not armed: a command in the `-c` string of a
+nested shell; a commit or other branch-moving command behind an option whose value is an empty or
+blank quoted word, as in `git -C "" commit`; and a push from a protected branch that names no ref and
+redirects to a file whose name is not one plain word. Armed, git's hooks see each of them.
+
+False refusals this adds: text that only mentions a refused command and stood behind a quoted `#`,
+such as the rest of a pull request title or an inline comment, and, unarmed, text inside a nested
+shell's string. One that #920 already had and that was not listed here: a commit message that mentions
+a bare `-c` after `git`, in the same call as a push, as in
+`git commit -m "teach git -c handling" && git push origin feat/p`. Put the text in a file, or run the
+push in a separate call.
+
+Still not read, found while closing these and listed, not fixed: a nested shell whose name is computed
+or stands behind another program (`$SHELL -c`, `su -c`); a `#` that is no comment without being quoted
+(in a heredoc line that also holds a `$(...)`, or in `${x:- #1}`); an option value with a git verb as
+its second word, as in `git -C "a log" commit`; a redirection glued to `git` itself, as in
+`git>log commit`, except before `send-pack`; and the `git-send-pack` program run by its own path.
+
 ### Confirmation
 
 `tests/githooks/run.sh` runs real commits and real pushes against a bare remote and fixture repos,
