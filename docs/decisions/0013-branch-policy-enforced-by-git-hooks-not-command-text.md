@@ -233,6 +233,13 @@ comment that ends in a backslash, which is read as more of the comment; a config
 redirection glued to `git` itself, as in `git>log commit`, except before `send-pack`; and the
 `git-send-pack` program run by its own path.
 
+The later readings cost time on a very long command that the first one allows. `sh` followed by 3,000
+`-o x > l` takes about 4 s, and 8 s unarmed with a quoted redirection target behind it, past the
+guard's timeout; the first reading takes 0.1 s. A command the first reading refuses is still refused at
+that speed, so the timeout can only stop one that `main` allowed before this change. Listed, not
+fixed: no ordinary command has that shape, and a script of 1,000 lines with a quoted target on each
+takes about 3 s.
+
 ### Confirmation
 
 `tests/githooks/run.sh` runs real commits and real pushes against a bare remote and fixture repos,
