@@ -1495,11 +1495,11 @@ Not verified on a live API-billed or Bedrock/Vertex session.
 The resume hook misses the commoner case. The same research's addendum found that at least 60 of
 one adopter's idle rebuilds happened in sessions left open and returned to, not resumed, and
 native idle compaction (2.1.299), which covers only 200k-plus conversations on the one-hour cache,
-prevented none of the 12 it was eligible for in the following six days (issue #321). Claude Code
-2.1.332 "Fixed idle compaction being skipped for subscribers still well under their weekly limit"
-(https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md, fetched
-2026-11-25), which may explain some of those misses but is not measured here; #332 holds the
-retest, and the hook stays until one shows the native floor firing. A status
+prevented none of the 12 it was eligible for in the following six days (issue #321). It fires now:
+on 2.1.357, with the Mac kept awake, a 258k session compacted itself 54.6 minutes into a wait
+(2026-12-22, #332; `research/token-cost/2026-10-20.md`, last addendum). The hook stays for the waits
+that floor misses, a machine that slept or a turn left on a permission prompt or question, and it
+says nothing once a compaction has run. A status
 line cache display helps only someone watching it, so `idle-cache-hold.mjs` acts on submit
 instead. `HOUSE_IDLE_CACHE_HOLD=off` or `=warn` and `HOUSE_IDLE_CACHE_HOLD_USD` retune it, and it
 holds only in the terminal client, never on a scheduled or background turn.
