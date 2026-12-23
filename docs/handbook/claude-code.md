@@ -428,8 +428,10 @@ as a single observation.
   `mcp(*)`. That denies commands, so such a reviewer cannot run the `--coload-for` matcher: the caller
   runs it and puts the listed rule files in the prompt. One review done that way found both planted
   defects and cited the github rule by its heading.
-- **Cost, for that one review.** It used about 23 percent of a personal account's weekly quota and
-  needed more than 100 seconds, so allow a long timeout.
+- **Cost varies widely; two reviews were measured.** That review, at high effort on a two-file diff, used
+  about 23 percent of a personal account's weekly quota and needed more than 100 seconds. One at
+  medium effort on a six-file diff used about 4 percent and took 31 seconds. Allow a long timeout, and
+  read `agy usage` before and after.
 - **Terms.** Google's FAQ (https://antigravity.google/docs/faq.md, fetched 2026-12-23) says that
   "running the unmodified Antigravity CLI in headless mode (`agy -p`)", including "calling it as a tool
   or subagent from another harness", "is permitted". Its terms (https://antigravity.google/terms, same
