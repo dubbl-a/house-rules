@@ -869,9 +869,11 @@ expect_allow "unarmed: a redirected bare push under push.default=current" \
 # #920: three spellings that hid where a push goes. A redirection glued to the
 # refspec leaves the ref readable in front of it; a process substitution is
 # words git never receives; `-c` can set the config that picks the destination.
+# push_hold refuses them after every other scan, so a command those refuse keeps
+# the reason it always had.
 g="$TMP_ROOT/unarmed-920"; new_repo "$g"; adopt "$g"
 git -C "$g" config push.default simple
-for _s in 'master>/dev/null' 'HEAD>/dev/null' '+HEAD>>log'; do
+for _s in 'master>/dev/null' 'HEAD>/dev/null' '+HEAD>>log' '@~0>log' ':master>&2' 'v1 refs/heads/master>log'; do
   expect_deny "unarmed: push origin $_s from master hides no ref behind its redirection" \
     "$(mk_payload "git push origin $_s" "$g")" "protected branch"
 done
@@ -887,7 +889,8 @@ expect_deny "unarmed: push origin feat/x:master>log names master in front of its
 for _s in 'push.default=upstream' 'remote.origin.push=refs/heads/feat/p:refs/heads/master' \
   'branch.feat/p.merge=refs/heads/master' 'push.default=simple' 'PUSH.default=upstream' \
   '"push.default=upstream"' "pu'sh'.default=upstream" '$cfg' 'http.postBuffer=1 -c push.default=upstream' \
-  'push.default=upstream -c http.postBuffer=1'; do
+  'push.default=upstream -c http.postBuffer=1' '"user.name=A; B" -c $cfg' \
+  'user.name=$(git config "a b") -c "$cfg"' '{push.default=upstream,user.name=x}'; do
   expect_deny "unarmed: -c $_s on a push can pick its destination" \
     "$(mk_payload "git -c $_s push origin feat/p" "$g")" "config on the command line"
 done
@@ -902,43 +905,60 @@ for _s in 'git push origin feat/p:feat/p' 'git push -u origin feat/p > log 2>&1'
   'git push origin feat/p 2>&1 | tail -3' 'git push origin feat/p >/dev/null' 'git push origin feat/p>/dev/null' \
   'git -c http.postBuffer=1 push origin feat/p' 'git -c "user.name=A push.x B" push origin feat/p' \
   'git -c credential.helper= -c http.extraHeader="A: $T" push origin feat/p' \
-  'git -c push.default=upstream status && git push origin feat/p' \
-  'diff <(git log -1) <(ls) && git push origin feat/p' 'git push origin feat/p; cat <(git status)' \
-  'bash -c "ls" && git push origin feat/p'; do
+  'git push origin HEAD:feat/p>log' 'git push origin feat/p > log 2>&1' 'git push origin feat/p 2>&1 | tail -2' \
+  'git -c user.name=x push origin feat/p' \
+  'grep -c x f; git push origin feat/p' 'bash -c "ls" && git push origin feat/p'; do
   expect_allow "unarmed, #920: $_s" "$(mk_payload "$_s" "$g")"
 done
-# The marks those refusals read must not hide what the guard read without them:
-# `<(#` is no comment, an option given an empty value takes no mark for it, and
-# neither does a flag in front of a `-c` that the strip reads as a message flag.
-_am="$_cm --am""end"; _gp="git pu""sh"
-_hash=("echo '<(#'; $_gp origin master" "grep -n '>(#' f; $_gp origin feat/p:master" \
-  "bash -m -c \"$_gp origin master\"")
-_empty=()
-for _s in '-C "" -c push.default=upstream' '--namespace "" -c push.default=upstream' \
-  '-C "" -c remote.origin.push=refs/heads/feat/p:refs/heads/master'; do
-  _empty+=("git $_s pu""sh origin feat/p")
+# A linked worktree, since creating a branch in a main checkout is refused anyway.
+git -C "$g" worktree add "$TMP_ROOT/unarmed-920-wt" -b feat/wt >/dev/null 2>&1
+for _s in 'git switch -c feat/x && git push -u origin feat/x' 'git checkout -b feat/x && git push -u origin feat/x' \
+  'git --no-pager switch -c "feat/x" && git push -u origin feat/x' 'git switch -c "$B" && git push origin feat/p'; do
+  expect_allow "unarmed, #920, in a worktree: $_s" "$(mk_payload "$_s" "$TMP_ROOT/unarmed-920-wt")"
 done
+expect_deny "ACCEPTED FALSE DENY, unarmed: a branch named like a config key" \
+  "$(mk_payload 'git switch -c push.x && git push origin push.x' "$TMP_ROOT/unarmed-920-wt")" "separate call"
+# The check looks anywhere in the command, so these harmless pushes go too.
+for _s in 'git -c push.default=upstream status && git push origin feat/p' \
+  'diff <(git log -1) <(ls) && git push origin feat/p' 'git push origin feat/p; cat <(git status)' \
+  'echo "a <(#920)" && git push origin feat/p'; do
+  expect_deny "ACCEPTED FALSE DENY, unarmed: $_s" "$(mk_payload "$_s" "$g")" "separate call"
+done
+# What the guard refused before #920 is still refused, for the same reason: a
+# `-c` or a `<(` near these commands must not hide them from the other scans.
+_am="$_cm --am""end"; _gp="git pu""sh"; _up="update-""ref refs/heads/master"
 for _b in feat/p master; do
   git -C "$g" checkout -q "$_b"
-  for _s in "${_hash[@]}"; do
-    expect_deny "unarmed, on $_b: $_s stays in view" "$(mk_payload "$_s" "$g")" "protected branch 'master'"
+  for _s in "echo '<(#'; $_gp origin master" "grep -n '>(#' f; $_gp origin feat/p:master" \
+    "bash -m -c \"$_gp origin master\"" \
+    "bash -m -c \"\$(cat s.sh)\" \"run -c x\"; $_gp origin master; echo \"done\"" \
+    "bash -m -c \"\$(cat s.sh)\" -m $_gp origin master"; do
+    expect_deny "unarmed, on $_b: $_s stays in view" "$(mk_payload "$_s" "$g")" "targets protected branch 'master'"
   done
-  for _s in "${_empty[@]}"; do
-    expect_deny "unarmed, on $_b: $_s keeps its -c in view" "$(mk_payload "$_s" "$g")" "config on the command line"
+  for _s in '-C "" -c push.default=upstream' '--namespace "" -c push.default=upstream' \
+    '-C "" -c remote.origin.push=refs/heads/feat/p:refs/heads/master'; do
+    expect_deny "unarmed, on $_b: git $_s, then a push, stays unreadable" \
+      "$(mk_payload "git $_s pu""sh origin feat/p" "$g")" "not one of git's own commands"
+  done
+  expect_deny "unarmed, on $_b: a -c read as a redirection's target names no refspec" \
+    "$(mk_payload "$_gp origin 2> -c feat/p:master log" "$g")" "no refspec"
+  for _s in "$_up feat/p" "branch -f master feat/p"; do
+    expect_deny "unarmed, on $_b: git -C \"\" -c push.default=x $_s is still refused" \
+      "$(mk_payload "git -C \"\" -c push.default=x $_s" "$g")"
   done
 done
 expect_deny "unarmed, on master: a commit behind a quoted <(# is read" \
   "$(mk_payload "echo \"a <(#920)\" && git $_am" "$g")" "Refusing to commit on 'master'"
+expect_deny "unarmed, on master: a redirected push with only a flag's value left names no refspec" \
+  "$(mk_payload "$_gp origin > \"\" -c x y" "$g")"
 git -C "$g" checkout -q feat/p
-expect_allow "unarmed: a quoted <(# ahead of a feature-branch push" \
-  "$(mk_payload "echo \"a <(#920)\" && $_gp origin feat/p" "$g")"
 # Armed, pre-push sees the destination git resolved, so none of it is refused.
 if [[ -n "$GIT_NEW_DIR" ]]; then
   HOOK_PATH_PREFIX="$GIT_NEW_DIR"
   g="$TMP_ROOT/armed-920"; new_repo "$g"; adopt "$g"; arm_floor "$g" feat/p
   git -C "$g" checkout -q feat/p
   for _s in 'git push origin feat/x:master>log' 'git push origin > >(tee log)' \
-    'git -c push.default=upstream push origin feat/p'; do
+    'git -c push.default=upstream push origin feat/p' 'git -c $cfg push origin feat/p'; do
     expect_allow "armed, the floor decides: $_s" "$(mk_payload "$_s" "$g")"
   done
   git -C "$g" checkout -q master

@@ -684,38 +684,15 @@ _strip_flag_args() {
 # target. A separator BEFORE that point still ends the word. A glued `&>`
 # after a word with no substitution loses only its `&`, as in
 # _strip_flag_args.
-# Two marks go in for push_decision (the first by way of git_split's GV_CONF),
-# because what they stand for is gone from the text it gets (#920). Neither may
-# change what is removed. `--STX` is what a removed `-c` leaves behind, unless
-# its key is a literal one outside `push.`, `remote.` and `branch.`: every `-c`
-# is marked, then the ones with a readable key are unmarked, so an odd spelling
-# keeps the mark and costs a false deny. It starts with `-`, so every other
-# reader skips it as an option. Until the strip has run it is a bare STX glued
-# to its `-c`, never a word of its own, and no value can match it: in
-# `bash -m -c "git push"` the `-m` takes the next word for its value, and a mark
-# standing there left the `-c` to take the push. A `-c` that was not removed
-# loses its mark again. An STX the command itself holds becomes `?` first.
-# A lone STX goes inside `<(` and `>(`, whose parenthesis split_clauses blanks.
-# It goes in LAST, after the strip and after the comment removal, so neither
-# removes anything because of it: with the mark in first, a quoted `<(#` read as
-# a comment and hid the rest of its line. It is its own word, so a `git` behind
-# the parenthesis is still read.
-STX=$'\x02'
 _strip_flag_args_blind() {
   local q="'[^']*'|\"[^\"]*\"|\\\$\([^)]*\)|\\\$\{[^}]*\}|\`[^\`]*\`"
-  local word="([^[:space:]'\"$STX]|$q)" bare="([^[:space:]'\"&;|<>$STX]|$q)"
+  local word="([^[:space:]'\"]|$q)" bare="([^[:space:]'\"&;|<>]|$q)"
   local subst="(\\\$\([^)]*\)|\`[^\`]*\`|\\\$\(|\`|[<>]\(|\"[^\"]*(\\\$\(|\`)[^\"]*\")"
   printf '%s' "$2" | sed -E "
-    s/$STX/?/g;
-    s/(^|[[:space:]])-c([[:space:]])/\1-c$STX\2/g;
-    s/-c$STX([[:space:]]+['\"]*[A-Za-z][A-Za-z0-9-]*\.)/-c\1/g;
-    s/(^|[[:space:]])-c([[:space:]]+['\"]*([Pp][Uu][Ss][Hh]|[Rr][Ee][Mm][Oo][Tt][Ee]|[Bb][Rr][Aa][Nn][Cc][Hh])\.)/\1-c$STX\2/g;
-    s/(^|[[:space:]])($1)($STX?)=?[[:space:]]*$bare*$subst$word*/\1\3 /g;
-    s/(^|[[:space:]])($1)($STX?)=?[[:space:]]*$bare*&>/\1\3 >/g;
-    s/(^|[[:space:]])($1)($STX?)=?[[:space:]]*$bare+/\1\3 /g;
-    s/-c$STX/-c/g; s/$STX/ --$STX /g;
-    $_UNQUOTE_SED
-    s/[<>]\(/& $STX /g"
+    s/(^|[[:space:]])($1)=?[[:space:]]*$bare*$subst$word*/\1/g;
+    s/(^|[[:space:]])($1)=?[[:space:]]*$bare*&>/\1>/g;
+    s/(^|[[:space:]])($1)=?[[:space:]]*$bare+/\1/g
+    $_UNQUOTE_SED"
 }
 # Quote characters go, but not the tokens: a blind strip of every quoted span
 # turns `git 'commit'` into `git `, which is a bypass. Trailing comments go.
@@ -863,11 +840,7 @@ clause_tokens() {
 # or when it runs one whose verb is not a literal word (GV_BAD=1): while the
 # floor is armed a computed verb is simply not chased, because the floor reads
 # the ref the shell finally produces; while it is not, GV_BAD is refused.
-# GV_CONF=1 when a `-c` stands before the verb, as the mark
-# _strip_flag_args_blind leaves or as itself. It means something only over
-# CAND_TEXT, where that strip took every plain `-c`: one still there was spelled
-# in a way the strip could not read (`'-c' push.default=x`).
-GV_VERB=''; GV_ARGS=''; GV_BAD=0; GV_CONF=0
+GV_VERB=''; GV_ARGS=''; GV_BAD=0
 # args_tokens TEXT sets the caller's `toks` to every blank-separated word of
 # TEXT, newlines included. git_next hands it GV_ARGS (one word per line, no
 # word holding a blank) as it is, where it used to turn the newlines into
@@ -885,7 +858,7 @@ args_tokens() {
 }
 git_split() {
   local toks=() i=0 n tok
-  GV_VERB=''; GV_ARGS=''; GV_BAD=0; GV_CONF=0
+  GV_VERB=''; GV_ARGS=''; GV_BAD=0
   if [[ "${2:-}" == args ]]; then args_tokens "$1"; else clause_tokens "$1"; fi
   n="${#toks[@]}"
   while [[ "$i" -lt "$n" ]]; do
@@ -894,12 +867,7 @@ git_split() {
     while [[ "$i" -lt "$n" ]]; do
       tok="${toks[$i]}"; i=$((i + 1))
       case "$tok" in
-        -c) GV_CONF=1; i=$((i + 1)) ;;
-        # The mark is never a value: one here means the option's own value was
-        # empty (`-C ""`) and went with its quotes.
-        -C|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--attr-source)
-          [[ "${toks[$i]:-}" == "--$STX" ]] || i=$((i + 1)) ;;
-        "--$STX") GV_CONF=1 ;;
+        -c|-C|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--attr-source) i=$((i + 1)) ;;
         -*) ;;
         git|*/git) ;;   # a git where the verb should be starts a new command
         *'$'*|*'{'*) GV_BAD=1; return 1 ;;
@@ -1506,20 +1474,12 @@ history_decision() {
 # need the second. The exceptions are refspecs with no `:`: all of them in a
 # repo with any `remote.<name>.push` set (#875), and under
 # `push.default=upstream` one whose branch tracks a protected branch (#899).
-# Two whole classes are refused instead of read (#920): config set by `-c` that
-# can pick the destination, whatever its value (`--config-env` is on the disable
-# list), and a process substitution, whose words cannot be told from refspecs.
 push_decision() {
   local tok part refspecs='' remote_seen=0
   local word nwords=0 target_next=0 bare='' rp pd up
-  if [[ "$GV_CONF" -eq 1 && "$GV_VERB" == push ]]; then
-    deny "Refusing a push with config on the command line: a '-c' here sets push.*, remote.* or branch.*, or a key this hook cannot read, and that config can send the push to a protected branch (house.json at $toplevel). Drop that '-c' and name the destination as <branch>:<branch>, or arm the floor and let git decide.${arm_suffix}"
-  fi
   while IFS= read -r tok; do
     [[ -n "$tok" ]] || continue
     case "$tok" in
-      "$STX")
-        deny "Refusing a push with a process substitution ('<(...)' or '>(...)'): without the git-hook floor, this hook cannot tell its words from a branch (house.json at $toplevel). Redirect to a file or use a pipe, or arm the floor and let git decide.${arm_suffix}" ;;
       --all|--mirror|--branches|--prune)
         deny "Refusing: '$tok' can move a protected branch without naming it (house.json at $toplevel). Push one feature branch by name and open a PR.${arm_suffix}" ;;
       # Every flag that takes a value, shortened or not (--push-option, --repo,
@@ -1533,8 +1493,7 @@ push_decision() {
     esac
     # git receives neither a redirection nor its target (#899): `word` is what
     # is left of the token, for the count and the no-destination checks. The
-    # refspec checks below read every token, and `word` too where the two differ:
-    # `master>log` names master (#920).
+    # refspec checks below still read every token.
     word="$tok"
     if [[ "$target_next" -eq 1 ]]; then
       word=''; target_next=0
@@ -1549,7 +1508,6 @@ push_decision() {
     [[ -z "$word" ]] || nwords=$((nwords + 1))
     if [[ "$remote_seen" -eq 0 ]]; then remote_seen=1; continue; fi
     refspecs+="$tok"$'\n'
-    [[ -z "$word" || "$word" == "$tok" ]] || refspecs+="$word"$'\n'
     case "$word" in ''|*:*) ;; *) bare+="$word"$'\n' ;; esac
   done <<<"$GV_ARGS"
   while IFS= read -r tok; do
@@ -1631,6 +1589,78 @@ push_decision() {
     '') branch_deny "Refusing a push with no refspec: push.default is unset, so git's own default (simple on git 2.x, matching before it) decides what moves and this hook cannot read it (house.json at $toplevel). Name the branch or tag you mean.${arm_suffix}" ;;
     *) branch_deny "Refusing a push with no refspec: push.default=$pd decides what moves, and this hook cannot tell it is not a protected branch (house.json at $toplevel). Name the branch or tag you mean.${arm_suffix}" ;;
   esac
+}
+
+# The add-only push check (#920). push_decision reads text whose `-c` values are
+# stripped and whose parentheses are blanked, so three spellings pass it that
+# can move a protected branch: config set by `-c`, a process substitution, and a
+# redirection glued to the ref. This check runs only on a `git push` that
+# push_decision let through, and it can only refuse: it records a reason in
+# PUSH_HELD, which is denied once every other refusal has had its turn. Keep it
+# apart from the text the other readers share: a change there to catch one of
+# these spellings can hide a command they refuse today.
+# It refuses a class rather than reading it, so harmless pushes are refused too:
+# ADR 0013 lists them. Under an armed floor it does not run.
+PUSH_HELD=''; PUSH_TEXT=''
+# push_text_read sets PUSH_TEXT, once per call, to what $cmd holds anywhere:
+#   conf  a `-c` whose key is in `push.`, `remote.` or `branch.`, quotes aside
+#   key   a `-c` among git's own options whose key is not a literal
+#   none  neither
+# The newlines go first, so a quoted value that spans lines is one word. For
+# `key`, every `-c` with a literal key is renamed `-C`, which also takes a value,
+# and a `-c` still standing in the options after a `git` is one nobody can read.
+push_text_read() {
+  local q="['\"]*" sp='[[:space:]]+' w opt
+  w="([^[:space:]'\"]|'[^']*'|\"[^\"]*\"|\\\$\(([^()]|\([^()]*\))*\)|\`[^\`]*\`)+"
+  opt="($q-(C|c|-git-dir|-work-tree|-namespace|-super-prefix|-attr-source)$q($sp$w)?|$q-$w)"
+  PUSH_TEXT=$(trap - ERR; printf '%s' "$cmd" | LC_ALL=C tr '\n' ' ' | LC_ALL=C sed -nE "
+    h
+    s/['\"]//g
+    /(^|[^A-Za-z0-9_-])-c$sp([Pp][Uu][Ss][Hh]|[Rr][Ee][Mm][Oo][Tt][Ee]|[Bb][Rr][Aa][Nn][Cc][Hh])\./{
+      s/.*/conf/p
+      b
+    }
+    g
+    s/(-$q)c($q$sp${q}[A-Za-z]['\"A-Za-z0-9-]*\.)/\1C\2/g
+    /(^|[^A-Za-z0-9_.-])git$q($sp$opt)*$sp$q-${q}c$q([^A-Za-z0-9_-]|\$)/{
+      s/.*/key/p
+      b
+    }
+    s/.*/none/p")
+}
+push_hold() {
+  local tok word part LC_ALL=C
+  [[ -z "$PUSH_HELD" ]] || return 0
+  # The word in front of a glued redirection is judged as a refspec is in
+  # push_decision, for refusal alone: it is never counted as one.
+  while IFS= read -r tok; do
+    case "$tok" in *[\<\>]*) word="${tok%%[<>]*}" ;; *) continue ;; esac
+    case "${word#+}" in
+      *:*) ;;
+      [Hh][Ee][Aa][Dd]|@|[Hh][Ee][Aa][Dd]'~'*|[Hh][Ee][Aa][Dd]'^'*|'@~'*|'@^'*)
+        if is_protected_branch "$branch"; then word="$branch"; fi ;;
+    esac
+    # shellcheck disable=SC2086 # deliberate split of a colon-joined refspec
+    for part in ${word//:/ }; do
+      part="${part#+}"; part="${part#refs/heads/}"; part="${part#heads/}"
+      if is_protected_branch "$part"; then
+        PUSH_HELD="Refusing: this push names protected branch '$part' in front of a redirection, in '$tok' (house.json at $toplevel). Push a feature branch and open a PR.${arm_suffix}"
+        return 0
+      fi
+    done
+  done <<<"$GV_ARGS"
+  [[ -n "$PUSH_TEXT" ]] || push_text_read
+  case "$PUSH_TEXT" in
+    none) ;;
+    *)
+      PUSH_HELD="Refusing a push with config on the command line: a '-c' in this command sets push.*, remote.* or branch.*, or a key this hook cannot read, and that config can send a push to a protected branch (house.json at $toplevel). Drop that '-c', or run it in a separate call if it is not the push's, or arm the floor and let git decide.${arm_suffix}"
+      return 0 ;;
+  esac
+  case "$cmd" in
+    *'<('*|*'>('*)
+      PUSH_HELD="Refusing a push with a process substitution ('<(...)' or '>(...)') in the same command: without the git-hook floor, this hook cannot tell its words from a branch (house.json at $toplevel). Redirect to a file or use a pipe, or run the push in a separate call, or arm the floor and let git decide.${arm_suffix}" ;;
+  esac
+  return 0
 }
 
 # E. Branching in the main checkout: a workspace rule, not a floor protection
@@ -1846,7 +1876,7 @@ run_branch_scans() {
       fi
       case "$GV_VERB" in
         commit) commit_decision ;;
-        push) if [[ "$armed" -eq 0 ]]; then push_decision; fi ;;
+        push) if [[ "$armed" -eq 0 ]]; then push_decision; push_hold; fi ;;
         # send-pack is a push no git hook sees: pre-push runs for `git push`
         # and for nothing else, so the floor cannot cover it at all. Armed, it
         # is refused outright; unarmed, the push grammar reads its refspecs.
@@ -2362,5 +2392,7 @@ done <<<"$CANDIDATES"
 for ((k = 0; k < ${#keys[@]}; k++)); do
   decide_for_target "${keys[$k]}" "${texts[$k]}"
 done
+# Nothing above refused: a push held by the add-only check (#920) is.
+[[ -z "$PUSH_HELD" ]] || deny "$PUSH_HELD"
 
 exit 0
