@@ -1262,3 +1262,19 @@ test('#890: a skill under .agents/skills loads the same rules as one under .clau
   assert.deepEqual(rulesFor('.agents/skills/x/SKILL.md'), linked);
   assert.match(runCheck(repo), /Summary: 0 finding/);
 });
+
+test('#890: the checker reads a skill under .agents/skills as it reads one under .claude/skills', () => {
+  for (const base of ['.claude/skills', '.agents/skills']) {
+    // A root scripts/ makes `scripts/own.sh` look like a repo path; it is the skill's own file.
+    const repo = fixtureRepo({ 'package.json': '{"name":"x"}', 'README.md': '# X\n', 'scripts/root.sh': 'true\n', [`${base}/x/scripts/own.sh`]: 'true\n', [`${base}/x/SKILL.md`]: '---\nname: x\ndescription: x\n---\n# X\n\nRun `scripts/own.sh`.\n' });
+    house(repo, 'init', '--apply');
+    const cfg = readHouseJson(repo);
+    cfg.modules.docs.config.excludeFiles = [`${base}/x/SKILL.md`];
+    writeFileSync(join(repo, 'house.json'), JSON.stringify(cfg, null, 2));
+    house(repo, 'render', '--apply');
+    git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'render');
+    assert.doesNotMatch(runCheck(repo), /own\.sh/, `${base}: its own file resolves`);
+    writeFileSync(join(repo, base, 'x/SKILL.md'), '---\nname: x\ndescription: x\n---\n# X\n\nRun `scripts/gone.sh`.\n');
+    assert.match(runCheck(repo), /gone\.sh/, `${base}: excludeFiles cannot drop a skill from the scan`);
+  }
+});

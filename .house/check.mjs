@@ -907,7 +907,7 @@ function validateRulesFrontmatter(docPath, raw, repoRoot, findings, allTracked) 
 // ours lost it. Matches at any depth, not only the repo root, so a nested
 // package's skills re-root the same way (#33).
 function skillDirFor(docPath) {
-  const m = docPath.match(/^((?:[^/]+\/)*\.claude\/skills\/[^/]+)\//);
+  const m = docPath.match(/^((?:[^/]+\/)*\.(?:claude|agents)\/skills\/[^/]+)\//);
   return m ? m[1] : null;
 }
 
@@ -1228,7 +1228,7 @@ function checkDrift(ctx) {
   const lockedBlocks = new Set((readLockEntries(ctx.repoRoot) || [])
     .filter((e) => isPlainObject(e) && e.kind === 'block' && typeof e.path === 'string').map((e) => e.path));
 
-  const ALWAYS_INCLUDE = ['.claude/rules/', '.claude/skills/', '.claude/commands/'];
+  const ALWAYS_INCLUDE = ['.claude/rules/', '.claude/skills/', '.agents/skills/', '.claude/commands/'];
   const allMd = ctx.allTracked.filter((f) => f.endsWith('.md'));
   // #251: a doc not yet added is in the next commit too, so it is scanned the
   // way CI will scan it; reading only tracked docs let a new doc pass here and
