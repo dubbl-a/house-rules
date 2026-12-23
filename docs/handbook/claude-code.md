@@ -161,6 +161,56 @@ page, fetched the same day, says Claude treats both stores "as context" and neit
 a rule that must always hold still needs a hook. Nothing here measured how much the change lowers
 compliance with a memory.
 
+`house-rules:trim-memory` closes a topic on current evidence, not on what its note says (#339,
+2026-12-23). The first real index to pass the warn level, at 137 lines and 17,629 bytes, showed why.
+The old wording moved an entry only when its note called it closed and held no standing rule. One
+line qualified, and the run's own repairs left the index larger than before. The session then judged
+each topic on outside evidence and moved 27 entries. An independent check of those 27 found 6 that
+should have stayed: one hung on an open issue, two had work left that their own note named, and
+three held a warning written nowhere else. Of the other 21, only 5 said in their own text that they
+were closed, so the note's word would have missed most of them.
+
+So the step now lists what is left to do and what the note warns about, and moves an entry only when
+both lists are clear. One agent per model tried it on those 27 notes and five that had stayed.
+Sonnet moved 13 of the 21 that could go and none of the 6 that could not. Opus moved 15 and 1, and
+the words about a warning that could not be checked were added for that one. The wording was written
+with those answers known, so it was then tried on 33 notes from this repo's own memory. Sonnet moved
+2 and Opus 3, and all five calls held up when checked. The rest stayed, most of them because they
+hold a warning written nowhere else. For an index like that the skill frees little, and the lasting
+fix is to write those warnings where the work will load them.
+
+Two agents, one per model, then ran the whole skill on a copy of that first index, and a script
+compared the result with the original: no index line was lost or reworded, no topic file was
+deleted, and each topic file they changed was its backup plus one line. Sonnet closed 9 entries and
+left 135 lines and 17,234 bytes. Opus closed 18 and left 128 lines and 16,026 bytes. None of
+Sonnet's 9 was among the 6 that should have stayed. One of Opus's 18 was: it took a message the
+branch guard prints for two other refusals as the place that entry's warning was written, so the
+step now says to read the code that prints a message before counting it. The two runs also named
+nine spots where the text was unclear. Those are fixed, but the fixed text has not had a full run of
+its own, and neither run handed the reading to an agent, which the step now suggests.
+
+A moved entry is found less often, which is why the bar is strict and why the skill names every
+closed topic. Sonnet agents were given that same index as it stood before and after the trim, and
+named the memory files they would open for eight requests that each needed a moved note. With the
+original index all 8 reached it. With the one overflow line that trim had written, 2 of 8 did. With
+a line that says to open the file when no other line fits, 5 of 8 did, because some other line
+usually half fits. With one line per subject that names every topic, 13 of 16 did over two runs. On
+the index the full Opus run left, all 8 did: seven of the notes had stayed, and the eighth was found
+through an overflow line that run wrote. Eight new requests, each needing a note that run had moved,
+reached the overflow file 6 times. Requests whose note had stayed were answered correctly every
+time, 56 of 56. Limits: one index, sixteen requests, and agents that said which files they would
+open and were not set to do the work.
+
+The repair step changed for another index, which lists 108 of its 179 topic files. Another topic
+file links 68 of the other 71, so the old step would have added 71 lines to a 110-line index and put
+it over the warn level. It now adds a line only for a topic file that nothing leads to.
+
+Two public skills were read for this, 2026-12-23. `memory-flush` (aaronjmars/aeon, MIT) archives the
+oldest rows and leaves a one-line pointer, the shape that 2 of 8 requests followed here.
+`prune-agent-memory` (pjt222/agent-almanac, MIT) backs up first and archives a withdrawn note, then
+removes its line from the index with nothing left in its place, and says to "Err toward pruning"
+when unsure. Neither tests whether an archived note is still found, and neither was adopted.
+
 ## Give a domain rule a paths list that resolves, and never leave a rule file unscoped
 
 Decision record: [ADR 0007](../decisions/0007-path-scoped-rules-load-on-read.md).
@@ -619,8 +669,8 @@ which the sessions rule and the orchestration text send Claude to before a `/dee
 and which asks before it launches or extends one; `revise-docs`, which the wrap-up skill sends
 Claude to, and which shows an edit and waits before saving it unless told to make it or run from a
 wrap-up; `trim-memory`, which the auto-memory rule and the harness's shorten reminder send
-Claude to, and which spends nothing on a fan-out and only adds and moves index lines after a backup;
-`linear-project`, which a `Tracker:` line and the wrap-up skill send Claude to, and which shows the
+Claude to, and which starts one agent at most and changes only memory files, adding lines and moving
+whole ones after a backup; `linear-project`, which a `Tracker:` line and the wrap-up skill send Claude to, and which shows the
 whole draft and creates nothing before a yes; and `trim-claude-md`, which the checker's size warning
 and the docs rule send Claude to, and which asks before it starts its agents and stops before a pull
 request. Called directly, `revise-docs` also shows the text of an upstream issue or comment and
