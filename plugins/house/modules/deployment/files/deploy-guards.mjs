@@ -16,10 +16,11 @@
  *     gets one where CI runs on pull requests only), it falls back to the
  *     merged pull request whose merge commit is the tip: that PR's head must
  *     have runs, all passing, and the same tree as the tip. The check run of a
- *     Dependabot update job is not a check of the commit, so where the runs are
- *     not already green it is left out of the count, on the tip and on the PR
- *     head, with a line saying how many. Its workflow run's path tells it
- *     apart, not its name; if that lookup fails the run stays counted.
+ *     Dependabot update job is not a check of the commit, so passed, failed or
+ *     pending it is left out of the count, on the tip and on the PR head, with a
+ *     line saying how many. Its workflow run's path tells it apart, not its
+ *     name. If that lookup fails the run stays counted, and the guard refuses
+ *     when such runs are the only passing ones.
  *   assertPrProvenance — origin/<branch>'s tip commit must belong to a
  *     merged pull request. Skipped, with a line saying so, when the branch is
  *     requires a pull request at the remote (branch protection or a ruleset); when that
@@ -194,24 +195,43 @@ function ghApiJsonOrNull(apiPath) {
 // file in a repo sits under .github/workflows/, so none can have this path.
 const DEPENDABOT_RUN_PATH = 'dynamic/dependabot/dependabot-updates';
 
-/** Whether a check run belongs to a Dependabot update job. A failed lookup reads as no. */
-function isDependabotUpdateJob(repo, checkRun) {
-  if (checkRun.app?.slug !== 'github-actions' || checkRun.name !== 'Dependabot') return false;
+const mayBeDependabotJob = (checkRun) => checkRun.app?.slug === 'github-actions' && checkRun.name === 'Dependabot';
+
+/** The workflow path of a check run's Actions run; null when it cannot be read. */
+function workflowPathOf(repo, checkRun) {
   const runId = checkRun.details_url?.match(/\/actions\/runs\/(\d+)\//)?.[1];
-  return Boolean(runId) && ghApiJsonOrNull(`repos/${repo}/actions/runs/${runId}`)?.path === DEPENDABOT_RUN_PATH;
+  return (runId && ghApiJsonOrNull(`repos/${repo}/actions/runs/${runId}`)?.path) || null;
 }
 
 /**
  * The check runs on a commit that say something about it: all of them, less
- * Dependabot's update jobs. Runs are looked up only when the set as reported is
- * not already green.
+ * Dependabot's update jobs. Exits via fail() when the rest would read as green
+ * on runs that could not be told apart from an update job.
  */
 function checkRunsToCount(scriptName, repo, sha, checkRuns = []) {
-  if (evaluateCiGreen(checkRuns).ok) return checkRuns;
-  const counted = checkRuns.filter((r) => !isDependabotUpdateJob(repo, r));
+  // Green with a passing run that is no update job: no lookup can change that.
+  if (evaluateCiGreen(checkRuns).ok && checkRuns.some((r) => !mayBeDependabotJob(r))) return checkRuns;
+  const counted = [];
+  let identified = false;
+  for (const run of checkRuns) {
+    const path = mayBeDependabotJob(run) ? workflowPathOf(repo, run) : undefined;
+    if (path === DEPENDABOT_RUN_PATH) continue;
+    counted.push(run);
+    if (path !== null) identified = true;
+  }
+  const short = sha.slice(0, 8);
   const left = checkRuns.length - counted.length;
   if (left > 0) {
-    process.stderr.write(`${scriptName}: left out ${left} Dependabot update job(s) on ${sha.slice(0, 8)}, not a check of the commit\n`);
+    process.stderr.write(`${scriptName}: left out ${left} Dependabot update job(s) on ${short}, not a check of the commit\n`);
+  }
+  if (!identified && evaluateCiGreen(counted).ok) {
+    fail(scriptName, [
+      `refuses: could not identify the check run(s) named Dependabot on ${short}, and no other run shows CI ran there.`,
+      ``,
+      `\`gh api repos/${repo}/actions/runs/<run id>\` did not say which workflow ran them, so they may be`,
+      `Dependabot update jobs. Run this again; if it persists, check that gh can read Actions runs.`,
+      ...escapeHatchLines(scriptName),
+    ]);
   }
   return counted;
 }
