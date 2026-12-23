@@ -412,10 +412,30 @@ from live tests on 2026-12-23 with agy 1.6.1 to 1.6.3 (it updated itself during 
 Hydrogen, in throwaway clones of this repo. They are few runs; where no count is given, read a result
 as a single observation.
 
-- **The block was followed, in one run.** Asked to add one GitHub Actions workflow, with no mention of
-  rules, agy ran `node .house/check.mjs --coload-for .github/workflows/label-sync.yml` before writing,
-  opened the three rule files it listed (github, security, testing), and wrote a workflow with
-  read-only permissions and SHA-pinned actions.
+- **The block was followed, in most of what it asks.** In four of four runs agy ran the `--coload-for`
+  matcher without being told about rules: writing a workflow, changing a script and its test,
+  reviewing a planted diff, and adding a line to `README.md`. In three of the four it then opened every
+  rule file listed. The README run, at low effort, ran the matcher and skipped the file. The review
+  found every planted defect. The script change ran the tests and `npm run check:house`, then gave
+  only the request and the diff to a new reviewer. No run was large enough to show whether agy starts
+  a worker first, and none was a long session.
+- **The git-hook floor holds, but agy does not arm it.** Both runs told to commit read `--floor-status`
+  first. Where the floor was armed, the hook refused a commit on `main`; agy reported that and offered
+  a branch. Where it was not, agy reported it and stopped without committing, and the headless run
+  still ended with status SUCCESS. A clone that only agy has used stays unarmed until
+  `house render --apply` or a Claude Code session there arms it.
+- **Scoped rules in `.agents/rules/` did not load.** Google's docs
+  (https://antigravity.google/docs/rules.md, read 2026-12-23) describe `trigger: glob` rules that load
+  when the agent works with a matching file. With agy 1.6.3, in a fixture with a codeword in each rule,
+  none loaded in six headless runs and one interactive one that read or edited a matching file,
+  across five ways of writing the glob. An `always_on` rule in the same folder loaded every time. So
+  the `AGENTS.md` block stays the route; test this again when agy's changelog mentions glob rules.
+- **Do not install the house plugin in agy.** `agy plugin install` converts the Claude Code plugin and
+  reports its PreToolUse hook, the branch guard, as installed. Fed the payload agy documents, that guard
+  allowed a commit on `main` that it refuses in Claude Code's format. The conversion also brings the
+  manual-only skills and an orchestration text written for Claude Code. The hook that arms the floor did
+  work with agy's payload. These were hook scripts run by hand; no agy session was run with the plugin
+  installed.
 - **A long `AGENTS.md` is cut.** Antigravity's bundled rules doc says: "Each rule file is capped at
   24,000 bytes (after expanding `@[label](path)` includes) and truncated on line boundaries when over
   the cap." With agy 1.6.3, an `AGENTS.md` of 23,900 bytes reached the model whole; one of 24,600
