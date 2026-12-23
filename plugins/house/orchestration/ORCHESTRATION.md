@@ -96,9 +96,9 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
 - Read-only work parallelizes freely; never two agents on one file (writers: `isolation: worktree`).
 - Builders build, refuters verify, never the same agent.
 - Before the first dispatch and each wait, list remaining jobs; send in one message every one that
-  has its inputs and shares no file with a running one, and say what holds each other.
-- A second writer gets its worktree now; Workspace's next branch is for later work. Never split a job
-  for this. Quick fixes stay with the session; shared state (database, deploy, test gate) runs in order.
+  has its inputs and shares no file with a running one, and say what each held job waits for.
+- A second writer gets its own worktree now; Workspace's next branch is for later work. Never split a job
+  for this. Work on shared state (database, deploy, test gate) runs in order.
 
 ## Verification
 
