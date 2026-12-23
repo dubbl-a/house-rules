@@ -1,13 +1,13 @@
 // Tests for the ablation harness. Nothing here calls the model: run.mjs and grade.mjs
 // are pointed at claude-stub.mjs through ABLATION_CLAUDE_BIN. Run with
-// `node --test research/ablation/scripts/harness-checks/ablation-harness.mjs`.
+// `node research/ablation/scripts/gate.mjs --always`, which runs this file and its shards.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
-import test from 'node:test';
+import nodeTest from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   CASES_DIR, EVALS_DIR, OUT_NAMES, REPO_ROOT, assertNativeLoadOut, assertSafeOut, buildJudgePrompt, confinedEnv, confinementSettings, globToRegex,
@@ -26,6 +26,23 @@ import * as wrapup from '../wrapup-trial.mjs';
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), '..');
 const STUB = join(SCRIPTS, 'harness-checks', 'claude-stub.mjs');
 chmodSync(STUB, 0o755);
+
+// Most tests here spawn the scripts synchronously, so node:test cannot overlap them inside one process. They are
+// dealt round-robin across SHARDS processes instead, as tests/cli-house.test.mjs does: this file runs shard 0, and
+// ablation-harness.shard<n>.mjs imports it as `?shard=<n>` for the rest. Each test builds its own temp folders, so
+// none depends on another. A missing shard file would drop its tests silently, so shard 0 refuses to run without them.
+const SHARDS = 8;
+const SHARD = Number(new URL(import.meta.url).searchParams.get('shard') ?? 0);
+if (SHARD === 0) {
+  for (let n = 1; n < SHARDS; n++) {
+    const file = `ablation-harness.shard${n}.mjs`;
+    assert.ok(existsSync(join(SCRIPTS, 'harness-checks', file)), `harness-checks/${file} is missing: its share of the checks would not run`);
+  }
+  // Run alone, this file is only its share and looks complete; say so every time.
+  console.log(`# ablation-harness: this file is shard 0 of ${SHARDS}; run gate.mjs --always for all`);
+}
+let registered = 0;
+const test = (...args) => (registered++ % SHARDS === SHARD ? nodeTest(...args) : undefined);
 
 // Every --out the tests hand a script must sit outside Claude Code's temp root, which the scripts now refuse, and
 // os.tmpdir() is under it when the tests run from a Claude Code session. So the base is the macOS per-user temp
