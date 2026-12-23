@@ -22,6 +22,18 @@ test('the Handoff: CURRENT.md setting writes the whole handoff to the live file'
   assert.match(SKILL, /SessionStart handoff pointer names a non-empty gitignored\s+`CURRENT\.md`/);
 });
 
+test('the split Tracker setting is read from either CLAUDE.md, and its project work goes to Linear', () => {
+  assert.match(SKILL, /`Tracker: GitHub, larger projects in Linear`/);
+  assert.match(SKILL, /may sit in the user's own CLAUDE\.md instead, and the repo's wins/);
+  assert.match(SKILL, /An item that serves a Linear project becomes an issue there/);
+  assert.match(SKILL, /for any Linear issue the session's work belongs to/);
+});
+
+test('the tracker step after a merge carries the cancel hazard', () => {
+  const step = SKILL.slice(SKILL.indexOf('## 7. Tracker, after the merge'), SKILL.indexOf('## 8. Worktree cleanup'));
+  assert.match(step, /Cancelling an issue or marking it duplicate closes its open linked pull requests/);
+});
+
 test('a handoff comment on a tracker issue opens with the heading the pointer matches', () => {
   assert.match(SKILL, /a comment on the tracker issue, whose first line is `## Handoff`/);
 });
@@ -133,4 +145,18 @@ test('the continuing path ends its report with a To continue section before the 
   assert.ok(section < step.indexOf('Then name the session'), 'it comes before the rename block');
   assert.match(step, /To continue.*when.*where.*what to say.*how it closes/i, 'it has the four parts');
   assert.match(step, /merge path and the read-only stop skip it/, 'only the continuing path gets it');
+});
+
+test('a public repo gets the comment-switch check before a Linear issue is named there', () => {
+  assert.match(SKILL, /Before anything in a public repo names a Linear issue, make the comment-switch check/);
+  assert.match(SKILL, /with no ID or link, and the report gives the ID/, 'the handoff pointer does not leak past the check');
+});
+
+test('the handoff pointer cannot finish an open Linear issue at merge', () => {
+  assert.match(SKILL, /such as `Full handoff: part of ENG-123`/);
+  assert.match(SKILL, /Never write `Linear issue ENG-123` there/);
+});
+
+test('a Linear status the automation did not move is set by hand', () => {
+  assert.match(SKILL, /where the pull request was not linked or the status did not move, set it yourself/);
 });
