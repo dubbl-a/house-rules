@@ -1079,11 +1079,19 @@ for _s in '> `date`.log' '> "my log"' "> 'my log'" '> my\ log' '>! log' '>>"my l
   _floor_decides master "$_gp origin $_s" "no refspec"
 done
 _floor_decides master "bash -c \"$_gp origin > \\\"my log\\\"\"" "no refspec"
+# Reading a target as one word can start at a quoted `>` and take in the command
+# behind it, so that is a reading of its own and hides nothing from the others.
+for _s in 'echo "x >l";(' 'echo "a > b"; ('; do
+  _floor_decides feat/p "${_s}bash -c \"$_gp origin master\")" "targets protected branch 'master'"
+  _floor_decides master "${_s}git -C \"\" $_cm -m x)" "Refusing to commit on 'master'"
+done
+_floor_decides feat/p "echo \"a > b\"; bash -c \"$_gp origin master\"" "targets protected branch 'master'"
+_floor_decides master "echo \"a -> b\"; git -C \"\" $_cm -m x" "Refusing to commit on 'master'"
 for _st in "${_states[@]}"; do
   for _b in feat/p master; do
     _on "$_st" "$_b"
     for _s in "bash -c '$_gp origin feat/p'" "bash -c 'git -c user.name=x push origin feat/p'" "bash -c \"ls\" && $_gp origin feat/p" \
-      "bash -c 'git status'" 'git -C "" status' "sed -i '' s/a/b/ f && $_gp origin feat/p" 'git --namespace " " log -1' \
+      "echo \"a > b\"; bash -c \"$_gp origin feat/p\"" "bash -c 'git status'" 'git -C "" status' "sed -i '' s/a/b/ f && $_gp origin feat/p" 'git --namespace " " log -1' \
       "$_gp origin feat/p > \"my log\"" "$_gp origin feat/p > \"push(1).log\"" "$_gp origin feat/p >! log" "$_gp origin feat/p > \"\$LOG\"x 2>&1"; do
       # The last names a computed word, which main's grammar already refuses unarmed.
       [[ "$_st" == unarmed && "$_s" == *LOG* ]] && continue

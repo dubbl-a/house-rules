@@ -224,7 +224,9 @@ Still not read, found while closing these and listed, not fixed: a nested shell 
 or stands behind another program (`$SHELL -c`, `su -c`); a versioned shell name, such as `ksh93` or
 `bash-5.2`; a nested shell that reads its options after `< <(...)`, or whose `$'...'` string spells its
 blanks as `\x20`; `send-pack` behind a separator that is escaped or inside a `${...}`, as in
-`git -C a\;b send-pack`; a line that starts with `#` inside a
+`git -C a\;b send-pack`; unarmed, a push that names no ref and redirects to a file such as `"my log"`,
+behind a quoted string that holds a `>`, as in `echo "a > b"; git push origin > "my log"`;
+a line that starts with `#` inside a
 heredoc that also holds a `$(...)`, or inside a `${...}` opened on an earlier line; the line below a
 comment that ends in a backslash, which is read as more of the comment; a configured alias whose body is
 `send-pack`; an option value with a git verb as its second word, as in `git -C "a log" commit`; a
