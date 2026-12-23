@@ -17,12 +17,14 @@ checkable, and it takes a backup first.
 1. Find the index: the memory directory this session was given, else
    `<config dir>/projects/<project>/memory/MEMORY.md`, where `<project>` is the main checkout's path
    even from a worktree. With no `MEMORY.md`, say so and stop. "The index" below means `MEMORY.md`
-   plus `memory-index-overflow.md` when that file exists. Do all the reading first and all the edits
-   together at the end, because another session may write here meanwhile. Right before the edits,
-   copy both files, and each topic file you will change, into
-   `<memory dir>/.backup/<ISO date and time>/`. Then edit what each file holds now, never what it
-   held when you first read it, and never rebuild one from the backup. Never overwrite an existing
-   backup. Nothing under `.backup/` is ever indexed.
+   plus `memory-index-overflow.md` when that file exists. Note the time, then do all the reading
+   first and all the edits together at the end, because another session may write here meanwhile.
+   When you come to edit, leave out every entry whose topic file was modified after that time or
+   whose line now reads differently: what you decided was about the older text, so it stays as it is
+   until the next run. Right before the edits, copy both files, and each topic file you will change,
+   into `<memory dir>/.backup/<ISO date and time>/`. Then edit what each file holds now, never what
+   it held when you first read it, and never rebuild one from the backup. Never overwrite an
+   existing backup. Nothing under `.backup/` is ever indexed.
 2. Read the warn level, `MEMORY_INDEX_WARN_LINES` and `MEMORY_INDEX_WARN_BYTES`, and the cue length,
    `MEMORY_INDEX_MAX_LINE_CHARS`, from `.house/check.mjs`, else
    `${CLAUDE_PLUGIN_ROOT}/payload/check.mjs`.
@@ -30,7 +32,8 @@ checkable, and it takes a backup first.
    the same.
    - When a line's link is missing or does not resolve, and it has one unambiguous target that no
      other line links, put a corrected line in its place and move the old line, unchanged, into the
-     overflow file. The corrected line keeps the old words and changes only what is wrong.
+     overflow file, above any `## Kept` list there. The corrected line keeps the old words and
+     changes only what is wrong.
    - Add a line, saying when to open it, for each topic file that nothing leads to. Put it at the
      end, so no existing line moves toward the load ceiling. A file is reached when the index links
      it, or when an indexed hub lists it: a note that is mainly a list of links, kept so one index
@@ -45,11 +48,11 @@ checkable, and it takes a backup first.
 
    When the overflow file has a `## Kept` list from an earlier run, start with the entries on it
    whose topic files have not been modified since the time it gives. Check the reason the list
-   gives: while it holds, the entry stays and needs no more reading. Read every other topic file in
-   full, one whose reason has ended included. Before deciding, list two things from it: every issue,
-   pull request, branch, job and follow-up it names, and every warning or instruction it gives. Its
-   line may move only when both lists are clear. Take them in this order, stop at the first item
-   that fails, and record what kept the entry:
+   gives: while it holds, the entry stays and needs no more reading. Read every other project
+   entry's topic file in full, one whose reason has ended included. Before deciding, list two things
+   from it: every issue, pull request, branch, job and follow-up it names, and every warning or
+   instruction it gives. Its line may move only when both lists are clear. Take them in this order,
+   stop at the first item that fails, and record what kept the entry:
    - **Nothing is left to do.** Look up each item where the project tracks it, not only the ones in
      the title: `gh issue view` or `gh pr view` for each `#<number>`, in the repo the note means.
      Each is closed or merged with nothing left over, or what it concerns is gone, works differently
@@ -71,10 +74,11 @@ checkable, and it takes a backup first.
    the next run and a later reader need not find out again:
    `> **Closed, checked <date>.** <what closed it, and where each warning in it is now written>`.
    Then move its index line, unchanged, into the overflow file, which has frontmatter of its own
-   with `type: reference`. At the end of that file, under `## Kept, checked <ISO date and time>`,
-   name each project entry that stays and the open item or warning that keeps it, a hub standing for
-   the notes it lists. This list replaces any earlier one, and a reason that still holds carries
-   over. If no entry qualifies, leave the index over the warn level and say so in the report.
+   with `type: reference`. At the end of that file, under `## Kept, checked <ISO date and time>` with
+   the time you noted in step 1, name each project entry that stays and the open item or warning that
+   keeps it, a hub standing for the notes it lists. List an entry you left out in step 1 as not
+   judged. This list replaces any earlier one, and a reason that still holds carries over. If no
+   entry qualifies, leave the index over the warn level and say so in the report.
 6. Correct what you have already read, without looking for more. When the code, or a newer rule or
    decision, contradicts a topic file in a way that would mislead the next session, add
    `> **Corrected <date>.** <what is true now, and the file that says so>` in the same place and
@@ -97,10 +101,10 @@ checkable, and it takes a backup first.
 9. Report in a few skimmable lines, never a list to approve: lines and bytes of `MEMORY.md` before
    and after, "no line lost or reworded", the backup path, any check that failed, whether the index
    is still over the warn level, the name of each entry moved or corrected, how many entries stayed
-   only because a warning in them is written nowhere else (the Kept list names those warnings, and
-   writing them into the repo's rules is the lasting fix), and any line still longer than
-   `MEMORY_INDEX_MAX_LINE_CHARS`, left for a person to shorten. Then run the checker from step 2
-   with `--only=lengths`.
+   only because a warning in them is not written where that work would load it (the Kept list names
+   those warnings, and writing them into the repo's rules is the lasting fix), and any line still
+   longer than `MEMORY_INDEX_MAX_LINE_CHARS`, left for a person to shorten. Then run the checker
+   from step 2 with `--only=lengths`.
 
 ## Don't
 

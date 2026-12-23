@@ -79,12 +79,12 @@ on it afterwards, with 23 scenarios and six runs a text. The old text passed 129
 sentence that said where a guard's tests live, and its reviewer had not noticed.
 
 An agent new to the skill then ran all of it on a copy of that repo, with `CLAUDE.md` in scope,
-which the second trim had left alone. The text went from 24,001 to 17,424 bytes. Nine lines were
-wrong, and two guards the text described are not in the code. On 25 scenarios the old text passed
-146 of 150 and the new 147. A request to add entries to a deny list fell from 6 of 6 to 3 of 6, all
-three misses on Sonnet: the trim had cut a sentence because a path-scoped rule says the same, and
-nothing in the request made that rule load. The sentence went back, and the size above includes it.
-Each of these two tests used about 730,000 tokens. The nine places where the agent found the skill
+which the second trim had left alone. The text went from 24,001 to 17,424 bytes. Eight lines were
+wrong, two of them because the guard they describe is not in the code. On 25 scenarios the old text
+passed 146 of 150 and the new 147. A request to add entries to a deny list fell from 6 of 6 to 3 of
+6, all three misses on Sonnet: the trim had cut a sentence because a path-scoped rule says the same,
+and nothing in the request made that rule load. The sentence went back, and the size above includes
+it. Each of these two tests used about 730,000 tokens. The places where the agent found the skill
 unclear are fixed in its text, which has not had a full run since.
 
 Limits of all three tests: whoever did or checked the trim wrote the scenarios, and an answer shows
@@ -214,23 +214,33 @@ all edits after the reading and edit what the file holds at that moment, put a c
 old line's place and the overflow links at the top, and keep a hub while any note it lists is not
 closed.
 
-One agent per model then ran the new text twice on a made-up index of 142 lines whose answers were
-known. In the first pass both closed two topics that were over, repaired a broken link in place,
-corrected a line the code contradicted, added lines for two notes nothing led to, and kept the rest,
-a hub included. The answer key had a third topic as closed, whose warning is in a path-scoped rule.
-Both kept it, because a file copied into that folder by a command does not load the rule, and the
-step now names that case. The index came out a line or two longer, still over the warn level, and
-both reports said so. Before the second pass two more topics were settled, and in each run a script
-played another session, adding an index line, a note and an edit between the run's reading and its
-writing. Both closed exactly those two topics and all three additions survived. The four runs used
-90,509 to 97,422 tokens each.
+One agent per model then ran two drafts of the new text on a made-up index of 142 lines whose
+answers were known. In the first pass both closed two topics that were over, repaired a broken link
+in place, corrected a line the code contradicted, added lines for two notes nothing led to, and kept
+the rest, a hub included. The answer key had a third topic as closed, whose warning is in a
+path-scoped rule. Both kept it, because a file copied into that folder by a command does not load
+the rule, and the step now names that case. The index came out a line or two longer, still over the
+warn level, and both reports said so. Before the second pass two more topics were settled, and in
+each run a script played another session, adding an index line, a note and an edit between the run's
+reading and its writing. Both closed exactly those two topics and all three additions survived. The
+four runs used 90,509 to 97,422 tokens each.
+
+A second review found that the final text ordered its edits differently from those drafts, and that
+another session could still reopen a topic after the run had judged it closed. So the step now notes
+the time before it reads and leaves out any entry that has changed since. That text then ran once
+per model, as a repeat run on an index of 146 lines with a `## Kept` list, two topics that had since
+closed and a broken link. As soon as a run had read one topic's note and the proof that closed it, a
+script reopened that topic. Both runs left it alone and reported it, closed the other, repaired the
+link and lost nothing, for 95,475 and 97,278 tokens. They had to guess which time the Kept list
+carries and whether an entry they left out goes on it, and guessed alike. The text now says what
+they did, there and in three smaller places, and that last wording has not been run.
 
 An index can stay over the warn level with nothing left to close, and then each warning would send a
 session through the whole reading again, 235,795 and 318,998 tokens in the two full runs. So a run
 leaves a `## Kept` list in the overflow file that names what keeps each entry, and the next run
 starts from it. Both second passes used it to find the two reasons that had ended. What it saves is
-not measured, because on an index that small both runs still read every project note. The list is
-also the to-do list for the lasting fix.
+not measured, because on an index that small all four runs that had one still read every project
+note. The list is also the to-do list for the lasting fix.
 
 A moved entry is found less often, which is why the bar is strict and why the skill names every
 closed topic. Sonnet agents were given that first index as it stood before and after the first trim,

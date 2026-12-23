@@ -35,8 +35,13 @@ test("another session's writes survive the edits", () => {
   assert.match(SKILL, /Then edit what each file holds now, never what it held when you first read it, and never rebuild one from the backup\./);
 });
 
-test('a corrected line keeps its place', () => {
-  assert.match(SKILL, /put a corrected line in its place and move the old line, unchanged, into the overflow file\./);
+test('an entry another session changed after it was read waits for the next run', () => {
+  assert.match(SKILL, /Note the time, then do all the reading first and all the edits together at the end,/);
+  assert.match(SKILL, /leave out every entry whose topic file was modified after that time or whose line now reads differently:/);
+});
+
+test('a corrected line keeps its place, and the old one is kept where no later run replaces it', () => {
+  assert.match(SKILL, /put a corrected line in its place and move the old line, unchanged, into the overflow file, above any `## Kept` list there\./);
 });
 
 test('a file an indexed hub lists is not missing, and a mention in passing is not a way to it', () => {
@@ -61,8 +66,9 @@ test('a printed message counts only once its code has been read', () => {
   assert.match(SKILL, /a message the tool prints in that very case, once you have read the code that prints it\./);
 });
 
-test('the Kept list is checked, not trusted', () => {
+test('the Kept list is checked, not trusted, and carries the time the reading began', () => {
   assert.match(SKILL, /Check the reason the list gives: while it holds, the entry stays and needs no more reading\./);
+  assert.match(SKILL, /under `## Kept, checked <ISO date and time>` with the time you noted in step 1,/);
 });
 
 test('feedback, user and reference entries stay, and a hub with a note still open', () => {
