@@ -63,7 +63,7 @@ authored text stood at 64 of 100 lines and 13,811 bytes, another's at 93 of 105 
 bytes, each with single lines past 1,100 bytes, and nothing warned. At 100 bytes a line, the width
 house prose wraps at, both would have. After their trims the first, at 9,408 bytes, is quiet, and
 the second, at 23,866, still warns, because its trim covered `AGENTS.md` and left 13.8 KB in
-`CLAUDE.md`. The other four adopters are under it.
+`CLAUDE.md`. The other five adopters are under it.
 
 `house-rules:trim-claude-md` carries the steps those two manual trims worked out. The first took its
 authored `AGENTS.md` text from 11,034 to 6,631 bytes, and checking each line against the code found
