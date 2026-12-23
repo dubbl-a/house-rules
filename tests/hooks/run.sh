@@ -907,6 +907,31 @@ for _s in 'git push origin feat/p:feat/p' 'git push -u origin feat/p > log 2>&1'
   'bash -c "ls" && git push origin feat/p'; do
   expect_allow "unarmed, #920: $_s" "$(mk_payload "$_s" "$g")"
 done
+# The marks those refusals read must not hide what the guard read without them:
+# `<(#` is no comment, an option given an empty value takes no mark for it, and
+# neither does a flag in front of a `-c` that the strip reads as a message flag.
+_am="$_cm --am""end"; _gp="git pu""sh"
+_hash=("echo '<(#'; $_gp origin master" "grep -n '>(#' f; $_gp origin feat/p:master" \
+  "bash -m -c \"$_gp origin master\"")
+_empty=()
+for _s in '-C "" -c push.default=upstream' '--namespace "" -c push.default=upstream' \
+  '-C "" -c remote.origin.push=refs/heads/feat/p:refs/heads/master'; do
+  _empty+=("git $_s pu""sh origin feat/p")
+done
+for _b in feat/p master; do
+  git -C "$g" checkout -q "$_b"
+  for _s in "${_hash[@]}"; do
+    expect_deny "unarmed, on $_b: $_s stays in view" "$(mk_payload "$_s" "$g")" "protected branch 'master'"
+  done
+  for _s in "${_empty[@]}"; do
+    expect_deny "unarmed, on $_b: $_s keeps its -c in view" "$(mk_payload "$_s" "$g")" "config on the command line"
+  done
+done
+expect_deny "unarmed, on master: a commit behind a quoted <(# is read" \
+  "$(mk_payload "echo \"a <(#920)\" && git $_am" "$g")" "Refusing to commit on 'master'"
+git -C "$g" checkout -q feat/p
+expect_allow "unarmed: a quoted <(# ahead of a feature-branch push" \
+  "$(mk_payload "echo \"a <(#920)\" && $_gp origin feat/p" "$g")"
 # Armed, pre-push sees the destination git resolved, so none of it is refused.
 if [[ -n "$GIT_NEW_DIR" ]]; then
   HOOK_PATH_PREFIX="$GIT_NEW_DIR"
@@ -916,6 +941,9 @@ if [[ -n "$GIT_NEW_DIR" ]]; then
     'git -c push.default=upstream push origin feat/p'; do
     expect_allow "armed, the floor decides: $_s" "$(mk_payload "$_s" "$g")"
   done
+  git -C "$g" checkout -q master
+  expect_deny "armed, on master: a commit behind a quoted <(# is read" \
+    "$(mk_payload "echo \"a <(#920)\" && git $_am" "$g")" "Refusing to commit on 'master'"
   HOOK_PATH_PREFIX=''
 else
   skip "armed: the #920 pushes are left to the floor" "no git >= 2.28 on this box"

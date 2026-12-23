@@ -685,28 +685,37 @@ _strip_flag_args() {
 # after a word with no substitution loses only its `&`, as in
 # _strip_flag_args.
 # Two marks go in for push_decision (the first by way of git_split's GV_CONF),
-# because what they stand for is gone from the text it gets (#920). `--STX` goes before a `-c`
-# whose value this strip is about to remove, unless its key is a literal one
-# outside `push.`, `remote.` and `branch.`: every `-c` is marked, then the ones
-# with a readable key are unmarked, so an odd spelling keeps the mark and costs
-# a false deny. It starts with `-`, so every other reader skips it as an option.
-# A lone STX goes inside `<(` and `>(`, whose parenthesis split_clauses blanks;
-# it goes in AFTER the strip, so what the strip removes is unchanged by it, and
-# as its own word, so a `git` behind the parenthesis is still read.
+# because what they stand for is gone from the text it gets (#920). Neither may
+# change what is removed. `--STX` is what a removed `-c` leaves behind, unless
+# its key is a literal one outside `push.`, `remote.` and `branch.`: every `-c`
+# is marked, then the ones with a readable key are unmarked, so an odd spelling
+# keeps the mark and costs a false deny. It starts with `-`, so every other
+# reader skips it as an option. Until the strip has run it is a bare STX glued
+# to its `-c`, never a word of its own, and no value can match it: in
+# `bash -m -c "git push"` the `-m` takes the next word for its value, and a mark
+# standing there left the `-c` to take the push. A `-c` that was not removed
+# loses its mark again. An STX the command itself holds becomes `?` first.
+# A lone STX goes inside `<(` and `>(`, whose parenthesis split_clauses blanks.
+# It goes in LAST, after the strip and after the comment removal, so neither
+# removes anything because of it: with the mark in first, a quoted `<(#` read as
+# a comment and hid the rest of its line. It is its own word, so a `git` behind
+# the parenthesis is still read.
 STX=$'\x02'
 _strip_flag_args_blind() {
   local q="'[^']*'|\"[^\"]*\"|\\\$\([^)]*\)|\\\$\{[^}]*\}|\`[^\`]*\`"
-  local word="([^[:space:]'\"]|$q)" bare="([^[:space:]'\"&;|<>]|$q)"
+  local word="([^[:space:]'\"$STX]|$q)" bare="([^[:space:]'\"&;|<>$STX]|$q)"
   local subst="(\\\$\([^)]*\)|\`[^\`]*\`|\\\$\(|\`|[<>]\(|\"[^\"]*(\\\$\(|\`)[^\"]*\")"
   printf '%s' "$2" | sed -E "
-    s/(^|[[:space:]])-c([[:space:]])/\1--$STX -c\2/g;
-    s/--$STX (-c[[:space:]]+['\"]*[A-Za-z][A-Za-z0-9-]*\.)/\1/g;
-    s/(^|[[:space:]])(-c[[:space:]]+['\"]*([Pp][Uu][Ss][Hh]|[Rr][Ee][Mm][Oo][Tt][Ee]|[Bb][Rr][Aa][Nn][Cc][Hh])\.)/\1--$STX \2/g;
-    s/(^|[[:space:]])($1)=?[[:space:]]*$bare*$subst$word*/\1/g;
-    s/(^|[[:space:]])($1)=?[[:space:]]*$bare*&>/\1>/g;
-    s/(^|[[:space:]])($1)=?[[:space:]]*$bare+/\1/g;
-    s/[<>]\(/& $STX /g
-    $_UNQUOTE_SED"
+    s/$STX/?/g;
+    s/(^|[[:space:]])-c([[:space:]])/\1-c$STX\2/g;
+    s/-c$STX([[:space:]]+['\"]*[A-Za-z][A-Za-z0-9-]*\.)/-c\1/g;
+    s/(^|[[:space:]])-c([[:space:]]+['\"]*([Pp][Uu][Ss][Hh]|[Rr][Ee][Mm][Oo][Tt][Ee]|[Bb][Rr][Aa][Nn][Cc][Hh])\.)/\1-c$STX\2/g;
+    s/(^|[[:space:]])($1)($STX?)=?[[:space:]]*$bare*$subst$word*/\1\3 /g;
+    s/(^|[[:space:]])($1)($STX?)=?[[:space:]]*$bare*&>/\1\3 >/g;
+    s/(^|[[:space:]])($1)($STX?)=?[[:space:]]*$bare+/\1\3 /g;
+    s/-c$STX/-c/g; s/$STX/ --$STX /g;
+    $_UNQUOTE_SED
+    s/[<>]\(/& $STX /g"
 }
 # Quote characters go, but not the tokens: a blind strip of every quoted span
 # turns `git 'commit'` into `git `, which is a bypass. Trailing comments go.
@@ -886,7 +895,10 @@ git_split() {
       tok="${toks[$i]}"; i=$((i + 1))
       case "$tok" in
         -c) GV_CONF=1; i=$((i + 1)) ;;
-        -C|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--attr-source) i=$((i + 1)) ;;
+        # The mark is never a value: one here means the option's own value was
+        # empty (`-C ""`) and went with its quotes.
+        -C|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--attr-source)
+          [[ "${toks[$i]:-}" == "--$STX" ]] || i=$((i + 1)) ;;
         "--$STX") GV_CONF=1 ;;
         -*) ;;
         git|*/git) ;;   # a git where the verb should be starts a new command
