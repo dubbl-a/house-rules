@@ -1,7 +1,7 @@
 import '../tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sandbox, run, houseJson } from './helpers.mjs';
+import { sandbox, run, houseJson, writeUntracked } from './helpers.mjs';
 
 function workflow(cron) {
   return `name: scheduled\non:\n  schedule:\n    - cron: '${cron}'\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps: []\n`;
@@ -20,6 +20,10 @@ test('minutes: an every-5-minutes schedule blows the default budget (advisory wa
   assert.equal(code, 0, out); // advisory only
   assert.match(out, /\[minutes\]/);
   assert.match(out, /\(warning\)/);
+  // #957: the same file warns before it is staged.
+  const unstaged = sandbox({ 'README.md': '# x\n' });
+  writeUntracked(unstaged, { '.github/workflows/hot.yml': workflow('*/5 * * * *') });
+  assert.match(run(unstaged, ['--only=minutes']).out, /\[minutes\] .*hot\.yml/);
 });
 
 test('minutes: actionsBudgetMinutes is configurable', () => {
