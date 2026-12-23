@@ -60,8 +60,9 @@
 //                               [--rev=<rev>]  (--history only)
 //   node scan-dist-secrets.mjs --self-test
 //
-// Exit: 0 clean, 1 a hit, 2 an error (git failure, unreadable blob, bad
-// allowlist line).
+// Exit: 0 clean, 1 a hit (in dist mode also a dist directory that is missing or
+// holds no files), 2 an error (git failure, unreadable blob, bad allowlist
+// line).
 //
 // Extra patterns, two ways (composable, both optional):
 //   --patterns=<path>            JSON file: an array of either plain strings
@@ -686,6 +687,12 @@ if (args.includes('--self-test')) {
   ];
   const result = scan(distDir, markers);
   if (result.hit) process.exit(1);
+  // Nothing read is not clean: a build that moved its output can leave the old
+  // directory behind, empty.
+  if (result.files === 0) {
+    console.error(`scan-dist-secrets: ${distDir} holds no files, so nothing was scanned — the build may have moved its output; point --dist-dir at it`);
+    process.exit(1);
+  }
   console.log(`scan-dist-secrets: clean — ${result.files} file(s), ${markers.length} marker(s) checked`);
   process.exit(0);
 }
