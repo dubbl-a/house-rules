@@ -235,8 +235,8 @@ redirection glued to `git` itself, as in `git>log commit`, except before `send-p
 
 The later readings cost time on a very long command that the first one allows. `sh` followed by 3,000
 `-o x > l` takes about 4 s, and 8 s unarmed with a quoted redirection target behind it, past the
-guard's timeout; the first reading takes 0.1 s. A command the first reading refuses is still refused at
-that speed, so the timeout can only stop one that `main` allowed before this change. Listed, not
+guard's timeout; the first reading takes 0.1 s. A command the first reading refuses is still refused as
+fast as before, so the timeout can only stop one that `main` allowed before this change. Listed, not
 fixed: no ordinary command has that shape, and a script of 1,000 lines with a quoted target on each
 takes about 3 s.
 
