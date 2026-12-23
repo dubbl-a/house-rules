@@ -1,10 +1,14 @@
 #!/usr/bin/env node
-// The gate's one entry to the ablation harness checks (#837). They start no Claude session but take about a minute and
-// a half, too long to run on every change, and only a change under research/ablation/ or to what the harness builds its
-// fixtures from can break them. So `npm run verify` and the pull-request workflow both run this: it runs the checks
-// when the change touches a watched path, and says so and exits 0 when it does not. It runs them whenever it cannot tell
-// what changed (no base branch found), since a skip there would be a gate that quietly passes.
+// The gate's one entry to the ablation harness checks (#837). They start no Claude session but build fixtures for every
+// case set and arm, so their time grows with each case, arm and rule file added: too long to run on every change, and
+// only a change under research/ablation/ or to what the harness builds its fixtures from can break them. So
+// `npm run verify` and the pull-request workflow both run this: it runs the checks when the change touches a watched
+// path, and says so and exits 0 when it does not. It runs them whenever it cannot tell what changed (no base branch
+// found), since a skip there would be a gate that quietly passes. The test files run side by side on a share of the
+// machine (#926).
 import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseCli, REPO_ROOT } from './lib.mjs';
@@ -12,11 +16,16 @@ import { parseCli, REPO_ROOT } from './lib.mjs';
 // The harness's own folder, and the three places it reads at run time: the rule modules whose headings it swaps and
 // renders into fixtures, the eval case definitions, and the render CLI it builds its arms with.
 export const WATCHED = ['research/ablation/', 'plugins/house/modules/', 'plugins/house/evals/', 'plugins/house/scripts/'];
-const CHECKS = join(dirname(fileURLToPath(import.meta.url)), 'harness-checks', 'ablation-harness.mjs');
+const CHECKS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'harness-checks');
+/** The checks module and its shard files; the module itself refuses to run when one of its shards is missing. */
+const checkFiles = () => readdirSync(CHECKS_DIR).filter((f) => /^ablation-harness(\.shard\d+)?\.mjs$/.test(f)).map((f) => join(CHECKS_DIR, f));
+// The same share as the `test` script in package.json: all but one core in CI, about a third locally, since other
+// sessions share the machine. TEST_CONCURRENCY overrides it.
+const concurrency = () => process.env.TEST_CONCURRENCY || Math.max(1, process.env.CI ? availableParallelism() - 1 : Math.floor(availableParallelism() / 3));
 
 const USAGE = `usage: gate.mjs [--base <ref>] [--always]
-Runs the ablation harness checks (node --test harness-checks/ablation-harness.mjs) when the change since the merge base
-touches ${WATCHED.join(', ')}, and prints why it skipped otherwise.
+Runs the ablation harness checks (node --test on harness-checks/ablation-harness*.mjs) when the change since the merge
+base touches ${WATCHED.join(', ')}, and prints why it skipped otherwise.
 --base <ref>   what the change is measured from (default: origin/$GITHUB_BASE_REF in a pull request, else origin/main, else main)
 --always       run the checks whatever changed
 Also runs them when no base is found. Exit 0 on a skip or a pass, the checks' own status otherwise, 2 on a usage error.
@@ -48,10 +57,10 @@ function changedFiles(repo, sha) {
 function main() {
   const opts = parseCli(process.argv.slice(2), { base: { type: 'string' }, always: { type: 'boolean' }, repo: { type: 'string' }, checks: { type: 'string' } }, USAGE);
   const repo = resolve(opts.repo ?? REPO_ROOT);
-  const checks = resolve(opts.checks ?? CHECKS);
+  const checks = opts.checks ? [resolve(opts.checks)] : checkFiles();
   const run = (why) => {
     console.log(`ablation checks: running, ${why}`);
-    process.exit(spawnSync(process.execPath, ['--test', checks], { stdio: 'inherit' }).status ?? 1);
+    process.exit(spawnSync(process.execPath, ['--test', `--test-concurrency=${concurrency()}`, ...checks], { stdio: 'inherit' }).status ?? 1);
   };
   if (opts.always) run('--always');
   const base = mergeBase(repo, opts.base);

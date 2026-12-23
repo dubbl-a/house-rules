@@ -2338,8 +2338,9 @@ test('#58 init: the wiring block names the once-per-clone arming command', () =>
   assert.equal(r.code, 0, r.out + r.err);
   assert.match(r.out, /git config core\.hooksPath "\$\(pwd\)\/\.githooks"/);
   assert.match(r.out, /--marketplace dubbl-a\/house-rules#v9\.9\.9 --scope user/, 'the install command is pinned to the loaded release (#921)');
-  assert.ok(JSON.parse(runCli(cliPath, ['init', '--repo', repo, '--json']).out).wiring
-    .some((l) => l.includes('core.hooksPath')), '--json wiring carries the same line');
+  const { wiring } = JSON.parse(runCli(cliPath, ['init', '--repo', repo, '--json']).out);
+  assert.ok(wiring.some((l) => l.includes('core.hooksPath')), '--json wiring carries the same line');
+  assert.ok(wiring.some((l) => l.includes('--marketplace dubbl-a/house-rules#v9.9.9 --scope user')), '--json wiring carries the pinned install command (#924)');
 });
 
 test('#18 doctor: one ignore rule is reported once, not once per vendored file, and --json collapses the same way', () => {
