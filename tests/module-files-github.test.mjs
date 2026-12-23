@@ -58,6 +58,25 @@ test('scan-dist-secrets: a clean dist/ passes (negative control)', () => {
   assert.match(res.stdout, /clean/);
 });
 
+// #932: a build that moved its output can leave the old directory behind, empty.
+test('scan-dist-secrets: an existing --dist-dir that holds no files fails instead of passing as clean (#932)', () => {
+  const dir = mktemp('house-scan-dist-');
+  const empty = join(dir, 'dist');
+  mkdirSync(empty);
+  const emptyTree = join(dir, 'public');
+  mkdirSync(join(emptyTree, 'assets'), { recursive: true });
+  for (const distDir of [empty, emptyTree]) {
+    const res = spawnSync(process.execPath, [
+      SCAN_SECRETS,
+      `--dist-dir=${distDir}`,
+      `--vars-file=${join(dir, 'does-not-exist.vars')}`,
+    ], { encoding: 'utf8' });
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stderr, /holds no files.*--dist-dir/);
+    assert.doesNotMatch(res.stdout, /clean/);
+  }
+});
+
 test('scan-dist-secrets: --patterns extends detection with a project-specific marker', () => {
   const dir = mktemp('house-scan-dist-');
   const distDir = join(dir, 'dist');
