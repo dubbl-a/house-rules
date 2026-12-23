@@ -14,6 +14,9 @@ Conventions for `.claude/skills/*`, following Anthropic's Agent Skills guidance
   - `scripts/` — utility scripts Claude executes (only their output enters context).
   - `assets/` — templates and binaries.
 
+To share a skill with Codex and Antigravity, keep its one real folder at `.agents/skills/<name>/`,
+make `.claude/skills/<name>` a relative symlink to it, and cite the `.agents/skills` path in docs.
+
 ## SKILL.md rules
 
 - **Frontmatter.** `name` ≤ 64 chars, lowercase/digits/hyphens only. `description` ≤ 1024 chars,

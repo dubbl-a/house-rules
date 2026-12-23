@@ -638,7 +638,7 @@ function docsConfigFromProbe(repoRoot) {
   // roots is stricter than haystackDirs: existing is not enough, since an
   // empty (or markdown-free) root is a finding downstream, not a quiet
   // no-op.
-  const rootCandidates = ['docs', '.claude/rules', '.claude/skills', '.claude/commands'];
+  const rootCandidates = ['docs', '.claude/rules', '.claude/skills', '.agents/skills', '.claude/commands'];
   const roots = rootCandidates.filter((d) => dirHasMarkdown(path.join(repoRoot, d)));
   return { haystackDirs, roots };
 }

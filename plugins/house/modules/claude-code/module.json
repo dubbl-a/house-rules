@@ -18,6 +18,7 @@
       "name": "claudeGlobs",
       "default": [
         ".claude/**",
+        ".agents/skills/**",
         "CLAUDE.md",
         "AGENTS.md"
       ]
