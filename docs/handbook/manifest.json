@@ -1109,7 +1109,16 @@
       "budgetLines": 500,
       "owns": [],
       "crossRefs": [],
-      "notes": "Model-invocable. Frontmatter name must equal the directory. Never rewords an index line: adds missing lines and moves whole lines for closed topics into an overflow index, with a backup, a self-check, and no review step."
+      "notes": "Model-invocable. Frontmatter name must equal the directory. Never rewords an entry's index line: adds missing lines, and moves whole lines into an overflow index for topics it has checked are closed. The lines that link the overflow name every closed topic. A backup, a self-check, and no review step."
+    },
+    {
+      "path": "plugins/house/skills/trim-claude-md/SKILL.md",
+      "kind": "skill",
+      "module": "core",
+      "budgetLines": 500,
+      "owns": [],
+      "crossRefs": [],
+      "notes": "Model-invocable, because the checker's size warning and the docs rule send Claude here; it asks before it spends and stops before a pull request. Frontmatter name must equal the directory. Checks each authored root line against the code, and tests the new text against the old with agents that load no CLAUDE.md."
     },
     {
       "path": "plugins/house/skills/run-deep-research/SKILL.md",

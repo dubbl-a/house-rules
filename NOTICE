@@ -222,6 +222,15 @@ evaluated, and rejected without copying, is docs/handbook/upstreams.md.
    user, and reference entries) were taken from that skill.
    No code or text from it is reproduced here.
 
+10. qiaeru/skill-project-instructions, the optimizing-project-instructions skill.
+   https://github.com/qiaeru/skill-project-instructions
+   Licensed under the MIT License.
+
+   Two habits in plugins/house/skills/trim-claude-md/SKILL.md (read a line's
+   history before cutting it, and check a claim by reading the code, never by
+   running it) were taken from that skill.
+   No code or text from it is reproduced here.
+
 The remaining ledger rows contributed no text, structure, or schema and are
 recorded there rather than here: ai-rulez and Packmind for ideas and framing,
 ctxlint for one check whose idea was reimplemented in this package's own code

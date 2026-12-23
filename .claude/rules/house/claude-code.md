@@ -4,7 +4,7 @@ paths:
   - "CLAUDE.md"
   - "AGENTS.md"
 ---
-<!-- house-managed v0.31.1 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=389f5f7a8aa1d56fefc68d313f28118839db23921688cf9db79e67f910789e23 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.31.1 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=973b6cbee4d19afbc47928e40e9cc8b2b968a33770516bfb131bf258dac39e59 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Claude Code: authoring
 
@@ -16,7 +16,7 @@ Background and evidence: the same heading in the house-rules package's `docs/han
 Ask of every line whether removing it would cause a mistake, and cut the line when the answer is no.
 A file layout, a dependency list, or generic craft advice is derivable from the code; a non-guessable command, a differing convention, and an environment quirk are not.
 Open the file by naming what to read first and which file wins a conflict, so the file holds rules only. Send personal working preferences and collaboration feedback that is not a strict rule to auto memory, and an operational fact (credential and scope, schedule, ID, decision, process, system behaviour) to its repo home by PR, unless it cannot be committed (see the handoff section in claude-code-sessions.md).
-Anchor: `node .house/check.mjs --only=lengths` warns, without failing, when the root file passes the line count in its `CLAUDE.md` `lengthLimits` entry or has no entry.
+Anchor: `node .house/check.mjs --only=lengths` warns, without failing, when the root file passes the lines or bytes its `CLAUDE.md` `lengthLimits` entry allows, or has no entry.
 
 ## Keep the auto-memory index to hooks, and hold it under its cap
 
