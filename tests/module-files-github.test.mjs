@@ -1800,3 +1800,53 @@ test('cleanup-worktree.sh: resolve_kill_list keeps only the string entries of a 
   assert.equal(res.status, 0, res.stderr);
   assert.equal(res.stdout, 'node\nnpm\n');
 });
+
+// #923: Claude Code locks the worktrees it makes, and one --force does not
+// remove a locked one. A lock naming a dead process is stale; any other refuses.
+const lockWorktree = (reason) => (wt) =>
+  execFileSync('git', ['-C', wt, 'worktree', 'lock', ...(reason === undefined ? [] : ['--reason', reason]), wt]);
+// A child that has exited and been reaped: its pid names no process.
+const deadPid = () => spawnSync(process.execPath, ['--version']).pid;
+const isLocked = (res) =>
+  /^locked/m.test(execFileSync('git', ['-C', res.work, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' }));
+
+test('cleanup-worktree.sh: a lock naming a dead process is released and the worktree removed (#923)', () => {
+  const pid = deadPid();
+  const res = runCleanupWithFakeGh({ dirty: lockWorktree(`claude session s (pid ${pid} start Wed Dec 23 01:11:18 2026)`) });
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  assert.match(res.stdout, new RegExp(`pid ${pid}, which is no longer running`));
+  assert.match(res.stdout, /git worktree unlock/);
+  assert.ok(!existsSync(res.wt));
+  assert.ok(!res.branchPresent);
+});
+
+test('cleanup-worktree.sh: a live-pid lock is refused, naming the reason and the unlock command, with nothing changed (#923)', () => {
+  const reason = `claude agent agent-a1 (pid ${process.pid} start Fri Nov 27 22:37:21 2026)`;
+  const res = runCleanupWithFakeGh({ dirty: lockWorktree(reason) });
+  assertKept(res, /is locked/);
+  assert.ok(res.stderr.includes(reason), res.stderr);
+  assert.match(res.stderr, /git worktree unlock \S+\/wt$/m);
+  assert.doesNotMatch(res.stdout, /scanning for processes/);
+  assert.ok(isLocked(res), 'the lock must remain');
+});
+
+test('cleanup-worktree.sh: a lock with no pid, or no reason, is refused and kept (#923)', () => {
+  for (const reason of [`on a USB drive, ticket ${deadPid()}`, undefined]) {
+    const res = runCleanupWithFakeGh({ dirty: lockWorktree(reason) });
+    assertKept(res, /is locked.*names no process/);
+    assert.ok(res.stderr.includes(reason ?? 'no reason given'), res.stderr);
+    assert.match(res.stderr, /git worktree unlock \S+\/wt$/m);
+    assert.ok(isLocked(res), 'the lock must remain');
+  }
+});
+
+test('cleanup-worktree.sh: a dead-pid lock stays in place on --dry-run and when another check refuses (#923)', () => {
+  const lock = lockWorktree(`claude session s (pid ${deadPid()} start Wed Dec 23 01:11:18 2026)`);
+  const dry = runCleanupWithFakeGh({ dirty: lock, args: ['--dry-run'] });
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.match(dry.stdout, /would remove/);
+  assert.ok(isLocked(dry), 'a dry run changes nothing');
+  const refused = runCleanupWithFakeGh({ pr: 'open', dirty: lock });
+  assertKept(refused, /no merged PR/);
+  assert.ok(isLocked(refused), 'a refused run changes nothing');
+});

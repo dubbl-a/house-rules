@@ -44,12 +44,19 @@
 #      `.worktreeinclude` copied in). Any other ignored entry exists nowhere
 #      else and refuses, listed one per line; so does a failed listing of
 #      ignored files. --delete-ignored proceeds past the first and prints what
-#      it deletes. --allow-unmerged does not skip this check.
+#      it deletes. --allow-unmerged does not skip this check;
+#   c. the worktree is not locked, as Claude Code locks the ones it makes while
+#      a session or agent holds them (one --force does not remove a locked
+#      one). A lock whose reason names a dead process as `(pid N` passes: it is
+#      noted, and released only once every check has passed. A live process, a
+#      reason that names none, or no reason refuses and prints the
+#      `git worktree unlock` command. Neither flag skips this check.
 # Exit 0: removed (with --dry-run, would remove; nothing changed). Exit 3:
 # refused, worktree kept, nothing killed. Exit 1 or 2: a pre-flight or
 # usage error.
 #
-# After the checks pass, runs the canonical cleanup tail in order:
+# After the checks pass, releases a stale lock (check c), then runs the
+# canonical cleanup tail in order:
 #   1. kill any process from the configured kill list (house.json's
 #      github.worktreeKillProcesses slot, default node/npm) whose cwd is
 #      inside the worktree (typically a forgotten dev server);
@@ -237,6 +244,13 @@ prune_remote_refs() {
   if ! git fetch --prune origin >/dev/null 2>&1; then
     echo "→ note: git fetch --prune origin failed; a deleted remote branch may linger as a stale ref"
   fi
+}
+
+# pid_is_dead: true only when ps can report this shell and reports no such
+# process. `kill -0` also fails on a live process another user owns, and a ps
+# without -p fails for every pid, so neither is read as dead.
+pid_is_dead() {
+  ps -p "$$" >/dev/null 2>&1 && ! ps -p "$1" >/dev/null 2>&1
 }
 
 # Let a test `source` this script and call resolve_default_branch /
@@ -526,6 +540,37 @@ if [[ $DELETE_IGNORED -eq 0 && ${#ignored_unsafe[@]} -gt 0 ]]; then
   refusals+=("rebuildable output can be named in house.json's github worktreeRebuildableFolders slot (exact names, matched like node_modules against a folder or file's last path segment), and is then deleted without asking")
 fi
 
+# c. A locked worktree may still be in use. Git prints `locked <reason>`, or a
+# bare `locked`, inside the worktree's block of the porcelain list. The pid is
+# read from the `(pid N` form only, the last one, since a session name earlier
+# in the reason is free text.
+stale_lock_pid=""
+if ! lock_list="$(git worktree list --porcelain)"; then
+  refusals+=("could not list worktrees, so a lock cannot be ruled out")
+else
+  lock_line="$(printf '%s\n' "$lock_list" | WT_LINE="worktree $ABS_WT" awk '$0==ENVIRON["WT_LINE"] {found=1; next} found && /^$/ {exit} found && /^locked( |$)/ {print; exit}')"
+  if [[ -n "$lock_line" ]]; then
+    lock_reason="${lock_line#locked}"
+    lock_reason="${lock_reason# }"
+    lock_pid=""
+    lock_pid_re='.*\(pid ([0-9]+)[ )]'
+    if [[ "$lock_reason" =~ $lock_pid_re ]]; then
+      lock_pid="${BASH_REMATCH[1]}"
+    fi
+    if [[ -n "$lock_pid" ]] && pid_is_dead "$lock_pid"; then
+      stale_lock_pid="$lock_pid"
+    else
+      if [[ -n "$lock_pid" ]]; then
+        lock_why="process $lock_pid is still running"
+      else
+        lock_why="its reason names no process, so whether it is still in use cannot be checked"
+      fi
+      refusals+=("the worktree is locked (${lock_reason:-no reason given}) and $lock_why")
+      refusals+=("  once nothing is using it, unlock it and re-run: git worktree unlock $(printf '%q' "$ABS_WT")")
+    fi
+  fi
+fi
+
 if [[ ${#refusals[@]} -gt 0 ]]; then
   echo "refusing to remove $ABS_WT ($BRANCH):" >&2
   printf '%s\n' "${refusals[@]}" >&2
@@ -553,9 +598,18 @@ if [[ ${#listed[@]} -gt 0 ]]; then
   printf '%s\n' "${listed[@]}"
 fi
 
+if [[ -n "$stale_lock_pid" ]]; then
+  echo "→ note: the worktree is locked by pid $stale_lock_pid, which is no longer running ($lock_reason)"
+fi
+
 if [[ $DRY_RUN -eq 1 ]]; then
   echo "→ dry run: would remove $ABS_WT and delete branch $BRANCH; nothing changed"
   exit 0
+fi
+
+if [[ -n "$stale_lock_pid" ]]; then
+  echo "→ git worktree unlock $ABS_WT"
+  git worktree unlock "$ABS_WT"
 fi
 
 # Stop dev/build processes still living inside the worktree. We look up
