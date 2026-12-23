@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { sandbox, run, houseJson, CHECK_SRC } from './helpers.mjs';
+import { sandbox, run, houseJson, writeUntracked, addFiles, CHECK_SRC } from './helpers.mjs';
 import { spawnCpuSync } from '../spawn-cpu.mjs';
 // #134: the workflows and agent-config families. unpinned-uses, no-permissions,
 // event-in-run, pr-target-checkout and agent-settings are findings and exit 1;
@@ -986,4 +986,37 @@ test('no-typecheck: it is a warning, so the exit code stays 0', () => {
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(r.json.findings.filter((f) => f.kind === 'no-typecheck'), []);
   assert.equal(r.json.warnings.filter((w) => w.kind === 'no-typecheck').length, 1);
+});
+
+// #957: a new workflow or settings file is judged before it is staged, so a
+// run on it is not an empty pass. A gitignored one never reaches CI, so it is
+// left alone.
+const UNSTAGED_BAD = CLEAN_WORKFLOW.replace(`actions/checkout@${SHA} # v4.2.2`, 'actions/checkout@v4').replace('permissions:\n  contents: read\n', '');
+
+test('#957 workflows: an untracked workflow is judged as it will be once staged, and a gitignored one is not', () => {
+  const dir = repo({ '.gitignore': '.github/workflows/local-*.yml\n' });
+  writeUntracked(dir, { '.github/workflows/new.yml': CLEAN_WORKFLOW, '.github/workflows/local-x.yml': UNSTAGED_BAD });
+  assert.deepEqual(warns(dir), []);
+  writeUntracked(dir, { '.github/workflows/new.yml': UNSTAGED_BAD });
+  const before = warns(dir);
+  assert.deepEqual(before.map((w) => [w.kind, w.path]).sort(), [['no-permissions', '.github/workflows/new.yml'], ['unpinned-uses', '.github/workflows/new.yml']]);
+  addFiles(dir, {});
+  assert.deepEqual(warns(dir), before);
+});
+
+test('#957 workflows: the first workflow in a repo is judged before it is staged', () => {
+  const dir = repo({ '.github/workflows/ci.yml': null });
+  assert.deepEqual(warns(dir), []);
+  writeUntracked(dir, { '.github/workflows/ci.yml': UNSTAGED_BAD });
+  assert.deepEqual(kinds(warns(dir)), ['no-permissions', 'unpinned-uses']);
+});
+
+test('#957 agent-settings: an untracked .claude/settings.json is judged, and a gitignored one is not', () => {
+  const risky = { '.claude/settings.json': JSON.stringify({ enableAllProjectMcpServers: true }) };
+  const dir = repo();
+  writeUntracked(dir, risky);
+  assert.deepEqual(kinds(warns(dir, 'agent-config')), ['agent-settings']);
+  const ignored = repo({ '.gitignore': '.claude/\n' });
+  writeUntracked(ignored, risky);
+  assert.deepEqual(warns(ignored, 'agent-config'), []);
 });

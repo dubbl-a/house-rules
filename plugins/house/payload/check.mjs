@@ -3261,7 +3261,7 @@ function checkMinutes(ctx) {
   }
   // 2000 is GitHub Free's monthly allowance; source in docs/handbook/github.md.
   const budget = Number.isFinite(configured) ? configured : 2000;
-  const workflowFiles = ctx.allTracked.filter((f) => /^\.github\/workflows\/.*\.ya?ml$/.test(f));
+  const workflowFiles = [...ctx.allTracked, ...ctx.untracked].filter((f) => /^\.github\/workflows\/.*\.ya?ml$/.test(f));
 
   let total = 0;
   const contributions = [];
@@ -3291,7 +3291,7 @@ function checkMinutes(ctx) {
 // table is that report: each entry names a template step worth a warning when
 // it is missing. It is not a diff of the template, since adopters legitimately
 // change their install lines. `applies` reads the repo; `re` is matched against
-// each shell command of every `run:` in every tracked workflow file; the check
+// each shell command of every `run:` in every workflow file git does not ignore; the check
 // id, and the waiver id, is `template-step-<id>`.
 const TEMPLATE_STEPS = [
   {
@@ -3788,7 +3788,8 @@ function checkWorkflows(ctx) {
   const warnings = [];
   const github = ctx.house?.data?.modules?.github;
   if (isPlainObject(github) && github.enabled === false) return { findings, warnings };
-  const workflowFiles = ctx.allTracked.filter((f) => WORKFLOW_FILE_RE.test(f));
+  // Untracked ones too (#957), so a new workflow is judged as it will be once staged.
+  const workflowFiles = [...ctx.allTracked, ...ctx.untracked].filter((f) => WORKFLOW_FILE_RE.test(f));
   const template = prTemplateGaps(ctx);
   if (workflowFiles.length === 0 && template.missing.length === 0) return { findings, warnings };
   const waivers = readWaivers(moduleConfig(ctx.house, 'github'), 'github', WORKFLOW_CHECKS, 'workflows', warnings);
@@ -4035,7 +4036,7 @@ function checkAgentConfig(ctx) {
   const cc = ctx.house?.data?.modules?.['claude-code'];
   if (isPlainObject(cc) && cc.enabled === false) return { findings, warnings };
   const p = '.claude/settings.json';
-  if (!ctx.allTracked.includes(p)) return { findings, warnings };
+  if (!ctx.allTracked.includes(p) && !ctx.untracked.includes(p)) return { findings, warnings };
   const waivers = readWaivers(moduleConfig(ctx.house, 'claude-code'), 'claude-code', ['agent-settings'], 'agent-config', warnings);
   if (isWaived(waivers, 'agent-settings', p)) return { findings, warnings };
   const raw = safeRead(join(ctx.repoRoot, p));
@@ -4686,9 +4687,11 @@ function main() {
   // lock, not this list, so a managed file the lock names stays `[missing]`.
   const deletedFromDisk = new Set(gitLsFilesZ(repoRoot, ['--deleted']));
   const allTracked = gitLsFilesZ(repoRoot).filter((f) => !deletedFromDisk.has(f));
-  // Untracked and not ignored: what the next `add -A` would stage. Drift (#251)
-  // and the em dash scan in shape (#304) read it; every other family stays on
-  // the tracked set.
+  // Untracked and not ignored: what the next `add -A` would stage. A check that
+  // judges a new file by its content reads it, so a run before staging agrees
+  // with the run after: drift (#251), the em dash scan in shape (#304), coload
+  // (#664), and workflows, minutes and agent-config (#957). A family that does
+  // not read it stays on the tracked set.
   const untracked = gitLsFilesZ(repoRoot, ['--others', '--exclude-standard']);
 
   const ctx = {
