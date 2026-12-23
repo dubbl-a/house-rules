@@ -684,14 +684,28 @@ _strip_flag_args() {
 # target. A separator BEFORE that point still ends the word. A glued `&>`
 # after a word with no substitution loses only its `&`, as in
 # _strip_flag_args.
+# Two marks go in for push_decision (the first by way of git_split's GV_CONF),
+# because what they stand for is gone from the text it gets (#920). `--STX` goes before a `-c`
+# whose value this strip is about to remove, unless its key is a literal one
+# outside `push.`, `remote.` and `branch.`: every `-c` is marked, then the ones
+# with a readable key are unmarked, so an odd spelling keeps the mark and costs
+# a false deny. It starts with `-`, so every other reader skips it as an option.
+# A lone STX goes inside `<(` and `>(`, whose parenthesis split_clauses blanks;
+# it goes in AFTER the strip, so what the strip removes is unchanged by it, and
+# as its own word, so a `git` behind the parenthesis is still read.
+STX=$'\x02'
 _strip_flag_args_blind() {
   local q="'[^']*'|\"[^\"]*\"|\\\$\([^)]*\)|\\\$\{[^}]*\}|\`[^\`]*\`"
   local word="([^[:space:]'\"]|$q)" bare="([^[:space:]'\"&;|<>]|$q)"
   local subst="(\\\$\([^)]*\)|\`[^\`]*\`|\\\$\(|\`|[<>]\(|\"[^\"]*(\\\$\(|\`)[^\"]*\")"
   printf '%s' "$2" | sed -E "
+    s/(^|[[:space:]])-c([[:space:]])/\1--$STX -c\2/g;
+    s/--$STX (-c[[:space:]]+['\"]*[A-Za-z][A-Za-z0-9-]*\.)/\1/g;
+    s/(^|[[:space:]])(-c[[:space:]]+['\"]*([Pp][Uu][Ss][Hh]|[Rr][Ee][Mm][Oo][Tt][Ee]|[Bb][Rr][Aa][Nn][Cc][Hh])\.)/\1--$STX \2/g;
     s/(^|[[:space:]])($1)=?[[:space:]]*$bare*$subst$word*/\1/g;
     s/(^|[[:space:]])($1)=?[[:space:]]*$bare*&>/\1>/g;
-    s/(^|[[:space:]])($1)=?[[:space:]]*$bare+/\1/g
+    s/(^|[[:space:]])($1)=?[[:space:]]*$bare+/\1/g;
+    s/[<>]\(/& $STX /g
     $_UNQUOTE_SED"
 }
 # Quote characters go, but not the tokens: a blind strip of every quoted span
@@ -840,7 +854,11 @@ clause_tokens() {
 # or when it runs one whose verb is not a literal word (GV_BAD=1): while the
 # floor is armed a computed verb is simply not chased, because the floor reads
 # the ref the shell finally produces; while it is not, GV_BAD is refused.
-GV_VERB=''; GV_ARGS=''; GV_BAD=0
+# GV_CONF=1 when a `-c` stands before the verb, as the mark
+# _strip_flag_args_blind leaves or as itself. It means something only over
+# CAND_TEXT, where that strip took every plain `-c`: one still there was spelled
+# in a way the strip could not read (`'-c' push.default=x`).
+GV_VERB=''; GV_ARGS=''; GV_BAD=0; GV_CONF=0
 # args_tokens TEXT sets the caller's `toks` to every blank-separated word of
 # TEXT, newlines included. git_next hands it GV_ARGS (one word per line, no
 # word holding a blank) as it is, where it used to turn the newlines into
@@ -858,7 +876,7 @@ args_tokens() {
 }
 git_split() {
   local toks=() i=0 n tok
-  GV_VERB=''; GV_ARGS=''; GV_BAD=0
+  GV_VERB=''; GV_ARGS=''; GV_BAD=0; GV_CONF=0
   if [[ "${2:-}" == args ]]; then args_tokens "$1"; else clause_tokens "$1"; fi
   n="${#toks[@]}"
   while [[ "$i" -lt "$n" ]]; do
@@ -867,7 +885,9 @@ git_split() {
     while [[ "$i" -lt "$n" ]]; do
       tok="${toks[$i]}"; i=$((i + 1))
       case "$tok" in
-        -c|-C|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--attr-source) i=$((i + 1)) ;;
+        -c) GV_CONF=1; i=$((i + 1)) ;;
+        -C|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--attr-source) i=$((i + 1)) ;;
+        "--$STX") GV_CONF=1 ;;
         -*) ;;
         git|*/git) ;;   # a git where the verb should be starts a new command
         *'$'*|*'{'*) GV_BAD=1; return 1 ;;
@@ -1474,12 +1494,20 @@ history_decision() {
 # need the second. The exceptions are refspecs with no `:`: all of them in a
 # repo with any `remote.<name>.push` set (#875), and under
 # `push.default=upstream` one whose branch tracks a protected branch (#899).
+# Two whole classes are refused instead of read (#920): config set by `-c` that
+# can pick the destination, whatever its value (`--config-env` is on the disable
+# list), and a process substitution, whose words cannot be told from refspecs.
 push_decision() {
   local tok part refspecs='' remote_seen=0
   local word nwords=0 target_next=0 bare='' rp pd up
+  if [[ "$GV_CONF" -eq 1 && "$GV_VERB" == push ]]; then
+    deny "Refusing a push with config on the command line: a '-c' here sets push.*, remote.* or branch.*, or a key this hook cannot read, and that config can send the push to a protected branch (house.json at $toplevel). Drop that '-c' and name the destination as <branch>:<branch>, or arm the floor and let git decide.${arm_suffix}"
+  fi
   while IFS= read -r tok; do
     [[ -n "$tok" ]] || continue
     case "$tok" in
+      "$STX")
+        deny "Refusing a push with a process substitution ('<(...)' or '>(...)'): without the git-hook floor, this hook cannot tell its words from a branch (house.json at $toplevel). Redirect to a file or use a pipe, or arm the floor and let git decide.${arm_suffix}" ;;
       --all|--mirror|--branches|--prune)
         deny "Refusing: '$tok' can move a protected branch without naming it (house.json at $toplevel). Push one feature branch by name and open a PR.${arm_suffix}" ;;
       # Every flag that takes a value, shortened or not (--push-option, --repo,
@@ -1493,7 +1521,8 @@ push_decision() {
     esac
     # git receives neither a redirection nor its target (#899): `word` is what
     # is left of the token, for the count and the no-destination checks. The
-    # refspec checks below still read every token.
+    # refspec checks below read every token, and `word` too where the two differ:
+    # `master>log` names master (#920).
     word="$tok"
     if [[ "$target_next" -eq 1 ]]; then
       word=''; target_next=0
@@ -1508,6 +1537,7 @@ push_decision() {
     [[ -z "$word" ]] || nwords=$((nwords + 1))
     if [[ "$remote_seen" -eq 0 ]]; then remote_seen=1; continue; fi
     refspecs+="$tok"$'\n'
+    [[ -z "$word" || "$word" == "$tok" ]] || refspecs+="$word"$'\n'
     case "$word" in ''|*:*) ;; *) bare+="$word"$'\n' ;; esac
   done <<<"$GV_ARGS"
   while IFS= read -r tok; do

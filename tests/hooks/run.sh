@@ -866,6 +866,61 @@ expect_allow "unarmed: a long flag with an o in it is not a push option" \
 expect_allow "unarmed: a redirected bare push under push.default=current" \
   "$(mk_payload "git push origin 2>&1" "$q")"
 
+# #920: three spellings that hid where a push goes. A redirection glued to the
+# refspec leaves the ref readable in front of it; a process substitution is
+# words git never receives; `-c` can set the config that picks the destination.
+g="$TMP_ROOT/unarmed-920"; new_repo "$g"; adopt "$g"
+git -C "$g" config push.default simple
+for _s in 'master>/dev/null' 'HEAD>/dev/null' '+HEAD>>log'; do
+  expect_deny "unarmed: push origin $_s from master hides no ref behind its redirection" \
+    "$(mk_payload "git push origin $_s" "$g")" "protected branch"
+done
+for _s in 'origin > >(tee log)' 'origin 2> >(grep x)' 'origin feat/p > >(tee log)' \
+  'origin feat/p 2>&1 > >(tee log; cat)' 'origin <(echo feat/p)'; do
+  expect_deny "unarmed: push $_s holds a process substitution" \
+    "$(mk_payload "git push $_s" "$g")" "process substitution"
+done
+git -C "$g" checkout -q -b feat/p
+git -C "$g" config branch.feat/p.merge refs/heads/master
+expect_deny "unarmed: push origin feat/x:master>log names master in front of its redirection" \
+  "$(mk_payload "git push origin feat/x:master>log" "$g")" "protected branch"
+for _s in 'push.default=upstream' 'remote.origin.push=refs/heads/feat/p:refs/heads/master' \
+  'branch.feat/p.merge=refs/heads/master' 'push.default=simple' 'PUSH.default=upstream' \
+  '"push.default=upstream"' "pu'sh'.default=upstream" '$cfg' 'http.postBuffer=1 -c push.default=upstream' \
+  'push.default=upstream -c http.postBuffer=1'; do
+  expect_deny "unarmed: -c $_s on a push can pick its destination" \
+    "$(mk_payload "git -c $_s push origin feat/p" "$g")" "config on the command line"
+done
+expect_deny "unarmed: a quoted -c on a push is still a -c" \
+  "$(mk_payload "git '-c' push.default=upstream push origin feat/p" "$g")" "config on the command line"
+_ce="--config-""env"
+for _s in "$_ce=push.default=V" "$_ce push.default=V"; do
+  expect_deny "unarmed: $_s on a push is refused by the disable list" \
+    "$(mk_payload "git $_s push origin feat/p" "$g")" "disables or moves"
+done
+for _s in 'git push origin feat/p:feat/p' 'git push -u origin feat/p > log 2>&1' \
+  'git push origin feat/p 2>&1 | tail -3' 'git push origin feat/p >/dev/null' 'git push origin feat/p>/dev/null' \
+  'git -c http.postBuffer=1 push origin feat/p' 'git -c "user.name=A push.x B" push origin feat/p' \
+  'git -c credential.helper= -c http.extraHeader="A: $T" push origin feat/p' \
+  'git -c push.default=upstream status && git push origin feat/p' \
+  'diff <(git log -1) <(ls) && git push origin feat/p' 'git push origin feat/p; cat <(git status)' \
+  'bash -c "ls" && git push origin feat/p'; do
+  expect_allow "unarmed, #920: $_s" "$(mk_payload "$_s" "$g")"
+done
+# Armed, pre-push sees the destination git resolved, so none of it is refused.
+if [[ -n "$GIT_NEW_DIR" ]]; then
+  HOOK_PATH_PREFIX="$GIT_NEW_DIR"
+  g="$TMP_ROOT/armed-920"; new_repo "$g"; adopt "$g"; arm_floor "$g" feat/p
+  git -C "$g" checkout -q feat/p
+  for _s in 'git push origin feat/x:master>log' 'git push origin > >(tee log)' \
+    'git -c push.default=upstream push origin feat/p'; do
+    expect_allow "armed, the floor decides: $_s" "$(mk_payload "$_s" "$g")"
+  done
+  HOOK_PATH_PREFIX=''
+else
+  skip "armed: the #920 pushes are left to the floor" "no git >= 2.28 on this box"
+fi
+
 # H1 (round-2 N1): send-pack is a push that pre-push never sees. Unarmed, the
 # push grammar reads it exactly like a push.
 expect_deny "unarmed: send-pack onto master is read like a push" \

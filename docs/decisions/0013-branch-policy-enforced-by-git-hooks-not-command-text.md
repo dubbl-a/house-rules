@@ -141,11 +141,8 @@ typed, so a push naming a local symbolic ref under `refs/heads` that points at a
 is allowed and git moves the protected branch (#875). Armed, `pre-push` sees the resolved
 destination.
 
-Three more, each reproduced against the hook. A push config given inline, as in
-`git -c push.default=upstream push origin <branch>`, is not read, since the guard reads the
-repository's config; unarmed, git can move a protected branch (#899). The clause split frees the
-words of a `$(...)` after `-C`, so the verb behind it is not read as that command's verb: unarmed
-the guard refuses on one of the substitution's words, unless that word is a git command, as in
+Two more, each reproduced against the hook. The clause split frees the words of a `$(...)` after
+`-C`, so the verb behind it is not read as that command's verb: unarmed the guard refuses on one of the substitution's words, unless that word is a git command, as in
 `git -C $(git rev-parse --show-toplevel) commit`, which is allowed; armed, the floor decides.
 Reading it needs the split to keep where a substitution ends (#899). And a `-m` message that
 spans lines, with the word `git` on the commit's own line, on a commit aimed with `-C <path>`, is
@@ -179,6 +176,14 @@ Unarmed, a push with an option that takes a value (`-o`, `--repo`, `--receive-pa
 many ways to tell its words from a refspec, and each check that tried to read them
 let another spelling through (#913, #916). Armed, git reads the option itself.
 An option name the shell builds, as by brace expansion, is still not read: listed, not fixed.
+
+Two more classes of push are refused unarmed instead of read (#920). One is a push whose clause sets
+`push.*`, `remote.*` or `branch.*` config with `-c`, whatever the value, or sets a key the guard
+cannot read: that config can pick the destination. `--config-env` is on the disable list, so it is
+refused armed or not. The other is a push with a process substitution (`<(...)` or `>(...)`) after
+the verb, whose words the guard cannot tell from refspecs. Both cost false refusals, such as
+`-c push.autoSetupRemote=true` on a push that names its branch. A redirection glued to a refspec, as
+in `master>log`, is read as the ref in front of it. Armed, `pre-push` decides all three.
 
 ### Confirmation
 
