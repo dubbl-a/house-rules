@@ -46,6 +46,15 @@ export function settings(need = ['repos', 'since', 'out'], extraFlags = [], mult
     console.error(`Missing: ${missing.map((k) => `--${k}`).join(', ')}\n${USAGE}`);
     process.exit(2);
   }
+  // Transcript times are UTC text and compared as text, so a cutoff with a local offset becomes UTC first.
+  if (got.since) {
+    const since = new Date(got.since);
+    if (Number.isNaN(since.getTime())) {
+      console.error(`--since is not a date: ${got.since}\n${USAGE}`);
+      process.exit(2);
+    }
+    got.since = since.toISOString();
+  }
   const home = os.homedir();
   return {
     home,
