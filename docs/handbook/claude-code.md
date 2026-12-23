@@ -257,8 +257,7 @@ scratch clone whose floor was not armed, confirmed the hook itself: the SessionS
 `house: armed git hooks` line from its context. Not run live: the `/hooks` trust screen and whether
 an update asks for trust again, that Codex loads only `hooks/codex-hooks.json` and none of Claude
 Code's `hooks/hooks.json` (the run's visible output showed no other plugin hook, but it was cut to
-its last lines), which manifest Codex read, whether the routing
-block gets Codex to open a rule file unasked, whether `house doctor` can say more than `unverified`,
+its last lines), which manifest Codex read, whether `house doctor` can say more than `unverified`,
 whether the model picks `sync` or another side-effect skill unprompted, and the minimum Codex version.
 Claims below about those stay source-read.
 
@@ -285,8 +284,11 @@ twice, in the block and in `all-rules.md`, and both stay: the list's tested word
 `all-rules.md`'s (ADR 0021), the block's is untested as Claude's only list, and the repeat costs a
 few kilobytes a session, which is not worth risking how well rules are followed. The block tells Codex to run `node .house/check.mjs --coload-for <path>` before
 editing a file, and, where render vendors the git-hook floor for a `branchPolicy` of "pr", to run
-`--floor-status` before its first commit and tell the user if it prints `floor: NOT ARMED`; neither
-is verified to be followed, which is the same gap as the routing table's.
+`--floor-status` before its first commit and tell the user if it prints `floor: NOT ARMED`. Both were
+followed in the one run that checked, on 2026-12-22 in a clone of an adopter: the main session listed
+the rules for its planned files before any edit, the builder it spawned did so for its test files,
+both opened rule files, and the main session said the floor was not armed before it committed, though
+not in its final message. The reviewer it spawned did not list or open any rule.
 
 The block also asks other agents to delegate (issue #895). Codex's own instructions tell it not to
 spawn sub-agents unless the user, an `AGENTS.md`, or a skill explicitly asks, and a multi-file change
@@ -332,6 +334,11 @@ before any edit or spawn. The paragraph stays in the block, so that a small edit
 An edit that grows past its prompt, in the synthetic adopter (a date format that an importer also
 reads): a builder spawned before the first edit in 3 of 3, and a new reviewer in both runs that
 finished, at 0.69 million each. The third was cut off by the same limit.
+
+In a clone of an adopter on 0.31.1, on 2026-12-22 (a new report command, its parser module, tests and
+docs, six files): a builder spawned before the first edit, then a new reviewer with
+`fork_turns="none"`, in the 1 run made, at 5.4 million over the three. The main session fixed the one
+gap the reviewer found itself, with a test, and did not have that fix reviewed.
 
 These are few runs, and four more that the limit stopped before they did any work are not counted. Not
 run: a second control on the larger change, the Codex app or TUI, another model or effort level, Gemini CLI. The reviewer's brief is

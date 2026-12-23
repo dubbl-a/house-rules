@@ -24,7 +24,7 @@
  *     runs is read, and the guard refuses when the distinct runs read do not
  *     number what GitHub reports.
  *   assertPrProvenance — origin/<branch>'s tip commit must belong to a
- *     merged pull request. Skipped, with a line saying so, when the branch is
+ *     merged pull request. Skipped, with a line saying so, when the branch
  *     requires a pull request at the remote (branch protection or a ruleset); when that
  *     query fails or is unavailable the check runs.
  *
