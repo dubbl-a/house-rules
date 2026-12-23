@@ -242,9 +242,9 @@ as a checklist to correct, not a tested procedure.
 
 ### Adopting on Codex
 
-The same `plugins/house/` directory is also a Codex plugin. Everything below was written against the
-Codex 0.164.0 source (openai/codex at tag rust-v0.164.0). On 2026-12-14 part of it was run against a
-live codex-cli 0.177.4 (issue #471). That run confirmed: the `codex plugin marketplace add` and
+The same `plugins/house/` directory is also a Codex plugin. It was first written against the Codex
+0.164.0 source (openai/codex at tag rust-v0.164.0); a claim below that names a later tag was reread
+there. On 2026-12-14 part of it was run against a live codex-cli 0.177.4 (issue #471). That run confirmed: the `codex plugin marketplace add` and
 `codex plugin add` install above works with the Claude-shaped marketplace entry; all nine skills load
 from `skills/` as `house-rules:<name>`; `${CLAUDE_PLUGIN_ROOT}`, `PLUGIN_ROOT` and `CODEX_PLUGIN_ROOT`
 are unset in the shell Codex runs commands in, and the skills' fallback line runs `house check`
@@ -254,12 +254,18 @@ hook silently, leaving the floor not armed. Skill descriptions are not in contex
 the model. A second run the same day, by the owner with `--dangerously-bypass-hook-trust` in a
 scratch clone whose floor was not armed, confirmed the hook itself: the SessionStart command ran
 (so `${PLUGIN_ROOT}` was substituted), the floor read armed afterwards, and the model quoted the
-`house: armed git hooks` line from its context. Not run live: the `/hooks` trust screen and whether
-an update asks for trust again, that Codex loads only `hooks/codex-hooks.json` and none of Claude
-Code's `hooks/hooks.json` (the run's visible output showed no other plugin hook, but it was cut to
-its last lines), which manifest Codex read, whether `house doctor` can say more than `unverified`,
-whether the model picks `sync` or another side-effect skill unprompted, and the minimum Codex version.
-Claims below about those stay source-read.
+`house: armed git hooks` line from its context. On 2026-12-23 codex-cli 0.179.0 was probed with no
+login, in scratch `CODEX_HOME` folders. The install reads `.codex-plugin/plugin.json`: with a
+different version in each manifest, it reported that one. The `hooks/list` method of
+`codex app-server` listed one hook for the installed plugin, the SessionStart command from
+`hooks/codex-hooks.json`, and none from Claude Code's `hooks/hooks.json`; a copy with no Codex
+manifest, or with no `hooks` field in it, listed Claude Code's hooks instead. Not run live: the
+`/hooks` trust screen, whether the TUI asks again after an update, and whether the model picks `sync`
+or another side-effect skill unprompted.
+
+Use codex-cli 0.131.0 or later. That floor is read from source, not run: of the tags rust-v0.128.0,
+rust-v0.130.0 and rust-v0.131.0, only the last has both the `codex plugin add` command and the
+`plugin_hooks` feature on by default.
 
 To adopt: `codex plugin marketplace add dubbl-a/house-rules --ref main`, then
 `codex plugin add house-rules@house-rules`. Codex reads `.claude-plugin/marketplace.json` as it
@@ -346,7 +352,13 @@ encrypted in the rollout, so what the parent put in it is not checked. All runs 
 with its user-level `AGENTS.md`, MCP servers and an installed copy of this plugin, and each project
 marked untrusted for the run. It is a request to the model, and nothing enforces it.
 
-`.codex-plugin/plugin.json` is the manifest. Codex 0.164.0 source tries a root `plugin.json` only if it
+Codex also reads a repo's own skills from `.agents/skills/<name>/SKILL.md`. At 0.179.0, a skill whose
+`agents/openai.yaml` sets `policy.allow_implicit_invocation: false` left the list the model sees
+(`codex debug prompt-input`, with a real and with a symlinked skill folder), and per source an
+explicit `$name` mention still loads it. A metadata file that does not parse is ignored with only a
+log warning, and the skill was listed again.
+
+`.codex-plugin/plugin.json` is the manifest. Codex 0.179.0 source tries a root `plugin.json` only if it
 carries an Agent Plugins schema, then `.codex-plugin/plugin.json`, then `.claude-plugin/plugin.json`,
 then `.cursor-plugin/plugin.json`. Before this manifest existed, Codex loaded the Claude Code one,
 found no `hooks` there, and fell back to `hooks/hooks.json`, which is Claude Code's file and holds the
@@ -365,16 +377,25 @@ line starting `house:` and always exits 0.
 What is not settled, and what to rely on instead:
 
 - Plugin hooks never run until the user trusts them in the TUI's `/hooks` screen, so the floor is not
-  armed silently on the first session. In 0.164.0 trust is bound to a hash of the plugin's contents
-  (changelog #54619), so each plugin update needs the review again. `--dangerously-bypass-hook-trust`
-  skips it. Until then the vendored git-hook floor is armed only by `house render --apply`, and
-  `house doctor` reports whether it is.
-- The hook fails open. Per Codex 0.164.0 source, exit 0 with plain stdout adds the trimmed text as model
+  armed silently on the first session. At 0.179.0 the trust hash covers the hook declaration and the
+  plugin's files, so each plugin update needs the review again: two installs that differ only in
+  version listed different `currentHash` values. `--dangerously-bypass-hook-trust` skips the review.
+  Until then the vendored git-hook floor is armed only by `house render --apply`, and `house doctor`
+  reports whether it is.
+- The hook fails open. Per Codex 0.179.0 source, exit 0 with plain stdout adds the trimmed text as model
   context; a non-zero exit or a timeout marks the run failed and the session continues; stdout that
-  looks like JSON but does not parse is also failed; only JSON `{"continue": false}` stops a session.
-  The script never prints JSON, so none of those paths stops anything. The guarantee is the git floor
-  and the remote branch ruleset, as on every non-Claude target.
-- Whether `${CLAUDE_PLUGIN_ROOT}` is set for skill bodies on Codex is unverified. The skills tell a Codex host to run `node <dir holding skills/>/scripts/house <args>`.
+  looks like JSON but does not parse is also failed. A session stops only on JSON `{"continue": false}`,
+  or on a failure of a hook that sets `"onFailure": "block"`. The script never prints JSON and
+  `codex-hooks.json` sets no `onFailure`, so nothing here stops a session. The guarantee is the git
+  floor and the remote branch ruleset, as on every non-Claude target.
+- `house doctor` prints `unverified` for Codex. It could say more, which is not built (source read at
+  0.179.0): the session files under Codex's `sessions/` folder save the `AGENTS.md` text the model was
+  given, so a check could report that the block reached a session in this checkout. They do not save
+  hook runs, only what a hook printed, and `arm-git-hooks.sh` prints only when it has something to
+  report. `hooks/list` says whether a hook is trusted, not that it ran. The session file format is
+  Codex's own.
+- The skills tell a Codex host to run `node <dir holding skills/>/scripts/house <args>`, since no
+  plugin-root variable is set in its shell.
 - The PreToolUse branch guard and the orchestration, idle-cache, resume-cost, and instructions-loaded
   hooks are Claude Code only and are not ported, so there is no tool-call guard on Codex.
 
