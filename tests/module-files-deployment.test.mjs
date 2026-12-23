@@ -188,7 +188,8 @@ for (const [suffix, body] of Object.entries(answers)) {
     writeFileSync(counter, String(n + 1));
     out = body.sequence[Math.min(n, body.sequence.length - 1)];
   }
-  process.stdout.write(JSON.stringify(out));
+  // Not process.stdout.write: exit() would drop what the pipe has not taken yet.
+  writeFileSync(1, JSON.stringify(out));
   process.exit(0);
 }
 process.stderr.write('HTTP 403: Upgrade to GitHub Pro');
@@ -351,6 +352,12 @@ test('deploy-guards: assertCiGreen refuses a failed run past the first page, on 
 
 test('deploy-guards: assertCiGreen passes a tip whose pages are all green (#935)', () => {
   const res = runCiGreen({ [`/commits/${TIP}/check-runs`]: { check_runs: Array(250).fill(okRun) } });
+  assert.equal(res.status, 0, res.stderr);
+});
+
+test('deploy-guards: assertCiGreen reads a page of check runs larger than 1 MB (#935)', () => {
+  const longRun = { ...okRun, output: { text: 'x'.repeat(30_000) } };
+  const res = runCiGreen({ [`/commits/${TIP}/check-runs`]: { check_runs: Array(50).fill(longRun) } });
   assert.equal(res.status, 0, res.stderr);
 });
 

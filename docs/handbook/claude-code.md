@@ -287,7 +287,7 @@ editing a file, and, where render vendors the git-hook floor for a `branchPolicy
 `--floor-status` before its first commit and tell the user if it prints `floor: NOT ARMED`. Both were
 followed in the one run that checked, on 2026-12-22 in a clone of an adopter: the main session listed
 the rules for its planned files before any edit, the builder it spawned did so for its test files,
-both opened rule files, and the main session said the floor was not armed before it committed, though
+between them they opened several rule files, and the main session said the floor was not armed before it committed, though
 not in its final message. The reviewer it spawned did not list or open any rule.
 
 The block also asks other agents to delegate (issue #895). Codex's own instructions tell it not to

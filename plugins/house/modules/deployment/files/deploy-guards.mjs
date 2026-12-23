@@ -22,7 +22,9 @@
  *     name. If that lookup fails the run stays counted, and the guard refuses
  *     when such runs are the only passing ones. Every page of a commit's check
  *     runs is read, and the guard refuses when the distinct runs read do not
- *     number what GitHub reports.
+ *     number what GitHub reports. GitHub serves runs from a commit's newest
+ *     1000 check suites only. Commit statuses, the older API some outside CI
+ *     services report through, are not read: a failed one does not refuse.
  *   assertPrProvenance — origin/<branch>'s tip commit must belong to a
  *     merged pull request. Skipped, with a line saying so, when the branch
  *     requires a pull request at the remote (branch protection or a ruleset); when that
@@ -103,7 +105,8 @@ function sleepMs(ms) {
 /** Run `gh api <path>`, JSON-parsed. On any failure (missing gh, not authenticated, API error), fail closed. */
 function ghApiJson(scriptName, apiPath, purpose) {
   try {
-    return JSON.parse(execFileSync('gh', ['api', apiPath], { encoding: 'utf8' }));
+    // Node's default maxBuffer is 1 MB, and 100 check runs with long outputs pass it.
+    return JSON.parse(execFileSync('gh', ['api', apiPath], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
   } catch (err) {
     const notInstalled = err.code === 'ENOENT';
     const detail = String(err.stderr || err.message || err)
