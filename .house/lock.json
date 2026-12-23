@@ -58,13 +58,13 @@
       "path": "scripts/house/scan-dist-secrets.mjs",
       "module": "github",
       "source": "modules/github/files/scan-dist-secrets.mjs",
-      "bodySha256": "d5e6b872eb2b22d25245c8219d52b4d5aa29b8c6b729b53b99f6d947ba17b509"
+      "bodySha256": "97fa633877b1389a59f469b8128d428a068b9bb148d33cb8242de709496ef27a"
     },
     {
       "path": "scripts/house/cleanup-worktree.sh",
       "module": "github",
       "source": "modules/github/files/cleanup-worktree.sh",
-      "bodySha256": "e7921dc31914ac27d109401bd96af9b645e0928476cdf71154baae693242857d"
+      "bodySha256": "00cb787c87216b08266d3c4c07153eae58f929f434fddb47a0ff35dd39ceeeb4"
     },
     {
       "path": "scripts/house/arm-git-hooks.sh",

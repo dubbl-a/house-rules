@@ -321,3 +321,97 @@ test('deploy-guards: assertCiGreen still passes on a green tip without asking fo
   const res = runCiGreen({ [`/commits/${TIP}/check-runs`]: { check_runs: [okRun] } });
   assert.equal(res.status, 0, res.stderr);
 });
+
+// #933: the check run of a Dependabot update job sits on the default branch's
+// tip but checks nothing about the commit. Its workflow run's path says what it
+// is; the check run's name alone could come from any workflow.
+const DEPENDABOT_PATH = 'dynamic/dependabot/dependabot-updates';
+const dependabotRun = (conclusion, id = 111) => ({
+  name: 'Dependabot',
+  conclusion,
+  app: { slug: 'github-actions' },
+  details_url: `https://github.com/o/r/actions/runs/${id}/job/222`,
+});
+const workflowRun = (path, id = 111) => ({ [`/actions/runs/${id}`]: { event: 'dynamic', path } });
+
+test('deploy-guards: assertCiGreen leaves a failed or pending Dependabot update job out of the count (#933)', () => {
+  for (const conclusion of ['failure', null]) {
+    const res = runCiGreen({ ...ciAnswers({ tipRuns: [okRun, dependabotRun(conclusion)] }), ...workflowRun(DEPENDABOT_PATH) });
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stderr, /left out 1 Dependabot update job/);
+  }
+});
+
+test('deploy-guards: assertCiGreen certifies a tip whose only runs are Dependabot update jobs by the merged PR head (#933)', () => {
+  const res = runCiGreen({
+    ...ciAnswers({ tipRuns: [dependabotRun('failure'), dependabotRun('success', 333)] }),
+    ...workflowRun(DEPENDABOT_PATH),
+    ...workflowRun(DEPENDABOT_PATH, 333),
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /left out 2 Dependabot update job/);
+  assert.match(res.stderr, /certified by PR #7/);
+});
+
+test('deploy-guards: assertCiGreen leaves a Dependabot update job out of the PR head runs too (#933)', () => {
+  const res = runCiGreen({ ...ciAnswers({ headRuns: [okRun, dependabotRun('failure')] }), ...workflowRun(DEPENDABOT_PATH) });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /certified by PR #7/);
+});
+
+test('deploy-guards: assertCiGreen still refuses a failed real check beside a Dependabot update job (#933)', () => {
+  const res = runCiGreen({
+    ...ciAnswers({ tipRuns: [{ name: 'test', conclusion: 'failure' }, dependabotRun('failure')] }),
+    ...workflowRun(DEPENDABOT_PATH),
+  });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /test: failure/);
+  assert.doesNotMatch(res.stderr, /Dependabot: failure/);
+});
+
+test('deploy-guards: assertCiGreen counts a run named Dependabot unless its workflow path says it is an update job (#933)', () => {
+  const cases = {
+    'a workflow file in the repo': workflowRun('.github/workflows/dependabot.yml'),
+    'another dynamic run': workflowRun('dynamic/github-code-scanning/codeql'),
+    'a failed run lookup': {},
+  };
+  for (const [what, lookup] of Object.entries(cases)) {
+    const res = runCiGreen({ ...ciAnswers({ tipRuns: [okRun, dependabotRun('failure')] }), ...lookup });
+    assert.equal(res.status, 1, what);
+    assert.match(res.stderr, /Dependabot: failure/, what);
+  }
+});
+
+test('deploy-guards: assertCiGreen does not read a lone successful Dependabot update job as CI (#933)', () => {
+  const only = { tipRuns: [dependabotRun('success')] };
+  const badHead = runCiGreen({ ...ciAnswers({ ...only, headRuns: [{ name: 'test', conclusion: 'failure' }] }), ...workflowRun(DEPENDABOT_PATH) });
+  assert.equal(badHead.status, 1, badHead.stderr);
+  assert.match(badHead.stderr, /test: failure/);
+});
+
+test('deploy-guards: assertCiGreen certifies a lone successful Dependabot update job by a passing PR head (#933)', () => {
+  const only = { tipRuns: [dependabotRun('success')] };
+  const goodHead = runCiGreen({ ...ciAnswers(only), ...workflowRun(DEPENDABOT_PATH) });
+  assert.equal(goodHead.status, 0, goodHead.stderr);
+  assert.match(goodHead.stderr, /certified by PR #7/);
+});
+
+test('deploy-guards: assertCiGreen refuses when the only passing run is one it cannot identify (#933)', () => {
+  const cases = {
+    'alone on the tip': ciAnswers({ tipRuns: [dependabotRun('success')] }),
+    'beside a failed update job': { ...ciAnswers({ tipRuns: [dependabotRun('failure'), dependabotRun('success', 333)] }), ...workflowRun(DEPENDABOT_PATH) },
+    'alone on the PR head': ciAnswers({ headRuns: [dependabotRun('success')] }),
+  };
+  for (const [what, answers] of Object.entries(cases)) {
+    const res = runCiGreen(answers);
+    assert.equal(res.status, 1, what);
+    assert.match(res.stderr, /could not identify/, what);
+  }
+});
+
+test('deploy-guards: assertCiGreen looks nothing up when a real run already passed beside a Dependabot one (#933)', () => {
+  // An answered lookup would leave the run out and say so.
+  const res = runCiGreen({ [`/commits/${TIP}/check-runs`]: { check_runs: [okRun, dependabotRun('success')] }, ...workflowRun(DEPENDABOT_PATH) });
+  assert.equal(res.status, 0, res.stderr);
+  assert.doesNotMatch(res.stderr, /left out/);
+});

@@ -15,7 +15,12 @@
  *     is not "passing". When the tip has zero runs (a squash-merge tip never
  *     gets one where CI runs on pull requests only), it falls back to the
  *     merged pull request whose merge commit is the tip: that PR's head must
- *     have runs, all passing, and the same tree as the tip.
+ *     have runs, all passing, and the same tree as the tip. The check run of a
+ *     Dependabot update job is not a check of the commit, so passed, failed or
+ *     pending it is left out of the count, on the tip and on the PR head, with a
+ *     line saying how many. Its workflow run's path tells it apart, not its
+ *     name. If that lookup fails the run stays counted, and the guard refuses
+ *     when such runs are the only passing ones.
  *   assertPrProvenance — origin/<branch>'s tip commit must belong to a
  *     merged pull request. Skipped, with a line saying so, when the branch is
  *     requires a pull request at the remote (branch protection or a ruleset); when that
@@ -186,6 +191,51 @@ function ghApiJsonOrNull(apiPath) {
   }
 }
 
+// The path GitHub gives the workflow run of a Dependabot update job. A workflow
+// file in a repo sits under .github/workflows/, so none can have this path.
+const DEPENDABOT_RUN_PATH = 'dynamic/dependabot/dependabot-updates';
+
+const mayBeDependabotJob = (checkRun) => checkRun.app?.slug === 'github-actions' && checkRun.name === 'Dependabot';
+
+/** The workflow path of a check run's Actions run; null when it cannot be read. */
+function workflowPathOf(repo, checkRun) {
+  const runId = checkRun.details_url?.match(/\/actions\/runs\/(\d+)\//)?.[1];
+  return (runId && ghApiJsonOrNull(`repos/${repo}/actions/runs/${runId}`)?.path) || null;
+}
+
+/**
+ * The check runs on a commit that say something about it: all of them, less
+ * Dependabot's update jobs. Exits via fail() when the rest would read as green
+ * on runs that could not be told apart from an update job.
+ */
+function checkRunsToCount(scriptName, repo, sha, checkRuns = []) {
+  // Green with a passing run that is no update job: no lookup can change that.
+  if (evaluateCiGreen(checkRuns).ok && checkRuns.some((r) => !mayBeDependabotJob(r))) return checkRuns;
+  const counted = [];
+  let identified = false;
+  for (const run of checkRuns) {
+    const path = mayBeDependabotJob(run) ? workflowPathOf(repo, run) : undefined;
+    if (path === DEPENDABOT_RUN_PATH) continue;
+    counted.push(run);
+    if (path !== null) identified = true;
+  }
+  const short = sha.slice(0, 8);
+  const left = checkRuns.length - counted.length;
+  if (left > 0) {
+    process.stderr.write(`${scriptName}: left out ${left} Dependabot update job(s) on ${short}, not a check of the commit\n`);
+  }
+  if (!identified && evaluateCiGreen(counted).ok) {
+    fail(scriptName, [
+      `refuses: could not identify the check run(s) named Dependabot on ${short}, and no other run shows CI ran there.`,
+      ``,
+      `\`gh api repos/${repo}/actions/runs/<run id>\` did not say which workflow ran them, so they may be`,
+      `Dependabot update jobs. Run this again; if it persists, check that gh can read Actions runs.`,
+      ...escapeHatchLines(scriptName),
+    ]);
+  }
+  return counted;
+}
+
 /**
  * findMergedPrForTip — pick, from the pull requests GitHub associates with a
  * commit, the merged one whose merge commit is that commit. Pure.
@@ -220,7 +270,8 @@ function certifyByMergedPrHead(scriptName, repo, sha) {
     return;
   }
   const head = pr.headSha.slice(0, 8);
-  const headRuns = evaluateCiGreen(ghApiJson(scriptName, `repos/${repo}/commits/${pr.headSha}/check-runs`, 'CI status of the PR head').check_runs ?? []);
+  const headBody = ghApiJson(scriptName, `repos/${repo}/commits/${pr.headSha}/check-runs`, 'CI status of the PR head');
+  const headRuns = evaluateCiGreen(checkRunsToCount(scriptName, repo, pr.headSha, headBody.check_runs ?? []));
   if (!headRuns.ok) {
     fail(scriptName, [
       headRuns.total === 0
@@ -250,8 +301,8 @@ function certifyByMergedPrHead(scriptName, repo, sha) {
 
 /**
  * assertCiGreen — require every CI check run on a commit (origin/<branch>'s
- * tip by default) to have concluded 'success' or 'neutral'. Fails closed on
- * zero runs.
+ * tip by default) to have concluded 'success' or 'neutral', Dependabot update
+ * jobs aside (checkRunsToCount). Fails closed on zero runs.
  *
  * @param {string} scriptName
  * @param {{ sha?: string, branch?: string, repo?: string }} [opts] sha
@@ -266,7 +317,7 @@ export function assertCiGreen(scriptName, opts = {}) {
   const sha = opts.sha ?? originRefSha(branch);
   const repo = opts.repo ?? resolveRepoSlug(scriptName);
   const body = ghApiJson(scriptName, `repos/${repo}/commits/${sha}/check-runs`, 'CI status');
-  const result = evaluateCiGreen(body.check_runs ?? []);
+  const result = evaluateCiGreen(checkRunsToCount(scriptName, repo, sha, body.check_runs ?? []));
 
   if (!result.ok && result.total === 0) {
     certifyByMergedPrHead(scriptName, repo, sha);

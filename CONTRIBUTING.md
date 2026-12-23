@@ -24,7 +24,7 @@ before merging.
 `npm run verify` runs `npm ls --all`, then `npm test`, `npm run test:hooks`, and
 `npm run test:githooks`, and `npm run test:ablation` side by side through `scripts/verify-suites.mjs`
 (each suite's output is printed whole when all of them finish, and a failure names its suite).
-`test:ablation` runs the ablation harness checks, about a minute and a half and no Claude session, only
+`test:ablation` runs the ablation harness checks, which take minutes of CPU time and start no Claude session, only
 when the change touches `research/ablation/` or `plugins/house/modules/`, `evals/` or `scripts/`, and
 says it skipped otherwise; `node research/ablation/scripts/gate.mjs --always` runs them regardless.
 `verify` then chains

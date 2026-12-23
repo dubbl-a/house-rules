@@ -107,9 +107,11 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .nvmrc }
-      # About 95 s and no Claude session (#837), so the checks run only when the change touches
-      # research/ablation/ or what it builds from; otherwise this step prints why it skipped and passes.
-      # An unknown base runs them, never skips.
+      # No Claude session (#837), but the checks build fixtures for every case set and arm, so their time grows with
+      # each case, arm and rule file added. gate.mjs runs their shard files side by side, one fewer than the
+      # runner's cores (#926): as the time nears the limit above, look at the shards before raising it. The checks
+      # run only when the change touches research/ablation/ or what it builds from; otherwise this step prints
+      # why it skipped and passes. An unknown base runs them, never skips.
       - run: npm run test:ablation
   verify:
     needs: [test, hooks, suites, lint, ablation]
