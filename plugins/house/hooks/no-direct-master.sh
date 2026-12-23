@@ -108,13 +108,15 @@
 # house before its first commit). A working-tree edit is then harmless until it
 # lands on the protected branch through a PR, which is the whole point.
 #
-# One command is read up to three times. The text cleanup below loses things the
+# One command is read more than once. The text cleanup below loses things the
 # shell keeps, and correcting it in place hid commands it used to catch, so once
 # the first reading has let a command through, the same scans read a corrected
-# copy (reread_text, decide_again): first with a quoted or escaped `#` no longer
+# copy (reread_text, decide_again): first with a `#` that may be text no longer
 # starting a comment, then, for a target whose floor is not armed, with a nested
 # shell's `-c` string, an empty option value and a quoted redirection target
-# read as the shell reads them. A later reading can only add a refusal.
+# read as the shell reads them. For one whose floor is armed, an empty option
+# value is read that way for A and D alone, which refuse in every floor state.
+# A later reading can only add a refusal.
 #
 # Fails OPEN (allow, exit 0), as ADR 0002 requires, whenever: the tool is not
 # one of the six or an MCP tool whose name carries a write verb; a Bash or
@@ -220,8 +222,9 @@
 #      see the residue below)
 #  17. the word send-pack anywhere after a `git` in a clause, armed or not, so
 #      `git grep send-pack` and `git log --grep send-pack` too (#945)
-#  18. a real comment between two quoted strings, or text behind a quoted `#`,
-#      that only mentions a refused command (#940)
+#  18. a comment that only mentions a refused command, when a quote, a
+#      backslash, a `$` or a backtick stands before it in its line or it is
+#      between two quoted strings, and text behind a quoted `#` (#940)
 #  19. while the floor is not armed: text in a nested shell's `-c` string that
 #      only mentions a refused command (#934)
 # Deliberately NOT chased, because the floor covers it: a computed working
@@ -232,8 +235,9 @@
 # different: on a commit, push or send-pack it is refused outright, see D.)
 # Each was a scan here before #58 and each cost a seam. Known residue, all
 # reported rather than guessed at: a nested shell whose name is computed or is
-# another program's argument (`$SHELL -c`, `su -c`); a `#` that is no comment
-# without being quoted (a heredoc line holding a `$(...)`, `${x:- #1}`); an
+# another program's argument (`$SHELL -c`, `su -c`); a line that starts with `#`
+# inside a heredoc or a `${...}` opened above it; the line below a comment that
+# ends in a backslash, which reads as more of it; a configured alias whose body is send-pack; an
 # option value whose second word is a git verb (`git -C "a log" commit`); a
 # redirection glued to `git` itself (`git>log commit`), except before
 # send-pack; the git-send-pack program run by its path; a Bash mutation of ~/.gitconfig (the Edit
@@ -809,22 +813,28 @@ if [[ "$MODE" == bash ]]; then strip_texts || true; fi
 #
 # reread_text <kind> <text> sets REREAD to <text>, a command as received, its
 # backslashes and quotes still in it, rewritten for one more reading:
-#   hash   a `#` that is quoted or escaped becomes `_`: one right behind a
-#          quote or a backslash, or with the same quote character somewhere
-#          before and after it, since a quoted string has one at each end.
-#          Counting quotes would be wrong for `echo '"' " #1"`. A real comment
-#          between two quoted strings is therefore read as well.
+#   hash   a `#` that may not start a comment becomes `_`: one right behind a
+#          quote or a backslash; one with the same quote character somewhere
+#          before and after it, since a quoted string has one at each end; and
+#          one with a quote, a backslash, a `$` or a backtick before it in its
+#          line, which covers `a\ #1` and `${x:- #1}`. Counting quotes would be
+#          wrong for `echo '"' " #1"`, so a real comment behind one of these is
+#          read as well.
 #   words  a nested shell's `-c` is dropped, so the grammar reads its string;
 #          an empty or blank quoted word becomes `.`, which every reader takes
 #          as the option's value; a redirection target that would come apart
 #          into several words becomes `_`.
-# One sed over one line, newlines as SOH, as in drop_backslashes; a SOH already
-# in the command becomes `_`.
+#   empty  the option values of `words` alone.
+# One sed over one line, newlines as SOH, as in drop_backslashes; a SOH or STX
+# already in the command becomes `_`.
 REREAD=''
 reread_text() {
   local nl=$'\x01' b='[[:space:]]' q="['\"\\\\]*" lf=$'\n' prog='' c in sub val word opts plain odd dq
+  local real=$'\x02' none
+  none="\\\$?(\\\\*\"[[:space:]$nl]*\\\\*\"|\\\\*'[[:space:]$nl]*\\\\*')|\\\\$b"
+  none="s/(^|[[:space:]$nl])($none)+([[:space:]$nl;|&<>)]|\$)/\\1.\\4/g"
   if [[ "$1" == hash ]]; then
-    prog="s/(['\"\\\\])#/\\1_/g$lf"
+    prog="s/\\\\$nl//g${lf}s/(['\"\\\\])#/\\1_/g$lf"
     # Split at the first and the last of one quote character, and rejoin.
     for c in '"' "'"; do
       prog+="/$c.*$c/{
@@ -837,6 +847,14 @@ reread_text() {
         s/^([^$c]*$c)(${c}[^$c]*)\\n(.*)\$/\\1\\3\\2/
       }$lf"
     done
+    # What is left is a comment only where nothing before it in its line could
+    # make it text: STX keeps the first such `#` of each line.
+    word="[^#[:space:]$nl'\"\\\\\$\`][^[:space:]$nl'\"\\\\\$\`]*"
+    prog+="s/(^|$nl)(($word)?($b+$word)*$b+)?#/\\1\\2$real/g
+      s/(^|[[:space:]$nl])#/\\1_/g
+      s/$real/#/g"
+  elif [[ "$1" == empty ]]; then
+    prog="s/\\\\$nl//g$lf$none$lf$none"
   else
     word="([^[:space:]$nl;|&<>'\"]|'[^']*'|\"[^\"]*\")"
     val="([^-+[:space:]$nl;|&<>'\"]|'[^']*'|\"[^\"]*\")$word*"
@@ -850,8 +868,6 @@ reread_text() {
     plain="[^[:space:]$nl;|&<>()'\"\\\\\`]|\\\\[^[:space:]]|'[^'[:space:]$nl()\`]*'|\"[^\"[:space:]$nl()\`]*\""
     odd="\\\\$b|'[^']*[[:space:]$nl()\`][^']*'|\\\\\"[^\"]*\"|\`[^\`]*\`|$sub|\\\$\\{[^}]*${b}[^}]*\\}"
     odd+="|\"[^\"[:space:]$nl()\`]*([[:space:]$nl\`]|$sub)$dq"
-    c="\\\$?(\\\\*\"[[:space:]$nl]*\\\\*\"|\\\\*'[[:space:]$nl]*\\\\*')|\\\\$b"
-    c="s/(^|[[:space:]$nl])($c)+([[:space:]$nl;|&<>)]|\$)/\\1.\\4/g"
     prog="s/\\\\$nl//g
       /c$q$b+\\\$'/{
         s/\\\\n/$nl/g
@@ -860,10 +876,10 @@ reread_text() {
       s/(s${q}h$q$opts)$b+$q-['\"\\\\A-Za-z]*c['\"\\\\A-Za-z]*$b+(\\\$(['\"]))?/\\1 \\9/g
       s/([<>]&?)!($b)/\\1\\2/g
       s/([<>]&?$b*)($plain)*($odd)($plain|$odd)*/\\1_/g
-      $c
-      $c"
+      $none
+      $none"
   fi
-  REREAD=$(trap - ERR; printf '%s\nx' "$2" | LC_ALL=C tr '\001\n' '_\001' | LC_ALL=C sed -E "$prog" \
+  REREAD=$(trap - ERR; printf '%s\nx' "$2" | LC_ALL=C tr '\001\002\n' '__\001' | LC_ALL=C sed -E "$prog" \
     | LC_ALL=C tr '\001' '\n') || crashed
   # The trailing line proves that the stream ended, as in drop_backslashes; its
   # newline is gone when the command ends in a backslash.
@@ -1767,8 +1783,9 @@ push_hold() {
 # `git send-pack` is a push no git hook sees: pre-push runs for `git push` and
 # for nothing else, so the floor cannot cover it, armed or not, and it is
 # refused in both (#945). The verb walk misses it behind an option's empty
-# value, in a nested shell and behind a glued redirection, so this looks for the
-# word anywhere after a `git` in the same clause: `git grep send-pack` goes too.
+# value, in a nested shell, behind a glued redirection and in an inline alias
+# (`-c alias.x=send-pack`), so this looks for the word anywhere after a `git` in
+# the same clause: `git grep send-pack` goes too.
 send_pack_deny() {
   local how=', which the floor sees.'
   [[ "$1" -eq 1 ]] || how=" and name the branch.${arm_suffix}"
@@ -1781,7 +1798,7 @@ send_pack_scan() {
   # substitution (`git -C "a;b" send-pack`) is no clause break, so the text is
   # read as it is and then with each kind of quoted span as one word.
   text=$(trap - ERR; _UNQUOTE_SED=''; _strip_flag_args '-m|--message|-F|--file' "$cmd") || crashed
-  re="(^|[^A-Za-z0-9_.-])git([<>][^[:space:]$nl]*)?[[:space:]]([^;|&$nl]*[[:space:]])?\\\$?send-pack([[:space:]$nl;|&<>)\`]|\$)"
+  re="(^|[^A-Za-z0-9_.-])git([<>][^[:space:]$nl]*)?[[:space:]]([^;|&$nl]*[[:space:]=])?\\\$?send-pack([[:space:]$nl;|&<>)\`]|\$)"
   test="s/['\"]//g
     /$re/{
       s/.*/found/p
@@ -2347,13 +2364,21 @@ decide_for_target() {
     return 0
   fi
   # The `words` reading stands in for a floor that is not there. Where it is
-  # armed, git's hooks decide, on everything but send-pack.
-  if [[ "$READING" == words && "$github_module" != off ]] && floor_is_armed_once; then
-    [[ "$branch_policy" == direct ]] || send_pack_scan 1
-    return 0
+  # armed, git's hooks decide, on everything but send-pack and what is refused
+  # in every state. For that, `empty` reads the empty option values alone: the
+  # rest of `words` would refuse more in an armed repo than those values hide.
+  if [[ "$READING" == words || "$READING" == empty ]]; then
+    local armed=0
+    if [[ "$github_module" != off ]] && floor_is_armed_once; then armed=1; fi
+    if [[ "$READING" == empty && "$armed" -eq 0 ]]; then return 0; fi
+    if [[ "$READING" == words && "$armed" -eq 1 ]]; then
+      [[ "$branch_policy" == direct ]] || send_pack_scan 1
+      return 0
+    fi
   fi
   run_early_scans
   alias_body_scans
+  [[ "$READING" != empty ]] || return 0
 
   # B and C, the BRANCH refusals, are what the policy speaks to.
   [[ "$branch_policy" == "direct" ]] && return 0
@@ -2545,37 +2570,41 @@ decide_command() {
   [[ -z "$PUSH_HELD" ]] || deny "$PUSH_HELD"
   return 0
 }
-# True when the scans would read what they read before: $1 and $2 are the last
-# cmd_safe and cmd_for_target, $3 the last cmd_plumb, read for `branch` alone.
+# True when the scans would read what they read for $base_*. cmd_plumb is read
+# for `branch` alone.
 texts_unchanged() {
   local LC_ALL=C
-  [[ "$1" == "$cmd_safe" && "$2" == "$cmd_for_target" ]] || return 1
-  [[ "$3" == "$cmd_plumb" ]] && return 0
+  [[ "$base_safe" == "$cmd_safe" && "$base_target" == "$cmd_for_target" ]] || return 1
+  [[ "$base_plumb" == "$cmd_plumb" ]] && return 0
   case "$cmd_plumb" in *branch*) return 1 ;; esac
   return 0
 }
+set_base() { base_safe="$cmd_safe"; base_target="$cmd_for_target"; base_plumb="$cmd_plumb"; }
 # decide_again <kind> <text> reads the command once more, as reread_text
 # rewrites it, unless that changes nothing.
 same_bytes() { local LC_ALL=C; [[ "$1" == "$2" ]]; }
 decide_again() {
-  local safe="$cmd_safe" target="$cmd_for_target" plumb="$cmd_plumb"
   reread_text "$1" "$2"
   if same_bytes "$REREAD" "$2"; then return 0; fi
   cmd="$REREAD"
   drop_backslashes
   strip_texts || crashed
-  if texts_unchanged "$safe" "$target" "$plumb"; then return 0; fi
+  if texts_unchanged; then return 0; fi
   READING="$1"; PUSH_TEXT=''
   decide_command
 }
 
 decide_command
-REREAD="$cmd_raw"
+set_base
 case "$cmd_raw" in
-  *'#'*) decide_again hash "$cmd_raw" ;;
+  *'#'*) decide_again hash "$cmd_raw"; cmd_raw="$REREAD"; set_base ;;
 esac
+# Both start from the text `hash` left, and are told apart from it, not from
+# each other: each decides the targets the other leaves out.
 case "$cmd_raw" in
-  *[\'\"\\\`!]*|*'$('*) decide_again words "$REREAD" ;;
+  *[\'\"\\\`!]*|*'$('*)
+    decide_again words "$cmd_raw"
+    if ! same_bytes "$REREAD" "$cmd_raw"; then decide_again empty "$cmd_raw"; fi ;;
 esac
 
 exit 0

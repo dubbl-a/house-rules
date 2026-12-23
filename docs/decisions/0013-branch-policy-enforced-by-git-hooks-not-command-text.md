@@ -195,31 +195,38 @@ Five more shapes got through because the cleanup that feeds the scans loses text
 they refuse, so once the first reading has let a command through, `decide_again` runs the same scans
 over a corrected copy (`reread_text`). A later reading can only add a refusal.
 
-Two of the five are refused whether the floor is armed or not. A `#` that is quoted or escaped no
-longer hides the rest of its line, from the commit check or from the disable list. Counting quotes to
-find one goes wrong on `echo '"' " #1"`, so a `#` with the same quote character somewhere before and
-after it counts as quoted, and a real comment between two quoted strings is read too. And
-`git send-pack`, which no git hook sees, is refused wherever the word follows a `git` in the same
-clause: behind an empty option value, in a nested shell, or behind a glued redirection. Unarmed it
-used to be read as a push and allowed onto a feature branch. `git grep send-pack` is refused with it.
+Two of the five are refused whether the floor is armed or not. A `#` that may be text no longer hides
+the rest of its line, from the commit check or from the disable list. Counting quotes to find one goes
+wrong on `echo '"' " #1"`, and naming the spellings one by one missed `echo a\ #1`, so the class is
+read: a `#` with a quote, a backslash, a `$` or a backtick before it in its line, or with the same quote
+character somewhere before and after it. A real comment there is read too. And `git send-pack`, which no
+git hook sees, is refused wherever the word follows a `git` in the same clause: behind an empty option
+value, in a nested shell, behind a glued redirection, or in an inline alias (`-c alias.x=send-pack`).
+Unarmed it used to be read as a push and allowed onto a feature branch. `git grep send-pack` is refused
+with it.
 
 The other three are refused only where the floor is not armed: a command in the `-c` string of a
 nested shell; a commit or other branch-moving command behind an option whose value is an empty or
 blank quoted word, as in `git -C "" commit`; and a push from a protected branch that names no ref and
-redirects to a file whose name is not one plain word. Armed, git's hooks see each of them.
+redirects to a file whose name is not one plain word. Armed, git's hooks see each of them. What the
+guard refuses in every floor state, such as `git update-ref` on a protected branch or `git replace`, is
+refused behind an empty option value in an armed repo as well: there `git -C ""` reads as `git -C .` for
+those commands alone, and a commit or a push behind it is still the floor's.
 
-False refusals this adds: text that only mentions a refused command and stood behind a quoted `#`,
-such as the rest of a pull request title or an inline comment, and, unarmed, text inside a nested
-shell's string. One that #920 already had and that was not listed here: a commit message that mentions
+False refusals this adds: text that only mentions a refused command and stood behind a `#`, such as
+the rest of a pull request title, a comment behind a quoted word or a comment in a script written by
+heredoc, and, unarmed, text inside a nested shell's string. One that #920 already had and that was not listed here: a commit message that mentions
 a bare `-c` after `git`, in the same call as a push, as in
 `git commit -m "teach git -c handling" && git push origin feat/p`. Put the text in a file, or run the
 push in a separate call.
 
 Still not read, found while closing these and listed, not fixed: a nested shell whose name is computed
-or stands behind another program (`$SHELL -c`, `su -c`); a `#` that is no comment without being quoted
-(in a heredoc line that also holds a `$(...)`, or in `${x:- #1}`); an option value with a git verb as
-its second word, as in `git -C "a log" commit`; a redirection glued to `git` itself, as in
-`git>log commit`, except before `send-pack`; and the `git-send-pack` program run by its own path.
+or stands behind another program (`$SHELL -c`, `su -c`); a line that starts with `#` inside a
+heredoc that also holds a `$(...)`, or inside a `${...}` opened on an earlier line; the line below a
+comment that ends in a backslash, which is read as more of the comment; a configured alias whose body is
+`send-pack`; an option value with a git verb as its second word, as in `git -C "a log" commit`; a
+redirection glued to `git` itself, as in `git>log commit`, except before `send-pack`; and the
+`git-send-pack` program run by its own path.
 
 ### Confirmation
 

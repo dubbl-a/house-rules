@@ -989,29 +989,36 @@ for _st in "${_states[@]}"; do
   # #940: every way a word can start with a `#` that is no comment.
   _on "$_st" master
   for _s in 'echo "#1"; ' "echo '#1' && " 'echo "a #1"; ' 'echo \#1; ' 'echo \\#1; ' 'echo \"#1; ' 'echo "x "#1; ' \
-    $'echo "a\n #1"; ' $'echo "a \\\n#1"; ' $'echo \'a\n# b\' | ' "echo '\"' \" #1\"; "; do
+    $'echo "a\n #1"; ' $'echo "a \\\n#1"; ' $'echo \'a\n# b\' | ' "echo '\"' \" #1\"; " \
+    'echo a\ #1; ' $'echo a\\ \\\n#1; ' 'echo ${x:- #1}; ' 'echo `echo a` "b" c\ #1; '; do
     expect_deny "$_st, on master, #940: a commit behind $_s" \
       "$(mk_payload "${_s}git $_cm -m x" "$g")" "Refusing to commit on 'master'"
   done
   _on "$_st" feat/p
   for _s in "$_gp $_nv origin feat/p" "git $_cm $_nv -m x" "git $_up HEAD~1" "git config core.$_hp /x"; do
     expect_deny "$_st, #940: echo \"#1\"; $_s" "$(mk_payload "echo \"#1\"; $_s" "$g")" "disables or moves"
+    expect_deny "$_st, #940: echo a\\ #1; $_s" "$(mk_payload "echo a\\ #1; $_s" "$g")" "disables or moves"
+    expect_allow "$_st, #940, a real comment: echo a #1; $_s" "$(mk_payload "echo a #1; $_s" "$g")"
   done
   for _s in "echo \"#1\"; $_gp origin feat/p" "echo \"#1\"; git $_cm -m 'fix #2'" "git status # $_gp $_nv origin master" \
-    "echo \"a\" # git $_cm $_nv" $'# don\'t\n'"git status"; do
+    $'echo "a"\n'"# git $_cm $_nv" $'# don\'t\n'"git status"; do
     expect_allow "$_st, #940, a real comment or a harmless command: $_s" "$(mk_payload "$_s" "$g")"
   done
-  expect_deny "ACCEPTED FALSE DENY, $_st: a comment between two quoted strings is read" \
-    "$(mk_payload "echo \"a\" # git $_cm $_nv"$'\n''echo "b"' "$g")" "disables or moves"
+  for _s in "echo \"a\" # git $_cm $_nv" "echo \$x # git $_cm $_nv" $'echo "a"\n'"# git $_cm $_nv"$'\necho "b"'; do
+    expect_deny "ACCEPTED FALSE DENY, $_st: a comment behind a quote or a \$, or between two quoted strings: $_s" \
+      "$(mk_payload "$_s" "$g")" "disables or moves"
+  done
   # #945: no hook runs for send-pack, so nothing it stands behind excuses it.
   for _s in "git $_sp origin feat/p:feat/p" "git $_sp origin feat/p:master>log" "git $_sp origin master>log" \
     "git $_sp --all origin" "git -C \"\" $_sp origin master" "git --namespace \"a;b\" $_sp origin master" \
     "git -C \$(a; b) $_sp origin master" "bash -c 'git $_sp origin master'" "sh -c \"git -C 'a;b' $_sp origin master\"" \
-    "git $_sp>log origin master" "git>log $_sp origin master" "git 2>&1 $_sp origin master" "echo \"#1\"; git $_sp origin master"; do
+    "git $_sp>log origin master" "git>log $_sp origin master" "git 2>&1 $_sp origin master" "echo \"#1\"; git $_sp origin master" \
+    "echo a\\ #1; git $_sp origin master" "git -c alias.sp=$_sp sp origin feat/p:master" "git -c 'alias.sp=$_sp' sp origin feat/p:master" \
+    "git -c \"alias.sp=!git $_sp\" sp origin feat/p:master"; do
     expect_deny "$_st, #945: $_s" "$(mk_payload "$_s" "$g")" "git runs no hook for it" "Use git push"
   done
   for _s in "git $_cm -m 'refuse git $_sp everywhere'" "man $_sp; git status" "git status; man $_sp" \
-    "git status # not $_sp" "git add builtin/$_sp.c"; do
+    "git status # not $_sp" "echo a #1; git $_sp origin master" "git add builtin/$_sp.c" "git -c alias.x=status log"; do
     expect_allow "$_st, #945: $_s" "$(mk_payload "$_s" "$g")"
   done
   expect_deny "ACCEPTED FALSE DENY, $_st: git grep $_sp" "$(mk_payload "git grep $_sp" "$g")" "git runs no hook for it"
@@ -1039,8 +1046,19 @@ _floor_decides master "sh -c 'git merge feat/p'" "writes onto a protected branch
 for _s in '-C ""' "-C ''" '--namespace ""' '-C "" -c user.name=x' "-C \"\"''" '--namespace " "' '--namespace \ '; do
   _floor_decides master "git $_s $_cm -m x" "Refusing to commit on 'master'"
 done
-# Before: refused only because `refs/heads/master` read as an unknown verb.
-_floor_decides feat/p "git -C \"\" $_up HEAD~1" ""
+# What is refused in every floor state is refused behind such a value too, and
+# nothing else is: `git -C "" commit` above is the floor's. Unarmed the first
+# reading had these, as an unknown verb, except the last.
+for _st in "${_states[@]}"; do
+  _on "$_st" feat/p
+  for _s in "git -C \"\" update-""ref refs/remotes/origin/master HEAD" "git -C \"\" $_up HEAD~1" 'git -C "" replace a b' \
+    "git --namespace ' ' $_up HEAD~1" 'git --namespace "" replace'; do
+    expect_deny "$_st, #941: $_s" "$(mk_payload "$_s" "$g")"
+  done
+  expect_allow "$_st, on feat/p: git -C \"\" $_cm -m x" "$(mk_payload "git -C \"\" $_cm -m x" "$g")"
+done
+# The other corrections stay out of an armed repo: here a \$'...' string.
+_floor_decides feat/p "bash -c \$'git $_up HEAD~1'" "disables or moves"
 # #946: a redirection whose target is not one plain word.
 for _s in '> `date`.log' '> "my log"' "> 'my log'" '> my\ log' '>! log' '>>"my log"' '>& "my log"' '> "`date +%F`.log"' \
   '> "a (b).log" 2>&1'; do
