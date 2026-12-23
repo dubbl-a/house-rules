@@ -357,7 +357,17 @@ encrypted in the rollout, so what the parent put in it is not checked. All runs 
 with its user-level `AGENTS.md`, MCP servers and an installed copy of this plugin, and each project
 marked untrusted for the run. It is a request to the model, and nothing enforces it.
 
-Codex also reads a repo's own skills from `.agents/skills/<name>/SKILL.md`. At 0.179.0, a skill whose
+Codex also reads a repo's own skills from `.agents/skills/<name>/SKILL.md`, as does Antigravity. To
+share one with Claude Code, keep the real folder there and link it, from the repo root:
+`ln -s ../../.agents/skills/<name> .claude/skills/<name>`. Cite the `.agents` path in docs: git tracks
+the link, not the files behind it, so the checker flags a `.claude/skills/<name>/SKILL.md` citation as
+drift. The default rule paths cover `.agents/skills/**`; a repo that sets `docFiles` or `claudeGlobs`
+in `house.json` adds it there itself. Tried on 2026-12-23 with one made-up skill, one run each, on
+macOS: Claude Code used it through the link, Codex 0.179.0 listed it, and `agy` 1.6.3 used it and did
+not use a copy with `disable-model-invocation: true`, which its docs do not mention. Not tried: cloud
+sessions, and Windows checkouts where the link becomes a text file.
+
+At Codex 0.179.0, a skill whose
 `agents/openai.yaml` sets `policy.allow_implicit_invocation: false` left the list the model sees
 (`codex debug prompt-input`, with a real and with a symlinked skill folder), and per source an
 explicit `$name` mention still loads it. A metadata file that does not parse is ignored with only a

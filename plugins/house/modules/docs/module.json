@@ -27,6 +27,7 @@
         "CHANGELOG.md",
         ".claude/rules/**",
         ".claude/skills/**",
+        ".agents/skills/**",
         ".claude/commands/**",
         "docs/**"
       ]

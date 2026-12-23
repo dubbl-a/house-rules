@@ -2,7 +2,7 @@ import '../tmp-sandbox.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, mkdirSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, existsSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1241,4 +1241,24 @@ test('#163: security on and github off, with no other agent-config path, a secon
   const res = spawnSync('node', [join(repo, '.house/check.mjs'), '--repo', repo, '--only=manifest'], { encoding: 'utf8' });
   // Other manifest findings (github off with no deviation, testing with no test files) are this fixture's, not security's.
   assert.doesNotMatch(res.stdout, /security/i, `the checker agrees with the first render about security:\n${res.stdout}${res.stderr}`);
+});
+
+// #890: a skill kept once at .agents/skills/<name>/, with .claude/skills/<name>
+// a relative link to it, is tracked under .agents/, so the default paths have
+// to reach it there.
+test('#890: a skill under .agents/skills loads the same rules as one under .claude/skills', () => {
+  const repo = fixtureRepo({ 'package.json': '{"name":"x"}', 'README.md': '# X\n', '.agents/skills/x/SKILL.md': '---\nname: x\ndescription: x\n---\n# X\n' });
+  mkdirSync(join(repo, '.claude/skills'), { recursive: true });
+  symlinkSync('../../.agents/skills/x', join(repo, '.claude/skills/x'));
+  git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'link the skill');
+  house(repo, 'init', '--apply');
+  assert.ok(readHouseJson(repo).modules.docs.config.roots.includes('.agents/skills'), 'init proposes the folder that holds the markdown');
+  house(repo, 'render', '--apply');
+  git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'render');
+  const rulesFor = (p) => execFileSync('node', ['.house/check.mjs', '--coload-for', p], { cwd: repo, encoding: 'utf8' })
+    .split('\n').filter((l) => l.startsWith('.claude/rules/'));
+  const linked = rulesFor('.claude/skills/x/SKILL.md');
+  assert.ok(linked.length > 0, 'precondition: rules load on the .claude/skills path');
+  assert.deepEqual(rulesFor('.agents/skills/x/SKILL.md'), linked);
+  assert.match(runCheck(repo), /Summary: 0 finding/);
 });
