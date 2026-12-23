@@ -561,7 +561,7 @@ else
       stale_lock_pid="$lock_pid"
     else
       if [[ -n "$lock_pid" ]]; then
-        lock_why="process $lock_pid is still running"
+        lock_why="process $lock_pid is still running, or could not be checked"
       else
         lock_why="its reason names no process, so whether it is still in use cannot be checked"
       fi
