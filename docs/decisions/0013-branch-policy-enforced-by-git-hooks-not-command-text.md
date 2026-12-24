@@ -167,10 +167,10 @@ parsing that other spellings slipped a branch push past (#899).
 
 One slow shape is left. A clause holding many `git` words was listed once per word and each listing
 read them all again: 200 took 19 s, and take 0.3 s since each clause is listed once per directory
-(#913). A clause whose `git` words each name a different directory still costs a full reading per
-directory: 25 took 2 s, 50 took 7 s and 100 took 23 s on one laptop under load, so about 40 outlast
-the guard's timeout, where `onFailure: "block"` is expected to refuse the call as above. Listed,
-not fixed: each directory needs its own decision, and no ordinary command has that shape.
+(#913). A clause whose `git` words each name a different directory still costs a decision per
+directory: 25 take 1.1 s, 50 take 3.7 s and 100 take 15 s on a quiet 4-core machine, so somewhat more
+than 50 outlast the guard's timeout, where `onFailure: "block"` is expected to refuse the call as
+above. Listed, not fixed: each directory needs its own decision, and no ordinary command has that shape.
 
 A floor that is complete and committed but differs from the installed plugin's copy, as in a clone
 whose hooks are newer than the plugin, still reads as unarmed, since nothing vouches for its bytes.
@@ -234,11 +234,9 @@ behind a quoted string that holds a `>`, as in `echo "a > b"; git push origin > 
 and the `git-send-pack` program run by its own path.
 
 The later readings cost time on a very long command that the first one allows. `sh` followed by 3,000
-`-o x > l` takes about 4 s, and 8 s unarmed with a quoted redirection target behind it, past the
-guard's timeout; the first reading takes 0.1 s. A command the first reading refuses is still refused as
-fast as before, so the timeout can only stop one that `main` allowed before this change. Listed, not
-fixed: no ordinary command has that shape, and a script of 1,000 lines with a quoted target on each
-takes about 3 s.
+`-o x > l` took 1 to 4 s, and up to twice that unarmed with a quoted redirection target behind it. Both
+take under 0.3 s now, as does a script of 1,000 lines with a quoted target on each, since a clause that
+names nothing the scans act on is passed over (below).
 
 Two more readings close what still hid a refused command where the floor is armed (#961). `note` ends a
 comment at its newline when a backslash stands before it, and reads a `#` as text beside a heredoc the
@@ -254,7 +252,16 @@ refused a commit in a worktree and, unarmed, allowed one in the main checkout. T
 correction that can also take a refusal away, so it stands alone only where every parenthesis is paired
 for certain and the clauses are otherwise the same as before. Beside a backtick, a heredoc, a `case` or
 a parenthesis in a `${...}`, telling a subshell's end from text needs a real shell parser, so the
-command is decided both ways and either one refuses.
+command is decided both ways and either one refuses. The scoped reading also does not know where a
+computed `cd` leads, so a clause behind one is decided both ways as well: `cd "$(cd <dir> && pwd)" &&
+git commit` is refused, while a commit beside such a `cd`, not behind it, keeps its own directory.
+
+That reading drops the inner of two nested pairs of quotes, so that the strip of a message takes it
+whole. Inside `out="$(git commit -m 'a b')"` this left the message's own words standing as commands. So
+the text of a message, or of a pattern for `grep -c`, inside other quotes now becomes one word. What a
+`$( )` in it runs is still read, and so is the string of any other `-c` there, since
+`bash -c '...'` holds a command. Leaving out the unknown-verb refusal in this reading would have been
+simpler, but a message that quotes a push or a commit is refused by other checks.
 
 False refusals this adds: a comment that mentions a refused command and holds a `$(...)` or a backtick,
 in a command with a heredoc the shell expands above it; and, unarmed, text that glues a redirection
@@ -268,9 +275,14 @@ joined to it; armed, an option value whose substitutions nest four deep; and an 
 `split` reads as `.` is decided in the payload's directory, so a repository that only such a value
 names, from outside any adopted one, is not seen.
 
-The two readings run on more commands and each costs a full pass. A 200-line heredoc the shell expands,
-with a commented substitution, a `cd` and a parenthesis on every line, takes about 2.8 s where it took
-1.2 s; ordinary short commands take no more than some 10 ms more.
+The two readings run on more commands, and a command can be read a dozen times. When each reading put
+every clause through every scan, a file of 400 ordinary lines written by heredoc took 5 to 8 s, past the
+guard's timeout, where it had taken 2 to 3 s. Two things keep that down, and neither looks at a
+command's length. A loop over the clauses passes over one that holds none of the text its scans act on,
+which in a source file is nearly all of them; the test in the loop has to stay wider than the scans. And
+the scans over the whole command, which do not depend on the directory, run once per checkout in a
+reading. The same files take 2 to 3 s again, and ordinary short commands are not slower.
+`tests/hooks/wall-clock.sh` holds such a file under its limit.
 
 ### Confirmation
 

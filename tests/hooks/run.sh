@@ -1217,6 +1217,32 @@ for _st in "${_states[@]}"; do
   done
   expect_deny "ACCEPTED FALSE DENY, $_st, #963: a cd in a subshell beside a backtick, whose parentheses go unpaired" \
     "$(mk_payload "(cd ../../.. && true); cd ../../..; x=\`true\`; $_ci" "$_c3")" "Refusing to commit on 'master'"
+  # A directory the shell computes is still unknown, so what runs there is
+  # decided as if the `cd` that computes it counted; nothing else is.
+  for _s in "cd \"\$(cd ../../.. && pwd)\" && $_ci" "x=\$(cd ../../.. && pwd); cd \"\$x\"; $_ci" "cd \$(cd ../../.. && pwd); $_ci" \
+    "pushd \"\$(cd ../../.. && pwd)\"; $_ci" "x=\$(cd ../../.. && pwd); (cd \"\$x\" && $_ci)" "x=\$(cd ../../.. && pwd); cd \"\$x/a\"; cd ..; $_ci"; do
+    expect_deny "$_st, #963, in a worktree, computed: $_s" "$(mk_payload "$_s" "$_w")" "computed git target"
+  done
+  for _s in "(cd ../../.. && ls); $_ci" "x=\$(cd ../../.. && pwd); echo \"\$x\"; $_ci" "(cd ../../.. && ls); (cd \"\$x\" && git status); $_ci"; do
+    expect_allow "$_st, #963, in a worktree, not computed: $_s" "$(mk_payload "$_s" "$_w")"
+  done
+  # A message or a pattern inside "$( )" is text there too. What stands around
+  # it, what it substitutes, and a nested shell's string are still read.
+  for _s in "out=\"\$(cd a && git $_cm -m 'fix git hooks path' 2>&1)\"; echo \"\$out\"" "out=\"\$(cd a && git $_cm -m \"fix git hooks path\")\"" \
+    "out=\"\$(cd a && git $_cm --message='why $_gp origin master is refused')\"" "(cd a && ls); n=\"\$(grep -c 'armed git hooks' README.md)\"" \
+    "out=\"\$(cd a && git $_cm -m \"\$(echo \"fix\") the git hooks path\")\"" "out=\"\$(cd a && git $_cm -m 'this repo'\"'\"'s git hooks path')\""; do
+    expect_allow "$_st, #963, in a worktree, quoted inside \"\$( )\": $_s" "$(mk_payload "$_s" "$_w")"
+  done
+  for _s in "out=\"\$(cd ../../.. && git $_cm -m 'fix git hooks path' 2>&1)\"; echo \"\$out\"" \
+    "out=\"\$(cd ../../..; echo -m 'a b'; git $_cm -m 'c d')\"" "out=\"\$(cd ../../.. && git log -m 'a b' && git $_cm -m \"c d\")\""; do
+    expect_deny "$_st, #963, on master, quoted inside \"\$( )\": $_s" "$(mk_payload "$_s" "$_w")" "Refusing to commit on 'master'"
+  done
+  for _s in "out=\"\$(bash -c 'cd a; $_ci')\"" "(cd $_w; ls); x=\"\$(flock f -c 'cd a; $_ci')\"" \
+    "(cd $_w; ls); echo \"\$(echo -m \"a \$($_ci) b\")\""; do
+    expect_deny "$_st, #963, on master, code inside \"\$( )\": $_s" "$(mk_payload "$_s" "$g")" "Refusing to commit on 'master'"
+  done
+  [[ "$_st" == armed ]] || expect_deny "$_st, #963: an unknown verb beside a message inside \"\$( )\"" \
+    "$(mk_payload "out=\"\$(cd a && git zzfoo -m 'a b')\"" "$_w")" "the git verb 'zzfoo'"
   # #972: the refusal says that quoted text sets it off, and the way through.
   for _s in $'cat > f <<\'EOF\'\nrun '"$_ci"$'\nEOF' $'gh issue create --body-file - <<EOF\n'"$_ci"$'\nEOF' "gh issue create --body \"run $_ci\"" \
     "gh issue create --body 'run \`$_ci\`'" $'gh issue create --body "one\n'"$_ci"$'\nthree"' "$_ci"; do

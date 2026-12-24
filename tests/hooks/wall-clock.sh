@@ -15,7 +15,8 @@
 # The inputs are the worst cases run.sh's timing cases already use: the
 # 200-line heredoc and the 72 KB one-line clause (many clauses, one long one),
 # 201 MCP strings, 8000 weak-marker strings that outrun the default scan
-# budget, 4000 strings past it, and a path of 5000 bytes. Each is built here,
+# budget, 4000 strings past it, and a path of 5000 bytes. Beside them stands an
+# ordinary 400-line file written by heredoc (#961, #963). Each is built here,
 # against its own fixtures, and piped into the real hook as run.sh does.
 #
 # The bound is the registered timeout less MARGIN_MS. The guard's own scan
@@ -107,8 +108,9 @@ mk_mcp_payload() {
 }
 
 # timed <label> <want> <payload>
-#   want: "deny" (the output must be a deny) or "any" (a decision, allow or
-#   deny, is enough: the case is about time, not outcome). The hook must exit 0.
+#   want: "deny" (the output must be a deny), "allow" (no output) or "any" (a
+#   decision, allow or deny, is enough: the case is about time, not outcome).
+#   The hook must exit 0.
 timed() {
   local label="$1" want="$2" payload="$3" start end ms out code decision
   start=$(now_ms)
@@ -129,7 +131,7 @@ timed() {
     FAILED=$((FAILED + 1))
     printf '  FAIL  %s -- took %s ms of wall time, limit %s ms (the %s s hook timeout less %s ms)\n' \
       "$label" "$ms" "$LIMIT_MS" "$_timeout_s" "$MARGIN_MS"
-  elif [[ "$code" -ne 0 || ( "$want" == deny && "$decision" != deny ) ]]; then
+  elif [[ "$code" -ne 0 || ( "$want" == deny && "$decision" != deny ) || ( "$want" == allow && -n "$out" ) ]]; then
     FAILED=$((FAILED + 1))
     printf '  FAIL  %s -- decided in %s ms but wrongly: code=%s decision=[%s]\n' "$label" "$ms" "$code" "$decision"
   else
@@ -224,6 +226,25 @@ git -C "$sc" checkout -q feat/sc
 _script=$(for ((i = 0; i < 100; i++)); do printf '%s\n' "x$i=(\$(basename \"\$f\" .md)) # step $i, it's \$(date)"; done)
 timed "100-line heredoc the shell expands, read in every way, then a replace ref" deny \
   "$(mk_payload "(cd docs && ls); cat > f <<EOF"$'\n'"$_script"$'\nEOF\n# then \\\n'"$_g -C \"a log\" replace a b" "$sc")"
+
+# An ordinary file written by heredoc, with a `cd` in a subshell behind it. The
+# first reading allows it, so every reading runs, each with the directories read
+# both ways (#963), and a scan that walks every clause every time took 5 to 8 s.
+_file=$(for ((i = 0; i < 40; i++)); do
+  printf '%s\n' "// step $i: \`readAll\` keeps what the run left; it's read once, and a stash counts for nothing (see #$i)" \
+    "import { readFile$i, writeFile$i } from 'node:fs/promises';" \
+    "const rows$i = files.filter((f) => f.endsWith('.md') && !seen.has(f)).map((f) => ({ f, n: $i }));" \
+    "if (!rows$i.length || rows$i.some((r) => r.n < $i)) { console.error(\`none of \${rows$i.length} | \${dir}\`); process.exit(1); }" \
+    "  let out$i = '' ; for (const [k, v] of Object.entries(env)) out$i += v > \"a b\" ? '' : \`\${k}, \${v}; \`; // \"a b\" & 'c d'" \
+    "test('case $i: a \"quoted\" name; and a pipe | in it', async () => {" \
+    "  assert.match(await run(\`cd \${dir} && ls\`), /^ok $i\\n\$/m); await rm(dir, { recursive: true });" \
+    "  const log$i = execFileSync('git', ['log', '-1', '--format=%s'], { cwd: dir }).toString(); // one; two" \
+    "});" "| column $i | \`npm test\` & \`npm run lint\` | done; see the notes (part $i) |"
+done)
+for _q in "'EOF'" EOF; do
+  timed "400-line file by heredoc (<<$_q), then a cd in a subshell" allow \
+    "$(mk_payload "mkdir -p out && cat > out/x <<$_q"$'\n'"$_file"$'\nEOF\n(cd out && ls -l)\n' "$sc")"
+done
 
 mkdir -p "$pg/many"
 for ((i = 0; i < 200; i++)); do mkdir -p "$pg/many/d$i"; done

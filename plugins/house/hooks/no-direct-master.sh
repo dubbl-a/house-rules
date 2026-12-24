@@ -120,7 +120,10 @@
 # with the words around `git` divided as the shell divides them (#961). Where a
 # comment ends in a backslash, or a `#` stands in a heredoc or a `${...}`, all of
 # these run once more on a text that ends or drops the comment. A later reading
-# can only add a refusal.
+# can only add a refusal. That is up to a dozen readings of one command, so what
+# keeps a long one inside the timeout is that a loop passes over a clause with no
+# text its scans act on, and that the scans over the whole command run once per
+# checkout in a reading. No scan is skipped for a command's length.
 #
 # Fails OPEN (allow, exit 0), as ADR 0002 requires, whenever: the tool is not
 # one of the six or an MCP tool whose name carries a write verb; a Bash or
@@ -236,7 +239,8 @@
 #      to the word git (`--body "git>log is odd"`)
 #  20. a `cd` in a subshell still counts for the commands after it when a
 #      backtick, a heredoc, a `case` or a parenthesis in a `${...}` stands in the
-#      same command, so a commit after it can be read in the wrong checkout (#963)
+#      same command, so a commit after it can be read in the wrong checkout; and
+#      for a commit behind a computed `cd`, which can land anywhere (#963)
 # Deliberately NOT chased, because the floor covers it: a computed working
 # directory (`cd "$d"`), a `popd`, a refspec the config supplies, xargs, and a
 # git command inside a file this command runs. While the floor IS armed, a
@@ -295,7 +299,8 @@
 # or `pushd` is a candidate target, and the command is decided once per
 # candidate against THAT repo's toplevel, house.json and branch, over the
 # clauses whose git command runs there. A `cd` in a subshell counts only up to
-# its closing parenthesis (#963, see scope_text). Any candidate that refuses,
+# its closing parenthesis, except for a clause behind a computed `cd` (#963, see
+# scope_text and decide_command). Any candidate that refuses,
 # refuses the call. A message or `-c` value never names a candidate: its whole shell
 # word goes first, up to unquoted whitespace or an unquoted separator or
 # redirect, so a command glued behind it is still decided (#154, see
@@ -1012,6 +1017,12 @@ carve_out_satisfied() {
 }
 
 # ── Reading one clause ───────────────────────────────────────────────────
+# A file written by heredoc is hundreds of clauses that name no git, and each
+# reading walks them all. So a loop over every clause passes over one that lacks
+# every text its scans act on, before any scan splits it into words. That test
+# must stay wider than what the scans read: a new literal in one needs its text in
+# the loop's too.
+#
 # clause_tokens TEXT sets the caller's `toks` to TEXT's words, exactly what
 # `IFS=$' \t\n' read -r -a toks <<<"$TEXT"` gave: the first line only, split
 # on blanks, nothing expanded. That here-string cost about a millisecond a
@@ -1131,36 +1142,37 @@ CD_COMPUTED=''
 # <mode> is empty but for a command scope_text reads. `scoped` is its text, where
 # SUB_OPEN and SUB_CLOSE stand for the ends of a subshell, and a `cd` between
 # them ends there (#963). `plain` is the ordinary text. Both list each clause as
-# its bare words and put them all in CAND_SEQ, so that decide_command can tell
-# whether the two differ in more than the directories. The `<` keeps the strip of
-# a flag's value from taking the word for one, as in `(git log -c)`.
-SUB_OPEN=$'<\x02'; SUB_CLOSE=$'<\x03'; CAND_SEQ=''
+# its bare words, so that decide_command can compare the two. The `<` keeps the
+# strip of a flag's value from taking the word for one, as in `(git log -c)`.
+SUB_OPEN=$'<\x02'; SUB_CLOSE=$'<\x03'
 collect_candidates() {
   local text="$1" mode="${2:-}" dir='' clause toks i n tok cdir cdv='' ccv listed nl=$'\n'
   local kept open='' close='' depth=0 dirs=() cdvs=()
-  CANDIDATES=''; CD_COMPUTED=''; CAND_SEQ=''
+  CANDIDATES=''; CD_COMPUTED=''
   if [[ "$mode" == scoped ]]; then open="$SUB_OPEN"; close="$SUB_CLOSE"; fi
   split_clauses "$text"
   while IFS= read -r clause; do
+    case "$clause" in *git*|*cd*|*pushd*|*"$SUB_OPEN"*|*"$SUB_CLOSE"*) ;; *) continue ;; esac
     clause_tokens "$clause"
-    if [[ -n "$mode" ]]; then
-      kept=()
-      for tok in ${toks[@]+"${toks[@]}"}; do
-        [[ -n "$open" && ( "$tok" == "$open" || "$tok" == "$close" ) ]] || kept[${#kept[@]}]="$tok"
-      done
-      clause="${kept[*]-}"; CAND_SEQ+="$clause$nl"
-    fi
+    # Only a clause that names git is listed, so only its words are needed.
+    case "$mode:$clause" in
+      plain:*git*) clause="${toks[*]-}" ;;
+      scoped:*git*)
+        kept=()
+        for tok in ${toks[@]+"${toks[@]}"}; do
+          [[ "$tok" == "$open" || "$tok" == "$close" ]] || kept[${#kept[@]}]="$tok"
+        done
+        clause="${kept[*]-}" ;;
+    esac
     n="${#toks[@]}"; i=0; listed="$nl"
     while [[ "$i" -lt "$n" ]]; do
       tok="${toks[$i]}"; i=$((i + 1))
-      if [[ -n "$open" ]]; then
-        if [[ "$tok" == "$open" ]]; then
-          dirs[$depth]="$dir"; cdvs[$depth]="$cdv"; depth=$((depth + 1))
-        elif [[ "$tok" == "$close" && "$depth" -gt 0 ]]; then
-          depth=$((depth - 1)); dir="${dirs[$depth]}"; cdv="${cdvs[$depth]}"
-        fi
-      fi
+      # Outside `scoped` these two are empty, which no word is.
       case "$tok" in
+        "$open") dirs[$depth]="$dir"; cdvs[$depth]="$cdv"; depth=$((depth + 1)); continue ;;
+        "$close")
+          if [[ "$depth" -gt 0 ]]; then depth=$((depth - 1)); dir="${dirs[$depth]}"; cdv="${cdvs[$depth]}"; fi
+          continue ;;
         cd|pushd)
           # A flag before the path (`cd -P <p>`, `cd --`) is not the path.
           while [[ "$i" -lt "$n" && "${toks[$i]}" != - && "${toks[$i]}" == -* ]]; do i=$((i + 1)); done
@@ -1213,7 +1225,10 @@ collect_candidates() {
 # quotes too) are SUB_OPEN and SUB_CLOSE, and every other parenthesis is a blank.
 # Backslashes go as in drop_backslashes; a comment goes, and a `#` that is text
 # and could be read as one becomes `_`; of nested quotes the outermost stay, so
-# the strip of a message takes it whole. Returns 1, with SCOPED empty, for a
+# the strip of a message takes it whole. A message inside other quotes, as in
+# `out="$(git commit -m 'a b')"`, would come apart there, so its text becomes `_`,
+# as does a pattern of `grep -c`; what a `$( )` in it runs stays. Any other `-c`
+# keeps its text, which can be a command. Returns 1, with SCOPED empty, for a
 # command where no `cd` can sit in a subshell. SCOPE_SURE is 1 when every
 # parenthesis was paired as the shell pairs them. A backtick, a heredoc, a
 # `case`, a parenthesis in a `${...}` or an unclosed quote needs a real parser,
@@ -1221,14 +1236,26 @@ collect_candidates() {
 SCOPED=''; SCOPE_SURE=0
 SCOPE_AWK='
   function put(s) { if (s != "") { printf "%s", s; last = substr(s, length(s)) } }
-  function text(s) { gsub(/[()]/, " ", s); gsub(/[ \t]#/, " _", s); if (last ~ /[ \t\n]/) sub(/^#/, "_", s); put(s) }
-  function quote(s) { if (quoted == 0) put(s) }
-  function push(c) { st[++d] = c; if (c ~ /[sad]/) quoted++ }
-  function pop() { if (st[d] ~ /[sad]/) quoted--; d-- }
-  BEGIN { d = 0; st[0] = "t"; last = "\n"; sure = 1 }
+  function text(s) {
+    if (hidden[d]) return
+    gsub(/[()]/, " ", s); gsub(/[ \t]#/, " _", s); if (last ~ /[ \t\n]/) sub(/^#/, "_", s); put(s)
+  }
+  function push(c) { st[++d] = c; hidden[d] = 0 }
+  function quote(c, s,  hide) {
+    if (quoted == 0) put(s)
+    hide = quoted > 0 && (length(r) == glued - 1 || flag_value())
+    push(c); quoted++; hidden[d] = hide; if (hide) put("_")
+  }
+  function unquote(s) { if (hidden[d]) glued = length(r); d--; quoted--; if (quoted == 0) put(s) }
+  # Does the quote just read open the value of a message flag, or of grep -c?
+  function flag_value(  n, s) {
+    n = length($0) - length(r) - 1; s = n > 200 ? substr($0, n - 199, 200) : substr($0, 1, n)
+    return s ~ /(^|[ \t])(-m|--message|-F|--file)(=|[ \t]+)?[^ \t;&|<>(`]*$/ || s ~ /(grep|[ \t]rg)([ \t]+-[^ \t;&|<>(`]*)*[ \t]+-c[ \t]+$/
+  }
+  BEGIN { d = 0; st[0] = "t"; last = "\n"; sure = 1; quoted = 0 }
   /(^|[^A-Za-z0-9_])esac/ { sure = 0 }
   {
-    r = $0; joined = 0
+    r = $0; joined = 0; glued = 0
     while (r != "") {
       c = st[d]
       if (c == "s") re = "\047"; else if (c == "a") re = "[\047\\\\]"
@@ -1241,16 +1268,16 @@ SCOPE_AWK='
         k = substr(r, 1, 1); r = substr(r, 2)
         if (k !~ /[\047"\\]/) text(k)
       }
-      else if (c == "s" || c == "a" || (c == "d" && k == "\"")) { pop(); quote(k == "\"" ? k : "\047") }
-      else if (k == "\047" || k == "\"") { quote(k); push(k == "\"" ? "d" : "s") }
+      else if (c == "s" || c == "a" || (c == "d" && k == "\"")) unquote(k)
+      else if (k == "\047" || k == "\"") quote(k == "\"" ? "d" : "s", k)
       else if (k == "`") { sure = 0; put(k) }
       else if (k2 == "$(") { put("$ " open " "); push("p"); r = substr(r, 2) }
       else if (k2 == "${") { put(k2); push("b"); r = substr(r, 2) }
-      else if (k2 == "$\047" && c != "d") { put("$"); quote("\047"); push("a"); r = substr(r, 2) }
+      else if (k2 == "$\047" && c != "d") { put("$"); quote("a", "\047"); r = substr(r, 2) }
       else if (k == "(" && c != "b") { put(" " open " "); push("p") }
-      else if (k == ")" && c == "p") { pop(); put(" " close_ " ") }
+      else if (k == ")" && c == "p") { d--; put(" " close_ " ") }
       else if (k == "(" || k == ")") { sure = 0; put(" ") }
-      else if (k == "}" && c == "b") { pop(); put(k) }
+      else if (k == "}" && c == "b") { d--; put(k) }
       else if (k == "<" && r ~ /^</) {
         if (r ~ /^<</) { put("<<<"); r = substr(r, 3) } else { sure = 0; put("<<"); r = substr(r, 2) }
       }
@@ -2150,11 +2177,17 @@ run_early_scans() {
   local clause
   split_clauses "$cmd_safe"
   while IFS= read -r clause; do
+    case "$clause" in
+      *git*|*--no-veri*|*--config-env*|*--exec-path*|*GIT_*|*HUSKY=0*|*LEFTHOOK=0*|*commit*|\
+      *[hH][oO][oO][kK]*|*[iI][nN][cC][lL][uU][dD][eE]*|*.[gG][iI][tT]*) ;;
+      *) continue ;;
+    esac
     disable_scan "$clause"
     plumbing_scan "$clause" all
     dir_target_scan "$clause"
   done <<<"$CLAUSES"
   # The second plumbing pass: `git branch -m <protected>` only.
+  case "$cmd_plumb" in *branch*) ;; *) return 0 ;; esac
   split_clauses "$cmd_plumb"
   while IFS= read -r clause; do
     case "$clause" in *branch*) plumbing_scan "$clause" branch ;; esac
@@ -2162,6 +2195,11 @@ run_early_scans() {
   return 0
 }
 
+# The scans over the whole command (run_early_scans, E and send-pack) depend on
+# its text and on the checkout, not on the directory a clause names. So each runs
+# once per checkout in a reading, however many of its directories the command
+# names: SCANNED lists the toplevels, and decide_command empties it.
+SCANNED=''; scanned=0
 BRANCH_CREATED_AT=''
 CLAUSE_IDX=0
 run_branch_scans() {
@@ -2178,9 +2216,10 @@ run_branch_scans() {
   # switch's short create flag). Runs whatever this candidate's own clauses
   # say, unless the whole command is one of the two exact shapes that branch
   # in a linked worktree of this candidate's repo (e_worktree_shape).
-  if ! e_worktree_shape; then
+  if [[ "$scanned" -eq 0 && ( "$cmd_safe" == *checkout* || "$cmd_safe" == *switch* ) ]] && ! e_worktree_shape; then
     split_clauses "$cmd_safe"
     while IFS= read -r clause; do
+      case "$clause" in *checkout*|*switch*) ;; *) continue ;; esac
       git_split "$clause" || continue
       while :; do
         case "$GV_VERB" in
@@ -2195,7 +2234,7 @@ run_branch_scans() {
   # direct` gives B and C at the policy gate, taken here instead so that E,
   # which is the claude-code module's workspace rule, keeps running.
   [[ "$github_module" != off ]] || return 0
-  send_pack_scan "$armed"
+  [[ "$scanned" -eq 1 ]] || send_pack_scan "$armed"
 
   # B and C, over this candidate's clauses only. First pass: the clause that
   # creates a branch, if any.
@@ -2565,7 +2604,8 @@ decide_for_target() {
       return 0
     fi
   fi
-  run_early_scans
+  case "$SCANNED" in *$'\n'"$toplevel"$'\n'*) scanned=1 ;; *) scanned=0; SCANNED+="$toplevel"$'\n' ;; esac
+  [[ "$scanned" -eq 1 ]] || run_early_scans
   alias_body_scans
   [[ "$READING" != empty ]] || return 0
   # `split` reads what is refused in every state too, and the rest only where no
@@ -2743,27 +2783,60 @@ fi
 # cmd_scope as they were made from. Where a `cd` may sit in a subshell, the
 # directories come from scope_text's reading (#963). It stands alone only if it
 # is sure of every parenthesis and holds the very clauses of the ordinary text;
-# else both are decided, so it can only add a refusal.
+# else both are decided, so it can only add a refusal. Even then it does not know
+# the directory of a clause behind a computed `cd`, so the ordinary reading
+# decides those too: in `cd "$(cd <dir> && pwd)"` it names <dir>.
 READING=first; cmd_scope="${cmd_raw:-}"
 decide_command() {
-  local plain_cands plain_computed plain_seq
+  local plain_cands plain_computed computed line clause nl=$'\n'
+  SCANNED="$nl"; DECIDED=()
   if ! scope_text "$cmd_scope"; then
     collect_candidates "$cmd_for_target"
     decide_candidates
     return 0
   fi
   collect_candidates "$cmd_for_target" plain
-  plain_cands="$CANDIDATES"; plain_computed="$CD_COMPUTED"; plain_seq="$CAND_SEQ"
+  plain_cands="$CANDIDATES"; plain_computed="$CD_COMPUTED"
   collect_candidates "$SCOPED" scoped
   if [[ "$CANDIDATES$CD_COMPUTED" != "$plain_cands$plain_computed" ]]; then
+    computed="$nl$CD_COMPUTED"
     decide_candidates
-    if [[ "$SCOPE_SURE" -eq 1 && "$CAND_SEQ" == "$plain_seq" ]]; then return 0; fi
+    if [[ "$SCOPE_SURE" -eq 1 ]] && same_clauses "$cmd_for_target" "$SCOPED"; then
+      CANDIDATES=''
+      while IFS= read -r line; do
+        clause="${line#*"$US"}"
+        case "$computed" in *"$nl$clause$US"*) CANDIDATES+="$line$nl" ;; esac
+      done <<<"$plain_cands"
+      [[ -n "$CANDIDATES" ]] || return 0
+      plain_cands="$CANDIDATES"
+    fi
   fi
   CANDIDATES="$plain_cands"; CD_COMPUTED="$plain_computed"
   decide_candidates
 }
+# True when two texts hold the same clauses, word for word, SUB_OPEN and SUB_CLOSE
+# aside. Every clause counts here, one that names no git too: a difference
+# anywhere means one of the two lost its place in the quotes.
+same_clauses() {
+  local first
+  clause_words "$1"; first="$CLAUSE_WORDS"
+  clause_words "$2"
+  same_bytes "$first" "$CLAUSE_WORDS"
+}
+# same_clauses runs as a condition, where the ERR trap does not fire, so each
+# failure here is caught by hand.
+CLAUSE_WORDS=''
+clause_words() {
+  local b=$'[ \t]'
+  split_clauses "$1" || crashed
+  CLAUSE_WORDS=$(trap - ERR; printf '%s\n' "$CLAUSES" \
+    | LC_ALL=C sed "s/$SUB_OPEN/ /g; s/$SUB_CLOSE/ /g; s/$b$b*/ /g; s/^ //; s/ \$//") || crashed
+}
+# A directory with the clauses it was already decided with is passed over: the
+# two readings of the directories mostly agree. DECIDED holds those pairs.
+DECIDED=()
 decide_candidates() {
-  local keys texts line key clause found k
+  local keys texts line key clause found k pair done_pair
   # The payload cwd is always decided, even with no clause of its own: a command
   # that runs git nowhere can still carry a disable literal.
   keys=(''); texts=('')
@@ -2778,6 +2851,12 @@ decide_candidates() {
     else keys+=("$key"); texts+=("$clause"); fi
   done <<<"$CANDIDATES"
   for ((k = 0; k < ${#keys[@]}; k++)); do
+    pair="${keys[$k]}$US${texts[$k]}"; found=''
+    for done_pair in ${DECIDED[@]+"${DECIDED[@]}"}; do
+      if same_bytes "$done_pair" "$pair"; then found=1; break; fi
+    done
+    [[ -z "$found" ]] || continue
+    DECIDED[${#DECIDED[@]}]="$pair"
     decide_for_target "${keys[$k]}" "${texts[$k]}"
   done
   # Nothing above refused: a push held by the add-only check (#920) is.
