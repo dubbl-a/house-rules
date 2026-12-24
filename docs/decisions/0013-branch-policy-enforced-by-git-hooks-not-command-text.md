@@ -143,7 +143,8 @@ destination.
 
 Setting `core.ignorecase` to false, which turns off the case folding of protected names in the floor
 and the guard, is not on the disable list by decision: it is a deliberate act, and the guard exists to
-stop accidents (#982).
+stop accidents (#982). Only the branch name is folded, not the folders before it, so `refs/Heads/main`
+is not read as `main` on such a disk; no ordinary command spells it so.
 
 Two more, each reproduced against the hook. The clause split frees the words of a `$(...)` after
 `-C`, so the verb behind it is not read as that command's verb: unarmed the guard refuses on one of
