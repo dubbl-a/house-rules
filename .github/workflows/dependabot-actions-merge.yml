@@ -33,10 +33,8 @@
 #   up until it is added here (and to release.yml's sync matrix).
 # - Dependabot PRs for npm or any non-workflow file are skipped, by design.
 #
-# Untested: merging a PR that changes workflow files may need the Workflows
-# permission on ADOPTER_SYNC_TOKEN, which a token set up for the sync (Contents,
-# Pull requests, Actions) may not have. Until a live run has merged one, a
-# refusal shows up as a failed merge in the summary and a red leg.
+# Merging PRs that change workflow files with ADOPTER_SYNC_TOKEN is proven by
+# scheduled run 45466189717; a refused merge shows as a failed merge and a red leg.
 name: dependabot-actions-merge
 on:
   schedule:
