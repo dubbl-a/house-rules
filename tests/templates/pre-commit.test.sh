@@ -86,6 +86,13 @@ git -C "$repo" add .env.example
 assert_passed "$repo" "stage .env.example"
 rm -rf "$repo"
 
+# --- #966: the wider .env pattern leaves a placeholder for one environment alone ---
+repo=$(new_repo)
+echo "KEY=placeholder" > "$repo/.env.production.example"
+git -C "$repo" add .env.production.example
+assert_passed "$repo" "stage .env.production.example"
+rm -rf "$repo"
+
 # --- #966: more than one suffix after .env ---
 repo=$(new_repo)
 echo "SECRET=1" > "$repo/.env.production.local"

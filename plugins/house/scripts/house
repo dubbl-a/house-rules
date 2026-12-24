@@ -2837,6 +2837,12 @@ function printTrackedRefusals(repoRoot) {
   // File names are the repo's own text, printed to a terminal or a CI log.
   const refused = res.stdout.split('\n').map((p) => p.replace(/[\x00-\x1f\x7f]/g, '')).filter(Boolean);
   if (!refused.length) return;
+  // A workflow log can be public where the repo is private (this package's own
+  // sync and preflight render private adopters), so Actions gets the count alone.
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    console.log(`\n${SECRETS_SCAFFOLD_DEST} will refuse a commit that adds or changes ${refused.length} tracked file(s). In a checkout, \`${all}\` lists them; for each one that is safe to commit, add an ALLOWLIST line with its reason.`);
+    return;
+  }
   console.log(`\n${SECRETS_SCAFFOLD_DEST} will refuse a commit that adds or changes any of these tracked files (${refused.length}):`);
   for (const p of refused.slice(0, TRACKED_REFUSALS_SHOWN)) console.log(`  ${p}`);
   if (refused.length > TRACKED_REFUSALS_SHOWN) console.log(`  and ${refused.length - TRACKED_REFUSALS_SHOWN} more (\`${all}\` lists them all)`);

@@ -1888,11 +1888,12 @@ test('#58 render --apply moves a repo\'s OWN unmanaged pre-commit to pre-commit.
 // scaffold's own matching and not from a copy of its patterns.
 const REAL_SECRETS_TEMPLATE = join(HERE, '..', 'plugins', 'house', 'templates', 'pre-commit.d', '20-secrets');
 
-function renderNewSecretsScaffold(files, body = readFileSync(REAL_SECRETS_TEMPLATE, 'utf8')) {
+// GITHUB_ACTIONS is set either way, since this suite runs in a workflow too.
+function renderNewSecretsScaffold(files, body = readFileSync(REAL_SECRETS_TEMPLATE, 'utf8'), actions = '') {
   const { dir, cliPath } = buildFloorFixture();
   writeTree(dir, { 'templates/pre-commit.d/20-secrets': body });
   const repo = buildFloorRepo(files);
-  return { repo, cliPath, r: runCli(cliPath, ['render', '--repo', repo, '--apply']) };
+  return { repo, cliPath, r: runCli(cliPath, ['render', '--repo', repo, '--apply'], { GITHUB_ACTIONS: actions }) };
 }
 
 test('#965 render --apply: a new secrets scaffold lists the tracked files it would refuse, with the ALLOWLIST remedy', () => {
@@ -1919,6 +1920,13 @@ test('#965 render --apply: a long list of refused files is cut, with the count o
   assert.match(r.out, /tracked files \(25\):/);
   assert.equal(r.out.match(/^ {2}data\/f\d\d\.csv$/gm).length, 20);
   assert.match(r.out, /^ {2}and 5 more \(`bash \.githooks\/pre-commit\.d\/20-secrets --tracked` lists them all\)$/m);
+});
+
+test('#965 render --apply: in a workflow, whose log can be public, the count is printed and no file name', () => {
+  const { r } = renderNewSecretsScaffold({ 'schema.sql': 'x\n', 'queries/a.sql': 'x\n' }, undefined, 'true');
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /will refuse a commit that adds or changes 2 tracked file\(s\)/);
+  assert.doesNotMatch(r.out + r.err, /schema\.sql|queries/);
 });
 
 test('#965 render --apply: a check that cannot run says so and does not fail the render', () => {
