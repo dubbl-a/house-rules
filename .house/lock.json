@@ -148,7 +148,7 @@
       "path": ".house/check.mjs",
       "module": "_payload",
       "source": "payload/check.mjs",
-      "bodySha256": "b1563d5c3cd28b76847c144a6740bf3b5460f50f8114f5ba2262733859c6fd42"
+      "bodySha256": "ae77769b7ef7ed774f2f639be6a494d658a589eeb6b5dd08db425d2671f297d5"
     },
     {
       "path": ".claude/rules/house/all-rules.md",

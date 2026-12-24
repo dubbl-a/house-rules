@@ -1104,3 +1104,64 @@ test('drift: an AGENTS.md block is exempt only while its body matches the lock',
   assert.equal(res.code, 1, res.out);
   assert.equal(nope(res.json).length, 1, res.out);
 });
+
+// #974: a command that runs a script by its path is checked like the path alone.
+const runnerDoc = (commands) => ({
+  'README.md': commands.map((c) => `Run \`${c}\`.`).join('\n'),
+  'scripts/real.mjs': '',
+  'scripts/real.sh': '',
+  'scripts/real.py': '',
+  'scripts/build.js': '',
+});
+
+test('drift: flags the missing script a runner command names (#974)', () => {
+  const commands = [
+    'node scripts/gone-1.mjs',
+    'node --test scripts/gone-2.mjs --flag',
+    'node --import ./x.mjs scripts/gone-3.mjs',
+    'node --import=tsx --no-warnings scripts/gone-4.mjs',
+    'bash scripts/gone-5.sh',
+    'bash -eu scripts/gone-6.sh --apply',
+    'sh scripts/gone-7.sh',
+    'python3 -I scripts/gone-8.py',
+    'tsx scripts/gone-9.ts',
+    'npx tsx scripts/gone-10.ts',
+    'bash scripts/build',
+  ];
+  const { code, out } = run(sandbox(runnerDoc(commands)), ['--only=drift']);
+  assert.equal(code, 1);
+  commands.forEach((c, i) => {
+    const script = c.split(' ').find((w) => w.startsWith('scripts/'));
+    assert.match(out, new RegExp(`README\\.md:${i + 1} \\[file path\\] ${script}(\\s|$)`, 'm'), c);
+  });
+  assert.match(out, new RegExp(`${commands.length} finding`));
+});
+
+test('drift: says nothing for a runner command whose script resolves or cannot be told (#974)', () => {
+  const dir = sandbox(runnerDoc([
+    'node scripts/real.mjs --x scripts/gone.mjs',
+    'bash -x scripts/real.sh',
+    'python3 -I scripts/real.py',
+    // node resolves a name with no extension to the file that has one
+    'node scripts/build',
+    'node --test scripts/*.mjs',
+    // no script operand, or a flag that may take the next word
+    'node -e scripts/gone.mjs',
+    'node --eval=x scripts/gone.mjs',
+    'node --test-name-pattern scripts/gone.mjs scripts/real.mjs',
+    'bash -c scripts/gone.sh',
+    'bash -o pipefail scripts/gone.sh',
+    'sh -s scripts/gone.sh',
+    'python3 -m scripts/gone.py',
+    'node --import scripts/gone.mjs',
+    // the operand is not a path under a real top-level folder
+    'node ./gone.mjs',
+    'node <dir>/scripts/gone.mjs',
+    'node scripts/<name>.mjs',
+    'bash "${ROOT}/scripts/gone.sh"',
+    'tsx watch',
+    'nodemon scripts/gone.mjs',
+  ]));
+  const { code, out } = run(dir, ['--only=drift']);
+  assert.equal(code, 0, out);
+});
