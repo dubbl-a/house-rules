@@ -118,6 +118,12 @@ above the line needs the confirmation above, and `confirmedMaxAgents` in its arg
   of a batch alone lets a user approve what they have not seen: one run read 290 agents and 15.4M tokens
   against an ask of about 310 agents, and a batch of three more was launched on one tap.
 - **Trusting a capped report as fully checked.** One run verified 8 of 42 claims and read as finished.
+- **Taking the question for all the agents see.** Each one also gets the launching repo's instruction
+  files and some recent messages, and the same agents write the web searches. So a name left out of the
+  question can still reach a search, and a view the owner already holds can come back as a finding. Say so
+  before launch when a question has to stay private or neutral, and search the agents' queries for the
+  names after the run. Launching from a folder with no instruction files should narrow it, but that is
+  untested, so never promise that a name stays out.
 - **Running the bundled name.** It looks the same and puts every agent on the session's model.
 
 An edit to this skill reaches a repo with the next plugin release, and a session started after it.
