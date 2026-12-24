@@ -52,15 +52,12 @@ jobs:
   # The guard and the git hooks run on every Bash call and commit of a Mac, where
   # bash is 3.2, sed and awk are BSD's and the disk ignores case. A sed program
   # BSD sed rejects makes the guard refuse every command, and a release cannot be
-  # changed once published, so these suites run there before a merge.
+  # changed once published, so these suites run there before a merge. One job, not
+  # one per suite: GitHub cancels a job it finds no Mac for, and each needs its own.
   macos:
-    name: macos (${{ matrix.suite }})
+    name: macos (guard, git hooks)
     runs-on: macos-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: ['test:hooks', 'test:hooks:wall', 'test:githooks']
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -72,9 +69,11 @@ jobs:
           if sed --version >/dev/null 2>&1; then echo "sed is GNU sed"; exit 1; fi
           if awk --version 2>&1 | grep -q GNU; then echo "awk is GNU awk"; exit 1; fi
           d=$(mktemp -d); touch "$d/a"; [ -e "$d/A" ] || { echo "the temp disk is case-sensitive"; exit 1; }
-      - run: npm run "$SUITE"
-        env:
-          SUITE: ${{ matrix.suite }}
+      - run: npm run test:hooks
+      - run: npm run test:hooks:wall
+        if: ${{ !cancelled() }}
+      - run: npm run test:githooks
+        if: ${{ !cancelled() }}
   suites:
     name: githooks, checker, smoke
     runs-on: ubuntu-latest
