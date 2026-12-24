@@ -75,6 +75,7 @@ test('the other stand-in shapes are seen', () => {
     'src/api.spec.ts': "import cp from 'node:child_process';\nvi.mock('node:child_process');\nexpect(cp).toHaveBeenCalledWith('gh', []);\n",
     'tests/run.sh': 'cat > "$BIN/gh" <<\'X\'\nexit 0\nX\n',
     'tests/fake.bats': 'gh() { echo ok; }\n',
+    'tests/helper.test.ts': "fakeBin(\n  'gh',\n  `process.exit(1)`,\n);\n",
     'tests/fixtures/bin/gh': '#!/bin/sh\n',
   };
   for (const [path, body] of Object.entries(shapes)) {
@@ -98,7 +99,7 @@ test('silent when the changed file is not one the lock records', () => {
 test('silent with no stand-in, and vendored or installed trees are not counted', () => {
   const out = run({
     [GUARD]: CALLS_GH,
-    'tests/plain.test.mjs': "test('gh', () => {});\n",
+    'tests/plain.test.mjs': "test('gh', () => {});\nspawnSync('gh', ['--version']);\n",
     'scripts/house/tests/a.test.mjs': PATH_STAND_IN,
     '.house/tests/a.test.mjs': PATH_STAND_IN,
     'node_modules/p/tests/a.test.mjs': PATH_STAND_IN,

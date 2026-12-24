@@ -13,7 +13,8 @@
 //
 // A hint, not a verdict. It misses: a stand-in outside a test file (a helper or
 // fixture elsewhere, unless it is a file named `gh` in a test directory); a
-// path built some other way than join/resolve or a shell redirect; a mock of a
+// path built some other way than join/resolve, a shell redirect or a helper
+// that takes 'gh' as its first argument; a mock of a
 // wrapper or HTTP layer rather than child_process; non-JS mocks such as a
 // patched Python subprocess; a script that reaches `gh` only through an import
 // or a variable, or that stopped calling it. It compares with the adopter's
@@ -36,6 +37,8 @@ const NOT_THEIRS = /^\.house\/|^scripts\/house\/|(^|\/)node_modules\//;
 const TEST_FILE = /(^|\/)(tests?|__tests__|specs?)\/|\.(test|spec)\.[^/]+$|_test\.[^/.]+$|(^|\/)test_[^/]+$/;
 const STAND_IN = [
   /\b(join|resolve)\([^\n]*,\s*['"`]gh['"`]\s*\)/, // a file named gh, to put on PATH
+  // a helper that writes the fake, as in fakeBin('gh', body); not a test's name, nor a call that runs gh
+  /\b(?!(?:test|it|describe|exec\w*|spawn\w*|run\w*|which)\b)\w+\(\s*['"`]gh['"`]\s*,/,
   />\s*["']?[^\s"']*\/gh["']?(\s|$)/m, // the same from a shell test
   /^\s*(function\s+gh\b|gh\s*\(\)\s*\{)/m, // a shell function named gh
 ];
