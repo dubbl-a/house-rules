@@ -416,11 +416,13 @@ const refill = refillPicks(lostAngles)
 if (refill.length > 0) log("Refill: " + lostAngles.length + " fetches came back empty; fetching " + refill.length + " unused results in one extra round (" + refill.map(p => p.angle).join(", ") + ")")
 for (const p of refill) fetchedPerAngle[p.angle]++
 const searchResults = firstRound.concat(refill.length > 0 ? await parallel(refill.flatMap(fetchThunks)) : [])
+// Per issue #981: fetchedPerAngle counts results dealt. This counts the pages that gave a claim, 0 for an angle with none.
+const sourcesWithClaimsPerAngle = Object.fromEntries(scope.angles.map(a => [a.label, searchResults.filter(s => s && s.angle === a.label && s.claims.length > 0).length]))
 `,
   ],
-  ['claims: allClaims.length, verified: voted.length,', 'claims: allClaims.length, verified: voted.length, slotsRefilled: refill.length,', 2],
-  ['claims: 0, dupes: dupes.length }', 'claims: 0, dupes: dupes.length, slotsRefilled: refill.length }'],
-  ['    fetchedPerAngle,\n', '    fetchedPerAngle,\n    slotsRefilled: refill.length,\n'],
+  ['claims: allClaims.length, verified: voted.length,', 'claims: allClaims.length, verified: voted.length, slotsRefilled: refill.length, sourcesWithClaimsPerAngle,', 2],
+  ['claims: 0, dupes: dupes.length }', 'claims: 0, dupes: dupes.length, slotsRefilled: refill.length, sourcesWithClaimsPerAngle }'],
+  ['    fetchedPerAngle,\n', '    fetchedPerAngle,\n    slotsRefilled: refill.length, sourcesWithClaimsPerAngle,\n'],
 ];
 
 // Verify votes cast without a lookup (issue #666). Native counts every vote,

@@ -875,6 +875,7 @@ async function runFetchDeal(searches, { maxFetch, fetchOverflow }, { empty = () 
   const block = fork.slice(start, fork.indexOf('\n', fork.indexOf('const allSources = ')));
   const statsStart = fork.lastIndexOf('  stats: {\n');
   const stats = fork.slice(statsStart, fork.indexOf('\n  },', statsStart) + '\n  },'.length);
+  const noClaims = fork.match(/stats: \{ angles: .*claims: 0, .*\}/)[0];
   const fetches = [];
   const logs = [];
   const agent = async (prompt, opts) => {
@@ -891,10 +892,10 @@ async function runFetchDeal(searches, { maxFetch, fetchOverflow }, { empty = () 
   const out = await new AsyncFunction('scope', 'agent', 'parallel', 'log', 'normURL', 'stripLabelChars', 'MAX_FETCH', 'BUDGET', 'MODELS', 'EFFORTS', 'SEARCH_PROMPT', 'FETCH_PROMPT', 'SEARCH_SCHEMA', 'EXTRACT_SCHEMA', 'budget', `
     ${block}
     const NO_LOOKUP = {}, voted = [], VOTES_PER_CLAIM = 3
-    return { allSources, dupes, budgetDropped, ${stats} }`)(
+    return { allSources, dupes, budgetDropped, noClaimsStats: ({ ${noClaims} }).stats, ${stats} }`)(
     { angles: Object.keys(searches).map((label) => ({ label })) }, agent, parallel, (line) => logs.push(line), normURL, String, maxFetch, { fetchOverflow }, {}, {},
     (angle) => angle.label, (source, angle) => angle + ' ' + source.url, {}, {}, { remaining: () => remaining });
-  return { fetches, logs, sources: out.allSources, dupes: out.dupes, dropped: out.budgetDropped, stats: out.stats, fetchedPerAngle: out.stats.fetchedPerAngle };
+  return { fetches, logs, sources: out.allSources, dupes: out.dupes, dropped: out.budgetDropped, stats: out.stats, noClaimsStats: out.noClaimsStats, fetchedPerAngle: out.stats.fetchedPerAngle };
 }
 
 const fiveAngles = (relevance) => Object.fromEntries(['A', 'B', 'C', 'D', 'E'].map((a) => [a, [1, 2, 3, 4].map((n) => ({ url: `https://${a.toLowerCase()}.example/${n}`, title: a + n, relevance }))]));
@@ -1049,6 +1050,36 @@ test('deep-research check: --rebuild refuses, naming the patch, when the refill 
   assert.match(res.stdout, /rebuild refused/);
   assert.match(res.stdout, /fetch refill \(#971\)/);
   assert.ok(!existsSync(out), 'no partial fork written');
+});
+
+// Issue #981: fetchedPerAngle counts results dealt, so a finished run also
+// says how many of each angle's pages gave a claim.
+
+test('deep-research check: the rebuilt stats read 0 for an angle with no page that gave a claim, however its fetches failed (issue #981)', async () => {
+  const searches = { ...searchesOf({ A: 2, B: 3, C: 2 }), D: null };
+  for (const how of ['none', 'null', 'throw']) {
+    const run = await runFetchDeal(searches, { maxFetch: 4, fetchOverflow: 0 }, { empty: (url) => (url.startsWith('B/') ? how : undefined) });
+    assert.deepEqual(run.fetchedPerAngle, { A: 2, B: 2, C: 1, D: 0 }, `${how}: B was dealt a result and a refill`);
+    assert.deepEqual(run.stats.sourcesWithClaimsPerAngle, { A: 2, B: 0, C: 1, D: 0 }, how);
+    const none = await runFetchDeal(searches, { maxFetch: 4, fetchOverflow: 0 }, { empty: () => how });
+    assert.deepEqual(none.noClaimsStats.sourcesWithClaimsPerAngle, { A: 0, B: 0, C: 0, D: 0 }, `${how}: the no-claims result carries it too`);
+  }
+});
+
+test('deep-research check: a healthy run makes the same agent calls and stats, with every dealt page counted (issue #981)', async () => {
+  const run = await runFetchDeal(searchesOf({ A: 2, B: 2 }), { maxFetch: 3, fetchOverflow: 0 });
+  assert.deepEqual(run.fetches, ['A/1', 'B/1', 'A/2']);
+  const { sourcesWithClaimsPerAngle, agentCalls, noLookupVotesFirstPass, noLookupVotesAfterRetry, ...rest } = run.stats;
+  assert.deepEqual(rest, { budgetDropped: 1, fetchedPerAngle: { A: 2, B: 1 }, slotsRefilled: 0 });
+  assert.deepEqual(sourcesWithClaimsPerAngle, { A: 2, B: 1 });
+});
+
+test('deep-research check: a refilled page counts for the angle it was drawn for, on every result with stats (issue #981)', async () => {
+  const run = await runFetchDeal(searchesOf({ A: 1, B: 3 }), { maxFetch: 2, fetchOverflow: 0 }, { empty: emptyAt(['A/1']) });
+  assert.deepEqual(run.fetches, ['A/1', 'B/1', 'B/2']);
+  assert.deepEqual(run.stats.sourcesWithClaimsPerAngle, { A: 0, B: 2 });
+  const { fork } = await rebuiltDefaultFork();
+  assert.equal((fork.match(/slotsRefilled: refill\.length, sourcesWithClaimsPerAngle\b/g) || []).length, 4);
 });
 
 test('deep-research check: the rebuilt verify stage reruns each no-lookup vote once, after the first pass, and never counts one (issue #666)', async () => {

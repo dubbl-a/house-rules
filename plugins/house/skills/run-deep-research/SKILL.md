@@ -91,8 +91,11 @@ sleeps fails, and its claims return unverified.
   `stats.claimsVerified`. On an early return with `stats.claims` above 0, `stats.claims` equals
   `stats.verified`. Zero claims has nothing to verify.
 - With a cap, say how many claims were left unverified.
-- An angle with `0` in `stats.fetchedPerAngle` had no source read. Report it as not answered, never as
-  a negative answer.
+- An angle with `0` in `stats.sourcesWithClaimsPerAngle` had no page that yielded a claim. Report it
+  as not answered, never as a negative answer. `stats.fetchedPerAngle` counts results dealt, not
+  pages read. A result without the first field comes from an older fork: for each angle in
+  `stats.fetchedPerAngle`, count the `sources` with that `angle` and a `claimCount` above 0. An early
+  return from an older fork names no angle on its `sources`, so report its angles as not checked.
 
 ## 5. Extend a run only with approval
 

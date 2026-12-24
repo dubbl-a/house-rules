@@ -913,6 +913,9 @@ died, and a spent token budget gets no refill, since `agent()` would throw. `upp
 the round as at most `maxFetch` plus `fetchOverflow` more fetches, and the two rounds together at no
 more than the 36 results six searches can return (`maxItems: 6`), or the first round alone where that is set higher, which moves the bounds to 76
 (light), 194 (standard), 284 (deep, so the confirmation line too) and 3044 for all claims at deep.
+`stats.fetchedPerAngle` counts results dealt, so an angle whose every fetch failed still showed its
+full count (#981). `stats.sourcesWithClaimsPerAngle` counts, per angle, the sources that gave a
+claim, on every result returned after the fetch round, and the skill's result check reads it.
 
 A broad question spreads a fixed verify cap thin, 2026-12-14 (#741). Two `standard` runs at the
 default cap read 19 sources and extracted 73 claims, and 20 sources and 87 claims, and each

@@ -22,7 +22,7 @@
       "path": "scripts/house/check-deep-research-upstream.mjs",
       "module": "claude-code",
       "source": "modules/claude-code/files/check-deep-research-upstream.mjs",
-      "bodySha256": "4963efbe8a9d0cc1b51c89e42994231677d3ea8d20b957635e15c25134081599"
+      "bodySha256": "fc542cc55ed00fa593940ca6b4082641f3068627f0cbc51daa0615333569b212"
     },
     {
       "path": ".claude/rules/house/docs.md",
