@@ -48,22 +48,24 @@ replaces the fork's per-stage models.
 - **Verify setting.** All claims (`budget.maxVerifyClaims: 500`, which lifts the ceiling) or a stated
   cap. A cap fills with central claims first.
 - **Reading every result.** Search results get fetch slots one per angle in turn, up to
-  `budget.maxFetch`. A question that needs every result read sets it now, because raising it later
-  costs about a new run.
+  `budget.maxFetch`. Fetches that come back with no claims are replaced from the unread results in
+  one extra round (`stats.slotsRefilled`). A question that needs every result read sets
+  `budget.maxFetch` now, because raising it later costs about a new run.
 
 Ask the user for the depth and the verify setting together. Give each option its agents, its total
 tokens and its dollars, from `node ${CLAUDE_PLUGIN_ROOT}/scripts/house cost --workflow-estimate <agents>`,
 which never changes the option you recommend. An all-claims option gives both the expected figure and
-the upper bound, the fork's `at most ~N agents` figure (3041 at `maxVerifyClaims: 500`). The estimate's
+the upper bound, the fork's `at most ~N agents` figure (3044 at `maxVerifyClaims: 500`). The estimate's
 tokens are the mean of every past workflow agent on this account, so say it can run high for a
 deep-research run. **Launch only on the answer.**
 
 A run's agents number about 7, plus `maxFetch`, plus `fetchOverflow`, plus votes times the claims
-verified, and a failed lookup can add a retry. The upper bound counts six angles and a rerun of every
-verify vote, so a preset comes to at most 66 (light), 178 (standard) and 281 (deep). For all claims the
-number of claims is unknown before the run, so say the count is an estimate and what you based it on.
+verified; an empty fetch can add a refill fetch, and a failed lookup a retry. The upper bound counts
+six angles, a full refill and a rerun of every verify vote, so a preset comes to at most 76 (light),
+194 (standard) and 284 (deep). For all claims the number of claims is unknown before the run, so say
+the count is an estimate and what you based it on.
 
-**Above the line.** The line is the upper bound of a deep run at its default verify cap (281 agents).
+**Above the line.** The line is the upper bound of a deep run at its default verify cap (284 agents).
 A run whose upper bound is at or under it goes ahead on the normal ask. Any run above it, which is every
 all-claims run, and any batch of runs proposed together whose upper bounds sum above it, never carries
 "(Recommended)" and needs its own message, separate from picking an option, that states the token

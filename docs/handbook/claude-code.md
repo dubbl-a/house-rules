@@ -886,7 +886,7 @@ approval, about 45M tokens. That 1540 was not an upper bound: it assumed five an
 schema allows six (`maxItems: 6`), and the retry pass reruns each verify vote that made no web lookup.
 `upperBoundAgents` in the fork now counts every `agent(` site (1 scope, 6 search, `maxFetch` plus
 `fetchOverflow` fetches, twice `maxVerifyCeiling` times votes for verify and its retries, 1 synthesis),
-which gives 66 (light), 178 (standard), 281 (deep) and 3041 for all claims at deep. The ask now states
+which then gave 66 (light), 178 (standard), 281 (deep) and 3041 for all claims at deep. The ask now states
 agents, tokens and dollars for every option, an all-claims option states its expected and upper-bound
 agent counts, and the line for a separate confirmation is the upper bound of a deep run at its default
 verify cap, `upperBoundAgents` over `DEPTH_PRESETS.deep`, so it moves with the presets. A batch is
@@ -899,6 +899,20 @@ fork with the checker's `--install` to get the check, and the skill tells it to 
 fork before launch, because the checker reads only the bundled script. The checker's own default run
 does not report a stale installed fork: `house doctor` does, with logic in `plugins/house/scripts/house`
 that would have to move into a shared export, and a stale fork would need its own place in the checker's exit-code contract.
+
+An empty fetch spent its slot, 2026-12-24 (#971). Every fetch is picked before the first one
+returns, so a 403, a 404 or a page without the content left its slot unused while results sat in
+`stats.budgetDropped`. Across 32 runs on one machine, 2026-11-28 to 2026-12-20, 110 of 682 fetches
+came back with no claims, in 28 of the runs, and for 76 of the 110 the run still had a result it
+never fetched. After the fetch round the fork now fetches one unread result per empty one, in one
+extra round: an angle that lost a source draws its own next result, and what it cannot supply is
+dealt across the angles, those first. A URL already fetched is skipped, a refilled one leaves
+`stats.budgetDropped`, `stats.slotsRefilled` counts them and `stats.fetchedPerAngle` includes them.
+A `null` result counts as empty, because the runtime returns it for a skipped agent and for one that
+died, and a spent token budget gets no refill, since `agent()` would throw. `upperBoundAgents` counts
+the round as at most `maxFetch` plus `fetchOverflow` more fetches, and the two rounds together at no
+more than the 36 results six searches can return (`maxItems: 6`), which moves the bounds to 76
+(light), 194 (standard), 284 (deep, so the confirmation line too) and 3044 for all claims at deep.
 
 A broad question spreads a fixed verify cap thin, 2026-12-14 (#741). Two `standard` runs at the
 default cap read 19 sources and extracted 73 claims, and 20 sources and 87 claims, and each
