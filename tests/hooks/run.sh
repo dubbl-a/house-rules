@@ -1072,8 +1072,6 @@ for _st in "${_states[@]}"; do
   done
   expect_allow "$_st, on feat/p: git -C \"\" $_cm -m x" "$(mk_payload "git -C \"\" $_cm -m x" "$g")"
 done
-# The other corrections stay out of an armed repo: here a \$'...' string.
-_floor_decides feat/p "bash -c \$'git $_up HEAD~1'" "disables or moves"
 # #946: a redirection whose target is not one plain word.
 for _s in '> `date`.log' '> "my log"' "> 'my log'" '> my\ log' '>! log' '>>"my log"' '>& "my log"' '> "`date +%F`.log"' \
   '> "a (b).log" 2>&1' '> "push(1).log"' '> "a(1) b.log"' '> a\(1\).log' '> a\`1.log' '> "a\"b c"' '> "a\"b(1)"'; do
@@ -1109,6 +1107,124 @@ expect_deny "direct, #940: a hooks-path write behind a quoted #" \
 for _s in "bash -c '$_gp origin master'" "git $_sp origin master" "bash -c 'git $_sp origin master'"; do
   expect_allow "direct: $_s" "$(mk_payload "$_s" "$g")"
 done
+
+# #961: what still hid a refused command from every reading, armed or not. Each
+# shape stands around a commit past its hooks, a replace ref or an update-ref,
+# which are refused in every state and on any branch.
+_dm="disables or moves"
+for _st in "${_states[@]}"; do
+  if [[ "$_st" == armed ]]; then _on armed master; else _on unarmed feat/p; fi
+  # A comment ends at its newline, backslash or not.
+  for _s in "git $_cm $_nv -m x" 'git replace a b' "bash -c \$'git replace a b'"; do
+    for _t in $'# note \\\n' $'ls # note \\\n' $'# one \\\n# two \\\n# three \\\n' $'# note \\\\\n' $'# don\'t \\\n'; do
+      expect_deny "$_st, #961: behind a comment that ends in a backslash: $_t$_s" "$(mk_payload "$_t$_s" "$g")" "$_dm"
+    done
+  done
+  # A `#` in a heredoc the shell expands, or in a ${...} opened above it.
+  for _s in $'cat > f <<EOF\n# $(git '"$_cm $_nv"$' -m x)\nEOF' $'cat > f <<EOF\n# $(git replace a b)\nEOF' \
+    $'cat <<-EOF\n\ta # b # `git replace a b`\n\tEOF' $'cat <<EOF\n# $(git \\\nreplace a b)\nEOF' \
+    $'echo ${x:-\n#1}; git '"$_cm $_nv -m x" $'echo ${x:-\n#1}; git replace a b' $'echo ${x:-${y}\n a #1}; git replace a b'; do
+    expect_deny "$_st, #961: a # that starts no comment: $_s" "$(mk_payload "$_s" "$g")" "$_dm"
+  done
+  # An option's value is one word, however it is written.
+  for _s in '-C "a log"' '-C "$(pwd)"'; do
+    expect_deny "$_st, #961: git $_s update-ref" "$(mk_payload "git $_s $_up HEAD~1" "$g")"
+  done
+  for _s in '-C "a log"' '-C "$(pwd)"' "-C 'a log'" '-C a\ log' '-C $(pwd)' '-C `pwd`' '-C "$(dirname "$(pwd)")"' '-C ${x:-a log}' \
+    '-C "a;b"' '-C a\;b' '--namespace "a log"' '-c "user.name=a log"' '--work-tree="a log"' '--git-dir="$(pwd)/.git"' \
+    '-C "$(pwd)" -c "user.name=a log"' '--no-pager -C "$(pwd)" --literal-pathspecs' '-C "" -C "a log"' '"-C" "a log"'; do
+    expect_deny "$_st, #961: git $_s replace a b" "$(mk_payload "git $_s replace a b" "$g")"
+  done
+  # A redirection is no part of the word it touches.
+  for _s in 'git>log replace a b' 'git >log replace a b' 'git 2>/dev/null replace a b' 'git&>log replace a b' 'git>|log replace a b' \
+    'git>"my log" replace a b' 'git>&2 replace a b' 'git<f replace a b' 'git -C .>log replace a b' 'git -C . 2>&1 replace a b' \
+    'git replace>log a b' "git>log $_up HEAD~1" "git $_up>log HEAD~1" 'git>log -C "$(pwd)" replace a b'; do
+    expect_deny "$_st, #961: $_s" "$(mk_payload "$_s" "$g")"
+  done
+  # The $ in front of a quoted string is no part of it.
+  for _s in "bash -c \$'git config core.$_hp /x'" "bash -c \$'git replace a b'" "bash -c \$'git $_up HEAD~1'" \
+    "bash -c \$'git update-""ref refs/remotes/origin/master HEAD'" 'bash -c $"git replace a b"' \
+    "bash -c \$'ls\\ngit replace a b'" "bash -c \$'git\\treplace a b'"; do
+    expect_deny "$_st, #961: $_s" "$(mk_payload "$_s" "$g")" "$_dm"
+  done
+  # A configured alias for send-pack.
+  git -C "$g" config alias.sp "$_sp"; git -C "$g" config alias.sq "-c x.y=z $_sp --force"
+  git -C "$g" config alias.sr "log --oneline"
+  for _s in 'git sp origin feat/p:master' 'git -C . sp origin master' 'git sq origin master' 'git -C "$(pwd)" sp origin master'; do
+    if [[ "$_st" == armed ]]; then _t="git runs no hook for it"; else _t=''; fi
+    expect_deny "$_st, #961: an alias for $_sp: $_s" "$(mk_payload "$_s" "$g")" "$_t"
+  done
+  [[ "$_st" == unarmed ]] || expect_allow "$_st, #961: an alias for log" "$(mk_payload 'git sr' "$g")"
+  # The innocent neighbour of each.
+  for _s in $'# note \\\ngit status' $'# not git '"$_cm $_nv"$' \\\ngit status' $'cat > f <<\'EOF\'\n# $(git replace a b)\nEOF' \
+    $'cat > f <<EOF\n# git replace a b\nEOF' $'echo ${x:-1}\n# git replace a b' 'git log --oneline>log' \
+    'git status >log 2>&1' 'git -C "" status &>log' "bash -c \$'git status'" $'# git replace a b, then $(date)\ncat <<EOF\nx\nEOF'; do
+    expect_allow "$_st, #961, harmless: $_s" "$(mk_payload "$_s" "$g")"
+  done
+  expect_deny "ACCEPTED FALSE DENY, $_st: a comment with a substitution, beside a heredoc the shell expands (#961)" \
+    "$(mk_payload $'cat <<EOF\nx\nEOF\n# git replace a b, then $(date)' "$g")" "$_dm"
+done
+# A commit behind one of these is the floor's where there is one.
+for _s in "git -C \"a log\" $_cm -m x" "git>log $_cm -m x"; do
+  _floor_decides master "$_s" "Refusing to commit on 'master'"
+done
+if [[ -n "$GIT_NEW_DIR" ]]; then
+  _on armed feat/p
+  for _s in "git -C \"\$(pwd)\" $_cm -m x" "git -C \"\$(git rev-parse --show-toplevel)\" log -1" 'git>log status'; do
+    expect_allow "armed, on feat/p, #961: $_s" "$(mk_payload "$_s" "$g")"
+  done
+fi
+HOOK_PATH_PREFIX=''
+g="$TMP_ROOT/direct-934"; git -C "$g" config alias.sp "$_sp"
+expect_allow "direct, #961: an alias for $_sp" "$(mk_payload 'git sp origin master' "$g")"
+expect_deny "direct, #961: a replace ref behind a computed option value" "$(mk_payload 'git -C "$(pwd)" replace a b' "$g")" "$_dm"
+g="$TMP_ROOT/nogithub-961"; new_repo "$g"; adopt "$g" '{"modules":{"github":{"enabled":false}}}'
+expect_allow "github module off, #961: a branch made at a computed target is not read as made here" \
+  "$(mk_payload 'git -C "$(cat wt)" switch -c feat/n' "$g")"
+
+# #963: a `cd` inside `( ... )` ends with it. The worktree sits inside the main
+# checkout, so a relative path applied twice climbs out of one into the other.
+_ci="git $_cm -m x"
+for _st in "${_states[@]}"; do
+  _on "$_st" master
+  _w="$g/.claude/worktrees/w"; _c3="$_w/a/b/c"
+  git -C "$g" worktree add "$_w" -b feat/w feat/p >/dev/null 2>&1  # no -q: git < 2.19 lacks it
+  mkdir -p "$_c3"
+  expect_deny "$_st, #963, control: on master" "$(mk_payload "$_ci" "$g")" "Refusing to commit on 'master'"
+  expect_allow "$_st, #963, control: in the worktree" "$(mk_payload "$_ci" "$_c3")"
+  # Behind the subshell the worktree's own directory counts again.
+  for _s in "(cd ../../.. && true); cd ../../..; $_ci" "(cd ../../.. && true) & cd ../../..; $_ci" \
+    "(cd ../../.. && (cd ..; ls)); cd ../../..; $_ci" "x=\$(cd ../../.. && pwd); cd ../../..; $_ci" \
+    "x=\"\$(cd ../../.. && pwd)\"; cd ../../..; $_ci" "(cd ../../.. && echo ')'); cd ../../..; git $_cm -m 'fix(x): y'" \
+    $'(cd ../../.. && true) # don\'t\n'"cd ../../..; $_ci" "diff <(cd ../../.. && ls) f; cd ../../..; $_ci"; do
+    expect_allow "$_st, #963, in a worktree: $_s" "$(mk_payload "$_s" "$_c3")"
+  done
+  for _s in "(cd $_w && true); $_ci" "(cd $_w && true) & $_ci" "((cd $_w); true); $_ci" "x=\$(cd $_w && pwd); $_ci" \
+    "x=\"\$(cd $_w && pwd)\"; $_ci" "(cd $_w && echo ')' \"(\" \\)); $_ci" "(cd $_w; cd a; (cd b)) && $_ci" "(cd $_w && ls;) ; (true; $_ci)" \
+    "x=\`true\`; (cd $_w && ls); $_ci" "(cd $_w && cat <<EOF"$'\nx\nEOF\n'"); $_ci" "(pushd $_w && ls); $_ci"; do
+    expect_deny "$_st, #963, on master: $_s" "$(mk_payload "$_s" "$g")" "Refusing to commit on 'master'"
+  done
+  # Inside the subshell its `cd` still counts, in both directions, and a
+  # parenthesis that is text ends nothing.
+  for _s in "(cd $_w && $_ci)" "(cd $_w && (true; $_ci))" "(cd $_w; x=\$(ls); $_ci) & true" "cd $_w && (true); $_ci" "cd $_w; (cd a && ls); $_ci"; do
+    expect_allow "$_st, #963, on master: $_s" "$(mk_payload "$_s" "$g")"
+  done
+  for _s in "(cd $g && $_ci)" "(cd $g && (cd $_w; true); $_ci)" "(true); cd $g && $_ci" "x=\$(cd $g; $_ci)" \
+    "echo '('; cd $g; echo ')'; $_ci" "echo \"(\"; cd $g; echo \")\"; $_ci" "echo \\(; cd $g; echo \\); $_ci" "f=\${a%(*}; cd $g; f=\${b#*)}; $_ci" \
+    "# a (b"$'\n'"cd $g; # c)"$'\n'"$_ci" "(cd $g; git log -m \$(echo \$(date) hi); git $_cm -mx)" "echo \$'\\'('; cd $g; echo ')'; $_ci" \
+    "(true; case x in x) cd $g; $_ci;; esac)" "cat <<EOF"$'\n(\nEOF\n'"cd $g; cat <<EOF"$'\n)\nEOF\n'"$_ci"; do
+    expect_deny "$_st, #963, in a worktree: $_s" "$(mk_payload "$_s" "$_c3")" "Refusing to commit on 'master'"
+  done
+  expect_deny "ACCEPTED FALSE DENY, $_st, #963: a cd in a subshell beside a backtick, whose parentheses go unpaired" \
+    "$(mk_payload "(cd ../../.. && true); cd ../../..; x=\`true\`; $_ci" "$_c3")" "Refusing to commit on 'master'"
+  # #972: the refusal says that quoted text sets it off, and the way through.
+  for _s in $'cat > f <<\'EOF\'\nrun '"$_ci"$'\nEOF' $'gh issue create --body-file - <<EOF\n'"$_ci"$'\nEOF' "gh issue create --body \"run $_ci\"" \
+    "gh issue create --body 'run \`$_ci\`'" $'gh issue create --body "one\n'"$_ci"$'\nthree"' "$_ci"; do
+    expect_deny "$_st, #972, on master: $_s" "$(mk_payload "$_s" "$g")" \
+      "Refusing to commit on 'master'" "Text that only quotes this command" "pull request or commit message body" "--body-file"
+  done
+done
+HOOK_PATH_PREFIX=''
 
 # --- 9c. UNARMED: the verbs that write history without the word commit ---
 h="$TMP_ROOT/unarmed-history"; new_repo "$h"; adopt "$h"
@@ -3234,6 +3350,14 @@ chmod +x "$_shim/sed"
 HOOK_PATH_PREFIX="$_shim"
 expect_deny "a failing sed in a later reading denies" "$(mk_payload "echo \"#1\"; $_sg status" "$sc")" "internal error"
 expect_allow "control: the same sed, and nothing to read again" "$(mk_payload "$_sg status" "$sc")"
+# So must a failing awk, or one that stops short, where a `cd` may sit in a subshell.
+_shim="$TMP_ROOT/badawk"; mkdir -p "$_shim"
+for _s in 'exit 3' 'echo cut short'; do
+  printf '#!/bin/sh\n%s\n' "$_s" >"$_shim/awk"; chmod +x "$_shim/awk"
+  HOOK_PATH_PREFIX="$_shim"
+  expect_deny "an awk that does '$_s' denies" "$(mk_payload "(cd a && ls); $_sg status" "$sc")" "internal error"
+  expect_allow "control: the same awk, and no subshell" "$(mk_payload "cd a; $_sg status" "$sc")"
+done
 HOOK_PATH_PREFIX=''
 
 # ── the harness side of failing closed: the guard's entry in hooks.json ───

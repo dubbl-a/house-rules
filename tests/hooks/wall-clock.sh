@@ -218,6 +218,12 @@ timed "72 KB one-line clause read three times, then a commit on master" deny \
 timed "5000 short words read three times, then a commit on master" deny \
   "$(mk_payload "${_again}$_g log $(printf '%05000d' 0 | sed 's/0/ab /g'); $_g -C \"\" com""mit -m x" "$sc")"
 git -C "$sc" checkout -q feat/sc
+# The longest way to a refusal: only the last reading of the second round sees
+# past both the comment and the option value (#961), with a `cd` and parentheses
+# to scope in each reading (#963).
+_script=$(for ((i = 0; i < 100; i++)); do printf '%s\n' "x$i=(\$(basename \"\$f\" .md)) # step $i, it's \$(date)"; done)
+timed "100-line heredoc the shell expands, read in every way, then a replace ref" deny \
+  "$(mk_payload "(cd docs && ls); cat > f <<EOF"$'\n'"$_script"$'\nEOF\n# then \\\n'"$_g -C \"a log\" replace a b" "$sc")"
 
 mkdir -p "$pg/many"
 for ((i = 0; i < 200; i++)); do mkdir -p "$pg/many/d$i"; done

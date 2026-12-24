@@ -116,7 +116,11 @@
 # shell's `-c` string and an empty option value read as the shell reads them,
 # and again with a quoted redirection target read so too. For one whose floor
 # is armed, an empty option value is read that way for A and D alone, which
-# refuse in every floor state. A later reading can only add a refusal.
+# refuse in every floor state. Then, again for A and D alone where it is armed,
+# with the words around `git` divided as the shell divides them (#961). Where a
+# comment ends in a backslash, or a `#` stands in a heredoc or a `${...}`, all of
+# these run once more on a text that ends or drops the comment. A later reading
+# can only add a refusal.
 #
 # Fails OPEN (allow, exit 0), as ADR 0002 requires, whenever: the tool is not
 # one of the six or an MCP tool whose name carries a write verb; a Bash or
@@ -224,9 +228,15 @@
 #      `git grep send-pack` and `git log --grep send-pack` too (#945)
 #  18. a comment that only mentions a refused command, when a quote, a
 #      backslash, a `$` or a backtick stands before it in its line or it is
-#      between two quoted strings, and text behind a quoted `#` (#940)
+#      between two quoted strings, or it holds a substitution and stands below
+#      the start of a heredoc the shell expands (#961), and text behind a quoted
+#      `#` (#940)
 #  19. while the floor is not armed: text in a nested shell's `-c` string that
-#      only mentions a refused command (#934)
+#      only mentions a refused command (#934), and text that glues a redirection
+#      to the word git (`--body "git>log is odd"`)
+#  20. a `cd` in a subshell still counts for the commands after it when a
+#      backtick, a heredoc, a `case` or a parenthesis in a `${...}` stands in the
+#      same command, so a commit after it can be read in the wrong checkout (#963)
 # Deliberately NOT chased, because the floor covers it: a computed working
 # directory (`cd "$d"`), a `popd`, a refspec the config supplies, xargs, and a
 # git command inside a file this command runs. While the floor IS armed, a
@@ -240,13 +250,14 @@
 # whose `$'...'` string spells its blanks as `\x20`; send-pack behind a
 # separator that is escaped or inside a `${...}` (`git -C a\;b send-pack`); while
 # the floor is not armed, a push that names no ref and redirects to a file such
-# as "my log", behind a quoted string that holds a `>`; a
-# line that starts with `#`
-# inside a heredoc or a `${...}` opened above it; the line below a comment that
-# ends in a backslash, which reads as more of it; a configured alias whose body is send-pack; an
-# option value whose second word is a git verb (`git -C "a log" commit`); a
-# redirection glued to `git` itself (`git>log commit`), except before
-# send-pack; the git-send-pack program run by its path; a Bash mutation of ~/.gitconfig (the Edit
+# as "my log", behind a quoted string that holds a `>`; a `cd` that a `|` or a
+# `&` puts in a subshell, one inside backticks, and one in a subshell inside a
+# quoted string (`bash -c "(cd x); git commit"`), which count for the rest of the
+# command; the line below one that ends in two backslashes, which is joined to
+# it; while the floor is armed, an option value whose substitutions nest four
+# deep; a repository named only by an option value the shell splits or computes
+# (`git -C "a b" replace`), from outside any adopted one, since such a value is
+# decided in the payload cwd; the git-send-pack program run by its path; a Bash mutation of ~/.gitconfig (the Edit
 # tool route is refused, `>> ~/.gitconfig` is not on the literal list); a
 # wildcard that never spells .githooks (`rm -rf .gith*`), after which the next
 # call reads the floor as gone and refuses what it covered; an Edit through a
@@ -283,8 +294,9 @@
 # Worktree-aware: the payload cwd plus every LITERAL path after `git -C`, `cd`
 # or `pushd` is a candidate target, and the command is decided once per
 # candidate against THAT repo's toplevel, house.json and branch, over the
-# clauses whose git command runs there. Any candidate that refuses, refuses
-# the call. A message or `-c` value never names a candidate: its whole shell
+# clauses whose git command runs there. A `cd` in a subshell counts only up to
+# its closing parenthesis (#963, see scope_text). Any candidate that refuses,
+# refuses the call. A message or `-c` value never names a candidate: its whole shell
 # word goes first, up to unquoted whitespace or an unquoted separator or
 # redirect, so a command glued behind it is still decided (#154, see
 # _strip_flag_args_blind). A linked worktree reads core.hooksPath from the main checkout's
@@ -833,12 +845,21 @@ if [[ "$MODE" == bash ]]; then strip_texts || true; fi
 #          words becomes `_`. That can start at a quoted `>` and take in the
 #          command behind it, so `words` is read without it first.
 #   empty  the option values of `words` alone.
+#   note   a comment ends at its newline when a backslash stands before it, where
+#          every other reading joins the two lines. And a `#` is text in a line
+#          that also holds a substitution, beside a heredoc the shell expands,
+#          and anywhere in a command where a `${` is still open at a newline
+#          (#961).
+#   split  the words around `git` as the shell divides them: a redirection is no
+#          part of the word it touches, and none stands between git and its verb;
+#          a value of one of git's own options that would come apart becomes `.`;
+#          and the `$` of `$'...'` or `$"..."` goes (#961).
 # One sed over one line, newlines as SOH, as in drop_backslashes; a SOH or STX
 # already in the command becomes `_`.
 REREAD=''
 reread_text() {
   local nl=$'\x01' b='[[:space:]]' q="['\"\\\\]*" lf=$'\n' prog='' c in sub val word opts plain odd dq
-  local real=$'\x02' none
+  local real=$'\x02' none git long
   none="\\\$?(\\\\*\"[[:space:]$nl]*\\\\*\"|\\\\*'[[:space:]$nl]*\\\\*')|\\\\$b"
   none="s/(^|[[:space:]$nl])($none)+([[:space:]$nl;|&<>)]|\$)/\\1.\\4/g"
   if [[ "$1" == hash ]]; then
@@ -865,6 +886,27 @@ reread_text() {
       s/$real/#/g"
   elif [[ "$1" == empty ]]; then
     prog="s/\\\\$nl//g$lf$none$lf$none"
+  elif [[ "$1" == note ]]; then
+    # The loop takes the first `#` of each line in turn. The hold space keeps the
+    # command while a copy loses every ${...} that closes on its own line. Of two
+    # comment lines in a row the last command sees only one, so it runs twice.
+    prog="/(^|[^<])<<-?$b*[^-<[:space:]$nl'\"\\\\]/{
+        :a
+        s/(^|[[:space:]$nl])#([^$nl]*(\\\$\\(|\`))/\\1_\\2/g
+        ta
+      }
+      h
+      s/\\\$\\{[^{}$nl]*\\}//g
+      s/\\\$\\{[^{}$nl]*\\}//g
+      s/\\\$\\{[^{}$nl]*\\}//g
+      /\\\$\\{[^$nl]*$nl/{
+        g
+        s/(^|[[:space:]$nl])#/\\1_/g
+        h
+      }
+      g
+      s/((^|[[:space:]$nl])#[^$nl]*)\\\\$nl/\\1$nl/g
+      s/((^|[[:space:]$nl])#[^$nl]*)\\\\$nl/\\1$nl/g"
   else
     word="([^[:space:]$nl;|&<>'\"]|'[^']*'|\"[^\"]*\")"
     val="([^-+[:space:]$nl;|&<>'\"]|'[^']*'|\"[^\"]*\")$word*"
@@ -887,6 +929,29 @@ reread_text() {
       s/([<>]&?)!($b)/\\1\\2/g$lf"
     [[ "$1" != redir ]] || prog+="s/([<>]&?$b*)($plain)*($odd)($plain|$odd)*/\\1_/g$lf"
     prog+="$none$lf$none"
+    if [[ "$1" == split ]]; then
+      # An option value also comes apart at a separator, and vanishes when empty.
+      odd+="|\\\\[;|&<>]|'[^']*[;|&<>][^']*'|\"[^\"]*[;|&<>][^\"]*\"|''|\"\""
+      # A `-c` keeps a literal key, which push_hold would refuse a push without.
+      long="C|-git-dir|-work-tree|-namespace|-super-prefix|-config-env|-attr-source"
+      git="(^|[^A-Za-z0-9_.-])git$q($b+($q-(c|$long)$q$b+($plain)+|$q-($plain)*))*"
+      c="(^|[[:space:]$nl;|&<>(=])\\\$"
+      prog="s/\\\\$nl//g
+        /$c'/{
+          s/\\\\n/$nl/g
+          s/\\\\t/ /g
+        }
+        s/$c(['\"])/\\1\\2/g
+        s/&>/>/g
+        s/>\\|/>/g
+        /git([^$nl;|]*[^[:space:]$nl;|&<>}0-9][0-9]*)?[<>]/s/([^[:space:]$nl;|&<>}0-9][0-9]*)([<>])/\\1 \\2/g
+        :a
+        s/($git)$b+([0-9]*|\\{[A-Za-z_]+\\})[<>]+[&!]?$b*($plain|$odd)+/\\1/g
+        s/($git$b+$q-c$q)$b+($plain)*($odd)($plain|$odd)*/\\1 a.b=_/g
+        s/($git$b+$q-($long)$q)$b+($plain)*($odd)($plain|$odd)*/\\1 ./g
+        s/($git$b+$q--[a-z-]+=)($plain)*($odd)($plain|$odd)*/\\1./g
+        ta"
+    fi
   fi
   REREAD=$(trap - ERR; printf '%s\nx' "$2" | LC_ALL=C tr '\001\002\n' '__\001' | LC_ALL=C sed -E "$prog" \
     | LC_ALL=C tr '\001' '\n') || crashed
@@ -1050,19 +1115,43 @@ compose_path() {
 # CD_COMPUTED with that argument, so a branch refusal there names the computed
 # target instead of the payload cwd's repo. It changes the reason only.
 CD_COMPUTED=''
+# <mode> is empty but for a command scope_text reads. `scoped` is its text, where
+# SUB_OPEN and SUB_CLOSE stand for the ends of a subshell, and a `cd` between
+# them ends there (#963). `plain` is the ordinary text. Both list each clause as
+# its bare words and put them all in CAND_SEQ, so that decide_command can tell
+# whether the two differ in more than the directories. The `<` keeps the strip of
+# a flag's value from taking the word for one, as in `(git log -c)`.
+SUB_OPEN=$'<\x02'; SUB_CLOSE=$'<\x03'; CAND_SEQ=''
 collect_candidates() {
-  local text="$1" dir='' clause toks i n tok cdir cdv='' ccv listed nl=$'\n'
+  local text="$1" mode="${2:-}" dir='' clause toks i n tok cdir cdv='' ccv listed nl=$'\n'
+  local kept open='' close='' depth=0 dirs=() cdvs=()
+  CANDIDATES=''; CD_COMPUTED=''; CAND_SEQ=''
+  if [[ "$mode" == scoped ]]; then open="$SUB_OPEN"; close="$SUB_CLOSE"; fi
   split_clauses "$text"
   while IFS= read -r clause; do
     clause_tokens "$clause"
+    if [[ -n "$mode" ]]; then
+      kept=()
+      for tok in ${toks[@]+"${toks[@]}"}; do
+        [[ -n "$open" && ( "$tok" == "$open" || "$tok" == "$close" ) ]] || kept[${#kept[@]}]="$tok"
+      done
+      clause="${kept[*]-}"; CAND_SEQ+="$clause$nl"
+    fi
     n="${#toks[@]}"; i=0; listed="$nl"
     while [[ "$i" -lt "$n" ]]; do
       tok="${toks[$i]}"; i=$((i + 1))
+      if [[ -n "$open" ]]; then
+        if [[ "$tok" == "$open" ]]; then
+          dirs[$depth]="$dir"; cdvs[$depth]="$cdv"; depth=$((depth + 1))
+        elif [[ "$tok" == "$close" && "$depth" -gt 0 ]]; then
+          depth=$((depth - 1)); dir="${dirs[$depth]}"; cdv="${cdvs[$depth]}"
+        fi
+      fi
       case "$tok" in
         cd|pushd)
           # A flag before the path (`cd -P <p>`, `cd --`) is not the path.
           while [[ "$i" -lt "$n" && "${toks[$i]}" != - && "${toks[$i]}" == -* ]]; do i=$((i + 1)); done
-          if [[ "$i" -lt "$n" ]]; then
+          if [[ "$i" -lt "$n" && ( -z "$open" || ( "${toks[$i]}" != "$open" && "${toks[$i]}" != "$close" ) ) ]]; then
             if path_is_literal "${toks[$i]}"; then
               dir=$(compose_path "$dir" "${toks[$i]}")
               case "${toks[$i]}" in /*|'~'*) cdv='' ;; esac
@@ -1103,6 +1192,71 @@ collect_candidates() {
       # Walk on: a second git in this clause is its own command.
     done
   done <<<"$CLAUSES"
+  return 0
+}
+
+# scope_text <text> sets SCOPED to <text>, a command as received, made ready for
+# collect_candidates: a subshell's ends (`( )`, `$( )`, `<( )`, inside double
+# quotes too) are SUB_OPEN and SUB_CLOSE, and every other parenthesis is a blank.
+# Backslashes go as in drop_backslashes; a comment goes, and a `#` that is text
+# and could be read as one becomes `_`; of nested quotes the outermost stay, so
+# the strip of a message takes it whole. Returns 1, with SCOPED empty, for a
+# command where no `cd` can sit in a subshell. SCOPE_SURE is 1 when every
+# parenthesis was paired as the shell pairs them. A backtick, a heredoc, a
+# `case`, a parenthesis in a `${...}` or an unclosed quote needs a real parser,
+# and leaves it 0.
+SCOPED=''; SCOPE_SURE=0
+SCOPE_AWK='
+  function put(s) { if (s != "") { printf "%s", s; last = substr(s, length(s)) } }
+  function text(s) { gsub(/[()]/, " ", s); gsub(/[ \t]#/, " _", s); if (last ~ /[ \t\n]/) sub(/^#/, "_", s); put(s) }
+  function quote(s) { if (quoted == 0) put(s) }
+  function push(c) { st[++d] = c; if (c ~ /[sad]/) quoted++ }
+  function pop() { if (st[d] ~ /[sad]/) quoted--; d-- }
+  BEGIN { d = 0; st[0] = "t"; last = "\n"; sure = 1 }
+  /(^|[^A-Za-z0-9_])esac/ { sure = 0 }
+  {
+    r = $0; joined = 0
+    while (r != "") {
+      c = st[d]
+      if (c == "s") re = "\047"; else if (c == "a") re = "[\047\\\\]"
+      else if (c == "d") re = "[\"\\\\$`]"; else re = "[\047\"\\\\$`(){}<#]"
+      if (!match(r, re)) { if (c ~ /[sad]/) { gsub(/\\/, "", r); text(r) } else put(r); break }
+      s = substr(r, 1, RSTART - 1); k = substr(r, RSTART, 1); k2 = substr(r, RSTART, 2); r = substr(r, RSTART + 1)
+      if (c ~ /[sad]/) { gsub(/\\/, "", s); text(s) } else put(s)
+      if (k == "\\") {
+        if (r == "") { joined = 1; break }
+        k = substr(r, 1, 1); r = substr(r, 2)
+        if (k !~ /[\047"\\]/) text(k)
+      }
+      else if (c == "s" || c == "a" || (c == "d" && k == "\"")) { pop(); quote(k == "\"" ? k : "\047") }
+      else if (k == "\047" || k == "\"") { quote(k); push(k == "\"" ? "d" : "s") }
+      else if (k == "`") { sure = 0; put(k) }
+      else if (k2 == "$(") { put("$ " open " "); push("p"); r = substr(r, 2) }
+      else if (k2 == "${") { put(k2); push("b"); r = substr(r, 2) }
+      else if (k2 == "$\047" && c != "d") { put("$"); quote("\047"); push("a"); r = substr(r, 2) }
+      else if (k == "(" && c != "b") { put(" " open " "); push("p") }
+      else if (k == ")" && c == "p") { pop(); put(" " close_ " ") }
+      else if (k == "(" || k == ")") { sure = 0; put(" ") }
+      else if (k == "}" && c == "b") { pop(); put(k) }
+      else if (k == "<" && r ~ /^</) {
+        if (r ~ /^<</) { put("<<<"); r = substr(r, 3) } else { sure = 0; put("<<"); r = substr(r, 2) }
+      }
+      else if (k == "#" && c != "b" && last ~ /[ \t\n;&|]/) { if (last ~ /[;&|]/) sure = 0; break }
+      else if (k == "#") text(k)
+      else put(k)
+    }
+    if (!joined) put("\n")
+  }
+  END { printf "%s", (sure && d == 0) ? "1" : "0" }'
+scope_text() {
+  SCOPED=''; SCOPE_SURE=0
+  case "$1" in *[\(]*) ;; *) return 1 ;; esac
+  case "$1" in *cd*|*pushd*) ;; *) return 1 ;; esac
+  SCOPED=$(trap - ERR; printf '%s\n' "$1" | LC_ALL=C tr '\002\003' '__' \
+    | LC_ALL=C awk -v open="$SUB_OPEN" -v close_="$SUB_CLOSE" "$SCOPE_AWK") || crashed
+  # The verdict comes last, so its absence means the stream was cut short.
+  case "$SCOPED" in *1) SCOPE_SURE=1 ;; *0) ;; *) crashed ;; esac
+  SCOPED=$(trap - ERR; _strip_flag_args_blind '-m|--message|-F|--file|-c' "${SCOPED%?}") || crashed
   return 0
 }
 
@@ -1518,6 +1672,9 @@ branch_deny() {
   fi
   deny "$1"
 }
+# The refusals an issue or pull request body most often sets off say so (#737,
+# #972): the reader who ran no such command is told what to change.
+QUOTED_TEXT_HINT="Text that only quotes this command, such as an issue, pull request or commit message body, trips this refusal too: put such a body in a file and pass it with the body-file flag (for example --body-file), so the command line does not carry it."
 commit_decision() {
   local staged
   is_protected_branch "$branch" || return 0
@@ -1526,7 +1683,7 @@ commit_decision() {
   if [[ -n "$BRANCH_CREATED_AT" && "$BRANCH_CREATED_AT" -lt "$CLAUSE_IDX" ]]; then return 0; fi
   staged=$(trap - ERR; git "${git_dir_arg[@]}" diff --cached --name-only 2>/dev/null || true)
   if carve_out_satisfied "$staged"; then return 0; fi
-  branch_deny "Refusing to commit on '$branch': this branch needs a PR. house.json at $toplevel requires a feature branch and a PR for this repo. Work in a worktree: enter one through the harness's worktree tool (inside the Bash sandbox a manual \`git worktree add\` fails read-only), or run: git worktree add -b kind/short-name ../${toplevel##*/}-kind-short-name, in a separate call, then commit there and open a PR.${carve_out_reason_suffix}${arm_suffix}"
+  branch_deny "Refusing to commit on '$branch': this branch needs a PR. house.json at $toplevel requires a feature branch and a PR for this repo. Work in a worktree: enter one through the harness's worktree tool (inside the Bash sandbox a manual \`git worktree add\` fails read-only), or run: git worktree add -b kind/short-name ../${toplevel##*/}-kind-short-name, in a separate call, then commit there and open a PR. ${QUOTED_TEXT_HINT}${carve_out_reason_suffix}${arm_suffix}"
 }
 # Everything below runs ONLY while the floor is not intact and armed here.
 # Armed, git itself reads the refs it is about to move and these scans could
@@ -1563,6 +1720,14 @@ alias_scan() {
       deny "Refusing 'git $verb': alias.$verb is a shell alias ($body), which is a script this hook cannot read and the git-hook floor never sees as text. Run the commands it stands for directly." ;;
   esac
   body=$(trap - ERR; printf '%s' "$body" | _unquote)
+  # No git hook runs for send-pack (#945), so the armed floor does not see it
+  # behind an alias either (#961). Unarmed, any alias is refused as unreadable.
+  case " $body " in
+    *[[:space:]]send-pack[[:space:]]*)
+      if [[ "$branch_policy" != direct && "$github_module" != off ]] && floor_is_armed_once; then
+        send_pack_deny 1
+      fi ;;
+  esac
   disable_scan "git $body"
   plumbing_scan "git $body" all
   return 0
@@ -1842,7 +2007,7 @@ send_pack_scan() {
 # branches in a linked worktree from the main checkout is let through only in
 # the exact shapes e_worktree_shape reads (#112).
 worktree_create_deny() {
-  deny "Refusing '$1': the main checkout is the one every peer session and the user hold. Branch in a worktree: enter one through the harness's worktree tool (inside the Bash sandbox a manual \`git worktree add\` fails read-only), or run: git worktree add -b <branch> <path> origin/<default>. Text that only quotes this command, such as an issue, pull request or commit message body, trips this refusal too: put such a body in a file and pass it with the body-file flag (for example --body-file), so the command line does not carry it. (house rule: treat git state as shared across sessions)"
+  deny "Refusing '$1': the main checkout is the one every peer session and the user hold. Branch in a worktree: enter one through the harness's worktree tool (inside the Bash sandbox a manual \`git worktree add\` fails read-only), or run: git worktree add -b <branch> <path> origin/<default>. ${QUOTED_TEXT_HINT} (house rule: treat git state as shared across sessions)"
 }
 worktree_branch_create_scan() {
   local verb="$1" tok flag='' seen_dashdash=0
@@ -2390,6 +2555,12 @@ decide_for_target() {
   run_early_scans
   alias_body_scans
   [[ "$READING" != empty ]] || return 0
+  # `split` reads what is refused in every state too, and the rest only where no
+  # floor stands behind it. With the github module off that rest is E alone, which
+  # would take a branch made in a computed worktree for one made here.
+  if [[ "$READING" == split ]]; then
+    if [[ "$github_module" == off ]] || floor_is_armed_once; then return 0; fi
+  fi
 
   # B and C, the BRANCH refusals, are what the policy speaks to.
   [[ "$branch_policy" == "direct" ]] && return 0
@@ -2555,12 +2726,31 @@ if [[ "$MODE" == mcp ]]; then
   exit 0
 fi
 
-# Decides the command as cmd_safe, cmd_plumb and cmd_for_target now hold it.
-READING=first
+# Decides the command as cmd_safe, cmd_plumb and cmd_for_target now hold it, and
+# cmd_scope as they were made from. Where a `cd` may sit in a subshell, the
+# directories come from scope_text's reading (#963). It stands alone only if it
+# is sure of every parenthesis and holds the very clauses of the ordinary text;
+# else both are decided, so it can only add a refusal.
+READING=first; cmd_scope="${cmd_raw:-}"
 decide_command() {
+  local plain_cands plain_computed plain_seq
+  if ! scope_text "$cmd_scope"; then
+    collect_candidates "$cmd_for_target"
+    decide_candidates
+    return 0
+  fi
+  collect_candidates "$cmd_for_target" plain
+  plain_cands="$CANDIDATES"; plain_computed="$CD_COMPUTED"; plain_seq="$CAND_SEQ"
+  collect_candidates "$SCOPED" scoped
+  if [[ "$CANDIDATES$CD_COMPUTED" != "$plain_cands$plain_computed" ]]; then
+    decide_candidates
+    if [[ "$SCOPE_SURE" -eq 1 && "$CAND_SEQ" == "$plain_seq" ]]; then return 0; fi
+  fi
+  CANDIDATES="$plain_cands"; CD_COMPUTED="$plain_computed"
+  decide_candidates
+}
+decide_candidates() {
   local keys texts line key clause found k
-  CANDIDATES=''; CD_COMPUTED=''
-  collect_candidates "$cmd_for_target"
   # The payload cwd is always decided, even with no clause of its own: a command
   # that runs git nowhere can still carry a disable literal.
   keys=(''); texts=('')
@@ -2597,27 +2787,44 @@ same_bytes() { local LC_ALL=C; [[ "$1" == "$2" ]]; }
 decide_again() {
   reread_text "$1" "$2"
   if same_bytes "$REREAD" "${3:-$2}"; then return 0; fi
-  cmd="$REREAD"
+  cmd="$REREAD"; cmd_scope="$REREAD"
   drop_backslashes
   strip_texts || crashed
   if texts_unchanged; then return 0; fi
   READING="$1"; PUSH_TEXT=''
   decide_command
 }
+later_readings() {
+  local raw="$1" words_text
+  case "$raw" in
+    *'#'*) decide_again hash "$raw"; raw="$REREAD"; set_base ;;
+  esac
+  # All start from the text `hash` left. `empty` is told apart from that, not from
+  # `words`: each decides the targets the other leaves out.
+  case "$raw" in
+    *[\'\"\\\`!]*|*'$('*)
+      decide_again words "$raw"
+      words_text="$REREAD"
+      decide_again redir "$raw" "$words_text"
+      if ! same_bytes "$words_text" "$raw"; then decide_again empty "$raw"; fi ;;
+  esac
+  # Only an option of git's own, a redirection or a `$'...'` divides differently.
+  case "$raw" in
+    *git*[\'\"\\\`\<\>]*|*git*'$'*|*'$'[\'\"]*git*) decide_again split "$raw" ;;
+  esac
+  return 0
+}
 
 decide_command
 set_base
+later_readings "$cmd_raw"
+# A `#` with one of these beside it may hide lines from every reading above, so
+# all of them run again on the text `note` leaves.
 case "$cmd_raw" in
-  *'#'*) decide_again hash "$cmd_raw"; cmd_raw="$REREAD"; set_base ;;
-esac
-# All start from the text `hash` left. `empty` is told apart from that, not from
-# `words`: each decides the targets the other leaves out.
-case "$cmd_raw" in
-  *[\'\"\\\`!]*|*'$('*)
-    decide_again words "$cmd_raw"
-    words_text="$REREAD"
-    decide_again redir "$cmd_raw" "$words_text"
-    if ! same_bytes "$words_text" "$cmd_raw"; then decide_again empty "$cmd_raw"; fi ;;
+  *'#'*$'\\\n'*|*'<<'*'#'*|*'${'*$'\n'*'#'*)
+    set_base
+    decide_again note "$cmd_raw"
+    if ! same_bytes "$REREAD" "$cmd_raw"; then set_base; later_readings "$REREAD"; fi ;;
 esac
 
 exit 0

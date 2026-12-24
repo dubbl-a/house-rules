@@ -226,12 +226,7 @@ or stands behind another program (`$SHELL -c`, `su -c`); a versioned shell name,
 blanks as `\x20`; `send-pack` behind a separator that is escaped or inside a `${...}`, as in
 `git -C a\;b send-pack`; unarmed, a push that names no ref and redirects to a file such as `"my log"`,
 behind a quoted string that holds a `>`, as in `echo "a > b"; git push origin > "my log"`;
-a line that starts with `#` inside a
-heredoc that also holds a `$(...)`, or inside a `${...}` opened on an earlier line; the line below a
-comment that ends in a backslash, which is read as more of the comment; a configured alias whose body is
-`send-pack`; an option value with a git verb as its second word, as in `git -C "a log" commit`; a
-redirection glued to `git` itself, as in `git>log commit`, except before `send-pack`; and the
-`git-send-pack` program run by its own path.
+and the `git-send-pack` program run by its own path.
 
 The later readings cost time on a very long command that the first one allows. `sh` followed by 3,000
 `-o x > l` takes about 4 s, and 8 s unarmed with a quoted redirection target behind it, past the
@@ -239,6 +234,38 @@ guard's timeout; the first reading takes 0.1 s. A command the first reading refu
 fast as before, so the timeout can only stop one that `main` allowed before this change. Listed, not
 fixed: no ordinary command has that shape, and a script of 1,000 lines with a quoted target on each
 takes about 3 s.
+
+Two more readings close what still hid a refused command where the floor is armed (#961). `note` ends a
+comment at its newline when a backslash stands before it, and reads a `#` as text beside a heredoc the
+shell expands, in a line that holds a substitution, and in a command where a `${` is still open at a
+newline. `split` divides the words around `git` as the shell does: `git>log replace` is a `git replace`,
+a value such as `"a log"` or `"$(pwd)"` after one of git's own options is one word, read as `.`, and the
+`$` of a `$'...'` string is no part of it. In an armed repo `split` reads only what is refused in every
+floor state, so a commit behind `git -C "$(pwd)"` is still the floor's. A configured alias whose body
+names `send-pack` is refused there too.
+
+A `cd` inside a subshell now ends with it (#963). It used to count for the rest of the command, which
+refused a commit in a worktree and, unarmed, allowed one in the main checkout. This is the one
+correction that can also take a refusal away, so it stands alone only where every parenthesis is paired
+for certain and the clauses are otherwise the same as before. Beside a backtick, a heredoc, a `case` or
+a parenthesis in a `${...}`, telling a subshell's end from text needs a real shell parser, so the
+command is decided both ways and either one refuses.
+
+False refusals this adds: a comment that mentions a refused command and holds a `$(...)` or a backtick,
+in a command with a heredoc the shell expands above it; and, unarmed, text that glues a redirection
+to the word git, as in `--body "git>log is odd"`. One that stays: a `cd` in a subshell beside one of
+the shapes above, which still counts for what follows it.
+
+Still not read, found while closing these: a `cd` that a `|` or a `&` puts in a subshell, one inside
+backticks, and one in a subshell inside a quoted string, as in `bash -c "(cd <dir>); git commit"`, which
+all still count for the rest of the command; the line below one that ends in two backslashes, which is
+joined to it; armed, an option value whose substitutions nest four deep; and an option value that
+`split` reads as `.` is decided in the payload's directory, so a repository that only such a value
+names, from outside any adopted one, is not seen.
+
+The two readings run on more commands and each costs a full pass. A 200-line heredoc the shell expands,
+with a commented substitution, a `cd` and a parenthesis on every line, takes about 2.8 s where it took
+1.2 s; ordinary short commands take no more than some 10 ms more.
 
 ### Confirmation
 
