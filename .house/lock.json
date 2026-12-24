@@ -112,7 +112,7 @@
       "path": ".githooks/reference-transaction.d/10-house-branch",
       "module": "github",
       "source": "modules/github/files/githooks/reference-transaction.d/10-house-branch",
-      "bodySha256": "7827ffc74449a6f25d9979cde5d2eb8126e4887ddae7c77e8d5eb02e384fbfab"
+      "bodySha256": "e26d8582351ff7d5bf53ae44395eec26004558cbfec084db1f421283625a4291"
     },
     {
       "path": ".claude/rules/house/security.md",

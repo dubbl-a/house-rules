@@ -141,6 +141,10 @@ typed, so a push naming a local symbolic ref under `refs/heads` that points at a
 is allowed and git moves the protected branch (#875). Armed, `pre-push` sees the resolved
 destination.
 
+Setting `core.ignorecase` to false, which turns off the case folding of protected names in the floor
+and the guard, is not on the disable list by decision: it is a deliberate act, and the guard exists to
+stop accidents (#982).
+
 Two more, each reproduced against the hook. The clause split frees the words of a `$(...)` after
 `-C`, so the verb behind it is not read as that command's verb: unarmed the guard refuses on one of
 the substitution's words, unless that word is a git command, as in

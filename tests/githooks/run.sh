@@ -972,6 +972,35 @@ expect_exit "c967: with core.ignorecase false, pre-commit leaves MASTER alone" 0
 feed pre-push.d/10-house-branch origin "refs/heads/feat/x $unpublished refs/heads/MASTER $base"
 expect_exit "c967: with core.ignorecase false, pre-push leaves MASTER alone" 0 ""
 
+# #982: the proof that a remote has the commit is read without case too. While
+# core.ignorecase is false, MASTER on a remote says nothing about master.
+git -C "$r" symbolic-ref HEAD refs/heads/feat/x
+feed "$rt" prepared "$zero $unpublished refs/heads/master
+$zero $unpublished refs/remotes/origin/MASTER"
+expect_exit "c982: with core.ignorecase false, a fetch of MASTER does not publish master" 1 "no remote has"
+git -C "$r" update-ref refs/remotes/other/MASTER "$unpublished"
+feed "$rt" prepared "$zero $unpublished refs/heads/master"
+expect_exit "c982: with core.ignorecase false, other/MASTER does not publish master" 1 "no remote has"
+git -C "$r" update-ref -d refs/remotes/other/MASTER
+
+unguarded "$r" branch -M master MASTER
+git -C "$r" config core.ignorecase true
+if [[ "$(git -C "$r" for-each-ref --format='%(refname)' --ignore-case refs/heads/master)" == refs/heads/MASTER ]]; then
+  pass "c982: the fixture lists MASTER and no master"
+else
+  fail "c982: the fixture lists MASTER and no master" "$(git -C "$r" for-each-ref refs/heads/)"
+fi
+feed "$rt" prepared "$zero $published refs/heads/MASTER"
+expect_exit "c982: with only MASTER listed, a fast-forward to origin/master passes" 0 ""
+feed "$rt" prepared "$zero $unpublished refs/heads/MASTER"
+expect_exit "c982: with only MASTER listed, an unpublished commit is refused" 1 "no remote has"
+feed "$rt" prepared "$zero $unpublished refs/heads/MASTER
+$zero $unpublished refs/remotes/origin/master"
+expect_exit "c982: a fetch that publishes origin/master in the same transaction moves MASTER" 0 ""
+feed "$rt" prepared "$zero $unpublished refs/heads/MASTER
+$zero $published refs/remotes/origin/master"
+expect_exit "c982: a fetch that publishes another commit does not vouch for this one" 1 "no remote has"
+
 # --- 8b. reference-transaction: a moved ref's unreadable manifest, and cost ---
 echo "-- reference-transaction: fallback and cost (ADR 0027) --"
 

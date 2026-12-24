@@ -966,10 +966,23 @@ reread_text() {
 # one name a line. A push asks this for each part of each word, so it is one
 # match and no here-string, which costs about 0.2 ms on bash 3.2: 3,000
 # redirected words took the guard 2.8 s (#945).
+# A name that differs from a listed one only in case is protected too where the
+# target repo's core.ignorecase is true: there both are one ref (#982). Git is
+# asked for that only on such a name, and once per target.
+IGNORECASE=''
 is_protected_branch() {
+  local folded=1
   [[ -n "$1" ]] || return 1
   case $'\n'"$protected_list"$'\n' in *$'\n'"$1"$'\n'*) return 0 ;; esac
-  return 1
+  shopt -s nocasematch
+  case $'\n'"$protected_list"$'\n' in *$'\n'"$1"$'\n'*) folded=0 ;; esac
+  shopt -u nocasematch
+  [[ "$folded" -eq 0 ]] || return 1
+  if [[ -z "$IGNORECASE" ]]; then
+    IGNORECASE=$(trap - ERR; git "${git_dir_arg[@]}" config --bool core.ignorecase 2>/dev/null || true)
+    IGNORECASE="${IGNORECASE:-false}"
+  fi
+  [[ "$IGNORECASE" == true ]]
 }
 
 # True (0) only if carve_outs is non-empty AND every newline-delimited path in
@@ -2489,7 +2502,7 @@ decide_for_target() {
           ((.carveOuts // [])[] | one)' 2>/dev/null); then
     deny "house.json ($house_src) cannot be read as the branch policy, so this hook cannot tell a safe command from a dangerous one. Refusing rather than guessing. Fix house.json (node .house/check.mjs names the error), then retry."
   fi
-  branch_policy='pr'; protected_list=''; carve_outs=''; github_module='on'
+  branch_policy='pr'; protected_list=''; carve_outs=''; github_module='on'; IGNORECASE=''
   while IFS= read -r ln; do
     if [[ "$ln" == $'\x1e' ]]; then section=$((section + 1)); continue; fi
     case "$section" in

@@ -123,16 +123,25 @@ case "$lines" in
     ;;
 esac
 
-# True when the transaction also publishes <branch> on a remote at <sha>.
+# True when the transaction also publishes <branch> on a remote at <sha>, in any
+# case where house_ignorecase, as house_is_protected matches the name.
 published_in_this_transaction() { # <branch> <sha>
-  local want="$1 $2" entry
+  local want="$1 $2" entry found=1 folded=0
   [ -z "$remote_updates" ] && return 1
+  if house_ignorecase && ! shopt -q nocasematch; then
+    shopt -s nocasematch
+    folded=1
+  fi
   while IFS= read -r entry; do
-    [ "$entry" = "$want" ] && return 0
+    if [[ "$entry" == "$want" ]]; then
+      found=0
+      break
+    fi
   done <<EOF
 $remote_updates
 EOF
-  return 1
+  [ "$folded" -eq 0 ] || shopt -u nocasematch
+  return "$found"
 }
 
 # True when <sha> is already reachable from some remote-tracking ref for
@@ -145,15 +154,19 @@ EOF
 # function say the remote has a commit it has never seen. `git replace` needs
 # no commit and no push; the PreToolUse hook refuses the command that writes
 # one, and the walk here ignores the result either way.
+#
+# Where house_ignorecase, the branch may be listed here as MAIN and on the
+# remote as main, so the remote refs are listed in any case.
 on_a_remote() {
-  local sha="$1" branch="$2" ref
+  local sha="$1" branch="$2" ref icase=""
+  house_ignorecase && icase="--ignore-case"
   while IFS= read -r ref; do
     [ -z "$ref" ] && continue
     if git --no-replace-objects merge-base --is-ancestor "$sha" "$ref" 2>/dev/null; then
       return 0
     fi
   done <<EOF
-$(git for-each-ref --format='%(refname)' "refs/remotes/*/$branch" 2>/dev/null)
+$(git for-each-ref ${icase:+"$icase"} --format='%(refname)' "refs/remotes/*/$branch" 2>/dev/null)
 EOF
   return 1
 }

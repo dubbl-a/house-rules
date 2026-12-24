@@ -1921,6 +1921,39 @@ expect_allow "git update-ref on a feature branch" \
 expect_allow "git branch (a listing) is untouched" \
   "$(mk_payload "git branch --list" "$d")"
 
+# #982: where core.ignorecase is true, MASTER and master are one ref. It is the
+# target repo's setting that counts, not the one the call was made from.
+ic="$TMP_ROOT/ignorecase"; new_repo "$ic"; adopt "$ic"
+git -C "$ic" checkout -q -b feat/ic
+git -C "$ic" config core.ignorecase true
+git -C "$d" config core.ignorecase false
+expect_deny "#982 ignorecase true: update-ref on refs/remotes/origin/MASTER" \
+  "$(mk_payload "git update-ref refs/remotes/origin/MASTER HEAD" "$ic")" "disables or moves"
+expect_deny "#982 ignorecase true: branch -f on Main" \
+  "$(mk_payload "git branch -f Main HEAD" "$ic")" "disables or moves"
+expect_deny "#982 ignorecase true: a push onto MASTER, unarmed" \
+  "$(mk_payload "git push origin feat/ic:MASTER" "$ic")" "targets protected branch 'MASTER'"
+expect_deny "#982 ignorecase true in the -C target, false in the cwd" \
+  "$(mk_payload "git -C $ic update-ref refs/remotes/origin/MASTER HEAD" "$d")" "disables or moves"
+expect_allow "#982 ignorecase true: a feature branch in another case is untouched" \
+  "$(mk_payload "git update-ref refs/remotes/origin/Feat/IC HEAD" "$ic")"
+expect_allow "#982 ignorecase false: refs/remotes/origin/MASTER is its own ref" \
+  "$(mk_payload "git update-ref refs/remotes/origin/MASTER HEAD" "$d")"
+expect_allow "#982 ignorecase false: a push onto MASTER, unarmed" \
+  "$(mk_payload "git push origin feat/d:MASTER" "$d")"
+expect_deny "#982 ignorecase false: the exact name is still refused" \
+  "$(mk_payload "git update-ref refs/remotes/origin/master HEAD" "$d")" "disables or moves"
+git -C "$d" config --unset core.ignorecase
+expect_allow "#982 ignorecase unset: refs/remotes/origin/MASTER is its own ref" \
+  "$(mk_payload "git update-ref refs/remotes/origin/MASTER HEAD" "$d")"
+git -C "$ic" symbolic-ref HEAD refs/heads/MASTER
+git -C "$ic" update-ref refs/heads/MASTER refs/heads/master
+expect_deny "#982 ignorecase true: a commit with HEAD spelled MASTER, unarmed" \
+  "$(mk_payload "git $_cm -m x" "$ic")" "Refusing to commit on 'MASTER'"
+git -C "$ic" config core.ignorecase false
+expect_allow "#982 ignorecase false: a commit on MASTER, unarmed" \
+  "$(mk_payload "git $_cm -m x" "$ic")"
+
 # #69: a branch-creating checkout/switch in the (unarmed) main checkout of an
 # adopted repo is refused as a workspace rule; a plain checkout, a checkout of
 # a path, and a branch listing are still the floor's or git's business.
