@@ -1884,6 +1884,49 @@ test('#58 render --apply moves a repo\'s OWN unmanaged pre-commit to pre-commit.
   assert.equal(readFileSync(join(repo, '.githooks', 'pre-commit.d', '15-local'), 'utf8'), OWN_PRE_COMMIT);
 });
 
+// #965: the real secrets template, so what render lists comes from the
+// scaffold's own matching and not from a copy of its patterns.
+const REAL_SECRETS_TEMPLATE = join(HERE, '..', 'plugins', 'house', 'templates', 'pre-commit.d', '20-secrets');
+
+function renderNewSecretsScaffold(files, body = readFileSync(REAL_SECRETS_TEMPLATE, 'utf8')) {
+  const { dir, cliPath } = buildFloorFixture();
+  writeTree(dir, { 'templates/pre-commit.d/20-secrets': body });
+  const repo = buildFloorRepo(files);
+  return { repo, cliPath, r: runCli(cliPath, ['render', '--repo', repo, '--apply']) };
+}
+
+test('#965 render --apply: a new secrets scaffold lists the tracked files it would refuse, with the ALLOWLIST remedy', () => {
+  const { r, repo, cliPath } = renderNewSecretsScaffold({ 'schema.sql': 'x\n', 'queries/a.sql': 'x\n', 'migrations/001.sql': 'x\n', 'README.md': '# hi\n' });
+  assert.equal(r.code, 0, r.out + r.err);
+  // migrations/001.sql is allowlisted, so it is not listed.
+  assert.match(r.out, /will refuse a commit that adds or changes any of these tracked files \(2\):\n {2}queries\/a\.sql\n {2}schema\.sql\nFor each one that is safe to commit, add an ALLOWLIST line with its reason/);
+  // The next render writes no scaffold, so it has nothing to say.
+  const again = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.doesNotMatch(again.out + again.err, /will refuse|could not check which tracked files/);
+});
+
+test('#965 render --apply: a new secrets scaffold that would refuse nothing tracked says nothing', () => {
+  const { r } = renderNewSecretsScaffold({ 'README.md': '# hi\n', 'src/a.js': '//a\n' });
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /Scaffolded[\s\S]*20-secrets/);
+  assert.doesNotMatch(r.out + r.err, /will refuse|could not check which tracked files/);
+});
+
+test('#965 render --apply: a long list of refused files is cut, with the count of the rest', () => {
+  const files = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`data/f${String(i).padStart(2, '0')}.csv`, 'x\n']));
+  const { r } = renderNewSecretsScaffold(files);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /tracked files \(25\):/);
+  assert.equal(r.out.match(/^ {2}data\/f\d\d\.csv$/gm).length, 20);
+  assert.match(r.out, /^ {2}and 5 more \(`bash \.githooks\/pre-commit\.d\/20-secrets --tracked` lists them all\)$/m);
+});
+
+test('#965 render --apply: a check that cannot run says so and does not fail the render', () => {
+  const { r } = renderNewSecretsScaffold({ 'schema.sql': 'x\n' }, '#!/usr/bin/env bash\necho "boom" >&2\nexit 3\n');
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.err, /warning: could not check which tracked files \.githooks\/pre-commit\.d\/20-secrets would refuse \(boom\)/);
+});
+
 test('#58 render --apply writes every .githooks file executable, and restores a mode bit a later chmod dropped', () => {
   const { cliPath } = buildFloorFixture();
   const repo = buildFloorRepo();

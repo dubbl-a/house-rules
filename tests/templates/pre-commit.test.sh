@@ -141,4 +141,20 @@ else
 fi
 rm -rf "$repo"
 
+# --- #965: the one-pass filter must not pass files a broken pattern left unread ---
+repo=$(new_repo)
+awk '{ print } /^PIIPATTERNS=\($/ { print "  \047[\047" }' "$HOOK_SRC" > "$repo/.git/hooks/pre-commit"
+echo "hello" > "$repo/README.md"
+git -C "$repo" add README.md
+rc=0
+out=$(git -C "$repo" commit -q -m "broken pattern" 2>&1) || rc=$?
+if [ "$rc" -eq 0 ] || [[ "$out" != *"entry in PIIPATTERNS"* ]]; then
+  echo "FAIL: a pattern grep rejects — pre-commit did not refuse"
+  echo "$out"
+  fail=1
+else
+  echo "ok: a pattern grep rejects — refused"
+fi
+rm -rf "$repo"
+
 exit $fail

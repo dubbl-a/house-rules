@@ -2757,6 +2757,7 @@ function cmdRender(args) {
     console.log('\nScaffolded (one-time, yours to edit; not managed):');
     for (const d of scaffoldWritten) console.log(`  ${d}`);
   }
+  if (scaffoldWritten.includes(SECRETS_SCAFFOLD_DEST) && !args.json) printTrackedRefusals(repoRoot);
   if (scaffoldSkipped.size && !args.json) {
     for (const [mod, entries] of scaffoldSkipped) {
       const parts = entries.map((e) => `${e.dest} (${e.existed ? 'left in place, not managed; delete by hand if unwanted' : 'not written'})`);
@@ -2815,6 +2816,31 @@ function cmdRender(args) {
   recordColoadBytes(repoRoot, housePath, houseData, args.json);
 
   process.exit(0);
+}
+
+// #965: the secrets scaffold refuses by path, so a repo that already tracks a
+// matching file would first hear of it at a later commit. The scaffold just
+// written answers for the tracked files itself (`--tracked`), so its patterns
+// are matched in one place. Advice only: a failure says it could not check and
+// leaves render's exit alone.
+// Enough names to see which kinds of path are caught, without a data directory
+// burying the rest of render's output.
+const TRACKED_REFUSALS_SHOWN = 20;
+function printTrackedRefusals(repoRoot) {
+  const all = `bash ${SECRETS_SCAFFOLD_DEST} --tracked`;
+  const res = spawnSync('bash', [SECRETS_SCAFFOLD_DEST, '--tracked'], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 60000 });
+  if (res.status !== 0) {
+    const why = res.error ? res.error.message : (res.stderr || '').trim().split('\n')[0] || `exit ${res.status}`;
+    console.error(`\nwarning: could not check which tracked files ${SECRETS_SCAFFOLD_DEST} would refuse (${why}). Run \`${all}\` to check.`);
+    return;
+  }
+  // File names are the repo's own text, printed to a terminal or a CI log.
+  const refused = res.stdout.split('\n').map((p) => p.replace(/[\x00-\x1f\x7f]/g, '')).filter(Boolean);
+  if (!refused.length) return;
+  console.log(`\n${SECRETS_SCAFFOLD_DEST} will refuse a commit that adds or changes any of these tracked files (${refused.length}):`);
+  for (const p of refused.slice(0, TRACKED_REFUSALS_SHOWN)) console.log(`  ${p}`);
+  if (refused.length > TRACKED_REFUSALS_SHOWN) console.log(`  and ${refused.length - TRACKED_REFUSALS_SHOWN} more (\`${all}\` lists them all)`);
+  console.log('For each one that is safe to commit, add an ALLOWLIST line with its reason to that file, in this same change.');
 }
 
 // #664: render owns the co-load byte record. Once every managed file is on
