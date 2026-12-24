@@ -67,13 +67,24 @@ function run(bin, { cwd = repo, env = {}, timeout = 15000, nodeArgs = [] } = {})
   const childEnv = { ...process.env, PATH: bin, ...env };
   delete childEnv.HOUSE_HANDOFF_POINTER;
   Object.assign(childEnv, env);
+  const t0 = Date.now();
   const res = spawnSync(process.execPath, [...nodeArgs, HOOK_PATH], {
     input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', cwd }),
     encoding: 'utf8',
     env: childEnv,
     timeout,
   });
-  return { status: res.status, stdout: res.stdout };
+  return { status: res.status, stdout: res.stdout, ms: Date.now() - t0 };
+}
+
+// On a loaded machine a gh stub can take longer to start than the default limit, and the hook then
+// says so (#975). That line is an answer only from a run that lasted as long as the limit.
+const timedOutUnderLoad = (r) => r.ms >= DEFAULT_LIMIT_MS && TIMED_OUT.test(r.stdout);
+
+/** Nothing printed, or under load the timeout line and nothing beside it. */
+function assertSilent(r, message) {
+  if (timedOutUnderLoad(r)) assert.equal(ctxOf(r).split('\n').length, 3, message);
+  else assert.equal(r.stdout, '', message);
 }
 
 const listing = (prs) => `/bin/cat <<'JSON'\n${JSON.stringify(prs)}\nJSON`;
@@ -100,12 +111,8 @@ test('asks gh for the open PRs authored by the user, with the fields it reads', 
 test('works from the main checkout and from a linked worktree', () => {
   const bin = stubBin('both', listing(PRS));
   for (const cwd of [repo, worktree]) {
-    const t0 = Date.now();
-    const { stdout } = run(bin, { cwd });
-    // On a loaded machine the stub can take longer to start than the default limit (#975). The
-    // timeout line is an answer only when the run lasted that long.
-    if (Date.now() - t0 >= DEFAULT_LIMIT_MS && TIMED_OUT.test(stdout)) continue;
-    assert.match(stdout, /PR #41/, cwd);
+    const r = run(bin, { cwd });
+    if (!timedOutUnderLoad(r)) assert.match(r.stdout, /PR #41/, cwd);
   }
 });
 
@@ -119,7 +126,7 @@ test('caps the list and says how many more there are', () => {
 test('stays silent when no PR carries a handoff heading', () => {
   const r = run(stubBin('none', listing([PRS[1]])));
   assert.equal(r.status, 0);
-  assert.equal(r.stdout, '');
+  assertSilent(r);
 });
 
 test('stays silent when gh is not installed', () => {
@@ -134,13 +141,13 @@ test('stays silent when gh is not installed', () => {
 test('stays silent when gh fails, as offline or signed out', () => {
   const r = run(stubBin('fail', 'echo "could not resolve host" >&2\nexit 1'));
   assert.equal(r.status, 0);
-  assert.equal(r.stdout, '');
+  assertSilent(r);
 });
 
 test('stays silent when gh answers with something that is not JSON', () => {
   const r = run(stubBin('junk', 'echo "not json"'));
   assert.equal(r.status, 0);
-  assert.equal(r.stdout, '');
+  assertSilent(r);
 });
 
 test('stays silent outside a git repo', () => {
@@ -234,7 +241,7 @@ test('caps the issue list and says how many more there are', () => {
 test('stays silent when no comment of the user carries the heading', () => {
   const r = run(graphqlBin('issue-none', json(graphql([ISSUES.data.repository.issues.nodes[1], ISSUES.data.repository.issues.nodes[2]]))));
   assert.equal(r.status, 0);
-  assert.equal(r.stdout, '');
+  assertSilent(r);
 });
 
 // Comments arrive oldest to newest (comments(last: 3)), so a handoff is live only while it is the
@@ -256,7 +263,7 @@ test('a failing, junk or slow issue lookup leaves the pull request lines and the
     const ctx = ctxOf(run(graphqlBin(`issue-${name}`, answer, PRS)));
     assert.match(ctx, /PR #41/, name);
     assert.doesNotMatch(ctx, /Issue #/, name);
-    assert.equal(run(graphqlBin(`issue-${name}-quiet`, answer)).stdout, '', name);
+    assertSilent(run(graphqlBin(`issue-${name}-quiet`, answer)), name);
   }
   // The override is the limit of each gh call, the pull request call included (#857), so it must leave a
   // stub that is slow to start under load, here 0.5 s on purpose, well inside the pull request call's limit.
@@ -334,19 +341,19 @@ test('stays silent when the handoff directory holds no CURRENT.md', () => {
   const dir = repoWith('cur-absent', { 'handoffs/a/notes.md': NOTE });
   const r = run(stubBin('cur-absent', none), { cwd: dir });
   assert.equal(r.status, 0);
-  assert.equal(r.stdout, '');
+  assertSilent(r);
 });
 
 test('stays silent on an empty CURRENT.md', () => {
   const dir = repoWith('cur-empty', { 'handoffs/a/CURRENT.md': '  \n\n' });
-  assert.equal(run(stubBin('cur-empty', none), { cwd: dir }).stdout, '');
+  assertSilent(run(stubBin('cur-empty', none), { cwd: dir }));
 });
 
 test('stays silent on an archived CURRENT.md and one that is not gitignored', () => {
   const dir = repoWith('cur-archived', { 'handoffs/a/archive/CURRENT.md': NOTE, 'docs/CURRENT.md': NOTE });
   const r = run(stubBin('cur-archived', none), { cwd: dir });
   assert.equal(r.status, 0);
-  assert.equal(r.stdout, '');
+  assertSilent(r);
 });
 
 test('a failing CURRENT.md lookup costs the pull request lines nothing, and silence otherwise', () => {
@@ -361,5 +368,5 @@ test('a failing CURRENT.md lookup costs the pull request lines nothing, and sile
   const ctx = ctxOf(run(lsFailsBin('cur-lookup-fails', listing(PRS)), { cwd: dir }));
   assert.match(ctx, /PR #41/);
   assert.doesNotMatch(ctx, /CURRENT\.md/);
-  assert.equal(run(lsFailsBin('cur-lookup-fails-quiet', none), { cwd: dir }).stdout, '');
+  assertSilent(run(lsFailsBin('cur-lookup-fails-quiet', none), { cwd: dir }));
 });
