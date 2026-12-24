@@ -980,6 +980,15 @@ function runnerScript(tok) {
   return script;
 }
 
+// The other files node or tsx would run for that script (#983). node adds .js to
+// a name it cannot find; tsx adds .ts too, and runs x.ts for a missing x.js.
+function runnerAlternates(tok, script) {
+  if (/^node\s/.test(tok)) return [`${script}.js`];
+  if (!/^(?:npx )?tsx\s/.test(tok)) return [];
+  const twin = script.replace(/\.([mc]?)js(x?)$/, '.$1ts$2');
+  return [`${script}.ts`, `${script}.js`, ...(twin === script ? [] : [twin])];
+}
+
 function checkAnchorToken(tok, docPath, lineNo, o) {
   // (g) heading link path/to/file.md#slug -- checked first since it also
   // contains `.md` and would otherwise never match kind (c)'s charset (no
@@ -1034,7 +1043,9 @@ function checkAnchorToken(tok, docPath, lineNo, o) {
   // kind (c), so the command and the bare path cannot disagree.
   const script = runnerScript(tok);
   if (script !== null) {
-    if (o.pathPrefixRe?.test(script) || o.pkgPathPrefixRe?.test(script)) checkAnchorToken(script, docPath, lineNo, o);
+    if (!o.pathPrefixRe?.test(script) && !o.pkgPathPrefixRe?.test(script)) return;
+    const resolves = (p) => { const findings = []; checkAnchorToken(p, docPath, lineNo, { ...o, findings }); return findings.length === 0; };
+    if (!runnerAlternates(tok, script).some(resolves)) checkAnchorToken(script, docPath, lineNo, o);
     return;
   }
 

@@ -399,8 +399,6 @@ const refillPicks = lost => {
     const key = normURL(spare.url)
     seen.set(key, { angle, title: spare.title })
     budgetDropped.splice(budgetDropped.indexOf(spare), 1)
-    // Another angle's copy of the same URL is now a duplicate, not a drop.
-    for (let i = budgetDropped.length - 1; i >= 0; i--) if (normURL(budgetDropped[i].url) === key) dupes.push({ ...budgetDropped.splice(i, 1)[0], dupOf: seen.get(key) })
     picks.push({ angle, novel: [spare] })
     return true
   }
@@ -413,6 +411,11 @@ const refillPicks = lost => {
   return picks
 }
 const refill = refillPicks(lostAngles)
+// Per issue #986: a drop whose URL was fetched for another angle is a duplicate. seen holds the fetched URLs.
+for (let i = budgetDropped.length - 1; i >= 0; i--) {
+  const dupOf = seen.get(normURL(budgetDropped[i].url))
+  if (dupOf) dupes.push({ ...budgetDropped.splice(i, 1)[0], dupOf })
+}
 if (refill.length > 0) log("Refill: " + lostAngles.length + " fetches came back empty; fetching " + refill.length + " unused results in one extra round (" + refill.map(p => p.angle).join(", ") + ")")
 for (const p of refill) fetchedPerAngle[p.angle]++
 const searchResults = firstRound.concat(refill.length > 0 ? await parallel(refill.flatMap(fetchThunks)) : [])

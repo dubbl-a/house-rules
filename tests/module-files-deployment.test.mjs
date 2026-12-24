@@ -281,8 +281,8 @@ const okRun = { name: 'ci', conclusion: 'success' };
 
 function runCiGreen(answers, { branch = 'main' } = {}) {
   return runNode(
-    `import(${JSON.stringify(DEPLOY_GUARDS_URL)}).then((m) => { m.assertCiGreen('t', { sha: ${JSON.stringify(TIP)}, branch: ${JSON.stringify(branch)}, repo: 'o/r' }); console.log('OK'); });`,
-    { env: fakeGhEnv(answers) },
+    `import(process.env.GUARDS_URL).then((m) => { m.assertCiGreen('t', { sha: process.env.TIP_SHA, branch: process.env.TIP_BRANCH, repo: 'o/r' }); console.log('OK'); });`,
+    { env: { ...fakeGhEnv(answers), GUARDS_URL: DEPLOY_GUARDS_URL, TIP_SHA: TIP, TIP_BRANCH: branch } },
   );
 }
 
@@ -313,10 +313,12 @@ test('deploy-guards: assertCiGreen refuses a zero-run tip whose tree differs fro
 test('deploy-guards: assertCiGreen refuses a zero-run tip when the PR head has zero runs or a failure', () => {
   const none = runCiGreen(ciAnswers({ headRuns: [] }));
   assert.equal(none.status, 1);
-  assert.match(none.stderr, /zero CI check runs/);
+  assert.match(none.stderr, /head 12345678 has zero CI check runs too/);
+  assert.match(none.stderr, /gh workflow run <workflow file> --ref main/, 'names the command that starts CI (#985)');
   const failed = runCiGreen(ciAnswers({ headRuns: [okRun, { name: 'test', conclusion: 'failure' }] }));
   assert.equal(failed.status, 1);
   assert.match(failed.stderr, /test: failure/);
+  assert.doesNotMatch(failed.stderr, /gh workflow run/, 'a head that ran and failed needs no new run');
 });
 
 test('deploy-guards: assertCiGreen refuses a zero-run tip with no merged PR whose merge commit is the tip', () => {

@@ -1018,6 +1018,13 @@ test('deep-research check: the rebuilt refill never fetches a URL twice, and a r
   // B drops the shared URL, then C takes it as high-relevance overflow.
   const fetched = await runFetchDeal({ A: [result('a', 'high')], B: [result('s', 'medium'), result('b', 'low')], C: [result('s', 'high')] }, { maxFetch: 1, fetchOverflow: 1 }, { empty: emptyAt(['a']) });
   assert.deepEqual(fetched.fetches, ['a', 's', 'b'], 's is already fetched, so B refills with b');
+  assert.deepEqual(fetched.dropped, [], 'the copy of s that B dropped was read for C (#986)');
+  // The same with nothing to refill: a page that was read is not counted as dropped.
+  const full = await runFetchDeal({ A: [result('a', 'high')], B: [result('s', 'medium'), result('b', 'low')], C: [result('s', 'high')] }, { maxFetch: 1, fetchOverflow: 1 });
+  assert.deepEqual(full.fetches, ['a', 's']);
+  assert.deepEqual(full.dropped.map((d) => d.url), ['b']);
+  assert.deepEqual(full.dupes.map((d) => d.angle + ' ' + d.url + ' dupOf ' + d.dupOf.angle), ['B s dupOf C']);
+  assert.equal(full.stats.slotsRefilled, 0);
   // Two angles drop the same URL: one refill takes it, and neither copy stays dropped.
   const twice = await runFetchDeal({ A: [result('a', 'high')], B: [result('s', 'medium'), result('b', 'low')], C: [result('s/', 'medium'), result('c', 'low')] }, { maxFetch: 1, fetchOverflow: 0 }, { empty: emptyAt(['a']) });
   assert.deepEqual(twice.fetches, ['a', 's']);

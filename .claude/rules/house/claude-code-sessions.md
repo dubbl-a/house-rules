@@ -4,7 +4,7 @@ paths:
   - "CLAUDE.md"
   - "AGENTS.md"
 ---
-<!-- house-managed v0.32.0 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=ac1dc005b2529f073f55ad2f154e10593f7d55c40db4f0fd1a46eb7a72438679 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.32.0 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=71318808d95a6e6803087fa26c2f6149478338e0d866fd6b10a737a3b5c7bad4 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Claude Code: sessions
 
@@ -66,6 +66,7 @@ Anchor: the pre-tool branch guard at `plugins/house/hooks/no-direct-master.sh`, 
 Open an issue or ticket only for work someone will do; a standing one with nothing to act on is noise in the tracker, not a handoff.
 Never leave a handoff in auto memory or a checkpoint file the harness writes: memory never reaches another machine or a cloud session, and a checkpoint holds no state anyone can diff.
 Turn each next-cycle item into its own issue or ticket, after checking that an open one does not already cover it.
+File a review finding you will not fix when it was seen in real use, an ordinary session could hit it, or it could lose data, leak a secret or weaken a check people rely on, reproduced or not; when unsure whether it is serious, file it. Fix any other in the same pull request or list it there under "Not fixed", since a review nearly always finds something and an issue for each makes every fix add work.
 Record a thing deferred by decision, with its reason, where the decision already lives (the CHANGELOG, a decision record, a code comment), and file an issue closed as not planned only when no such place exists; the rest is re-derivable from the default branch and merged PRs, except detail that cannot be committed or tracked (record IDs, rollback snapshot paths), which the wrap-up skill keeps in one gitignored `CURRENT.md` per workstream.
 Before ending, save every worktree (commit, push, confirm nothing ahead of upstream, a draft pull request if there is none), since a stash, an unpushed commit and the chat reach no one else.
 Then write a handoff for work that continues, replacing the last one: a `## Handoff` section in the pull request description, a comment on the Linear issue with a one-line pointer in that section for a Linear repo, or a comment on the tracker issue when no pull request exists. Keep it to goal, state, what failed, decisions with where each is recorded, one next step, and resume checks the next session runs before trusting it. Gate verdicts and counts are re-run from the recorded commit, never copied in.

@@ -1112,6 +1112,8 @@ const runnerDoc = (commands) => ({
   'scripts/real.sh': '',
   'scripts/real.py': '',
   'scripts/build.js': '',
+  'scripts/build.prod.js': '',
+  'scripts/typed.ts': '',
 });
 
 test('drift: flags the missing script a runner command names (#974)', () => {
@@ -1127,6 +1129,11 @@ test('drift: flags the missing script a runner command names (#974)', () => {
     'tsx scripts/gone-9.ts',
     'npx tsx scripts/gone-10.ts',
     'bash scripts/build',
+    // node runs no .ts for a .js name, and bash adds no extension (#983)
+    'node scripts/typed.js',
+    'node scripts/gone.prod',
+    'tsx scripts/gone.js',
+    'bash scripts/build.prod',
   ];
   const { code, out } = run(sandbox(runnerDoc(commands)), ['--only=drift']);
   assert.equal(code, 1);
@@ -1144,6 +1151,10 @@ test('drift: says nothing for a runner command whose script resolves or cannot b
     'python3 -I scripts/real.py',
     // node resolves a name with no extension to the file that has one
     'node scripts/build',
+    'node scripts/build.prod',
+    'tsx scripts/build.prod',
+    'tsx scripts/typed.js',
+    'npx tsx scripts/typed.js',
     'node --test scripts/*.mjs',
     // no script operand, or a flag that may take the next word
     'node -e scripts/gone.mjs',

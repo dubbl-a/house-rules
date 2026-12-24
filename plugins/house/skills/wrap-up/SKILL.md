@@ -162,7 +162,11 @@ parsed when the merge lands, so the words must be right before it, not fixed aft
 - **File each next-cycle item as an issue** after searching for one that already covers it
   (`gh issue list --search "<item summary>" --state open`, or the Linear equivalent); use that
   issue's number when one does. An issue exists for work someone will do, and a next-cycle item
-  that never becomes one is a list in prose the next session has to trust. An item that serves a
+  that never becomes one is a list in prose the next session has to trust. A review finding left
+  unfixed is one when it was seen in real use, when an ordinary session could hit it, or when it
+  could lose data, leak a secret or weaken a check people rely on, reproduced or not; when unsure
+  whether it is serious, file it. List any other in the pull request under "Not fixed", so that
+  each fix does not add issues of its own. An item that serves a
   Linear project becomes an issue there. An item about something
   house ships goes upstream instead, as `/house-rules:revise-docs` ("Upstream or local") says.
 - **Record anything deferred by decision, with its reason, where the decision already lives** (the

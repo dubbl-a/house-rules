@@ -1,7 +1,14 @@
 {
-  "rules": 24037,
+  "rules": 24116,
   "orchestration": 1407,
   "raises": [
+    {
+      "text": "rules",
+      "from": 24037,
+      "to": 24116,
+      "why": "The sessions rule said to give each next-cycle item an issue and nothing about review findings, so each reviewed fix filed more; the new lines say which findings to file, that doubt means file, and where the rest go. The owner asked for both halves.",
+      "decided": "2026-12-24"
+    },
     {
       "text": "rules",
       "from": 24006,

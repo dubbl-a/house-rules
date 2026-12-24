@@ -322,6 +322,7 @@ function certifyByMergedPrHead(scriptName, repo, sha, branch) {
         : `refuses: ${short} has zero CI check runs, and PR #${pr.number} head ${head} is not CI-green.`,
       ``,
       ...headRuns.failing.map((r) => `  ${r.name}: ${r.conclusion ?? '(pending)'}`),
+      ...(headRuns.total === 0 ? [`Start CI on the branch yourself:`, ...startCiLines(branch)] : []),
       ...escapeHatchLines(scriptName),
     ]);
     return;

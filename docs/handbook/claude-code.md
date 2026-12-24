@@ -2228,6 +2228,16 @@ that reason is still the one line the next session cannot reconstruct on its own
 stays machine-local and out of cloud sessions and subagents, so it still is not the channel (as
 of 2026-09-02, above).
 
+Which findings become issues, dated 2026-12-24: this package told its sessions to file every
+finding they would not fix, and each fix is reviewed by an agent asked to find faults, so the
+tracker refilled as it emptied. Of the 65 issues numbered 880 to 986, 17 concern the branch guard or
+the git-hook floor, most of them in one chain of leftovers from #888 to #982. Three of the 17 say they came up in
+normal use (#911, #963, #972), and all three were the guard refusing something harmless; the ways
+past it were all found by reviews and probes. The sorting was done by reading how each issue opens,
+once, by one session. The owner chose a test for filing over a cap, and asked that it not keep a
+concerning finding out of the tracker, so doubt about how serious a finding is counts as a reason to
+file it, and a finding need not be reproduced.
+
 Reworked, dated 2026-11-28: the skill is renamed `wrap-up` (`/house-rules:wrap-up`, no stub left
 under the old name) and the snapshot is no longer print-only. The owner's decision, from the
 research in `research/wrap-up/2026-11-28.md`: state lives in files, not chat, so a session ends
