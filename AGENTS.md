@@ -8,6 +8,7 @@ This repo IS the conventions package; it dogfoods itself. `house.json` and `.cla
 - Write rule text as the risk it guards against plus a default, never an arbitrary count, cap or "only"; add a hook, hold or warning only for a very expensive or wasteful action.
 - Take the recommended or documented option by default; accept a deviation only with a stated reason, and act on Anthropic's published guidance without asking for a second source.
 - When a change fixes this repo's own gate, tests or tooling, say how it reaches adopters, and express any limit as a share of the machine.
+- When a change to a vendored script makes a new `gh` or `git` call, name the call in its changelog entry, because an adopter's test may stand in for that command and fail only after the release is published.
 
 <!-- house-managed:begin v0.32.0 DO NOT EDIT between these markers: house render rewrites it; text outside them is yours. Propose upstream, or house render --force-managed AGENTS.md -->
 ## House rules
