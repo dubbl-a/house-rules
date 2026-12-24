@@ -5555,6 +5555,24 @@ test('#366 changes: prints the range oldest first, compared numerically, as Mark
   assert.equal(r.out, '## house-rules v9.9.5 to v9.9.11\n\n### v9.9.7\n\nseven\n\n### v9.9.9\n\nnine\n\n### v9.9.10\n\nten\n\n- a bullet\n\n### v9.9.11\n\neleven\n');
 });
 
+test('#964 changes: notes too long for a pull request body become one line per release with its link', () => {
+  const { cliPath } = buildFixturePlugin();
+  const file = releasesFixture([rel('v9.9.11', { body: 'x'.repeat(40000) }), rel('v9.9.10', { body: 'y'.repeat(40000) })]);
+  const r = runCli(cliPath, ['changes', '9.9.5', '9.9.11'], { HOUSE_RELEASES_FIXTURE: file });
+  assert.equal(r.code, 0, r.err);
+  const link = 'https://github.com/dubbl-a/house-rules/releases/tag';
+  assert.equal(r.out, `## house-rules v9.9.5 to v9.9.11\n\nThe release notes for this range are too long for a pull request body, so each release is linked instead.\n\n- v9.9.10: ${link}/v9.9.10\n- v9.9.11: ${link}/v9.9.11\n`);
+});
+
+test('#964 changes: a range too long even as links still fits, and points at the releases page', () => {
+  const { cliPath } = buildFixturePlugin();
+  const file = releasesFixture(Array.from({ length: 1200 }, (_, i) => rel(`v10.0.${i}`, { body: 'z'.repeat(100) })));
+  const r = runCli(cliPath, ['changes', '9.9.9', '10.0.1199'], { HOUSE_RELEASES_FIXTURE: file });
+  assert.equal(r.code, 0, r.err);
+  assert.ok(r.out.length <= 65536, `${r.out.length} characters`);
+  assert.match(r.out, /a list of its 1200 releases is too: see https:\/\/github\.com\/dubbl-a\/house-rules\/releases$/m);
+});
+
 test('#366 changes: 9.9.9 to 9.9.10 is one release, not a string-order range', () => {
   const { cliPath } = buildFixturePlugin();
   const r = runCli(cliPath, ['changes', 'v9.9.9', 'v9.9.10'], { HOUSE_RELEASES_FIXTURE: changesList() });

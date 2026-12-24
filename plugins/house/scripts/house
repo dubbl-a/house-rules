@@ -4612,6 +4612,10 @@ async function latestReleaseStatus(pluginVersion) {
 // that page is simply absent, never invented. A failure prints where to read the
 // notes and exits 0: a sync never fails on it.
 const CHANGES_USAGE = 'usage: house changes <from> [<to>]   (versions as X.Y.Z or vX.Y.Z; <to> defaults to the loaded plugin version)';
+// GitHub rejects a pull request body over 65,536 characters. The notes are not
+// all a sync body carries (a module warning line, attribution lines), so they
+// stop short of it; past this, each release is a link instead.
+const CHANGES_MAX_CHARS = 60000;
 
 async function cmdChanges(args) {
   const usage = () => { console.error(CHANGES_USAGE); process.exit(2); };
@@ -4629,7 +4633,7 @@ async function cmdChanges(args) {
   }
   const inRange = list
     .filter((r) => isPlainObject(r) && !r.draft && !r.prerelease && typeof r.tag_name === 'string' && SEMVER_TAG.test(r.tag_name))
-    .map((r) => ({ version: r.tag_name.replace(/^v/, ''), body: typeof r.body === 'string' ? r.body : '' }))
+    .map((r) => ({ version: r.tag_name.replace(/^v/, ''), tag: r.tag_name, body: typeof r.body === 'string' ? r.body : '' }))
     .filter((r) => compareSemver(r.version, from) > 0 && compareSemver(r.version, to) <= 0)
     .sort((a, b) => compareSemver(a.version, b.version));
   // Notes are text for a PR body: drop control characters (terminal escapes) but keep line breaks and tabs.
@@ -4646,7 +4650,13 @@ async function cmdChanges(args) {
   const parts = [`## house-rules v${from} to v${to}`];
   if (!inRange.length) parts.push(`no published releases between v${from} and v${to}`);
   for (const r of inRange) parts.push(`### v${r.version}${clean(r.body) ? `\n\n${demote(clean(r.body))}` : ''}`);
-  console.log(parts.join('\n\n'));
+  const full = parts.join('\n\n');
+  if (full.length <= CHANGES_MAX_CHARS) { console.log(full); return; }
+  const releases = `https://github.com/${HOUSE_MARKETPLACE_REPO}/releases`;
+  const why = 'The release notes for this range are too long for a pull request body';
+  const links = inRange.map((r) => `- v${r.version}: ${releases}/tag/${r.tag}`).join('\n');
+  const linked = [parts[0], `${why}, so each release is linked instead.`, links].join('\n\n');
+  console.log(linked.length <= CHANGES_MAX_CHARS ? linked : `${parts[0]}\n\n${why}, and a list of its ${inRange.length} releases is too: see ${releases}`);
 }
 
 // #364: `house upgrade [<tag>]` moves a ref-pinned install of this plugin to a
