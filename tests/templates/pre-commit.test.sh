@@ -164,4 +164,36 @@ else
 fi
 rm -rf "$repo"
 
+# --- the same for the allowlist (#984) ---
+repo=$(new_repo)
+awk '{ print } /^ALLOWLIST=\($/ { print "  \047[\047" }' "$HOOK_SRC" > "$repo/.git/hooks/pre-commit"
+echo "a,b" > "$repo/data.csv"
+git -C "$repo" add data.csv
+rc=0
+out=$(git -C "$repo" commit -q -m "broken allowlist" 2>&1) || rc=$?
+if [ "$rc" -eq 0 ] || [[ "$out" != *"entry in ALLOWLIST"* ]]; then
+  echo "FAIL: an allowlist entry grep rejects — pre-commit did not refuse"
+  echo "$out"
+  fail=1
+else
+  echo "ok: an allowlist entry grep rejects — refused"
+fi
+rm -rf "$repo"
+
+# --- a name that is not valid UTF-8, which grep skips in a UTF-8 locale ---
+# Staged through the index, since a Mac's disk refuses such a name.
+repo=$(new_repo)
+blob=$(echo "a,b" | git -C "$repo" hash-object -w --stdin)
+printf '100644 %s\tcaf\351.csv\0' "$blob" | git -C "$repo" update-index -z --index-info
+rc=0
+out=$(cd "$repo" && LC_ALL=C.UTF-8 bash "$HOOK_SRC" 2>&1) || rc=$?
+if [ "$rc" -eq 0 ] || [[ "$out" != *"refusing to stage"* ]]; then
+  echo "FAIL: a .csv name that is not UTF-8 — pre-commit let a blocked file through"
+  echo "$out"
+  fail=1
+else
+  echo "ok: a .csv name that is not UTF-8 — refused"
+fi
+rm -rf "$repo"
+
 exit $fail

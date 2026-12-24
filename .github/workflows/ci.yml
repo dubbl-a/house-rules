@@ -66,10 +66,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .nvmrc }
       # Without these the job would pass and prove nothing about a Mac.
-      - name: Check that this is the bash, sed and disk a Mac has
+      - name: Check that this is the bash, sed, awk and disk a Mac has
         run: |
           bash -c 'echo "bash $BASH_VERSION"; [[ "$BASH_VERSION" == 3.2.* ]]'
           if sed --version >/dev/null 2>&1; then echo "sed is GNU sed"; exit 1; fi
+          if awk --version 2>&1 | grep -q GNU; then echo "awk is GNU awk"; exit 1; fi
           d=$(mktemp -d); touch "$d/a"; [ -e "$d/A" ] || { echo "the temp disk is case-sensitive"; exit 1; }
       - run: npm run "$SUITE"
         env:
