@@ -253,6 +253,25 @@ pid_is_dead() {
   ps -p "$$" >/dev/null 2>&1 && ! ps -p "$1" >/dev/null 2>&1
 }
 
+# encode_ref_path: a branch name as part of an API URL, percent-encoded with "/"
+# kept. git allows `#` and `%` in a name, and unencoded either one can make the
+# URL name a different ref. Encodes byte by byte in bash alone.
+encode_ref_path() {
+  local LC_ALL=C name="$1" out="" i c hex
+  for ((i = 0; i < ${#name}; i++)); do
+    c="${name:i:1}"
+    case "$c" in
+      [a-zA-Z0-9._/-]) out+="$c" ;;
+      *)
+        printf -v hex '%02X' "'$c"
+        # Some bash builds read a byte over 127 as negative; keep two digits.
+        out+="%${hex:${#hex}-2}"
+        ;;
+    esac
+  done
+  printf '%s\n' "$out"
+}
+
 # Let a test `source` this script and call resolve_default_branch /
 # resolve_kill_list directly, without running the teardown below.
 # BASH_SOURCE[0] differs from $0 only when the file is sourced.
@@ -664,6 +683,7 @@ fi
 # reported as gone, not as a refusal: `git ls-remote --exit-code` answers 2
 # for an absent ref, and a 404 or 422 from the DELETE means the same. Missing
 # `gh` is non-fatal: the local cleanup still succeeded.
+ref_path="$(encode_ref_path "$BRANCH")"
 ls_status=0
 git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1 || ls_status=$?
 if [[ $ls_status -eq 2 ]]; then
@@ -679,23 +699,23 @@ elif command -v gh >/dev/null 2>&1; then
       echo "→ note: $REPO has automatic head-branch deletion OFF, so every merged PR leaves a remote branch behind;"
       echo "    the owner can turn it on with: gh repo edit $REPO --delete-branch-on-merge"
     fi
-    echo "→ gh api DELETE repos/$REPO/git/refs/heads/$BRANCH"
+    echo "→ gh api DELETE repos/$REPO/git/refs/heads/$ref_path"
     delete_out=""
-    if delete_out="$(gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" 2>&1)"; then
+    if delete_out="$(gh api -X DELETE "repos/$REPO/git/refs/heads/$ref_path" 2>&1)"; then
       echo "  remote branch deleted"
     elif [[ "$delete_out" == *"HTTP 404"* || "$delete_out" == *"HTTP 422"* ]]; then
       echo "  remote branch already deleted"
     else
       echo "  remote branch not deleted: the call was refused (the harness's classifier may have blocked it)."
       echo "  If it is still there, run this yourself:"
-      echo "    gh api -X DELETE repos/$REPO/git/refs/heads/$BRANCH"
+      echo "    gh api -X DELETE repos/$REPO/git/refs/heads/$ref_path"
     fi
   else
     echo "→ skipping remote delete (could not resolve repo via gh)"
   fi
 else
   echo "→ skipping remote delete (gh not installed); run manually:"
-  echo "    gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/$BRANCH"
+  echo "    gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/$ref_path"
 fi
 
 prune_remote_refs
