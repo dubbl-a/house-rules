@@ -912,6 +912,66 @@ else
     "no remote has" "$r" update-ref refs/heads/master "$unpublished"
 fi
 
+# --- #967: where core.ignorecase is true, two spellings are one ref ---------
+# The guards are fed on stdin, so no case needs a case-folding filesystem.
+echo "-- core.ignorecase (#967) --"
+r="$TMP_ROOT/c967"; new_adopted_repo "$r"
+advance_remote "$r" "$TMP_ROOT/c967-clone"
+git -C "$r" fetch -q origin
+published=$(git -C "$r" rev-parse origin/master)
+base=$(git -C "$r" rev-parse master)
+git -C "$r" checkout -q -b feat/x
+stage "$r" "src/ic.js" "unpublished"
+git -C "$r" commit -q -m "unpublished"
+unpublished=$(git -C "$r" rev-parse HEAD)
+
+# feed <hook-file> <arg> <stdin-line> -- one guard, run as git runs it.
+feed() {
+  RUN_OUT=$(cd "$r" && printf '%s\n' "$3" | bash ".githooks/$1" "$2" 2>&1)
+  RUN_CODE=$?
+}
+# expect_exit <label> <code> <substring>
+expect_exit() {
+  if [[ "$RUN_CODE" -eq "$2" && "$RUN_OUT" == *"$3"* ]]; then
+    pass "$1"
+  else
+    fail "$1" "expected exit $2 naming '$3', got exit $RUN_CODE: $RUN_OUT"
+  fi
+}
+zero=0000000000000000000000000000000000000000
+rt=reference-transaction.d/10-house-branch
+
+git -C "$r" config --unset core.ignorecase 2>/dev/null
+feed "$rt" prepared "$zero $unpublished refs/heads/MASTER"
+expect_exit "c967: with core.ignorecase unset, MASTER is its own new branch" 0 ""
+git -C "$r" config core.ignorecase false
+feed "$rt" prepared "$zero $unpublished refs/heads/MASTER"
+expect_exit "c967: with core.ignorecase false, MASTER is its own new branch" 0 ""
+
+git -C "$r" config core.ignorecase true
+feed "$rt" prepared "$zero $unpublished refs/heads/MASTER"
+expect_exit "c967: moving MASTER to an unpublished commit moves master and is refused" \
+  1 "refs/heads/MASTER -> $unpublished"
+feed "$rt" prepared "$zero $published refs/heads/Master"
+expect_exit "c967: moving Master to the commit origin/master has passes" 0 ""
+feed "$rt" prepared "$zero $base refs/heads/Master"
+expect_exit "c967: writing Master at master's own commit moves nothing" 0 ""
+feed "$rt" prepared "$zero $unpublished refs/heads/Feat/New"
+expect_exit "c967: an unprotected name in another case still passes" 0 ""
+
+# A checkout of MASTER on a folding filesystem leaves HEAD spelled that way.
+git -C "$r" symbolic-ref HEAD refs/heads/MASTER
+feed pre-commit.d/10-house-branch "" ""
+expect_exit "c967: pre-commit refuses a commit with HEAD spelled MASTER" 1 "needs a PR"
+feed pre-push.d/10-house-branch origin "refs/heads/feat/x $unpublished refs/heads/MASTER $base"
+expect_exit "c967: pre-push refuses an update of MASTER" 1 "refs/heads/MASTER"
+
+git -C "$r" config core.ignorecase false
+feed pre-commit.d/10-house-branch "" ""
+expect_exit "c967: with core.ignorecase false, pre-commit leaves MASTER alone" 0 ""
+feed pre-push.d/10-house-branch origin "refs/heads/feat/x $unpublished refs/heads/MASTER $base"
+expect_exit "c967: with core.ignorecase false, pre-push leaves MASTER alone" 0 ""
+
 # --- 8b. reference-transaction: a moved ref's unreadable manifest, and cost ---
 echo "-- reference-transaction: fallback and cost (ADR 0027) --"
 

@@ -319,18 +319,37 @@ house_branch() {
   return 0
 }
 
-# house_is_protected <name>: exact match against HOUSE_PROTECTED.
+# house_ignorecase: true when core.ignorecase is true, as git sets it on a
+# filesystem that folds case (macOS by default). There refs/heads/MAIN and
+# refs/heads/main are one loose file, so a move of one moves the other. Asked of
+# git once per hook run.
+HOUSE_IGNORECASE=""
+house_ignorecase() {
+  if [ -z "$HOUSE_IGNORECASE" ]; then
+    HOUSE_IGNORECASE=$(git config --bool core.ignorecase 2>/dev/null) || HOUSE_IGNORECASE=false
+  fi
+  [ "$HOUSE_IGNORECASE" = true ]
+}
+
+# house_is_protected <name>: exact match against HOUSE_PROTECTED, or a match in
+# any case where house_ignorecase.
 house_is_protected() {
-  local want="$1" p
+  local want="$1" p found=1 folded=0
+  if house_ignorecase && ! shopt -q nocasematch; then
+    shopt -s nocasematch
+    folded=1
+  fi
   while IFS= read -r p; do
     [ -z "$p" ] && continue
-    if [ "$want" = "$p" ]; then
-      return 0
+    if [[ "$want" == "$p" ]]; then
+      found=0
+      break
     fi
   done <<EOF
 $HOUSE_PROTECTED
 EOF
-  return 1
+  [ "$folded" -eq 0 ] || shopt -u nocasematch
+  return "$found"
 }
 
 # house_carve_out_satisfied <newline-separated paths>: true (0) only when

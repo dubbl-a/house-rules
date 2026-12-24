@@ -163,8 +163,14 @@ EOF
 # this hook every branch at once with no old value stated, so a git process per
 # line, or a lookup that scans the whole ref list per line (quadratic in bash
 # 3.2), would stall them in a repo with many branches. Each output line is
-# "<old> <new> <ref> <current>", with `-` for a ref that does not exist yet.
-# Refnames cannot hold a space, so the fields cannot run together.
+# "<old> <new> <ref> <current> <existing>", with `-` for a current value when
+# the ref does not exist yet. Refnames cannot hold a space, so the fields cannot
+# run together.
+#
+# <existing> is the ref <current> was read from. It is <ref> itself, except
+# where house_ignorecase and only another spelling of <ref> is listed: writing
+# MAIN there moves main, so the line is judged as a move of main, its remote
+# refs included.
 #
 # The list is taken on its own, since inside the pipeline its failure would be
 # lost, and without it every line reads as a creation.
@@ -174,14 +180,20 @@ heads=$(git for-each-ref --format='%(objectname) %(refname)' refs/heads/ 2>/dev/
   printf 'house reference-transaction: run `git for-each-ref refs/heads/` to see its error.\n' >&2
   exit 1
 }
+fold=0
+house_ignorecase && fold=1
 joined=$(
   {
     printf '%s\n' "$heads"
     printf '%s\n' '--'
     printf '%s\n' "$lines"
-  } | awk '
-    sep == 0 { if ($0 == "--") { sep = 1; next } cur[$2] = $1; next }
-    NF == 3 && index($3, "refs/heads/") == 1 { print $1, $2, $3, (($3 in cur) ? cur[$3] : "-") }
+  } | awk -v fold="$fold" '
+    sep == 0 { if ($0 == "--") { sep = 1; next } cur[$2] = $1; if (fold) spelled[tolower($2)] = $2; next }
+    NF == 3 && index($3, "refs/heads/") == 1 {
+      ref = $3
+      if (fold && !(ref in cur) && (tolower(ref) in spelled)) ref = spelled[tolower(ref)]
+      print $1, $2, $3, ((ref in cur) ? cur[ref] : "-"), ref
+    }
   '
 ) || {
   # An `awk` that is missing or fails leaves this list empty or short, and a
@@ -200,8 +212,9 @@ m_old=()
 m_new=()
 m_ref=()
 m_cur=()
+m_existing=()
 moved_n=0
-while read -r old_sha new_sha ref cur; do
+while read -r old_sha new_sha ref cur existing; do
   [ -z "${ref:-}" ] && continue
 
   # Deleting the branch locally is not moving it onto work the remote has
@@ -231,6 +244,7 @@ while read -r old_sha new_sha ref cur; do
   m_new[moved_n]="$new_sha"
   m_ref[moved_n]="$ref"
   m_cur[moved_n]="$cur"
+  m_existing[moved_n]="$existing"
   moved_n=$((moved_n + 1))
 done <<EOF
 $joined
@@ -297,7 +311,7 @@ while read -r _ i <&3; do
   new_sha="${m_new[$i]}"
   ref="${m_ref[$i]}"
   blob="${m_blob[$i]:-}"
-  branch="${ref#refs/heads/}"
+  branch="${m_existing[$i]#refs/heads/}"
 
   # The trusted source is this ref's current commit (see the top of this
   # file); house_policy_decide applies the shared rule. A blob equal to HEAD's
