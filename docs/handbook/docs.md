@@ -309,6 +309,9 @@ as soon as a house rule in it grows a line (#696). On 2026-12-10 torrance-watch'
 lines; a ceiling of 864 would have failed the held release's sync, because unreleased house rules in
 that set had grown 8 lines, so the ceiling was set to 872. The co-load
 finding says so, and the adopter-preflight summary shows each adopter's worst set beside its ceiling.
+The same run also warns when the render changes a vendored script that calls `gh` and an adopter
+has tests that look like stand-ins for it (`scripts/gh-stand-ins.mjs`, #979); the warning never
+fails the job.
 Lines alone do not hold the budget, because folding two rule lines into one keeps the line count
 while the words grow (#664). No outside source sets a co-load size, so the bytes are a growth
 budget, not a threshold: `house render --apply` records the worst co-load set's byte total in
