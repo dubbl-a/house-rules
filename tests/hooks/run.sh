@@ -2912,8 +2912,12 @@ for _case in "feat/sc:allowed:" "master:denied: $_sg commit -m x"; do
   fi
 done
 _us=$'\x1f'
+# The cwd is an adopted repo on a feature branch, so only the later directory can
+# refuse. An unset one once left the hook in the suite's own checkout, and the
+# case failed wherever that was on a protected branch.
+_ucwd="$TMP_ROOT/us-cwd"; new_repo "$_ucwd"; adopt "$_ucwd"; git -C "$_ucwd" checkout -q -b feat/us
 expect_deny "a 0x1f byte in one -C path does not hide a later directory" \
-  "$(mk_payload "$_sg -C x$_us$sc status \$($_sg -C $sc commit -m x)" "$q")" "Refusing to commit on 'master'"
+  "$(mk_payload "$_sg -C x$_us$sc status \$($_sg -C $sc commit -m x)" "$_ucwd")" "Refusing to commit on 'master'"
 git -C "$sc" checkout -q feat/sc
 # Bytes that are not UTF-8 ahead of a denied clause. jq hands the hook U+FFFD
 # for them, so this payload is decided as written; the split itself is pinned
