@@ -911,7 +911,7 @@ dealt across the angles, those first. A URL already fetched is skipped, a refill
 A `null` result counts as empty, because the runtime returns it for a skipped agent and for one that
 died, and a spent token budget gets no refill, since `agent()` would throw. `upperBoundAgents` counts
 the round as at most `maxFetch` plus `fetchOverflow` more fetches, and the two rounds together at no
-more than the 36 results six searches can return (`maxItems: 6`), which moves the bounds to 76
+more than the 36 results six searches can return (`maxItems: 6`), or the first round alone where that is set higher, which moves the bounds to 76
 (light), 194 (standard), 284 (deep, so the confirmation line too) and 3044 for all claims at deep.
 
 A broad question spreads a fixed verify cap thin, 2026-12-14 (#741). Two `standard` runs at the

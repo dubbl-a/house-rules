@@ -124,8 +124,9 @@ const MAX_VERIFY_CLAIMS = BUDGET.maxVerifyClaims
 // The most agent() calls one run can make, from every agent( site in this
 // script: 1 scope; at most 6 search agents (the scope schema's maxItems, not
 // the 5 the prompt asks for); at most maxFetch + fetchOverflow fetch agents,
-// plus one refill round of at most as many again, the two together never past
-// the 36 results six searches return (the search schema's maxItems, six);
+// plus one refill round of at most as many again, stopping the total at
+// the 36 results six searches return (the search schema's maxItems, six) unless
+// the first round alone is allowed more;
 // at most maxVerifyCeiling claims verified, each by votes agents, and each of
 // those votes rerun once when it made no web lookup (the retry pass), so
 // twice that; 1 synthesis. A harness-level retry of a failed agent is not

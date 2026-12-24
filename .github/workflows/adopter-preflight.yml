@@ -120,8 +120,9 @@ jobs:
           node .house/check.mjs --only=coload --json > "$RUNNER_TEMP/coload.json" 2>/dev/null || true
           HEADROOM=$(node ../house-rules/scripts/coload-headroom.mjs "$RUNNER_TEMP/coload.json" house.json 2>/dev/null) || HEADROOM=""
           # A changed vendored script that calls gh, beside tests that stand in
-          # for gh (#979). The same rule, and it prints no adopter file name.
-          STANDINS=$(node ../house-rules/scripts/gh-stand-ins.mjs . 2>/dev/null) || STANDINS="gh stand-ins: could not check."
+          # for gh (#979). The same rule, and it prints no adopter file name. The
+          # timeout covers a very long one-line test file, slow to match.
+          STANDINS=$(timeout 30 node ../house-rules/scripts/gh-stand-ins.mjs . 2>/dev/null) || STANDINS="gh stand-ins: could not check."
           if [ -n "$STANDINS" ]; then echo "::warning::${REPO}: ${STANDINS}"; fi
           {
             echo "### ${REPO}"
