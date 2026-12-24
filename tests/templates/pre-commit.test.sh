@@ -12,6 +12,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+. "$REPO_ROOT/tests/git-quiet.sh"
 HOOK_SRC="$REPO_ROOT/plugins/house/templates/pre-commit.d/20-secrets"
 fail=0
 

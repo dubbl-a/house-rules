@@ -22,6 +22,7 @@ set -o pipefail
 SCRIPT_PATH="${BASH_SOURCE[0]:-$0}"
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+. "$SCRIPT_DIR/../git-quiet.sh" || exit 1
 SRC="$REPO_ROOT/plugins/house/modules/github/files/githooks"
 # The arming script and the secrets scaffold render writes beside the guard.
 ARM="$REPO_ROOT/plugins/house/hooks/arm-git-hooks.sh"

@@ -43,6 +43,7 @@ set -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 SRC="$(cd "$SCRIPT_DIR/../.." && pwd)/plugins/house/modules/github/files/githooks"
+. "$SCRIPT_DIR/../git-quiet.sh" || exit 1
 if [[ ! -d "$SRC" ]]; then
   echo "FATAL: vendored hooks not found at $SRC" >&2
   exit 1

@@ -34,6 +34,7 @@ set -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+. "$SCRIPT_DIR/../git-quiet.sh" || exit 1
 HOOK="$REPO_ROOT/plugins/house/hooks/no-direct-master.sh"
 HOOKS_JSON="$REPO_ROOT/plugins/house/hooks/hooks.json"
 FLOOR_SRC="$REPO_ROOT/plugins/house/modules/github/files/githooks"

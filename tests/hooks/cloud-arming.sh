@@ -21,6 +21,7 @@ set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+. "$SCRIPT_DIR/../git-quiet.sh" || exit 1
 CLI="$REPO_ROOT/plugins/house/scripts/house"
 
 PASS=0

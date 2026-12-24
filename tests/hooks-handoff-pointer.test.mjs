@@ -11,7 +11,7 @@ import './tmp-sandbox.mjs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, chmodSync, symlinkSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, chmodSync, symlinkSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,8 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HOOK_PATH = join(HERE, '..', 'plugins', 'house', 'hooks', 'handoff-pointer.mjs');
 
+const DEFAULT_LIMIT_MS = 3000; // the hook's DEFAULT_TIMEOUT_MS, which the override only lowers
+const TIMED_OUT = /handoff lookup timed out/;
 const GIT = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
 let root;
 let repo;
@@ -61,11 +63,11 @@ before(() => {
 
 after(() => rmSync(root, { recursive: true, force: true }));
 
-function run(bin, { cwd = repo, env = {}, timeout = 15000 } = {}) {
+function run(bin, { cwd = repo, env = {}, timeout = 15000, nodeArgs = [] } = {}) {
   const childEnv = { ...process.env, PATH: bin, ...env };
   delete childEnv.HOUSE_HANDOFF_POINTER;
   Object.assign(childEnv, env);
-  const res = spawnSync(process.execPath, [HOOK_PATH], {
+  const res = spawnSync(process.execPath, [...nodeArgs, HOOK_PATH], {
     input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', cwd }),
     encoding: 'utf8',
     env: childEnv,
@@ -97,8 +99,14 @@ test('asks gh for the open PRs authored by the user, with the fields it reads', 
 
 test('works from the main checkout and from a linked worktree', () => {
   const bin = stubBin('both', listing(PRS));
-  assert.match(run(bin, { cwd: repo }).stdout, /PR #41/);
-  assert.match(run(bin, { cwd: worktree }).stdout, /PR #41/);
+  for (const cwd of [repo, worktree]) {
+    const t0 = Date.now();
+    const { stdout } = run(bin, { cwd });
+    // On a loaded machine the stub can take longer to start than the default limit (#975). The
+    // timeout line is an answer only when the run lasted that long.
+    if (Date.now() - t0 >= DEFAULT_LIMIT_MS && TIMED_OUT.test(stdout)) continue;
+    assert.match(stdout, /PR #41/, cwd);
+  }
 });
 
 test('caps the list and says how many more there are', () => {
@@ -147,12 +155,26 @@ test('stays silent when disabled with HOUSE_HANDOFF_POINTER=0', () => {
   assert.equal(r.stdout, '');
 });
 
-test('gives up on a slow gh at its own timeout, well inside the hook timeout', () => {
+test('gives up on a slow gh at its own timeout, well inside the hook timeout, and says so in one line', () => {
   const t0 = Date.now();
   const r = run(stubBin('slow', `exec /bin/sleep 20`), { env: { HOUSE_HANDOFF_POINTER_TIMEOUT_MS: '300' } });
   assert.equal(r.status, 0);
-  assert.equal(r.stdout, '');
+  const lines = ctxOf(r).split('\n').slice(1, -1);
+  assert.equal(lines.length, 1, lines.join('\n'));
+  assert.match(lines[0], TIMED_OUT);
+  assert.match(lines[0], /`gh pr list --author @me`.*`gh issue list --state open`/);
   assert.ok(Date.now() - t0 < 5000, 'returned before the 5 s hook timeout');
+});
+
+test('says the lookup timed out when the budget leaves none for the issue call', () => {
+  // A clock that reads a minute later after its first call, so no case has to be slow for real.
+  const clock = join(root, 'late-clock.mjs');
+  writeFileSync(clock, 'const real = Date.now;\nlet calls = 0;\nDate.now = () => real() + (calls++ ? 60_000 : 0);\n');
+  const bin = stubBin('budget', `if [ "$1" = api ]; then echo > "${join(root, 'gh-api-budget')}"; else\n${listing(PRS)}\nfi`);
+  const ctx = ctxOf(run(bin, { nodeArgs: ['--import', clock] }));
+  assert.match(ctx, /PR #41/);
+  assert.match(ctx, TIMED_OUT);
+  assert.equal(existsSync(join(root, 'gh-api-budget')), false, 'the issue call was not made');
 });
 
 test('still runs when the payload is empty, using its own directory', () => {
@@ -243,6 +265,7 @@ test('a failing, junk or slow issue lookup leaves the pull request lines and the
   const r = run(slow, { env: { HOUSE_HANDOFF_POINTER_TIMEOUT_MS: '2000' } });
   assert.equal(r.status, 0);
   assert.match(ctxOf(r), /PR #41/);
+  assert.match(ctxOf(r), TIMED_OUT);
   assert.ok(Date.now() - t0 < 5000, 'returned before the 5 s hook timeout');
 });
 
