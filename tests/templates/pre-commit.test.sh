@@ -35,8 +35,10 @@ new_repo() {
 assert_blocked() {
   local repo="$1" msg="$2" out rc=0
   out=$(git -C "$repo" commit -q -m "$msg" 2>&1) || rc=$?
-  if [ "$rc" -eq 0 ]; then
+  # The hook's own words, so a commit that failed for another reason is no pass.
+  if [ "$rc" -eq 0 ] || [[ "$out" != *"refusing to stage"* ]]; then
     echo "FAIL: $msg — pre-commit let a blocked file through"
+    echo "$out"
     fail=1
   else
     echo "ok: $msg — refused"
@@ -75,6 +77,68 @@ mkdir -p "$repo/migrations"
 echo "-- schema" > "$repo/migrations/001_init.sql"
 git -C "$repo" add migrations/001_init.sql
 assert_passed "$repo" "stage an allowlisted migrations/*.sql file"
+rm -rf "$repo"
+
+# --- .env.example stays allowed ---
+repo=$(new_repo)
+echo "KEY=placeholder" > "$repo/.env.example"
+git -C "$repo" add .env.example
+assert_passed "$repo" "stage .env.example"
+rm -rf "$repo"
+
+# --- #966: more than one suffix after .env ---
+repo=$(new_repo)
+echo "SECRET=1" > "$repo/.env.production.local"
+git -C "$repo" add .env.production.local
+assert_blocked "$repo" "stage .env.production.local"
+rm -rf "$repo"
+
+# --- #966: git quotes a non-ASCII path unless asked for NUL-separated names ---
+repo=$(new_repo)
+echo "a,b" > "$repo/sécret.csv"
+git -C "$repo" add "sécret.csv"
+assert_blocked "$repo" "stage a .csv with a non-ASCII name"
+rm -rf "$repo"
+
+# --- #966: a rename onto a blocked path ---
+repo=$(new_repo)
+printf 'one\ntwo\nthree\n' > "$repo/notes.txt"
+git -C "$repo" add notes.txt
+git -C "$repo" commit -q -m seed
+git -C "$repo" mv notes.txt dump.sql
+assert_blocked "$repo" "rename a tracked file to dump.sql"
+rm -rf "$repo"
+
+# --- #966: a type change (file to symlink) at a blocked path ---
+repo=$(new_repo)
+echo "a,b" > "$repo/data.csv"
+git -C "$repo" add data.csv
+git -C "$repo" commit -q --no-verify -m seed
+rm "$repo/data.csv"
+ln -s elsewhere "$repo/data.csv"
+git -C "$repo" add data.csv
+assert_blocked "$repo" "turn a tracked data.csv into a symlink"
+rm -rf "$repo"
+
+# --- #966: a git diff that fails stops the commit ---
+# Run directly: git puts its own exec path first on a hook's PATH, so a stand-in
+# git is only reachable this way.
+repo=$(new_repo)
+echo "hello" > "$repo/README.md"
+git -C "$repo" add README.md
+mkdir "$repo/shim"
+printf '#!/usr/bin/env bash\n[ "$1" = diff ] && { echo "fatal: simulated diff failure" >&2; exit 128; }\nexec "%s" "$@"\n' \
+  "$(command -v git)" > "$repo/shim/git"
+chmod +x "$repo/shim/git"
+rc=0
+out=$(cd "$repo" && PATH="$repo/shim:$PATH" bash "$HOOK_SRC" 2>&1) || rc=$?
+if [ "$rc" -eq 0 ]; then
+  echo "FAIL: a failing git diff — pre-commit passed without having read the staged files"
+  echo "$out"
+  fail=1
+else
+  echo "ok: a failing git diff — refused"
+fi
 rm -rf "$repo"
 
 exit $fail
