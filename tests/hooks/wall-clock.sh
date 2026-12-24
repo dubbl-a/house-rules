@@ -221,15 +221,15 @@ timed "5000 short words read three times, then a commit on master" deny \
   "$(mk_payload "${_again}$_g log $(printf '%05000d' 0 | sed 's/0/ab /g'); $_g -C \"\" com""mit -m x" "$sc")"
 git -C "$sc" checkout -q feat/sc
 # The longest way to a refusal: only the last reading of the second round sees
-# past both the comment and the option value (#961), with a `cd` and parentheses
-# to scope in each reading (#963).
+# past both the comment and the option value (#961), with a `cd` in a subshell in
+# front (#963).
 _script=$(for ((i = 0; i < 100; i++)); do printf '%s\n' "x$i=(\$(basename \"\$f\" .md)) # step $i, it's \$(date)"; done)
 timed "100-line heredoc the shell expands, read in every way, then a replace ref" deny \
   "$(mk_payload "(cd docs && ls); cat > f <<EOF"$'\n'"$_script"$'\nEOF\n# then \\\n'"$_g -C \"a log\" replace a b" "$sc")"
 
 # An ordinary file written by heredoc, with a `cd` in a subshell behind it. The
-# first reading allows it, so every reading runs, each with the directories read
-# both ways (#963), and a scan that walks every clause every time took 5 to 8 s.
+# first reading allows it, so every reading runs, and a scan that walks every
+# clause every time took 5 to 8 s (#961, #963).
 _file=$(for ((i = 0; i < 40; i++)); do
   printf '%s\n' "// step $i: \`readAll\` keeps what the run left; it's read once, and a stash counts for nothing (see #$i)" \
     "import { readFile$i, writeFile$i } from 'node:fs/promises';" \

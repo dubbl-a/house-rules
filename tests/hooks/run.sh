@@ -1182,8 +1182,9 @@ g="$TMP_ROOT/nogithub-961"; new_repo "$g"; adopt "$g" '{"modules":{"github":{"en
 expect_allow "github module off, #961: a branch made at a computed target is not read as made here" \
   "$(mk_payload 'git -C "$(cat wt)" switch -c feat/n' "$g")"
 
-# #963: a `cd` inside `( ... )` ends with it. The worktree sits inside the main
-# checkout, so a relative path applied twice climbs out of one into the other.
+# #963: in a plain command a `cd` inside `( ... )` ends with it. In any other it
+# counts for the rest of the command, as it did in 0.32.0. The worktree sits inside
+# the main checkout, so a relative path applied twice climbs out of one into the other.
 _ci="git $_cm -m x"
 for _st in "${_states[@]}"; do
   _on "$_st" master
@@ -1194,15 +1195,22 @@ for _st in "${_states[@]}"; do
   expect_allow "$_st, #963, control: in the worktree" "$(mk_payload "$_ci" "$_c3")"
   # Behind the subshell the worktree's own directory counts again.
   for _s in "(cd ../../.. && true); cd ../../..; $_ci" "(cd ../../.. && true) & cd ../../..; $_ci" \
-    "(cd ../../.. && (cd ..; ls)); cd ../../..; $_ci" "x=\$(cd ../../.. && pwd); cd ../../..; $_ci" \
-    "x=\"\$(cd ../../.. && pwd)\"; cd ../../..; $_ci" "(cd ../../.. && echo ')'); cd ../../..; git $_cm -m 'fix(x): y'" \
-    $'(cd ../../.. && true) # don\'t\n'"cd ../../..; $_ci" "diff <(cd ../../.. && ls) f; cd ../../..; $_ci"; do
+    "(cd ../../.. && (cd ..; ls)); cd ../../..; $_ci" "(cd ../../.. && echo ')'); cd ../../..; git $_cm -m 'fix(x): y'" \
+    $'(cd ../../.. && true) # don\'t\n'"cd ../../..; $_ci"; do
     expect_allow "$_st, #963, in a worktree: $_s" "$(mk_payload "$_s" "$_c3")"
   done
-  for _s in "(cd $_w && true); $_ci" "(cd $_w && true) & $_ci" "((cd $_w); true); $_ci" "x=\$(cd $_w && pwd); $_ci" \
-    "x=\"\$(cd $_w && pwd)\"; $_ci" "(cd $_w && echo ')' \"(\" \\)); $_ci" "(cd $_w; cd a; (cd b)) && $_ci" "(cd $_w && ls;) ; (true; $_ci)" \
-    "x=\`true\`; (cd $_w && ls); $_ci" "(cd $_w && cat <<EOF"$'\nx\nEOF\n'"); $_ci" "(pushd $_w && ls); $_ci"; do
+  for _s in "x=\$(cd ../../.. && pwd); cd ../../..; $_ci" "x=\"\$(cd ../../.. && pwd)\"; cd ../../..; $_ci" \
+    "diff <(cd ../../.. && ls) f; cd ../../..; $_ci" "(cd ../../.. && true); cd ../../..; x=\`true\`; $_ci"; do
+    expect_deny "ACCEPTED FALSE DENY, $_st, #963, not a plain command: $_s" "$(mk_payload "$_s" "$_c3")" "Refusing to commit on 'master'"
+  done
+  for _s in "(cd $_w && true); $_ci" "(cd $_w && true) & $_ci" "((cd $_w); true); $_ci" \
+    "(cd $_w && echo ')' \"(\" \\)); $_ci" "(cd $_w; cd a; (cd b)) && $_ci" "(cd $_w && ls;) ; (true; $_ci)" "(pushd $_w && ls); $_ci" \
+    "(cd $_w && npm test 2>&1 | tail -3); $_ci"; do
     expect_deny "$_st, #963, on master: $_s" "$(mk_payload "$_s" "$g")" "Refusing to commit on 'master'"
+  done
+  for _s in "x=\$(cd $_w && pwd); $_ci" "x=\"\$(cd $_w && pwd)\"; $_ci" "(cd $_w && echo \"\$x\"); $_ci" "x=\`true\`; (cd $_w && ls); $_ci" \
+    "(cd $_w && cat <<EOF"$'\nx\nEOF\n'"); $_ci" "(cd $_w; ls); x=\"\$(flock f -c 'cd a; $_ci')\"" "(cd $_w; ls); echo \"\$(echo -m \"a \$($_ci) b\")\""; do
+    expect_allow "RESIDUE, $_st, #963, on master, not a plain command: $_s" "$(mk_payload "$_s" "$g")"
   done
   # Inside the subshell its `cd` still counts, in both directions, and a
   # parenthesis that is text ends nothing.
@@ -1215,19 +1223,38 @@ for _st in "${_states[@]}"; do
     "(true; case x in x) cd $g; $_ci;; esac)" "cat <<EOF"$'\n(\nEOF\n'"cd $g; cat <<EOF"$'\n)\nEOF\n'"$_ci"; do
     expect_deny "$_st, #963, in a worktree: $_s" "$(mk_payload "$_s" "$_c3")" "Refusing to commit on 'master'"
   done
-  expect_deny "ACCEPTED FALSE DENY, $_st, #963: a cd in a subshell beside a backtick, whose parentheses go unpaired" \
-    "$(mk_payload "(cd ../../.. && true); cd ../../..; x=\`true\`; $_ci" "$_c3")" "Refusing to commit on 'master'"
-  # A directory the shell computes is still unknown, so what runs there is
-  # decided as if the `cd` that computes it counted; nothing else is.
+  # What could carry a directory out of a subshell, or move the shell where the
+  # hook does not see it, makes a command not plain, so these stay refused.
+  for _s in "cd $_w & (cd $g; ls); $_ci" "cd $_w && ls & (cd $g; ls); $_ci" "true | cd $_w; (cd $g; ls); $_ci" "true || cd $_w; (cd $g; ls); $_ci" \
+    "echo \"a; cd $_w\"; (cd $g; ls); $_ci" "echo cd $_w; (cd $g; ls); $_ci" "pushd $_w; popd; (cd $g; ls); $_ci" \
+    "(pushd $_w; popd; (cd $g; ls); $_ci)" "(cd $_w & (cd $g; ls); $_ci)"; do
+    expect_deny "$_st, #963, on master, not plain: $_s" "$(mk_payload "$_s" "$g")" "Refusing to commit on 'master'"
+  done
+  for _s in "(cd $g && pwd) | xargs -I{} env -C {} $_ci" "(cd $g; ls); env -C $g $_ci" "(cd $g; ls); (env -C $g $_ci)" "(cd $g; ls); source x; $_ci" \
+    "(cd $g; ls); eval 'cd $g'; $_ci" "alias z='cd $g'; (cd $g; ls); z; $_ci" "function z { cd $g; }; (cd $g; ls); z; $_ci" \
+    "z() { cd $g; }; (cd $g; ls); z; $_ci" "(cd $g; ls); a=(cd $g); $_ci" "(cd $g; case x in x) ls;; esac; $_ci)"; do
+    expect_deny "$_st, #963, in a worktree, not plain: $_s" "$(mk_payload "$_s" "$_w")" "Refusing to commit on 'master'"
+  done
+  # A directory the shell computes is unknown, so what runs there is decided as
+  # if the `cd` that computes it counted.
   for _s in "cd \"\$(cd ../../.. && pwd)\" && $_ci" "x=\$(cd ../../.. && pwd); cd \"\$x\"; $_ci" "cd \$(cd ../../.. && pwd); $_ci" \
-    "pushd \"\$(cd ../../.. && pwd)\"; $_ci" "x=\$(cd ../../.. && pwd); (cd \"\$x\" && $_ci)" "x=\$(cd ../../.. && pwd); cd \"\$x/a\"; cd ..; $_ci"; do
+    "pushd \"\$(cd ../../.. && pwd)\"; $_ci" "x=\$(cd ../../.. && pwd); (cd \"\$x\" && $_ci)"; do
     expect_deny "$_st, #963, in a worktree, computed: $_s" "$(mk_payload "$_s" "$_w")" "computed git target"
   done
-  for _s in "(cd ../../.. && ls); $_ci" "x=\$(cd ../../.. && pwd); echo \"\$x\"; $_ci" "(cd ../../.. && ls); (cd \"\$x\" && git status); $_ci"; do
-    expect_allow "$_st, #963, in a worktree, not computed: $_s" "$(mk_payload "$_s" "$_w")"
+  _s="(cd ../../.. && ls); (cd \"\$x\" && git status); $_ci"
+  expect_deny "ACCEPTED FALSE DENY, $_st, #963, in a worktree, not a plain command: $_s" "$(mk_payload "$_s" "$_w")" "computed git target"
+  _s="x=\$(cd ../../.. && pwd); cd \"\$x/a\"; cd ..; $_ci"
+  expect_allow "RESIDUE, $_st, #963, in a worktree, not a plain command: $_s" "$(mk_payload "$_s" "$_w")"
+  for _s in "(cd ../../.. && ls); $_ci" "(cd $g && git status --short); git add a && $_ci" "(cd ../../.. && true) & (ls) & wait; $_ci" \
+    "(cd ../../.. && git log -1) 2>&1 | head -3; git $_cm -m \"fix(x): it's #963; a & b\""; do
+    expect_allow "$_st, #963, in a worktree: $_s" "$(mk_payload "$_s" "$_w")"
   done
-  # A message or a pattern inside "$( )" is text there too. What stands around
-  # it, what it substitutes, and a nested shell's string are still read.
+  for _s in "x=\$(cd ../../.. && pwd); echo \"\$x\"; $_ci" \
+    "out=\$(cd $g && ls); $_ci" "(cd $g && ls); npm test; $_ci"; do
+    expect_deny "ACCEPTED FALSE DENY, $_st, #963, in a worktree, not a plain command: $_s" "$(mk_payload "$_s" "$_w")" "Refusing to commit on 'master'"
+  done
+  # A message or a pattern inside "$( )" is text there too, and a nested shell's
+  # string is read where no floor stands behind the hook (#934).
   for _s in "out=\"\$(cd a && git $_cm -m 'fix git hooks path' 2>&1)\"; echo \"\$out\"" "out=\"\$(cd a && git $_cm -m \"fix git hooks path\")\"" \
     "out=\"\$(cd a && git $_cm --message='why $_gp origin master is refused')\"" "(cd a && ls); n=\"\$(grep -c 'armed git hooks' README.md)\"" \
     "out=\"\$(cd a && git $_cm -m \"\$(echo \"fix\") the git hooks path\")\"" "out=\"\$(cd a && git $_cm -m 'this repo'\"'\"'s git hooks path')\""; do
@@ -1237,12 +1264,20 @@ for _st in "${_states[@]}"; do
     "out=\"\$(cd ../../..; echo -m 'a b'; git $_cm -m 'c d')\"" "out=\"\$(cd ../../.. && git log -m 'a b' && git $_cm -m \"c d\")\""; do
     expect_deny "$_st, #963, on master, quoted inside \"\$( )\": $_s" "$(mk_payload "$_s" "$_w")" "Refusing to commit on 'master'"
   done
-  for _s in "out=\"\$(bash -c 'cd a; $_ci')\"" "(cd $_w; ls); x=\"\$(flock f -c 'cd a; $_ci')\"" \
-    "(cd $_w; ls); echo \"\$(echo -m \"a \$($_ci) b\")\""; do
-    expect_deny "$_st, #963, on master, code inside \"\$( )\": $_s" "$(mk_payload "$_s" "$g")" "Refusing to commit on 'master'"
-  done
+  _s="out=\"\$(bash -c 'cd a; $_ci')\""
+  if [[ "$_st" == armed ]]; then expect_allow "RESIDUE, $_st, #963, on master, code inside \"\$( )\": $_s" "$(mk_payload "$_s" "$g")"
+  else expect_deny "$_st, #963, on master, code inside \"\$( )\": $_s" "$(mk_payload "$_s" "$g")" "Refusing to commit on 'master'"; fi
   [[ "$_st" == armed ]] || expect_deny "$_st, #963: an unknown verb beside a message inside \"\$( )\"" \
     "$(mk_payload "out=\"\$(cd a && git zzfoo -m 'a b')\"" "$_w")" "the git verb 'zzfoo'"
+  # Refused in 0.32.0 and lost by a wider reading of subshells: a directory that
+  # leaves one through a value, a function, a here-string or an `eval`.
+  if [[ "$_st" != armed ]]; then
+    for _s in "ROOT=\"\$(cd ../../.. && pwd)\"; git -C \"\$ROOT\" merge --ff-only feat/w" "ROOT=\"\$(cd ../../.. && pwd)\"; git -C \"\$ROOT\" checkout -b x" \
+      "GIT_DIR=\$(cd ../../.. && pwd)/.git $_ci" "in_root() ( cd ../../.. && \"\$@\" ); in_root $_ci" "env -C \"\$(cd ../../.. && pwd)\" $_ci" \
+      "(cd ../../.. && bash -s) <<< \"$_ci\"" "eval \"\$(echo cd ../../..)\"; $_ci"; do
+      expect_deny "$_st, #963, in a worktree, a directory leaves its subshell: $_s" "$(mk_payload "$_s" "$_w")"
+    done
+  fi
   # #972: the refusal says that quoted text sets it off, and the way through.
   for _s in $'cat > f <<\'EOF\'\nrun '"$_ci"$'\nEOF' $'gh issue create --body-file - <<EOF\n'"$_ci"$'\nEOF' "gh issue create --body \"run $_ci\"" \
     "gh issue create --body 'run \`$_ci\`'" $'gh issue create --body "one\n'"$_ci"$'\nthree"' "$_ci"; do

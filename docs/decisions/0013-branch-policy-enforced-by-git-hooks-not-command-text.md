@@ -247,26 +247,32 @@ a value such as `"a log"` or `"$(pwd)"` after one of git's own options is one wo
 floor state, so a commit behind `git -C "$(pwd)"` is still the floor's. A configured alias whose body
 names `send-pack` is refused there too.
 
-A `cd` inside a subshell now ends with it (#963). It used to count for the rest of the command, which
-refused a commit in a worktree and, unarmed, allowed one in the main checkout. This is the one
-correction that can also take a refusal away, so it stands alone only where every parenthesis is paired
-for certain and the clauses are otherwise the same as before. Beside a backtick, a heredoc, a `case` or
-a parenthesis in a `${...}`, telling a subshell's end from text needs a real shell parser, so the
-command is decided both ways and either one refuses. The scoped reading also does not know where a
-computed `cd` leads, so a clause behind one is decided both ways as well: `cd "$(cd <dir> && pwd)" &&
-git commit` is refused, while a commit beside such a `cd`, not behind it, keeps its own directory.
+In a plain command a `cd` inside a subshell now ends with it (#963). It used to count for the rest of
+every command, which refused a commit in a worktree after `(cd <main> && git status)` and, unarmed,
+allowed one in the main checkout after `(cd <worktree> && ls)`. This is the one correction that can also
+take a refusal away. A first version made it for nearly every command and lost correct refusals, since a
+directory leaves a subshell in more ways than a text scan can list: through a value, as in
+`ROOT="$(cd <main> && pwd)"; git -C "$ROOT" merge`, a function, a here-string or an `eval`. So the test is
+now a list of what is allowed, not of what is not, and a command that fails it is read as before.
 
-That reading drops the inner of two nested pairs of quotes, so that the strip of a message takes it
-whole. Inside `out="$(git commit -m 'a b')"` this left the message's own words standing as commands. So
-the text of a message, or of a pattern for `grep -c`, inside other quotes now becomes one word. What a
-`$( )` in it runs is still read, and so is the string of any other `-c` there, since
-`bash -c '...'` holds a command. Leaving out the unknown-verb refusal in this reading would have been
-simpler, but a message that quotes a push or a commit is refused by other checks.
+A command is plain when it holds no `$`, no backtick and no `<<`, `<(` or `>(` anywhere, a message
+included; no `eval` and no computed path after `cd`, `pushd` or `-C`; when every parenthesis is paired and
+opens where a command starts; and when its clauses are the same in both readings, which a separator, a
+`#` or a newline inside quotes breaks, except in a one-line message. Beyond that, each clause starts with
+a command from a short list (`git`, `cd`, `ls`, `echo` and a few more that neither run another command
+nor move the shell unseen), and a `cd` takes one path and no option and is in no pipeline, not in the
+background and not behind a `||`. Those last tests are not made inside a first subshell that holds no
+other: up to its end both readings agree, and nothing run there can move the shell around it. That covers
+`case`, `if`, functions, `coproc`, `env -C`, `xargs`, `popd`, `source` and aliases without naming one.
+
+False refusals that stay: `out=$(cd <main> && ls); git commit`, `(cd <main> && ls); npm test; git commit`
+and a commit message of several lines after such a subshell. What stays let through while the floor is not
+armed: `(cd <worktree> && echo "$x"); git commit` on a protected branch. `tests/hooks/run.sh` pins both
+kinds. Running the subshell in a separate call avoids either.
 
 False refusals this adds: a comment that mentions a refused command and holds a `$(...)` or a backtick,
 in a command with a heredoc the shell expands above it; and, unarmed, text that glues a redirection
-to the word git, as in `--body "git>log is odd"`. One that stays: a `cd` in a subshell beside one of
-the shapes above, which still counts for what follows it.
+to the word git, as in `--body "git>log is odd"`.
 
 Still not read, found while closing these: a `cd` that a `|` or a `&` puts in a subshell, one inside
 backticks, and one in a subshell inside a quoted string, as in `bash -c "(cd <dir>); git commit"`, which
@@ -275,7 +281,7 @@ joined to it; armed, an option value whose substitutions nest four deep; and an 
 `split` reads as `.` is decided in the payload's directory, so a repository that only such a value
 names, from outside any adopted one, is not seen.
 
-The two readings run on more commands, and a command can be read a dozen times. When each reading put
+These readings run on more commands, and a command can be read a dozen times. When each reading put
 every clause through every scan, a file of 400 ordinary lines written by heredoc took 5 to 8 s, past the
 guard's timeout, where it had taken 2 to 3 s. Two things keep that down, and neither looks at a
 command's length. A loop over the clauses passes over one that holds none of the text its scans act on,
