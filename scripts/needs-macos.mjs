@@ -8,8 +8,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { changedFiles, mergeBase } from '../research/ablation/scripts/gate.mjs';
 
-// What the job's suites run or read, and what starts it. tests/needs-macos.test.mjs fails when a suite names a
-// plugin path that is not under one of these, or when one of these is gone.
+// The suites, the shell code they test, and the workflow. Not every file they read: the CLI that cloud-arming.sh runs
+// also loads each module's module.json and files, which the Linux jobs cover. tests/needs-macos.test.mjs fails when a
+// suite, or a plugin path a suite names, is not under one of these, or when one of these is gone.
 export const WATCHED = [
   'plugins/house/hooks/',
   'plugins/house/modules/github/files/githooks/',

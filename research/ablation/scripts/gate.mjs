@@ -46,11 +46,12 @@ export function mergeBase(repo, base) {
   return null;
 }
 
-/** Files changed since the merge base, committed or not: tracked changes against the working tree, plus untracked files. */
+/** Files changed since the merge base, committed or not: tracked changes against the working tree, plus untracked files.
+ * `-z` because git quotes a name with a non-ASCII letter otherwise, and `--no-renames` so a moved file's old path is listed. */
 export function changedFiles(repo, sha) {
-  const lines = (r) => (r.status === 0 ? r.stdout.split('\n').filter(Boolean) : null);
-  const tracked = lines(git(repo, 'diff', '--name-only', sha));
-  const untracked = lines(git(repo, 'ls-files', '--others', '--exclude-standard'));
+  const lines = (r) => (r.status === 0 ? r.stdout.split('\0').filter(Boolean) : null);
+  const tracked = lines(git(repo, 'diff', '--name-only', '-z', '--no-renames', sha));
+  const untracked = lines(git(repo, 'ls-files', '-z', '--others', '--exclude-standard'));
   return tracked && untracked ? [...tracked, ...untracked] : null;
 }
 

@@ -31,6 +31,15 @@ function changed(...files) {
   return dir;
 }
 
+/** Moves a file in a repo from changed(), after making its commit the base. */
+function moved(from, to) {
+  const dir = changed(from);
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { stdio: 'pipe' });
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('mv', from, to);
+  return dir;
+}
+
 /** What the script writes to $GITHUB_OUTPUT for a pull request into `base`. */
 function answer(dir, base = 'main') {
   const out = join(dir, 'output');
@@ -43,6 +52,11 @@ test('a change to any watched path needs a Mac', () => {
   for (const w of WATCHED) assert.equal(answer(changed('README.md', w.endsWith('/') ? `${w}file` : w)), 'needed=true\n', w);
 });
 
+test('a file name git would quote, and a file moved out of a watched folder, need a Mac', () => {
+  assert.equal(answer(changed('plugins/house/modules/github/files/githooks/pre-commit.d/30-caf\u00e9')), 'needed=true\n');
+  assert.equal(answer(moved('tests/hooks/run.sh', 'run.sh')), 'needed=true\n');
+});
+
 test('a version bump, docs and rule text need none', () => {
   assert.equal(answer(changed('plugins/house/.claude-plugin/plugin.json', 'CHANGELOG.md', 'house.json', 'package-lock.json', 'plugins/house/modules/github/rules/github.md')), 'needed=false\n');
 });
@@ -52,11 +66,11 @@ test('a base that cannot be found, or no pull request, needs a Mac', () => {
   assert.equal(answer(changed('README.md'), ''), 'needed=true\n');
 });
 
-test('the list covers every plugin path the macOS suites name, and each entry exists', () => {
+test('the list covers the macOS suites and every plugin path they name, and each entry exists', () => {
   const suites = ['tests/hooks/run.sh', 'tests/hooks/cloud-arming.sh', 'tests/hooks/wall-clock.sh', 'tests/githooks/run.sh', 'tests/githooks/matrix.sh', 'tests/templates/pre-commit.test.sh'];
   const named = suites.flatMap((s) => [...readFileSync(join(ROOT, s), 'utf8').matchAll(/\/(plugins\/house\/[\w./-]+)/g)].map((m) => m[1]));
   assert.ok(named.length >= suites.length, `only ${named.length} plugin paths found in the suites`);
-  for (const p of new Set(named)) assert.ok(WATCHED.some((w) => `${p}/`.startsWith(w) || p.startsWith(w)), `${p} is read by a macOS suite and not watched`);
+  for (const p of new Set([...suites, 'tests/git-quiet.sh', ...named])) assert.ok(WATCHED.some((w) => `${p}/`.startsWith(w) || p.startsWith(w)), `${p} is a macOS suite or read by one, and not watched`);
   for (const w of WATCHED) assert.ok(existsSync(join(ROOT, w)), `${w} is watched and gone`);
 });
 
