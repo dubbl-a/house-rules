@@ -4,19 +4,19 @@
       "path": ".claude/rules/house/claude-code.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code.md",
-      "bodySha256": "8047df10b19c84c886b4f2cd14d9b730c25a81ca39bde8233b6e324b2d268e46"
+      "bodySha256": "695ef37af7ca9d757c83ab10ce55290269cfaa0e01e0e5f888d4be866139380e"
     },
     {
       "path": ".claude/rules/house/claude-code-hooks.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code-hooks.md",
-      "bodySha256": "76deb3ec1a08432877c20e289f55331c3daa0f847aeeadd3000ead2fde3d1b8e"
+      "bodySha256": "99da7ebece651ab75068ff884b82939a2fee4db3267c939d51ca438b413c2cfa"
     },
     {
       "path": ".claude/rules/house/claude-code-sessions.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code-sessions.md",
-      "bodySha256": "55d2fe7be5c2681610cdf77a9d28554b20f4d80012323e08c26c14447a64b567"
+      "bodySha256": "37f9f256c9e1fbe4a516a086a851e236b8496efa2f86a707cb5cb5c408729f3e"
     },
     {
       "path": "scripts/house/check-deep-research-upstream.mjs",
@@ -46,7 +46,7 @@
       "path": ".claude/rules/house/evals.md",
       "module": "evals",
       "source": "modules/evals/rules/evals.md",
-      "bodySha256": "00c41ce342a47e323ceea6a7381a959bf861cf6450f4bfec3904846784e9434b"
+      "bodySha256": "cac0ecb2852b941ec69a4c9d17a7199e3b76a2ead6a298a7b7c1fdb9671cf4d0"
     },
     {
       "path": ".claude/rules/house/github.md",
@@ -118,13 +118,13 @@
       "path": ".claude/rules/house/security.md",
       "module": "security",
       "source": "modules/security/rules/security.md",
-      "bodySha256": "42b9293cec24e98453e1a1a62c56218e15dcfc60b7c6d1c2c384386b98bb9237"
+      "bodySha256": "4f7e726ecf6e3c8f5b41fc04e87728a5b88895f6c6275fde56b862388767b7eb"
     },
     {
       "path": ".claude/rules/house/security-server.md",
       "module": "security",
       "source": "modules/security/rules/security-server.md",
-      "bodySha256": "bb554dad2a71bfc6b05e40b655b292996ae2910bb429e0c0656f5240bb6b7093"
+      "bodySha256": "85da9cd642f8d6afa91104e20c6aff091ba85209c241e9346f38fff8b3f3bb0e"
     },
     {
       "path": ".claude/rules/house/testing.md",

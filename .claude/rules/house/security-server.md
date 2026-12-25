@@ -4,18 +4,18 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.32.0 module=security source=modules/security/rules/security-server.md body-sha256=ae8c8dd936c8a1df86e3b653118159fba60407dc890ec5b9a639993c2af004a6 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.32.0 module=security source=modules/security/rules/security-server.md body-sha256=57af22603ae1aa5c8e455e8e7781ca713f7b316a93c656bd25004248b36748e9 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Security: server code
 
 What the code a session writes must never do once it handles a request, a query, a credential, or a secret.
 Take the specifics a principle cannot carry, such as password policy, header values, and cipher choices, from the current first level of a maintained verification standard.
-What a session may trust, install, and release is security.md's. Neither file restates the other.
+What a session may trust, install, and release is security.md's.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/security.md`.
 
 ## Supply untrusted input as a parameter, never by building a string
 
-Bind values into a query, encode output for its context, pass process arguments as a list, log a value as a field, and validate at the trust boundary against what is allowed and never evaluate it as code; write the hostile case as a test in the change that adds the sink, since generated code takes the concatenating path often when both are open.
+Bind values into a query, encode output for its context, pass process arguments as a list, log a value as a field, and validate at the trust boundary against what is allowed and never evaluate it as code; write the hostile case as a test in the change that adds the sink, since generated code often concatenates.
 Anchor: a test per sink that feeds a quote, a tag, a newline, and a shell metacharacter and asserts each arrives inert; the security-guidance plugin and `/security-review` block nothing, so the test is the gate.
 
 ## Never let a request choose what the server fetches, opens, loads, or runs
@@ -26,13 +26,13 @@ Anchor: a test per entry point that sends an internal address, a parent-director
 ## Authenticate every non-public function, and authorize every object on the server
 
 Decide access on the server for every route and every object id a request names, deny by default, and make the check and the act one step; a client-side check, or one that confirms a login but not ownership, is no check.
-Anchor: a test that requests each protected route unauthenticated and as the wrong user and asserts both fail; github.md's preview-URL rule sends the same request to a deployed host.
+Anchor: a test that requests each protected route unauthenticated and as the wrong user and asserts both fail.
 
 ## Use vetted mechanisms for crypto, sessions, and transport
 
 Use the platform or a vetted library with its defaults for password hashing, tokens, and encryption, never a hand-rolled scheme, a fast general-purpose hash for a password, or a non-cryptographic random source for a secret; keep a session or token short-lived and revocable, replace it at sign-in, and verify its signature, algorithm, and expiry on every use.
 Limit attempts on a credential, offer a second factor where the platform has one, send every connection over verified transport encryption, and never disable certificate checks, not even in a helper meant only for tests.
-Anchor: a test that presents an expired, a tampered, and a wrong-algorithm token and asserts each is refused; security.md's scan rule flags a disabled certificate check.
+Anchor: a test that presents an expired, a tampered, and a wrong-algorithm token and asserts each is refused.
 
 ## Fail closed, and tell an outside caller little
 

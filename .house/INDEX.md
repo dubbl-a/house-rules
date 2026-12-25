@@ -8,13 +8,13 @@
 - Keep the auto-memory index to hooks, and hold it under its cap
   Write one line per memory as the cue to open the file, not the fact itself, since the index loads every session while the topic file loads only on demand. Put an instruction Claude must follow in a `CLAUDE.md` or a rule file, not the index, which Claude does not treat as instructions to follow exactly.
 - Give a domain rule a paths list that resolves, and never leave a rule file unscoped
-  Scope every domain rule with `paths:` so a session that never touches the domain never pays for it, and make each glob's first segment resolve on disk: a rule whose glob matches nothing never loads, and the harness gives no warning.
+  Scope every domain rule with `paths:`, and make each glob's first segment resolve on disk: a rule whose glob matches nothing never loads, and the harness gives no warning.
 - Make a procedure a skill, not a rule
   Move a multi-step procedure and its reference material into a skill, where only the description costs context every session, and disclose the rest on demand: references read when needed, scripts whose output alone enters context.
 - Keep a skill body short, its references one level deep, and its name equal to its directory
   Hold the body under 500 lines, or a lower cap you configure, by moving detail into references one level deep; a nested file gets partially read. Open a long reference with a table of contents.
 - Disable model invocation on a skill with side effects
-  Set `disable-model-invocation: true` on any skill that writes, deploys, or spends, so the harness blocks a model-initiated call. For a skill whose file you do not edit, or one named `verify` or `simplify`, load the `house-rules:configure-claude-code` skill first (at `plugins/house/skills/configure-claude-code/SKILL.md` in the public `dubbl-a/house-rules` repo where the plugin is not installed).
+  Set `disable-model-invocation: true` on any skill that writes, deploys, or spends. For a skill whose file you do not edit, or one named `verify` or `simplify`, load the `house-rules:configure-claude-code` skill first (at `plugins/house/skills/configure-claude-code/SKILL.md` in the public `dubbl-a/house-rules` repo where the plugin is not installed).
 - Don't
   Don't let a skill with side effects stay open to model invocation, unless Claude is sent to load it under the exception above.
 
@@ -30,7 +30,7 @@
 - Set the model explicitly on every subagent and workflow agent
   Name the model on every agent call, because an omitted one can run a wide fan-out on the session's own model, and name the effort on a call outside the plugin's roster too.
 - Run adversarial review in a fresh subagent with a named lens
-  Start from the harness's own review of the branch diff, and add what it lacks: a lens named for the task, and a reviewer told to flag only correctness and requirement gaps. Send any other reviewer as an ordinary subagent, never a fork, since a fork inherits the whole conversation the reviewer is meant not to see.
+  Start from the harness's own review of the branch diff, and add what it lacks: a lens named for the task, and a reviewer told to flag only correctness and requirement gaps. Send any other reviewer as an ordinary subagent, never a fork, since a fork inherits the whole conversation.
 - Plan when the approach is uncertain, and clear the context after two failed corrections
   Plan first when the approach is uncertain or the change spans files, and skip it when you could describe the diff in one sentence.
 - Keep a session to one task, and start fresh rather than resume a large idle one
@@ -38,7 +38,7 @@
 - Treat git state as shared across sessions
   Assume another checkout, or a cloud session such as auto-fix on the pull request, can move your branch mid-run and strand uncommitted work; ask before switching and commit early.
 - Hand off through the repo, not a standing issue
-  Open an issue or ticket only for work someone will do; a standing one with nothing to act on is noise in the tracker, not a handoff.
+  Open an issue or ticket only for work someone will do, never as a standing handoff.
 - Check for a peer session before driving shared external state
   List the running agents before driving a shared application, database, or checkout; a peer session may already own it.
 - Don't
@@ -104,17 +104,17 @@
 - Split deterministic tests from model-behavior evals, and give each its own budget and cadence
   Keep the free, deterministic tests in the merge gate. Run the paid, nondeterministic evals nightly or on demand, under the runner's own cost ceiling and score threshold and on a cadence a person can pause, because a paid tier that can block a merge gets switched off the first week it is wrong.
 - Prove an eval can fail, then grade it with the cheapest grader that can
-  The runner already sets up the with and without arms and repeats each case, so read the delta as the measurement, and refuse the number when the arms do not diverge.
+  The runner already sets up the with and without arms and repeats each case, so read the delta as the measurement, and refuse the number when the arms do not diverge. Write the cases from failures you watched happen, before the prose, then only enough rule text to pass them.
 - Never let a gate mint the answer key it grades against
-  Keep the answer key independent of the thing graded, because labels from the tool under test measure drift, not accuracy.
+  Keep the answer key independent of the thing graded, because labels from the tool under test measure drift, not accuracy. Never hand-edit generated data to make its gate pass. Pre-register a tuning sweep in the tool's own header first. Audit how the corpus was assembled, since one missing its positives scores every candidate perfectly. Treat a clean validation as the moment to check the key, and defer to no label source.
 - Report NOT EVALUABLE and NOT MEASURED rather than a fabricated zero
-  Give a gate a verdict for "could not evaluate" and never let it print an unearned pass, because an invented zero reads exactly like real data.
+  Give a gate a verdict for "could not evaluate" and never let it print an unearned pass, because an invented zero reads exactly like real data. Zero samples is a failure. Report a source gap as its own outcome, and treat an errored verify phase as unverified rather than trusting its empty findings list.
 - Show the ratio and the sample, because one number is never the accuracy
-  Publish a rate as a ratio with its sample size and its estimand attached, because the same share over a different denominator is a different claim.
+  Publish a rate as a ratio with its sample size and its estimand attached, because the same share over a different denominator is a different claim. Never average disagreeing estimands or quote one conditional against another. Filter before publishing a count, print the true total under any capped list, label a dataset a floor when amendments will move it, keep the caveat attached, prefer a measured floor and ceiling to a modelled point, and measure recall rather than assume it.
 - Make a measuring instrument reproducible
-  Seed the sampling so two initializing runs are byte-identical, since an unreproducible baseline fingerprint means nothing.
+  Seed the sampling so two initializing runs are byte-identical, since an unreproducible baseline fingerprint means nothing. Compute and validate everything a spending instrument will record (counts, fingerprints, config, output paths) before its first paid call.
 - Evaluate the path a session actually takes
-  Score the path everyday sessions use, since a strong score on a tuned path nobody takes says little; when the instrument and daily use diverge, measure the one in use or move the tuning there.
+  Score the path everyday sessions use; when the instrument and daily use diverge, measure the one in use or move the tuning there.
 - Deny the eval session what the project allows, and fail a run whose results contain the key
   Pass every project allow, project skill tool grant, and project server the eval does not itself grant as a command-line deny, and turn off from the command line any project hook the eval does not measure, since a print-mode run uses a project's skill grants, servers, hooks, and env block even in a folder it never trusted, and a trusted folder adds its allows.
 - Count what the agent did, not only whether it passed
@@ -176,7 +176,7 @@
 - Bound an agent's loops, spend, and reach from outside it, and keep a record it cannot rewrite
   Set the turn limit, the cost ceiling, and the timeout where the agent cannot raise them, and keep the run log, the transcript, and the audit row where it has no write access, because a cap or a record the agent holds is a suggestion.
 - Install only what was reviewed, and let a new release age first
-  Commit the lockfile and install in CI with the frozen-lockfile command, so the gate builds what was reviewed and not what was published this morning.
+  Commit the lockfile and install in CI with the frozen-lockfile command, so the gate builds what was reviewed.
 - Release with a short-lived identity, and attest what you ship
   Publish through the registry's trusted-publishing route rather than a long-lived token in CI secrets, attest each release artifact, keep the publishing job's cache apart from any job an outside contributor can trigger, and revoke a token the moment a disclosure names it.
 - Scan code and dependencies for known flaws, and give every finding an end
@@ -186,7 +186,7 @@
 
 ## .claude/rules/house/security-server.md
 - Supply untrusted input as a parameter, never by building a string
-  Bind values into a query, encode output for its context, pass process arguments as a list, log a value as a field, and validate at the trust boundary against what is allowed and never evaluate it as code; write the hostile case as a test in the change that adds the sink, since generated code takes the concatenating path often when both are open.
+  Bind values into a query, encode output for its context, pass process arguments as a list, log a value as a field, and validate at the trust boundary against what is allowed and never evaluate it as code; write the hostile case as a test in the change that adds the sink, since generated code often concatenates.
 - Never let a request choose what the server fetches, opens, loads, or runs
   Resolve a requested address, file path, upload, or serialized object against an allowlist after normalizing it, store an upload outside the served root under a name the server chose and check its type and size, never deserialize untrusted data with a mechanism that can run code, and bind request fields to an explicit list.
 - Authenticate every non-public function, and authorize every object on the server

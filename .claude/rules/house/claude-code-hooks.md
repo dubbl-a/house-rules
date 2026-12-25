@@ -3,7 +3,7 @@ paths:
   - ".claude/settings*.json"
   - "plugins/*/hooks/**"
 ---
-<!-- house-managed v0.32.0 module=claude-code source=modules/claude-code/rules/claude-code-hooks.md body-sha256=579dfd88234e80d213772c68bb3dda85659d8f07041e44efdafcd2c98841dece DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.32.0 module=claude-code source=modules/claude-code/rules/claude-code-hooks.md body-sha256=3b53c063dfc9d36901390fb87022c2fee252336739c5183f96f86605b8d8731b DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Claude Code: hooks and settings
 
@@ -26,7 +26,7 @@ Anchor: the repo's own hook test, which pipes real payloads into the hook script
 Commit an allowlist covering the repo's own script surface and read-side platform commands, nothing broader, and authorize deploy and egress verbs through a skill instead.
 Name the servers and services the project enables rather than inheriting whatever is installed, and allow network fetches per domain.
 Keep the wide accreted list in `settings.local.json`, gitignored and free of machine paths, and prune it on a cadence.
-Allow a tool broadly and deny its escape hatches, since hazards are few and stable per tool while safe invocations are unbounded. Run each deny against the invocation it must block and the innocent one it might catch.
+Allow a tool broadly and deny its escape hatches. Run each deny against the invocation it must block and the innocent one it might catch.
 Say in the file that this is not a boundary: only a hook, or a sandbox set to fail rather than run unsandboxed, enforces independent of command text, so never grow the deny list chasing completeness.
 Leave the allow half to the operator; an agent can tighten a settings file but cannot grant itself a permission in one.
 Anchor: `node .house/check.mjs --only=agent-config` fails on a committed API base URL override, approval of every project server, a bypass permission mode, or `sandbox.autoAllowBashIfSandboxed: true`.
