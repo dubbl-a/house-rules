@@ -927,8 +927,8 @@ claim, on every result returned after the fetch round, and the skill's result ch
 A broad question spreads a fixed verify cap thin, 2026-12-14 (#741). Two `standard` runs at the
 default cap read 19 sources and extracted 73 claims, and 20 sources and 87 claims, and each
 verified 15. Fifteen claims over every sub-topic leaves each two or three and some none, so one
-topic per run concentrates the cap. The fork's `whenToUse` tells the session to propose that split
-before launch, with no number or threshold, as a judgment about the question. The advice lives
+topic per run concentrates the cap. The `run-deep-research` skill tells the session to propose that
+split before launch, with no number or threshold, as a judgment about the question. The advice lives
 there and here, not in the injected orchestration defaults.
 
 The procedure moved to a skill, 2026-12-16: the fork checker's verdicts, the depth, the verify
@@ -984,7 +984,9 @@ the workflow agents carried is observed. All five stages now run as
 `house-rules:deep-research-stage`, with WebSearch, WebFetch, Read and Grep. Read and Grep stay
 because agents opened the PDFs and text files WebFetch saved. Bash, Edit and Write do not, since a
 page an agent reads can try to give it orders. There is no fallback to the default type, which
-would hand those tools and files back without saying so.
+would hand those tools and files back without saying so. The fork's own entry in the skill list,
+which every session on the machine loads, also shrank: its `whenToUse` had repeated the args and the
+launch rules that the `run-deep-research` skill holds, and now points at the skill.
 
 The roster and the session-start text, 2026-09-20: the variable is a floor, not a way of working,
 and the way of working was being retyped into prompts ("subagents on lower models, and here is

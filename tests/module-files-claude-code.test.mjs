@@ -1303,6 +1303,7 @@ test('deep-research check: the fork and the --install message say to copy the fo
   assert.ok(!/Run by scriptPath\./.test(whenToUse), 'whenToUse still says to run the stable path directly');
   assert.match(res.stdout, /confirmedMaxAgents/, 'the install message shows the confirmation field for an above-line run (#873)');
   assert.match(whenToUse, /confirmedMaxAgents/);
+  assert.match(whenToUse, /house-rules:run-deep-research skill before any launch/, 'the list entry sends a session to the skill that holds the launch steps');
   assert.match(res.stdout, /args: \{question, depth, budget\?, confirmedMaxAgents\?\}/, 'the template carries budget, which an all-claims run needs');
 });
 

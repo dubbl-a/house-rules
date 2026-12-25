@@ -87,7 +87,12 @@ export const PROMPT_PINS = [
 // it (28 fetched against a cap of 15 on 2026-09-18). The block must match
 // exactly once or the rebuild refuses, like the model pins.
 export const BUDGET_LINE = 'const VOTES_PER_CLAIM = 3\nconst REFUTATIONS_REQUIRED = 2\nconst MAX_FETCH = 15\nconst MAX_VERIFY_CLAIMS = 25\n';
-const BUDGET_REPLACEMENT = `const ARGS_OBJ = (args && typeof args === "object" && !Array.isArray(args)) ? args : {}
+const BUDGET_REPLACEMENT = `// args: a question string, or {question, depth: "light" | "standard" | "deep",
+// models: {scope, search, fetch, verify, synthesize},
+// efforts: {scope, search, fetch, verify, synthesize},
+// budget: {maxFetch, fetchOverflow, maxVerifyClaims, minPerAngle, maxVerifyCeiling, votes, refutationsRequired},
+// confirmedMaxAgents}. Every field but question is optional.
+const ARGS_OBJ = (args && typeof args === "object" && !Array.isArray(args)) ? args : {}
 // Depth presets scale the fan-out to the question. Agents ~= 1 + angles +
 // fetched + votes * verified + 1: light ~35, standard ~70, deep ~130 at
 // maxVerifyClaims, more when the per-angle floor lifts the verify cap to
@@ -555,10 +560,12 @@ log("Efforts: scope=" + EFFORTS.scope + " search=" + EFFORTS.search + " fetch=" 
 // shell, no edit tool, no connected account.
 const AGENT_TYPE = "house-rules:deep-research-stage"`;
 
+// Every session on the machine lists this entry, so it points at the skill that
+// holds the launch steps and repeats none of them.
 const META = (version, sha) => `export const meta = {
   name: 'deep-research-pinned',
   description: 'Deep research harness with per-stage model pins and a depth-scaled budget: fan-out web searches, fetch sources, adversarially verify claims, synthesize a cited report.',
-  whenToUse: 'House fork of the bundled deep-research workflow (Claude Code ${version}, native body sha256 ${sha.slice(0, 12)}). To run it, ${RUN_HINT}. args: a question string, or {question, depth: "light" | "standard" | "deep", models: {scope, search, fetch, verify, synthesize}, efforts: {scope, search, fetch, verify, synthesize}, budget: {maxFetch, fetchOverflow, maxVerifyClaims, minPerAngle, maxVerifyCeiling, votes, refutationsRequired}}. Before launching, ask the user the verify setting with the depth: all claims (budget.maxVerifyClaims: 500) or a cap. A run above a capped deep run, which is every all-claims run, is refused unless args carry confirmedMaxAgents (a number at least its upper bound of agents) after the user confirmed its token total. A broad question spreads the verify cap thin across its sub-topics, so propose one run per topic. A run that still drops claims returns verifyNote, which says how to extend it. Retire when check-deep-research-upstream.mjs exits 2.',
+  whenToUse: 'House fork of the bundled deep-research workflow (Claude Code ${version}, native body sha256 ${sha.slice(0, 12)}). Load the house-rules:run-deep-research skill before any launch: it holds the args, asks the user for the depth and the verify setting, and has a large run confirmed (confirmedMaxAgents). Run it from a copy in the session scratchpad.',
   phases: [{"title":"Scope","detail":"Decompose question (from args) into 5 search angles"},{"title":"Search","detail":"5 parallel WebSearch agents, one per angle"},{"title":"Fetch","detail":"URL-dedup, fetch the top sources the depth allows, extract falsifiable claims"},{"title":"Verify","detail":"Adversarial vote per claim, count and quorum set by the depth"},{"title":"Synthesize","detail":"Merge semantic dupes, rank by confidence, cite sources"}],
 }
 
