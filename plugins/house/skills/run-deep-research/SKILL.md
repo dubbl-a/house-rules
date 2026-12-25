@@ -82,7 +82,7 @@ Workflow({scriptPath: <that copy>, args: {question, depth, budget, confirmedMaxA
 ```
 
 `confirmedMaxAgents` is for a confirmed above-line run only. State the depth. `args.efforts` overrides
-the per-stage effort. Keep the machine awake through an unattended run: an agent in flight when it
+the per-stage effort, and the comment at the top of the script lists every field. Keep the machine awake through an unattended run: an agent in flight when it
 sleeps fails, and its claims return unverified.
 
 ## 4. Check the result
@@ -118,13 +118,12 @@ above the line needs the confirmation above, and `confirmedMaxAgents` in its arg
   of a batch alone lets a user approve what they have not seen: one run read 290 agents and 15.4M tokens
   against an ask of about 310 agents, and a batch of three more was launched on one tap.
 - **Trusting a capped report as fully checked.** One run verified 8 of 42 claims and read as finished.
-- **Taking the question for all the agents see.** From a trusted repo, each also gets the user-level
-  and repo instruction files, the repo's memory index, and git status with recent commit subjects; from
-  an empty folder, only the user-level file. A real run's agents held chat messages, though a test name in
-  chat reached none. These agents write the web searches, so a name left out can still reach one, and
-  the owner's view can come back as a finding. When a question has to stay private or
-  neutral, say so before launch, launch from an empty folder, search the agents' queries for the names
-  after, and never promise that a name stays out.
+- **Taking the question for all the agents see.** Each also gets the launching folder's path and, in a
+  git repo, the branch, the changed file names and recent commit subjects. It gets no instruction file and
+  no memory index. A real run's agents held chat messages, though a test name in chat reached none. These
+  agents write the web searches, so a name left out of the question can still reach one. When a question
+  has to stay private or neutral, say so before launch, launch from an empty folder, search the agents'
+  queries for the names after, and never promise that a name stays out.
 - **Running the bundled name.** It looks the same and puts every agent on the session's model.
 
 An edit to this skill reaches a repo with the next plugin release, and a session started after it.
