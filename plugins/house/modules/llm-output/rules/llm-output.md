@@ -15,7 +15,7 @@ Anchor: hook. The pre-commit hook refuses to stage the gitignored drafts directo
 ## Keep a deterministic backbone and let the model fill the slots
 
 Put the process in data, the constants in config, the arithmetic in code, then let the model supply only judgment; anything re-derived from memory drifts between runs.
-Prefer a fixed code path whenever the steps are knowable in advance.
+Prefer a fixed code path whenever the steps are knowable in advance, and reserve the model for work whose steps you cannot predict.
 Anchor a printed run or a workflow agent on a supplied output schema where one applies: a printed run returns its answer in a structured result field, and the harness validates a workflow agent's output against its schema, retries, and fails the call when the output cannot conform.
 A schema fixes shape, not footing, and not every keyword either: a printed run and an Agent SDK run both pass a format annotation unenforced. A run of either kind that ends with no structured result, as when the model declines, is a failure to handle, not an answer.
 Label which output parts were computed and which were judged, and carry review context inline with the row so a review step never has to resolve a path to know what it sees.

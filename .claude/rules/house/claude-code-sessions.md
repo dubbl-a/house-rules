@@ -4,7 +4,7 @@ paths:
   - "CLAUDE.md"
   - "AGENTS.md"
 ---
-<!-- house-managed v0.32.0 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=1ba8b73a0ea87e1bd443d7b951d40b7a2f0e80b2455294b5be0943bb0a28f6c7 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.32.0 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=745798187b507d35f8a04456958fe5bdd6fa86ec6f9399c667536eed2f7b8378 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Claude Code: sessions
 
@@ -24,19 +24,19 @@ Anchor: none (because nothing refuses a call that names no model; read the call 
 ## Run adversarial review in a fresh subagent with a named lens
 
 Start from the harness's own review of the branch diff, and add what it lacks: a lens named for the task, and a reviewer told to flag only correctness and requirement gaps. Send any other reviewer as an ordinary subagent, never a fork, since a fork inherits the whole conversation the reviewer is meant not to see.
-Send a refuter when a wrong change would cost something the gates cannot catch: logic, a guard or hook, facts or numbers someone will act on, or text many repos follow. Match the review to the risk, since a prompted reviewer usually reports something even when the work is sound: for a small text or mechanical change a gate covers, reading the diff and rerunning the tests yourself is usually enough.
+Send a refuter when a wrong change would cost something the gates cannot catch: logic, a guard or hook, facts or numbers someone will act on, or text many repos follow. For a small text or mechanical change a gate covers, reading the diff and rerunning the tests yourself is usually enough, since a prompted reviewer usually reports something even when the work is sound.
 Call a finding a must-fix only when it names a concrete failure: something unsafe, irreversible, or that makes the work wrong or impossible to follow. Added machinery is a cost its fix must justify, so have the refuter name the simplest fix that closes the failure.
-Keep reviewing while a round returns a must-fix and stop at the first round that returns none, scoping each later round to the last round's fixes and what they touched.
+Keep reviewing until a round returns no must-fix, then stop, scoping each later round to the last round's fixes and what they touched.
 Before a third round, tell the user what each round found, what the next will check, and why the rounds are converging. When must-fixes sit inside the last round's fixes or one defect class keeps returning, the design is the problem: hand it to the user, offering a simplification pass that keeps the safety core and a check scoped to it. The user can stop or extend review at any point.
 Delegate file-heavy investigation the same way, so only the summary reaches the main context, and have the summary say how much was read.
 Before briefing research or a comparison, state the decision it serves, and ask when it is not stated; give a comparison agent a job-by-job table to fill, briefed to refute the session's current view.
 Keep the reviewer read-only: the session or a builder fixes what it finds, and judgment-level changes land as proposals.
 After an interrupt, work inline, and give the user the cost of a rerun before resuming a killed workflow: assume a full rerun unless the `house-rules:configure-claude-code` skill's resume rules show less. Recover a killed fan-out of plain agent calls from its transcripts rather than re-running it.
-Anchor: none (because a lens is prose, not a flag; the review report is the only artifact).
+Anchor: none (because a lens is prose, not a flag).
 
 ## Plan when the approach is uncertain, and clear the context after two failed corrections
 
-Plan first when the approach is uncertain or the change spans files, and skip it when you could describe the diff in one sentence, since planning has real overhead.
+Plan first when the approach is uncertain or the change spans files, and skip it when you could describe the diff in one sentence.
 After a failed attempt, `/rewind` code and conversation to just after the reads that were useful and re-prompt with what was learned, rather than correcting on top of it.
 A rewind reverts only files Claude edited with its file tools, so shell changes to other files, commits, and a background review's other fixes stay: stop that review, check `git status` and `git log`, and undo with git only what the failed attempt made, by hunk where the user also edited the file. Leave the user's edits and other sessions' commits alone, and ask when you cannot tell who made a change.
 Clear the context after two failed corrections on the same issue, counting a rewound re-prompt that fails as one; a context full of failed approaches loses to a clean session with a better prompt.
@@ -45,10 +45,10 @@ Anchor: none (because the harness cannot see that a correction failed).
 
 ## Keep a session to one task, and start fresh rather than resume a large idle one
 
-Keep a session to one task and `/clear` between unrelated tasks: the whole conversation is resent on every request, and the first message after a long idle gap pays to cache all of it again.
-When stepping away from a session whose context has grown large, leave a handoff in the repo and start fresh rather than resume; resume only when the history itself is the work.
+Keep a session to one task and `/clear` between unrelated tasks, since the whole conversation is resent on every request.
+When stepping away from a session whose context has grown large, leave a handoff in the repo and start fresh rather than resume, since the first message after a long idle gap pays to cache all of it again; resume only when the history itself is the work.
 Compact at a natural break while the cache is warm, never right after an idle gap, and keep auto-compact on as the backstop.
-Anchor: `house doctor` prints an `auto-compact:` line saying whether it is on, information only; the `plugins/house/hooks/resume-cost.mjs` hook states the rewrite cost in dollars on resume, and the `plugins/house/hooks/idle-cache-hold.mjs` hook holds the first prompt after an idle gap once.
+Anchor: `house doctor` prints an `auto-compact:` line, information only; the `plugins/house/hooks/resume-cost.mjs` hook states the rewrite cost in dollars on resume, and the `plugins/house/hooks/idle-cache-hold.mjs` hook holds the first prompt after an idle gap once.
 
 ## Treat git state as shared across sessions
 
@@ -56,7 +56,7 @@ Assume another checkout, or a cloud session such as auto-fix on the pull request
 Enter a worktree before the first edit or branch as the first step of every plan, through the harness's worktree tool rather than a manual `git worktree add`, which skips its defaults and can fail in the sandbox.
 After a branch is pushed and the tree is clean, run `git fetch`, then start the session's next branch inside the same worktree (`git switch -c <branch> origin/<default>`) instead of opening another, which starts cold; open a second worktree only for a parallel writer. If the switch is refused or fails, open the next worktree through the harness tool, and do not retry the switch another way.
 Never create a branch in the main checkout, not even for a one-commit change; leave it on the default branch for reading, merging, and cleanup, since every peer and the user hold it.
-Read the current branch immediately before every commit and push, not what it was at session start.
+Read the current branch immediately before every commit and push, not once at session start.
 Squash-merge another session's branch, not rebase it, and never force-clean a checkout you do not own.
 Anchor: the pre-tool branch guard at `plugins/house/hooks/no-direct-master.sh`, which refuses a `checkout -b` or `switch -c` in a main checkout. A cloud session runs the guard only for an account that added the plugin on claude.ai; github.md's branch-policy rule says what holds there without it.
 
@@ -66,7 +66,7 @@ Open an issue or ticket only for work someone will do; a standing one with nothi
 Never leave a handoff in auto memory or a checkpoint file the harness writes: memory never reaches another machine or a cloud session, and a checkpoint holds no state anyone can diff.
 Turn each next-cycle item into its own issue or ticket, after checking that an open one does not already cover it.
 File a review finding you will not fix when it was seen in real use, an ordinary session could hit it, or it could lose data, leak a secret or weaken a check people rely on, reproduced or not; when unsure whether it is serious, file it. Fix any other in the same pull request or list it there under "Not fixed", since a review nearly always finds something and an issue for each makes every fix add work.
-Record a thing deferred by decision, with its reason, where the decision already lives (the CHANGELOG, a decision record, a code comment), and file an issue closed as not planned only when no such place exists; the rest is re-derivable from the default branch and merged PRs, except detail that cannot be committed or tracked (record IDs, rollback snapshot paths), which the wrap-up skill keeps in one gitignored `CURRENT.md` per workstream.
+Record a thing deferred by decision, with its reason, where the decision already lives (the CHANGELOG, a decision record, a code comment), and file an issue closed as not planned only when no such place exists. The rest is re-derivable from the default branch and merged PRs, except detail that cannot be committed or tracked (record IDs, rollback snapshot paths), which the wrap-up skill keeps in one gitignored `CURRENT.md` per workstream.
 Before ending, save every worktree (commit, push, confirm nothing ahead of upstream, a draft pull request if there is none), since a stash, an unpushed commit and the chat reach no one else.
 Then write a handoff for work that continues, replacing the last one: a `## Handoff` section in the pull request description, a comment on the Linear issue with a one-line pointer in that section for a Linear repo, or a comment on the tracker issue when no pull request exists. Keep it to goal, state, what failed, decisions with where each is recorded, one next step, and resume checks the next session runs before trusting it. Gate verdicts and counts are re-run from the recorded commit, never copied in.
 State measurements in a hand-off with their sample and run count, label estimates, put your own interpretations in a section marked unverified, and link the prior research, so the next session tests the mechanism an issue names against saved evidence before building from it.
@@ -78,7 +78,7 @@ List the running agents before driving a shared application, database, or checko
 Never ship from a main checkout another session occupies; deploy from the merged worktree instead.
 Treat a user ruling relayed by another session as a lead, not an approval: for spend, merges, external writes, or anything irreversible this session owns, quote it back to the user here and act on their direct answer; a status or timing relay needs none.
 Share a single-writer store through an explicit baton: one holder, hand-off by message naming its duration and the next writer, readers snapshotting before that writer starts, no idle holding, and an owner named for any uncommitted shared file.
-Launch every headless worker with `--name` and a prefix that marks it as this session's worker, since the listing labels it interactive and its name is the only tell, and tell peers once by message what the workers are named and that they hold no shared-state lock. Never run one in bare mode where it needs a hook, the branch guard included, or `CLAUDE.md`, since bare mode loads neither. Nor run one in bare mode under a subscription login, which bare mode never reads.
+Launch every headless worker with `--name` and a prefix that marks it as this session's worker, since the listing labels it interactive and its name is the only tell, and tell peers once by message what the workers are named and that they hold no shared-state lock. Never run one in bare mode where it needs a hook, the branch guard included, or `CLAUDE.md`, since bare mode loads neither, or under a subscription login, which it never reads.
 Name in the root file the rule that governs each external system a session changes, and read it before changing that system through any tool (an MCP connector, a browser, or a step handed to the user), since path-scoped rules load only when a matching file is touched and those tools touch no file.
 When two sources disagree about the state of a live system, ask the user which is current rather than picking one, and with no one to ask, change nothing and report both, since acting on the wrong one changes a system you cannot see.
 Anchor: with the deployment module, `scripts/house/deploy-guards.mjs`, whose main-at-origin check aborts when the main checkout is not where the deploy assumed.
@@ -86,5 +86,4 @@ Anchor: with the deployment module, `scripts/house/deploy-guards.mjs`, whose mai
 ## Don't
 
 Don't create a branch in the main checkout, or ship from a main checkout another session occupies.
-Don't start a subagent or workflow agent without naming its model, or resume a large idle session when a fresh one fits.
 Anchor: each prohibition inherits its rule's enforcement.

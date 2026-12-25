@@ -4,7 +4,7 @@
 
 ## .claude/rules/house/claude-code.md
 - Put only what Claude would get wrong without it in the root file
-  Ask of every line whether removing it would cause a mistake, and cut the line when the answer is no.
+  Cut every line whose removal would not cause a mistake: a file layout, a dependency list, or generic craft advice goes, and a non-guessable command, a differing convention, or an environment quirk stays.
 - Keep the auto-memory index to hooks, and hold it under its cap
   Write one line per memory as the cue to open the file, not the fact itself, since the index loads every session while the topic file loads only on demand. Put an instruction Claude must follow in a `CLAUDE.md` or a rule file, not the index, which Claude does not treat as instructions to follow exactly.
 - Give a domain rule a paths list that resolves, and never leave a rule file unscoped
@@ -14,7 +14,7 @@
 - Keep a skill body short, its references one level deep, and its name equal to its directory
   Hold the body under 500 lines, or a lower cap you configure, by moving detail into references one level deep; a nested file gets partially read. Open a long reference with a table of contents.
 - Disable model invocation on a skill with side effects
-  Set `disable-model-invocation: true` on any skill that writes, deploys, or spends; the harness then blocks a model-initiated call. For a skill whose file you do not edit, or one named `verify` or `simplify`, load the `house-rules:configure-claude-code` skill first (at `plugins/house/skills/configure-claude-code/SKILL.md` in the public `dubbl-a/house-rules` repo where the plugin is not installed).
+  Set `disable-model-invocation: true` on any skill that writes, deploys, or spends, so the harness blocks a model-initiated call. For a skill whose file you do not edit, or one named `verify` or `simplify`, load the `house-rules:configure-claude-code` skill first (at `plugins/house/skills/configure-claude-code/SKILL.md` in the public `dubbl-a/house-rules` repo where the plugin is not installed).
 - Don't
   Don't let a skill with side effects stay open to model invocation, unless Claude is sent to load it under the exception above.
 
@@ -24,7 +24,7 @@
 - Keep the committed settings narrow and the local settings local
   Commit an allowlist covering the repo's own script surface and read-side platform commands, nothing broader, and authorize deploy and egress verbs through a skill instead.
 - Don't
-  Don't enumerate safe invocations where a deny on the escape hatch would do, and don't ship a deny pattern you have not run.
+  Don't ship a deny pattern you have not run.
 
 ## .claude/rules/house/claude-code-sessions.md
 - Set the model explicitly on every subagent and workflow agent
@@ -32,9 +32,9 @@
 - Run adversarial review in a fresh subagent with a named lens
   Start from the harness's own review of the branch diff, and add what it lacks: a lens named for the task, and a reviewer told to flag only correctness and requirement gaps. Send any other reviewer as an ordinary subagent, never a fork, since a fork inherits the whole conversation the reviewer is meant not to see.
 - Plan when the approach is uncertain, and clear the context after two failed corrections
-  Plan first when the approach is uncertain or the change spans files, and skip it when you could describe the diff in one sentence, since planning has real overhead.
+  Plan first when the approach is uncertain or the change spans files, and skip it when you could describe the diff in one sentence.
 - Keep a session to one task, and start fresh rather than resume a large idle one
-  Keep a session to one task and `/clear` between unrelated tasks: the whole conversation is resent on every request, and the first message after a long idle gap pays to cache all of it again.
+  Keep a session to one task and `/clear` between unrelated tasks, since the whole conversation is resent on every request.
 - Treat git state as shared across sessions
   Assume another checkout, or a cloud session such as auto-fix on the pull request, can move your branch mid-run and strand uncommitted work; ask before switching and commit early.
 - Hand off through the repo, not a standing issue
@@ -48,13 +48,13 @@
 - Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build
   Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable, because free-form prose drifts silently when the thing is renamed. Check a claim against the code before you anchor it, since a real token can sit beside a claim that was never true. When a claim cannot be anchored, generalize it to stay true after the next refactor.
 - Put a fact where its litmus test says it belongs
-  Give working rules, a runbook, strategy, the changelog, reference, and orientation each their own document (the README for a landing human, the archive for a dated observation), restating neither the code nor the manifest; say outright when a method doc is meant to be copied, and keep its worked examples: moves transfer, tables do not.
+  Give working rules, a runbook, strategy, the changelog, reference, and orientation each their own document (the README for a landing human, the archive for a dated observation), restating neither the code nor the manifest.
 - State a rule as imperative, why, anchor, receipts, and keep dates, names, and measured numbers out of it
-  Write each rule as an imperative heading that is itself the rule, then a one-clause why, then the line naming what enforces it, then a pointer to its receipt. A reader who disagrees needs the why and the evidence in front of them, or the rule gets worked around, not revised.
+  Write each rule as an imperative heading that is itself the rule, then a one-clause why, then the line naming what enforces it, then a pointer to its receipt, so a reader who disagrees can revise the rule instead of working around it.
 - Keep files under budget: cut instead of appending, trim on a fixed cadence, split only to narrow what loads, and raise a ceiling only with a written reason
   Hold every document to its own ceiling: root file, rule files, README, skill bodies, handbook chapters. The Claude Code docs say a file over 200 lines "may reduce adherence".
 - Opt a point-in-time doc out with a file-level reason
-  Scan the archive tier by default: a repo's docs are checked for drift unless it says otherwise. Opt a point-in-time document out at file level with its reason in the marker: a day-captured survey, a superseded design doc, a spec with deliberate forward references.
+  Scan the archive tier for drift by default, and opt a point-in-time document out at file level with its reason in the marker: a day-captured survey, a superseded design doc, a spec with deliberate forward references.
 - Ship the docs and changelog edit in the same PR as the change
   When a change adds or renames a script, an env variable, an endpoint behavior, or a maintenance step, its docs edit ships in the same pull request; one opened afterward drifts. Say in the body that you checked when no edit was needed, and ship every artifact produced, including ones the script's own instructions forget.
 - Don't
@@ -62,7 +62,7 @@
 
 ## .claude/rules/house/engineering.md
 - Build the simplest thing that answers the question
-  Reach for the least machinery that answers the question, adding complexity only once it demonstrably improves the outcome.
+  Add complexity only once it demonstrably improves the outcome.
 - Keep one implementation per computation, and let the gate and the report share it
   Compute a value once and have every surface read it, because a gate and a report with separate copies will eventually disagree about what the rule means.
 - Prove a check can fail before trusting that it passed
@@ -80,31 +80,31 @@
 - Demote a gate that has been wrong before
   Keep a checker's false-positive tally inside the checker and demote its verdict to advisory once wrong, since a gate with a known blind spot does not get to be certain.
 - Record a significant decision as a numbered, immutable record
-  Write every architecturally significant decision as a numbered record in the repo, on a short standard template so writing one stays normal.
+  Write every architecturally significant decision as a numbered record in the repo, on a short standard template so writing one stays normal, and reserve records for decisions with measurable effect, since one per choice devalues the set.
 - Land a build-time guard with the code it protects
   Ship a guard in the same change as the code it protects: guards exist for a failure class that renders fine, builds green, and is invisible to review.
 - Search public prior art before building a tool, and record what you did not adopt
   Look for an existing tool before writing one, and record what you evaluated and did not adopt with the deciding case, since an unrecorded rejection gets re-litigated and an approved plan is not that record.
 - Pin a framework default your output depends on, with the reason beside it
-  Pin any framework or adapter default your output depends on and put the reason in the config file itself, or in a sibling note where the format cannot hold a comment, because an unexplained value is unexplained to the agent too.
+  Pin any framework or adapter default your output depends on and put the reason in the config file itself, or in a sibling note where the format cannot hold a comment (strict JSON such as Claude Code settings), because an unexplained value is unexplained to the agent too.
 - Enumerate from the system of record, and fail hard on a missing member
   Build a list by reading the thing that defines it rather than typing the members, and fail loudly on an unresolvable member, since a hand-kept list silently omits whatever nobody remembered.
 - Normalize against fixed anchors, never against the live population
   State a share on a denominator that could produce the numerator, subtracting the structurally ineligible or saying plainly you did not, and hold that denominator fixed, since a rate measured against a moving population is not comparable between runs.
 - Make an error message teach the fix
-  Write a refusal that teaches the fix rather than reporting the failure, since the reader is trying to get unstuck.
+  Print the working directory, the two states that disagree, and labelled remediations in a refusal, since the reader is trying to get unstuck, and record the symptom beside the fix so the reader recognises it before diagnosing.
 - Read config from the environment, and keep build, release, and run separate
   Read all config from the environment, so the repo could go open source any moment without leaking a credential.
 - Keep shell for glue, and give every script that lives a check the gate runs
-  Keep shell for glue, and when a script grows branching, parsing, or state, move the logic into any language that has a checker, since model-written shell degrades past one-liners. Give a script the repo owns and keeps its tests plus its language's checker where one exists, run by the gate, because a type annotation nothing checks is a comment; any language with a checker the gate can run satisfies this, and everything past it is a default a stated reason can override.
+  When a shell script grows branching, parsing, or state, move the logic into any language that has a checker, since model-written shell degrades past one-liners.
 - Don't
   - Don't call a no-op run evidence a tool works.
 
 ## .claude/rules/house/evals.md
 - Split deterministic tests from model-behavior evals, and give each its own budget and cadence
-  Keep the free, deterministic tests in the merge gate and run the paid, nondeterministic eval tier nightly or on demand under the runner's own cost ceiling and score threshold, on a cadence a person can pause, because a paid tier that can block a merge gets switched off the first week it is wrong.
+  Keep the free, deterministic tests in the merge gate. Run the paid, nondeterministic evals nightly or on demand, under the runner's own cost ceiling and score threshold and on a cadence a person can pause, because a paid tier that can block a merge gets switched off the first week it is wrong.
 - Prove an eval can fail, then grade it with the cheapest grader that can
-  The runner already stands up the with and without arms and repeats each case, so the rule is not to arrange the comparison but to read the delta as the measurement and refuse the number when the arms do not diverge.
+  The runner already sets up the with and without arms and repeats each case, so read the delta as the measurement, and refuse the number when the arms do not diverge.
 - Never let a gate mint the answer key it grades against
   Keep the answer key independent of the thing graded, because labels from the tool under test measure drift, not accuracy.
 - Report NOT EVALUABLE and NOT MEASURED rather than a fabricated zero
@@ -118,11 +118,11 @@
 - Deny the eval session what the project allows, and fail a run whose results contain the key
   Pass every project allow, project skill tool grant, and project server the eval does not itself grant as a command-line deny, and turn off from the command line any project hook the eval does not measure, since a print-mode run uses a project's skill grants, servers, hooks, and env block even in a folder it never trusted, and a trusted folder adds its allows.
 - Count what the agent did, not only whether it passed
-  Print the tool-call mix per arm, such as searches, document opens, shell reads, and verification calls, beside the outcome measures, because a prompt change can alter behaviour nobody asked about while every outcome measure stays flat.
+  Print the tool-call mix per arm, such as searches, document opens, shell reads, and verification calls, beside the outcome measures, because a prompt change can alter behaviour while every outcome measure stays flat.
 - Split a score gap into its causes from the transcripts before building to close it
   Read the failing transcripts and estimate how much of a gap each cause explains: the agent missed material a good answer needed, the label asks for more than a good answer needs, or the measure miscounted; only the first is the agent's to fix.
 - Fingerprint what two arms compare, and print every field that differs
-  Tell two corpora apart by a fingerprint of their content, never by a count, since an edit that keeps the count passes a count guard; where a side has no fingerprint, fall back and say a same-count change cannot be ruled out.
+  Tell two corpora apart by a fingerprint of their content, never by a count, since an edit can keep the count; where a side has no fingerprint, fall back and say a same-count change cannot be ruled out.
 - Don't
   - Don't gate a pull request on a tier that costs money and answers differently every run.
 
@@ -152,13 +152,13 @@
 - Keep credentials out of the repo, the commit, and the chat
   Keep env files, account ids, and API keys out of the repo, and set every secret through the platform's secret command, not a config file.
 - Scan the built output after scrubbing the build, and plant a canary to prove the scanner fires
-  Scrub the build environment and hide the secrets file from disk during the build, since an adapter can read that file directly and bypass it.
+  Scrub the build environment and hide the secrets file from disk during the build, since an adapter can read that file directly and bypass it. A session-run build needs this too: it inherits the session's environment unless scrubbed, which the sandbox's credential deny or mask does for the commands it wraps once enabled.
 - Give a restricted key exactly one writable scope
   Give a key one writable scope and read-only access elsewhere, so a leak has a blast radius statable in one sentence.
 - Treat a preview URL as production for exposure
   A preview URL outside the auth policy leaks what production would, so cover every route with the policy, write down any bypass as a decision, and send an unauthenticated request to each route after any auth or routing change.
 - Label a non-secret as a non-secret
-  Say beside a deliberately public value that it is public and why, so nobody redacts it by reflex or reads the redaction as proof of sensitivity.
+  Say beside a deliberately public value that it is public and why, so nobody redacts it by reflex.
 - Ship the community files the platform looks for, and keep issue intake as forms
   Ship a code of conduct, a security policy naming a private reporting route and a response time, and a contributing guide: the platform's community-profile check reads a missing one as a gap.
 - Enforce the branch policy where git resolves the ref, and let the text scan catch only the ways to disable it
@@ -202,34 +202,34 @@
 
 ## .claude/rules/house/testing.md
 - Give the agent a check it can run before you walk away
-  Ship one command that answers "did this work" with nobody watching, exiting non-zero on failure and chaining the suite, the guard tests, and the repo checker, and name it in the root file so an agent finds it without being told; when the repo ships it as a project skill, name the skill `verify`, since the harness then tells Claude to run it before each commit, docs-only and tests-only commits excepted, and a `verify` skill a plugin supplies does not trigger this, so keep it in the repo's own skills directory.
+  Ship one command that answers "did this work" with nobody watching: it exits non-zero on failure, chains the suite, the guard tests, and the repo checker, and is named in the root file so an agent finds it.
 - Scale the pyramid to the repo you have, and route what the PR gate cannot afford
-  Keep many fast unit tests, fewer integration tests, and very few end-to-end tests, because the slow tier is where a suite quietly stops being run at all.
+  Keep many fast unit tests, fewer integration tests, and very few end-to-end tests, because a slow suite quietly stops being run.
 - Size the local gate for several sessions on one machine, and queue overlapping runs
-  Several agent sessions run the local gate on one machine at once and a per-run cap cannot bound overlapping runs, so run local tests on a share of the cores with an override, leaving CI's own default alone, and once overlapping runs load the machine put `scripts/house/gate-slot.mjs` in front of the gate so a further run waits for a slot.
+  Run local tests on a share of the cores with an override, leaving CI's own default alone, because several agent sessions run the gate on one machine at once.
 - Test the guard itself, as its own CI step
-  Test the hook, the gate, and the guard script that protect the workflow, because code that decides whether a change is allowed to land deserves a test more than the code it guards.
+  Test the hook, the gate, and the guard script that protect the workflow, because code that decides whether a change may land deserves a test more than the code it guards.
 - Feed a real payload through the real wiring, and never re-implement the logic under test
-  Drive the test through the real entry point with a real payload, never through a helper that restates the rule, because two copies of one rule pass together whenever both are wrong.
+  Drive the test through the real entry point with a real payload, never through a helper that restates the rule or against a value the test computed the way the code computes it, because two copies of one rule pass together whenever both are wrong.
 - Test behavior through the public interface, so a test changes only when a requirement changes
-  Assert on the state or result a call produces, never on the calls made to get there, because a test that breaks on a refactor that changed no behavior is a defect in the test. Before adding a test, look for one that already takes the same branch of the code and add the new input to it as a case, and write a new test only for a branch or requirement no test reaches, because a test that repeats a covered branch adds reading and run time and catches nothing new.
+  Assert on the state or result a call produces, never on the calls made to get there, because a test that breaks on a refactor that changed no behavior is a defect in the test.
 - Ship every gate with a positive control and a negative control
-  Commit the case the gate must fail beside the case it must pass, and run both in the same job, because a suite of passing cases cannot tell a working check from one that always passes.
+  Commit the case the gate must fail, with the violation planted and not just described, beside the case it must pass, and run both in the same job, because a suite of passing cases cannot tell a working check from one that always passes.
 - Read the snapshot diff before accepting it, because a snapshot is a drift gate
-  Read the diff a snapshot gate prints and say what changed before accepting the new snapshot, because accepting it unread turns a drift gate into a rubber stamp.
+  Say what changed before accepting a new snapshot, because one accepted unread turns the gate into a rubber stamp, and keep each snapshot small enough to review.
 - Quarantine a flaky test loudly, and never retry it into silence
-  Fix the root cause of a flaky test first; when that cannot happen now, move it into a named quarantine list that the run reports, with an owning team, an exit deadline, and the condition for taking it back out, because a quarantine is a holding state and not a resting place, and a deletion converts an intermittent defect into nothing.
+  Fix the root cause of a flaky test first. When that cannot happen now, move it into a named quarantine list that the run reports, with an owning team, an exit deadline, and the condition for taking it back out; do not delete it, because deletion turns an intermittent defect into nothing.
 - Delete a test with the code it covered, and prove a test redundant before removing it as a duplicate
-  Delete a test in the same change that removes the code it covered, because nothing is left for it to guard.
+  Delete a test in the same change that removes the code it covered.
 - Fix the test smells that hide what broke, not the ones a detector counts
-  Fix a test that checks several behaviors at once and a test that asserts many things with no message saying which one failed, because those are the smells that cost a reader the answer to what broke, and do not read the rest as harmless.
+  Fix a test that checks several behaviors at once and a test that asserts many things with no message saying which one failed, because those cost a reader the answer to what broke, and do not read the rest as harmless.
 - Treat coverage as a search-light, never as a target
-  Use coverage to find code that nothing exercises, and never set it as a target, because a number set as a goal gets gamed by tests written for the number rather than for the behavior.
+  Use coverage to find code that nothing exercises, and never set it as a target, because tests then get written for the number rather than for the behavior.
 - Mirror the module layout in the test tree, and keep each fixture beside its test
-  Name each test file after the module it mirrors and keep the tree flat enough to scan, because a reader who cannot find the test for a file assumes there is none and writes a second one.
+  Name each test file after the module it mirrors, because a reader who cannot find the test for a file writes a second one.
 - Explain a test-runner config quirk in the config, with the incident that produced it
-  Write the reason for a non-obvious test-runner setting into the config file beside the setting, naming the failure that produced it, because an unexplained value reads as noise and the next reader deletes it.
+  Write the reason for a non-obvious test-runner setting beside it in the config file, naming the failure that produced it and what breaks without it, because the next reader deletes an unexplained value.
 - Keep a demoted check running, reported, and counted
-  Keep a check that has been demoted inside the suite rather than deleting it, and print its false-positive tally in the run output, because a red that is usually wrong trains the reader to skip every red, the true ones included.
+  Keep a demoted check inside the suite rather than deleting it, and print its false-positive tally in the run output, because a red that is usually wrong trains the reader to skip every red.
 - Don't
   - Don't hand a change back for review with no command the reviewer can run.

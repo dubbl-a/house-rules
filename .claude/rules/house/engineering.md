@@ -4,7 +4,7 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.32.0 module=engineering source=modules/engineering/rules/engineering.md body-sha256=878e74e3a286e476c3475bdc7887c8d20b1c94fd3c2b1f537ba0905391f64bdb DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.32.0 module=engineering source=modules/engineering/rules/engineering.md body-sha256=59d333046e2e448703e9e0aa5dac69e403c320aeefca6cbeb78c8fb89ef1f6fe DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Engineering
 
@@ -13,14 +13,14 @@ Background and evidence: the same heading in the house-rules package's `docs/han
 
 ## Build the simplest thing that answers the question
 
-Reach for the least machinery that answers the question, adding complexity only once it demonstrably improves the outcome.
+Add complexity only once it demonstrably improves the outcome.
 Check whether the platform already measures the thing before modelling it, lift pure logic out of markup for testing, keep the offline path the default, and fold near-duplicate scripts into one.
 Anchor: none (because "simplest" is a design call).
 
 ## Keep one implementation per computation, and let the gate and the report share it
 
 Compute a value once and have every surface read it, because a gate and a report with separate copies will eventually disagree about what the rule means.
-Generate every published figure and gate it verbatim in each surface, diagrams included, and gate a retired value as absent from all of them; derive types from the schema so column drift fails the typecheck; and when one input feeds two renderers, change both and their shared types together.
+Generate every published figure and gate it verbatim in each surface, diagrams included, and gate a retired value as absent from all of them. Derive types from the schema so column drift fails the typecheck. When one input feeds two renderers, change both and their shared types together.
 Anchor: the published-figure gate in `prebuild`, plus schema-derived types
 
 ## Prove a check can fail before trusting that it passed
@@ -38,20 +38,20 @@ Anchor: a check that reads the emitted bytes after the build, where the repo has
 ## Validate the body before writing it, because a status code is not a content check
 
 Validate the payload before anything touches disk, because a failing source often answers success with an error body.
-On a rejection write neither the artifact nor its ledger row, since an orphan file is invisible either way, and read a structured column back after a scripted write to confirm its stored type before a consumer depends on it.
+On a rejection write neither the artifact nor its ledger row, since an orphan file is invisible either way. Read a structured column back after a scripted write to confirm its stored type before a consumer depends on it.
 Anchor: a `validate()` call on the fetch path, exercised in `tests/` with a success-status error body
 
 ## Assert an invariant where its state is created, with a why and a remedy
 
 Write each invariant as key, severity, title, why, remedy, and check, and assert it where the state is created, since a violation never announces itself there.
-Treat a cost constraint as an invariant too, not a habit, so a spend limit fails the run instead of relying on someone noticing.
+Treat a cost constraint as an invariant too, so a spend limit fails the run instead of relying on someone noticing.
 Anchor: data-pipelines' `retro.mjs` rejects missing why or remedy and exits nonzero for hard violations. No check without that module.
 
 ## Make every waiver print its reason, and give an integrity gate none
 
 Require a reason on every waiver written into a config file, print it, and scope it to one run, since a silent override quietly becomes normal; a one-off typed override such as the deploy guard's `DEPLOY_FROM=any` prints a notice that the check was skipped and may omit the reason.
 Give a gate that protects an integrity claim no waiver at all, and short-circuit it before the waiver is even read.
-Anchor: none (because this is a convention each gate's own code carries, and nothing checks it across gates).
+Anchor: none (because each gate's own code carries this, and nothing checks it across gates).
 
 ## Read a missing field as missing, because absence is not confidence
 
@@ -65,15 +65,15 @@ Anchor: the tally lives in the checker's own header and its verdict prints as ad
 
 ## Record a significant decision as a numbered, immutable record
 
-Write every architecturally significant decision as a numbered record in the repo, on a short standard template so writing one stays normal.
-Never edit a decided record: supersede it by number with a visible marker, keep a ruled value canonical and an unruled one blocked from output, and reserve records for decisions with measurable effect, since one per choice devalues the set.
+Write every architecturally significant decision as a numbered record in the repo, on a short standard template so writing one stays normal, and reserve records for decisions with measurable effect, since one per choice devalues the set.
+Never edit a decided record: supersede it by number with a visible marker, and keep a ruled value canonical and an unruled one blocked from output.
 Record a ruling apart from a measurement: a change adopted on other grounds after a null result reads "adopted by ruling", with the measurement and the reason as separate statements and never as improved, and a change rejected after measuring well is recorded the same way.
 Anchor: numbered files under `docs/decisions/`, and `node .house/check.mjs` fails an unresolved link.
 
 ## Land a build-time guard with the code it protects
 
 Ship a guard in the same change as the code it protects: guards exist for a failure class that renders fine, builds green, and is invisible to review.
-Open each guard by naming the failure class it catches, and order guards first, generators second, and the check needing that output last; add a root-file line only for a guard whose failure class Claude would not learn by reading the guard itself.
+Open each guard by naming the failure class it catches, and order guards first, generators second, and the check needing that output last. Add a root-file line only for a guard whose failure class Claude would not learn by reading the guard itself.
 Anchor: `prebuild` and `postbuild` wiring landed in the same change as the guard
 
 ## Search public prior art before building a tool, and record what you did not adopt
@@ -85,9 +85,10 @@ Anchor: a `docs/decisions/` record naming the candidates, the deciding case, and
 
 ## Pin a framework default your output depends on, with the reason beside it
 
-Pin any framework or adapter default your output depends on and put the reason in the config file itself, or in a sibling note where the format cannot hold a comment, because an unexplained value is unexplained to the agent too.
-Justify a threshold constant with the range that makes it right, record a vendor quirk with its mitigation and removal cost, explain a non-obvious ignore rule in a comment, and give a temporary flag an expiry and removal condition. Name a local scheduled job's interpreter and tools by a version-stable path (the package manager's stable prefix, or a pinned versioned formula), never a versioned install path an upgrade removes.
-Anchor: the reason beside the pinned value, or in a sibling note where the format is strict JSON such as Claude Code settings, and a `postbuild` check that the pin's protected behavior still holds.
+Pin any framework or adapter default your output depends on and put the reason in the config file itself, or in a sibling note where the format cannot hold a comment (strict JSON such as Claude Code settings), because an unexplained value is unexplained to the agent too.
+Justify a threshold constant with the range that makes it right, record a vendor quirk with its mitigation and removal cost, and give a temporary flag an expiry and removal condition.
+Name a local scheduled job's interpreter and tools by a version-stable path (the package manager's stable prefix, or a pinned versioned formula), never a versioned install path an upgrade removes.
+Anchor: the reason beside the pinned value or in its sibling note, and a `postbuild` check that the pin's protected behavior still holds.
 
 ## Enumerate from the system of record, and fail hard on a missing member
 
@@ -103,21 +104,23 @@ Anchor: none (because pool eligibility is a domain judgment)
 
 ## Make an error message teach the fix
 
-Write a refusal that teaches the fix rather than reporting the failure, since the reader is trying to get unstuck.
-Print the working directory, the two states that disagree, and labelled remediations; fail fast on missing config, since a silent fallback ships stale content; and record the symptom beside the fix so the reader recognises it before diagnosing.
+Print the working directory, the two states that disagree, and labelled remediations in a refusal, since the reader is trying to get unstuck, and record the symptom beside the fix so the reader recognises it before diagnosing.
+Fail fast on missing config, since a silent fallback ships stale content.
 Parse arguments strictly in any CLI that writes, spends, or calls a model: `--help` prints usage and does nothing, and an unknown flag, stray positional, or bad value prints usage and exits non-zero before any side effect, since agents probe a tool with `--help` and a lenient parser turns that read into a paid run. Test both paths.
 Anchor: every guard's refusal path is exercised in `tests/` and asserts its remediation text.
 
 ## Read config from the environment, and keep build, release, and run separate
 
 Read all config from the environment, so the repo could go open source any moment without leaking a credential.
-Avoid named config groups, which multiply combinations and make deploys brittle; keep build, release, and run strictly separate, give each release a unique id and never mutate one; keep the run stage simple, since a runtime failure happens unwatched; and resist different backing services between development and production, even behind an adapter.
+Avoid named config groups, which multiply combinations and make deploys brittle. Keep build, release, and run strictly separate, give each release a unique id and never mutate one, and keep the run stage simple, since a runtime failure happens unwatched. Resist different backing services between development and production, even behind an adapter.
 Anchor: the config module throws at startup on a missing key, and `.env.example` lists every key.
 
 ## Keep shell for glue, and give every script that lives a check the gate runs
 
-Keep shell for glue, and when a script grows branching, parsing, or state, move the logic into any language that has a checker, since model-written shell degrades past one-liners. Give a script the repo owns and keeps its tests plus its language's checker where one exists, run by the gate, because a type annotation nothing checks is a comment; any language with a checker the gate can run satisfies this, and everything past it is a default a stated reason can override.
-Default to TypeScript or Python for new code with no existing stack and for building agents, on ecosystem coverage; keep a repo's existing language (moving JavaScript to TypeScript, or adding types in place, stays in it, and neither is pushed), and port code to another language only for a stated reason; in TypeScript, default to strict mode and a lint against `any`, and where Node runs `.ts` directly, turn on `erasableSyntaxOnly` and keep `tsc --noEmit` in the gate, since Node strips types without checking them and ignores `tsconfig.json`; hold the checker to code that will be kept.
+When a shell script grows branching, parsing, or state, move the logic into any language that has a checker, since model-written shell degrades past one-liners.
+Give a script the repo owns and keeps its tests plus its language's checker where one exists, run by the gate, because a type annotation nothing checks is a comment. Any language with a checker the gate can run satisfies this, and everything past it is a default a stated reason can override.
+Default to TypeScript or Python for new code with no existing stack and for building agents, on ecosystem coverage. Keep a repo's existing language (moving JavaScript to TypeScript, or adding types in place, stays in it, and neither is pushed), and port code to another language only for a stated reason.
+In TypeScript, default to strict mode and a lint against `any`, and where Node runs `.ts` directly, turn on `erasableSyntaxOnly` and keep `tsc --noEmit` in the gate, since Node strips types without checking them and ignores `tsconfig.json`. Hold the checker to code that will be kept.
 Anchor: the gate runs each kept script's tests and its language's checker and fails on a non-zero exit.
 
 ## Don't

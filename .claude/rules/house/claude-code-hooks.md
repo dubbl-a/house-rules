@@ -3,7 +3,7 @@ paths:
   - ".claude/settings*.json"
   - "plugins/*/hooks/**"
 ---
-<!-- house-managed v0.32.0 module=claude-code source=modules/claude-code/rules/claude-code-hooks.md body-sha256=9744f4bdbbce5e9c0d2635cfb5e2ad8628d19353114ed2c96530aa12327b0ca3 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.32.0 module=claude-code source=modules/claude-code/rules/claude-code-hooks.md body-sha256=579dfd88234e80d213772c68bb3dda85659d8f07041e44efdafcd2c98841dece DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Claude Code: hooks and settings
 
@@ -15,11 +15,11 @@ Background and evidence: the same heading in the house-rules package's `docs/han
 
 Turn a rule that must hold every time into a hook; a rule file is advisory context, and only a pre-tool hook stops the action. Some sessions load no project hooks, so anything that must survive those needs a deny rule in managed settings too.
 Fail it closed: a crash, a missing helper, or an unreadable payload denies with its reason, since by default the harness reads any failing exit code but 2 as no objection. Set `onFailure` to `block` as well, so a hook that cannot start, times out, or exits with an unexpected code blocks the call, and keep the script's own denial, which still holds on a CLI that ignores the key.
-Where a guard rewrites the command before matching, err toward rewriting less than intended, since text left in only adds denials while text wrongly removed hides the verb and bypasses. Pin both directions in the tests.
+Where a guard rewrites the command before matching, err toward rewriting too little, since text left in only adds denials while text wrongly removed lets a command past the guard. Pin both directions in the tests.
 Match broadly and keep the decision in the script rather than a hook's fine-grained filter, which the harness documents as best-effort.
 Escalate as autonomy rises, from a prompt, to a check the agent runs before you walk away, to a hook, to a verification subagent.
 Read a permission block as evidence of a wrong step earlier, not as an obstacle to route around.
-Anchor: the repo's own hook test, which pipes real payloads straight into the hook script, with a denied case, an allowed case, and a planted internal failure.
+Anchor: the repo's own hook test, which pipes real payloads into the hook script, with a denied case, an allowed case, and a planted internal failure.
 
 ## Keep the committed settings narrow and the local settings local
 
@@ -33,5 +33,5 @@ Anchor: `node .house/check.mjs --only=agent-config` fails on a committed API bas
 
 ## Don't
 
-Don't enumerate safe invocations where a deny on the escape hatch would do, and don't ship a deny pattern you have not run.
+Don't ship a deny pattern you have not run.
 Anchor: each prohibition inherits its rule's enforcement.
