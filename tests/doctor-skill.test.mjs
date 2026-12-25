@@ -247,7 +247,7 @@ function writeLog(configDir, key, lines) {
 }
 
 const sha12 = (b) => createHash('sha256').update(b).digest('hex').slice(0, 12);
-const FORK_SCRIPT = join(PLUGIN, 'modules/claude-code/files/check-deep-research-upstream.mjs');
+const FORK_SCRIPT = join(PLUGIN, 'scripts/check-deep-research-upstream.mjs');
 
 /** Drive each branch of doctor's output. Fills CAPTURED. */
 function driveDoctor() {
@@ -373,7 +373,7 @@ function driveDoctor() {
   doctor('fork other build', forkRepo, { env: forkAt((f) => writeFileSync(f, marker('0'.repeat(12), sha12(body)) + body)) });
   doctor('fork body differs', forkRepo, { env: forkAt((f) => writeFileSync(f, marker(sha12(readFileSync(FORK_SCRIPT)), '0'.repeat(12)) + body)) });
   doctor('fork unreadable', forkRepo, { env: forkAt((f) => mkdirSync(f)) });
-  doctor('fork builder absent', forkRepo, { cli: pluginCopy((dir) => rmSync(join(dir, 'modules/claude-code/files/check-deep-research-upstream.mjs'))) });
+  doctor('fork builder absent', forkRepo, { cli: pluginCopy((dir) => rmSync(join(dir, 'scripts/check-deep-research-upstream.mjs'))) });
 
   // Head-branch deletion (#617): the github module's live setting, as gh answers it.
   // `rendered()` repos have the module on and no remote, so the real gh says unknown.

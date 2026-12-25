@@ -32,7 +32,7 @@ fixed; the method below applies it and is not a place to reopen it.
 1. **Inventory every house model and effort assignment.** The roster agents' frontmatter under
    `plugins/house/agents/`, the Model tier section of `plugins/house/orchestration/ORCHESTRATION.md`,
    the deep-research fork's model and effort pins (built by
-   `scripts/house/check-deep-research-upstream.mjs`), the price table in
+   `plugins/house/scripts/check-deep-research-upstream.mjs`), the price table in
    `plugins/house/scripts/cost-report.mjs`, and the model ladder in `docs/handbook/claude-code.md`.
 2. **Gather Anthropic's guidance, role by role.** The roles are main session, code search, docs
    research, implementation, review, debugging, orchestration and planning, web search, extraction,

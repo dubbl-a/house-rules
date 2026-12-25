@@ -4,7 +4,7 @@
 import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdtempSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -17,6 +17,8 @@ const TEXT = join(ROOT, 'plugins/house/orchestration/ORCHESTRATION.md');
 const KIT_CHECK = join(ROOT, 'scripts/check-orchestration-kit-upstream.mjs');
 
 const ROSTER = { scout: 'haiku', researcher: 'sonnet', builder: 'sonnet', refuter: 'opus', debugger: 'opus' };
+// The roster a session delegates to, plus the agent only the deep-research fork launches.
+const SHIPPED = { ...ROSTER, 'deep-research-stage': 'sonnet' };
 
 function frontmatter(path) {
   const s = readFileSync(path, 'utf8');
@@ -30,10 +32,10 @@ function frontmatter(path) {
   return { fm, body: s.slice(end + 4) };
 }
 
-test('roster: exactly the five agents ship, each pinned to its tier', () => {
+test('roster: exactly the five roster agents and the deep-research stage agent ship, each pinned to its tier', () => {
   const files = readdirSync(AGENTS).filter((f) => f.endsWith('.md')).sort();
-  assert.deepEqual(files, Object.keys(ROSTER).sort().map((n) => `${n}.md`));
-  for (const [name, model] of Object.entries(ROSTER)) {
+  assert.deepEqual(files, Object.keys(SHIPPED).sort().map((n) => `${n}.md`));
+  for (const [name, model] of Object.entries(SHIPPED)) {
     const { fm } = frontmatter(join(AGENTS, `${name}.md`));
     assert.equal(fm.name, name);
     assert.equal(fm.model, model, `${name} must pin ${model}`);
@@ -43,7 +45,7 @@ test('roster: exactly the five agents ship, each pinned to its tier', () => {
 });
 
 test('roster: no agent runs on Fable or inherits, and none can spawn an agent', () => {
-  for (const name of Object.keys(ROSTER)) {
+  for (const name of Object.keys(SHIPPED)) {
     const { fm } = frontmatter(join(AGENTS, `${name}.md`));
     assert.ok(!/fable|inherit/.test(fm.model), `${name}: model ${fm.model}`);
     const tools = fm.tools.split(',').map((t) => t.trim());
@@ -54,7 +56,7 @@ test('roster: no agent runs on Fable or inherits, and none can spawn an agent', 
 
 test('roster: only the builder can edit; refuter and debugger are read-and-run only', () => {
   const tools = (n) => frontmatter(join(AGENTS, `${n}.md`)).fm.tools.split(',').map((t) => t.trim());
-  for (const n of ['scout', 'researcher', 'refuter', 'debugger']) {
+  for (const n of ['scout', 'researcher', 'refuter', 'debugger', 'deep-research-stage']) {
     for (const t of ['Edit', 'Write', 'NotebookEdit']) assert.ok(!tools(n).includes(t), `${n} must not have ${t}`);
   }
   assert.ok(tools('builder').includes('Edit') && tools('builder').includes('Write'));
@@ -62,7 +64,7 @@ test('roster: only the builder can edit; refuter and debugger are read-and-run o
 });
 
 test('roster and text carry no em dash (prose rule)', () => {
-  for (const f of [...Object.keys(ROSTER).map((n) => join(AGENTS, `${n}.md`)), TEXT]) {
+  for (const f of [...Object.keys(SHIPPED).map((n) => join(AGENTS, `${n}.md`)), TEXT]) {
     assert.ok(!readFileSync(f, 'utf8').includes('—'), `${f}: em dash`);
   }
 });
@@ -258,6 +260,18 @@ test('structure: each check fails on a broken sample (negative control)', () => 
 test('structure: well-formed samples, including code that looks broken, pass (positive control)', () => {
   const ok = 'Text\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n- one\n- two\n\nUse `a.- b` here.\n\n```\nx.- y\n| A |\n|---|\n```\n';
   assert.deepEqual(structureFindings('s', ok), []);
+});
+
+// A skill or hook that names a plugin file which has moved fails only in a real session.
+const PLUGIN = join(ROOT, 'plugins/house');
+function missingPluginFiles(text) {
+  return [...text.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([\w./-]*\w)/g)].map((m) => m[1]).filter((rel) => !existsSync(join(PLUGIN, rel)));
+}
+
+test('every file the plugin names through CLAUDE_PLUGIN_ROOT exists in it', () => {
+  const texts = readdirSync(PLUGIN, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(md|json)$/.test(f));
+  assert.deepEqual(texts.flatMap((f) => missingPluginFiles(readFileSync(join(PLUGIN, f), 'utf8')).map((rel) => `${f}: ${rel}`)), []);
+  assert.deepEqual(missingPluginFiles('node ${CLAUDE_PLUGIN_ROOT}/scripts/house and ${CLAUDE_PLUGIN_ROOT}/scripts/moved.mjs.'), ['scripts/moved.mjs']);
 });
 
 // Frontmatter plain scalars (#868): an agent description holding `implementation: any`
