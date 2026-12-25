@@ -7,7 +7,7 @@ Background and evidence: the same heading in the house-rules package's `docs/han
 ## Give the agent a check it can run before you walk away
 
 Ship one command that answers "did this work" with nobody watching, exiting non-zero on failure and chaining the suite, the guard tests, and the repo checker, and name it in the root file so an agent finds it without being told; when the repo ships it as a project skill, name the skill `verify`, since the harness then tells Claude to run it before each commit, docs-only and tests-only commits excepted, and a `verify` skill a plugin supplies does not trigger this, so keep it in the repo's own skills directory.
-Anchor: a single `verify` script that runs the suite, the hook harness, and the checker in one pass, so one command covers the tree.
+Anchor: a single `verify` script that runs the suite, the hook harness, and the checker in one pass.
 
 ## Scale the pyramid to the repo you have, and route what the PR gate cannot afford
 
@@ -15,31 +15,31 @@ Keep many fast unit tests, fewer integration tests, and very few end-to-end test
 Route what the gate cannot afford, the tests wanting a database, a network, or a secret, to a scheduled run or to a pipeline retro, so the slow tier still runs somewhere on a stated cadence.
 Keep the pre-commit hook faster still and push everything else to CI, because a slow hook gets bypassed and then disabled.
 Shard a CPU-bound gated suite across jobs before raising its timeout, after measuring it as the next rule says, and state the minutes trade-off. Where database tests sit in the gate by deviation, build the migrated schema once per run or per process, never per test.
-Anchor: the pr-checks template at `plugins/house/templates/pr-checks.yml`, whose steps need no credential and whose header names what is deliberately left ungated; `house render --apply` offers it once, where the file is absent (`--scaffold` offers it again), and nothing checks the tiering or the routing afterwards.
+Anchor: the pr-checks template at `plugins/house/templates/pr-checks.yml`; `house render --apply` offers it once, where the file is absent (`--scaffold` offers it again), and nothing checks the tiering or the routing afterwards.
 
 ## Size the local gate for several sessions on one machine, and queue overlapping runs
 
 Several agent sessions run the local gate on one machine at once and a per-run cap cannot bound overlapping runs, so run local tests on a share of the cores with an override, leaving CI's own default alone, and once overlapping runs load the machine put `scripts/house/gate-slot.mjs` in front of the gate so a further run waits for a slot.
 Measure before capping or speeding up a suite: run it at two concurrency levels and compare wall time with summed test time, since a cap costs wall time only where the extra workers were shortening the run.
-Anchor: `scripts/house/gate-slot.mjs`, which the testing module ships; nothing checks that an adopter wires it or caps its local workers.
+Anchor: `scripts/house/gate-slot.mjs`; nothing checks that an adopter wires it or caps its local workers.
 
 ## Test the guard itself, as its own CI step
 
 Test the hook, the gate, and the guard script that protect the workflow, because code that decides whether a change is allowed to land deserves a test more than the code it guards.
 Run the guard's own test as its own named step rather than folding it into the main suite, so a guard failure reads as a guard failure and not as an unrelated red.
 Ship a guard with its own test in the change that introduces it, and build the guard's literal trigger tokens inside the test instead of writing them out, so the test cannot trip the guard it is exercising.
-Anchor: the repo's own guard test, run as its own step beside the suite; the pr-checks template runs a hooks test as its own step only if the repo defines one.
+Anchor: the repo's own guard test; the pr-checks template runs a hooks test as its own step only if the repo defines one.
 
 ## Feed a real payload through the real wiring, and never re-implement the logic under test
 
 Drive the test through the real entry point with a real payload, never through a helper that restates the rule, because two copies of one rule pass together whenever both are wrong.
 Assert on the contract the harness itself reads: the documented event payload on stdin, the exit code whose blocking meaning the hooks reference fixes per event, and stdout that decides only when it parses as JSON passing the hook output schema, since a malformed decision is a non-blocking error that lets the action through.
 Never assert against a value the test computed the way the code computes it, and run a shipped script as a subprocess rather than importing its internals when the shipped script is what you mean to test.
-Anchor: the repo's own hook test, which pipes a real event payload into the real hook script and asserts its stdout and exit code without restating any of its matching logic.
+Anchor: the repo's own hook test.
 
 ## Test behavior through the public interface, so a test changes only when a requirement changes
 
-Assert on the state or result a call produces, never on the calls made to get there, because a test that breaks on a refactor that changed no behavior is a defect in the test. Before adding a test, look for one that already takes the same branch of the code and add the new input to it as a case, and write a new test only for a branch or requirement no test reaches, because agents add tests far more often than they remove them and a test that repeats a covered branch adds reading and run time and catches nothing new.
+Assert on the state or result a call produces, never on the calls made to get there, because a test that breaks on a refactor that changed no behavior is a defect in the test. Before adding a test, look for one that already takes the same branch of the code and add the new input to it as a case, and write a new test only for a branch or requirement no test reaches, because a test that repeats a covered branch adds reading and run time and catches nothing new.
 Prefer a real collaborator when it is fast and deterministic; a double is right for an awkward or non-deterministic collaborator such as a remote service, and some behavior has no observable state (whether a cache was hit), so an interaction assertion is the right check there.
 Anchor: review of the diff; whether a test reaches past the interface is an editorial call no checker can look up.
 
@@ -55,13 +55,13 @@ Read the diff a snapshot gate prints and say what changed before accepting the n
 Keep each snapshot small enough that a reader can hold its diff in mind, since a snapshot nobody can read is accepted rather than reviewed.
 Take both captures from the same checkout, confirm the working tree actually changed between them, suppress only provably identical deltas, and key a snapshot on a stable identity rather than on a generated class name that moves every build.
 Commit the rendered artifact and let the gate re-render and diff it, so drift fails in the pull request instead of on whichever machine happened to run the generator.
-Anchor: a re-render-and-diff step in the pr-checks template at `plugins/house/templates/pr-checks.yml`, run against the rendered artifact committed in the repo.
+Anchor: a re-render-and-diff step in the pr-checks template at `plugins/house/templates/pr-checks.yml`.
 
 ## Quarantine a flaky test loudly, and never retry it into silence
 
-Fix the root cause of a flaky test first; when that cannot happen now, move it into a named quarantine list that the run reports, with an owning team, an exit deadline, and the condition for taking it back out, because a quarantine is a holding state and not a resting place, a deletion converts an intermittent defect into nothing, and a retry nobody sees converts it into silence.
+Fix the root cause of a flaky test first; when that cannot happen now, move it into a named quarantine list that the run reports, with an owning team, an exit deadline, and the condition for taking it back out, because a quarantine is a holding state and not a resting place, and a deletion converts an intermittent defect into nothing.
 A retry is acceptable when a pass after a failure is recorded as a flake and routed to the quarantine list and its owner; what is ruled out is a retry that leaves no trace.
-Confirm a claimed fix before taking a test out of quarantine, by rerunning it enough times to show the flake is gone, since a fix that was claimed has often not removed the flakiness.
+Confirm a claimed fix before taking a test out of quarantine, by rerunning it enough times to show the flake is gone.
 A test skipped when a database, a tool, or a build is missing says so in the run output and names where it does run; one that also skips in CI never runs anywhere.
 Pin a check that depends on a live upstream to a recorded fixture inside the gate and run the live version on its own cadence, because a red that turns on someone else's uptime teaches the reader to ignore red.
 Review the quarantine list on a cadence as a standing control and not a backlog to burn down, because a quarantined test nobody reviews gets forgotten.
@@ -73,20 +73,20 @@ Delete a test in the same change that removes the code it covered, because nothi
 Before removing a test as a duplicate, name the test that still covers its behavior and show that covering test fail on the defect the removed one caught, with a planted fault or a mutation, because a test judged redundant sometimes held coverage nothing else did; treat a reduction tool's output as a filter and not a verdict.
 Do not shrink a suite by coverage, since reduction by coverage loses real fault detection even when the coverage loss looks small; when the goal is speed, move or remove a few long-running tests rather than many cheap ones.
 Never remove one of a positive and negative control pair without the other.
-Anchor: the review diff, where a deleted test sits beside the deleted code or beside the named covering test; nothing checks that a redundancy claim holds, so the planted-fault run shown in the change is the control.
+Anchor: the review diff; nothing checks that a redundancy claim holds, so the planted-fault run shown in the change is the control.
 
 ## Fix the test smells that hide what broke, not the ones a detector counts
 
 Fix a test that checks several behaviors at once and a test that asserts many things with no message saying which one failed, because those are the smells that cost a reader the answer to what broke, and do not read the rest as harmless.
-Review a test's smells in the change that adds it, since smells usually arrive when a test is first written, tend to stay for a long time, and are rarely spotted by the developers who live with them.
-Treat a smell detector's output as unreliable triage input, neither a backlog nor a severity ranking, since its vocabulary of smells drifts from what developers find costly and clearing its count can spend effort on the wrong tests.
+Review a test's smells in the change that adds it, since smells usually arrive when a test is first written.
+Treat a smell detector's output as unreliable triage input, neither a backlog nor a severity ranking, since clearing its count can spend effort on the wrong tests.
 Anchor: none (because which smell is worth fixing is an editorial call a detector's count cannot make; a red whose output names its cause is the control)
 
 ## Treat coverage as a search-light, never as a target
 
 Use coverage to find code that nothing exercises, and never set it as a target, because a number set as a goal gets gamed by tests written for the number rather than for the behavior.
 Read the uncovered branches rather than the summary figure, and take a coverage threshold back out of the gate once it starts producing assertion-free tests.
-Read coverage on the change under review, what the diff adds that nothing runs, and remember a covered line is not a tested line, since code can be deleted with every test still passing; check a path that matters with a planted fault or a mutation, as mutation testing on the changed code in review does.
+Read coverage on the change under review, what the diff adds that nothing runs, and remember a covered line is not a tested line, since code can be deleted with every test still passing; check a path that matters with a planted fault or a mutation.
 Anchor: none (because coverage here is read as a report and not gated; the control is the uncovered-branch list plus the absence of any threshold in the gate config)
 
 ## Mirror the module layout in the test tree, and keep each fixture beside its test
@@ -107,7 +107,7 @@ Anchor: the comment beside the setting in the test-runner config, read in review
 
 Keep a check that has been demoted inside the suite rather than deleting it, and print its false-positive tally in the run output, because a red that is usually wrong trains the reader to skip every red, the true ones included.
 Count advisory results separately from failures in the run summary, so a growing advisory tier stays visible instead of quietly ignored.
-Anchor: the checker's run summary counts findings and warnings separately, so its own advisory checks still print and still count without failing the run; nothing checks that an adopter's suite keeps a demoted check or prints its tally.
+Anchor: the checker's run summary counts findings and warnings separately; nothing checks that an adopter's suite keeps a demoted check or prints its tally.
 
 ## Don't
 
