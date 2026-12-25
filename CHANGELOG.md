@@ -8,10 +8,11 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Changed
 
-- **`/house-rules:wrap-up` and `/house-rules:sync` are shorter.** Wrap-up goes from 4,510 words to 4,051 and sync from 3,239 to 2,470. A rule stated both in its step and in a closing list now sits at the step, most reasons are a clause or gone, and sync no longer repeats what `house render`, `house doctor` and `house changes` print. One step differs: when the plugin is behind, sync offers what `house upgrade` prints for that install, pinned or not, instead of always `house upgrade --apply`. It reaches adopters with the plugin update; nothing is vendored.
+- **`/house-rules:wrap-up` and `/house-rules:sync` are shorter.** Wrap-up goes from 4,510 words to 4,091 and sync from 3,239 to 2,476. A rule stated both in its step and in a closing list now sits at the step, most reasons are a clause or gone, and sync no longer repeats what `house render`, `house doctor` and `house changes` print. One step differs: when the plugin is behind, sync offers what `house upgrade` prints for that install, pinned or not, instead of always `house upgrade --apply`. It reaches adopters with the plugin update; nothing is vendored.
 
 ### Fixed
 
+- **A session that wrote nothing gets the one-line `/house-rules:wrap-up` even when another session has work in the repo (#1002).** Its check read every worktree and every pull request the user merged that day, so another session's work sent it down the full path. A session whose context does not begin from a compaction summary now goes by its own history; after a compaction the repo-wide check still decides. It comes with the plugin update.
 - **`/house-rules:sync` matches what render does with a locally modified file, and stages everything a sync writes.** It said `--apply` writes the other files when one is refused; a refused file stops the whole write, and only `--force-managed <path>` added to the `--apply` command gets past it. Its staging steps left out `.githooks/`, `AGENTS.md`, and the `.gitignore` and `CLAUDE.md` lines a sync can change. The corrections come with the plugin update.
 
 ## [0.33.1] - 2026-12-25
