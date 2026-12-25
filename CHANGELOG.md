@@ -9,6 +9,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 ### Fixed
 
 - **`/house-rules:run-deep-research` says what to do when a run stops with `not found. Available agents:`.** A session opened before the plugin was updated does not have the fork's agent; `/reload-plugins` or a new session gets it. It comes with the plugin update.
+- **The settings template's deny rule for inline git config no longer refuses a branch switch or a count flag (#1020).** The old pattern also refused `git switch -c`, `git grep -c` and some compound commands that start with `git` and hold another program's `-c`. Change your `.claude/settings.json` by hand, since render never writes it: in `permissions.deny`, replace `"Bash(git * -c *)"` with `"Bash(git * -c *=*)"`, and keep `"Bash(git -c *)"`. In live runs on Claude Code 2.1.358 the new pattern still refused the inline-config calls tried. A command with `-c` and a `=` further on can still be refused.
 
 ## [0.34.0] - 2026-12-25
 
