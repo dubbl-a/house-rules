@@ -155,7 +155,7 @@
       "module": "_render",
       "source": "rules-list",
       "kind": "rules-list",
-      "bodySha256": "98bee0296ea763147160f57cbc4c78cbd9c61aa3bd86920cb35297c2ab2b3bc5"
+      "bodySha256": "ea3b5d438cbc5e4264ab264f7c9ff4928dc9d669e27a0e23c240286a399d15c2"
     },
     {
       "path": "AGENTS.md",

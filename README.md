@@ -103,7 +103,7 @@ In the target repo:
 To wire the checker in by hand, run `node .house/check.mjs` in CI. Add it to `package.json` as
 `check:house`, and add `check:docs` with `--only=drift,todo`. `house.json` holds the modules, a
 dated ledger of declines, line ceilings that tighten, the guard record, and `targets` (Codex or
-Gemini CLI read an `AGENTS.md` block). Render also writes `.claude/rules/house/all-rules.md`, every rule's heading with no `paths:`, so each session loads the list at launch; `"rulesList": false` turns it off (ADR 0021). `plugins/house/schema/house.schema.json` describes each key.
+Gemini CLI read an `AGENTS.md` block). Render also writes `.claude/rules/house/all-rules.md`, every rule's heading with no `paths:`, so each session loads the list at launch; `"rulesList": false` turns it off (ADR 0021). Where `CLAUDE.md` imports an `AGENTS.md` that holds the block, the list keeps only the names the block leaves out (ADR 0030). `plugins/house/schema/house.schema.json` describes each key.
 
 To leave, uninstall each repo's adoption first, since removing the plugin removes the cleanup CLI:
 
