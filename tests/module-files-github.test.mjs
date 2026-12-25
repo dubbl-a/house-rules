@@ -836,7 +836,10 @@ function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = 
   if (noGh) {
     // Only the tools the script reaches before its refusal, so `command -v gh` fails.
     for (const tool of ['git', 'awk', 'grep', 'sort', 'mktemp', 'rm']) {
-      const found = execFileSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim();
+      // The system rm first: a Claude Code session puts a wrapper before it on PATH, which looks for
+      // the next rm there and so cannot run from this folder.
+      const lookup = tool === 'rm' ? 'command -pv rm || command -v rm' : `command -v ${tool}`;
+      const found = execFileSync('bash', ['-c', lookup], { encoding: 'utf8' }).trim();
       symlinkSync(found, join(bin, tool));
     }
     env = { ...process.env, PATH: bin };

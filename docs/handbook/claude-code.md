@@ -523,8 +523,10 @@ the link, not the files behind it, so the checker flags a `.claude/skills/<name>
 drift. The default rule paths cover `.agents/skills/**`; a repo that sets `docFiles` or `claudeGlobs`
 in `house.json` adds it there itself. Tried on 2026-12-23 with one made-up skill, one run each, on
 macOS: Claude Code used it through the link, Codex 0.179.0 listed it, and `agy` 1.6.3 used it and did
-not use a copy with `disable-model-invocation: true`, which its docs do not mention. Not tried: cloud
-sessions, and Windows checkouts where the link becomes a text file.
+not use a copy with `disable-model-invocation: true`, which its docs do not mention. In a cloud
+session's container on 2026-12-25 (Claude Code 2.1.358, one `claude -p` run on Haiku 5.5 in a fresh
+clone), the link survived the clone and Claude Code used the skill through it; a folder without the
+skill did not know its answer. Not tried: Windows checkouts where the link becomes a text file.
 
 At Codex 0.179.0, a skill whose
 `agents/openai.yaml` sets `policy.allow_implicit_invocation: false` left the list the model sees

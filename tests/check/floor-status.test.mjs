@@ -8,6 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sandbox, run, houseJson, CHECK_SRC } from './helpers.mjs';
+import { NOT_ROOT } from '../not-root.mjs';
 
 // `--floor-status` (#266): a read-only answer, in a session where `house` is
 // not on PATH and the guard refuses to scan a hooks-path read, to "is the
@@ -99,7 +100,7 @@ test('floor-status: the ordinary run never reads machine state (ADR 0008)', () =
 const sh = (cmd, args, cwd) => spawnSync(cmd, args, { cwd, encoding: 'utf8' });
 const status = (dir, extra = []) => sh('node', [CHECK_SRC, '--floor-status', '--json', ...extra], dir);
 
-test('floor-status: a hook only group-executable is not runnable, so not armed (access X_OK)', () => {
+test('floor-status: a hook only group-executable is not runnable, so not armed (access X_OK)', NOT_ROOT, () => {
   const dir = armedSandbox();
   execFileSync('git', ['config', 'core.fileMode', 'false'], { cwd: dir });
   chmodSync(join(dir, '.githooks', 'pre-commit'), 0o654);
@@ -109,7 +110,7 @@ test('floor-status: a hook only group-executable is not runnable, so not armed (
   assert.deepEqual(json.floorStatus.mismatched, ['.githooks/pre-commit']);
 });
 
-test('floor-status: an executable but unreadable floor file is a mismatch, not a crash', () => {
+test('floor-status: an executable but unreadable floor file is a mismatch, not a crash', NOT_ROOT, () => {
   const dir = armedSandbox();
   execFileSync('git', ['config', 'core.fileMode', 'false'], { cwd: dir });
   chmodSync(join(dir, '.githooks', 'pre-commit'), 0o311);
