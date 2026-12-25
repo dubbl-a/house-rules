@@ -9,6 +9,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 ### Changed
 
 - **The agents in a deep-research fork run no longer get the repo's instruction files or memory index, and hold no shell, edit tool or connected account.** All five stages now run as a new plugin agent, `house-rules:deep-research-stage`, with WebSearch, WebFetch, Read and Grep, so each agent also starts much smaller. Models and efforts are as before. The fork's entry in every session's skill list is a third of its old length and points at `run-deep-research`; the `args` it listed are documented at the top of the script. An installed fork needs rebuilding, which `house doctor` reports as STALE.
+- **A new session waits less for the handoff pointer.** `handoff-pointer.mjs` now runs its two `gh` calls at the same time, so it waits for the slower one and not for both in turn. A slow pull request lookup also no longer takes time away from the issue lookup: each gets the full per-call timeout. The calls and what the hook prints are unchanged.
 
 ## [0.33.1] - 2026-12-25
 

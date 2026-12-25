@@ -11,7 +11,7 @@ import './tmp-sandbox.mjs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, chmodSync, symlinkSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, chmodSync, symlinkSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -164,24 +164,14 @@ test('stays silent when disabled with HOUSE_HANDOFF_POINTER=0', () => {
 
 test('gives up on a slow gh at its own timeout, well inside the hook timeout, and says so in one line', () => {
   const t0 = Date.now();
-  const r = run(stubBin('slow', `exec /bin/sleep 20`), { env: { HOUSE_HANDOFF_POINTER_TIMEOUT_MS: '300' } });
+  // The stub ignores SIGTERM, so only a forced kill ends it before the sleep does.
+  const r = run(stubBin('slow', `trap '' TERM\nexec /bin/sleep 20`), { env: { HOUSE_HANDOFF_POINTER_TIMEOUT_MS: '300' } });
   assert.equal(r.status, 0);
   const lines = ctxOf(r).split('\n').slice(1, -1);
   assert.equal(lines.length, 1, lines.join('\n'));
   assert.match(lines[0], TIMED_OUT);
   assert.match(lines[0], /`gh pr list --author @me`.*`gh issue list --state open`/);
   assert.ok(Date.now() - t0 < 5000, 'returned before the 5 s hook timeout');
-});
-
-test('says the lookup timed out when the budget leaves none for the issue call', () => {
-  // A clock that reads a minute later after its first call, so no case has to be slow for real.
-  const clock = join(root, 'late-clock.mjs');
-  writeFileSync(clock, 'const real = Date.now;\nlet calls = 0;\nDate.now = () => real() + (calls++ ? 60_000 : 0);\n');
-  const bin = stubBin('budget', `if [ "$1" = api ]; then echo > "${join(root, 'gh-api-budget')}"; else\n${listing(PRS)}\nfi`);
-  const ctx = ctxOf(run(bin, { nodeArgs: ['--import', clock] }));
-  assert.match(ctx, /PR #41/);
-  assert.match(ctx, TIMED_OUT);
-  assert.equal(existsSync(join(root, 'gh-api-budget')), false, 'the issue call was not made');
 });
 
 test('still runs when the payload is empty, using its own directory', () => {
@@ -274,6 +264,34 @@ test('a failing, junk or slow issue lookup leaves the pull request lines and the
   assert.match(ctxOf(r), /PR #41/);
   assert.match(ctxOf(r), TIMED_OUT);
   assert.ok(Date.now() - t0 < 5000, 'returned before the 5 s hook timeout');
+});
+
+// Each stub marks that it started and answers only once the other has, so a hook that waits for one
+// call before it starts the other never gets the first answer.
+test('runs the two gh calls at the same time', () => {
+  const started = (call) => `"${join(root, 'started-')}${call}"`;
+  const meet = (me, other, answer) => `: > ${started(me)}\nwhile [ ! -e ${started(other)} ]; do /bin/sleep 0.05; done\n${answer}`;
+  const bin = stubBin('overlap',
+    `if [ "$1" = api ]; then\n${meet('api', 'pr', json(ISSUES))}\nelse\n${meet('pr', 'api', listing(PRS))}\nfi`);
+  const ctx = ctxOf(run(bin));
+  assert.match(ctx, /PR #41/);
+  assert.match(ctx, /Issue #7/);
+  assert.doesNotMatch(ctx, TIMED_OUT);
+});
+
+// The other direction, a slow issue call, is in the failing, junk or slow case above.
+test('a slow or failing pull request lookup leaves the issue lines, with the full timeout for the issue call', () => {
+  const t0 = Date.now();
+  const slow = stubBin('pr-slow', `if [ "$1" = api ]; then /bin/sleep 1.5\n${json(ISSUES)}\nelse exec /bin/sleep 20; fi`);
+  const ctx = ctxOf(run(slow));
+  assert.match(ctx, /Issue #7/);
+  assert.match(ctx, TIMED_OUT);
+  assert.ok(Date.now() - t0 < 5000, 'returned before the 5 s hook timeout');
+  for (const [name, answer] of [['fail', 'exit 1'], ['junk', 'echo "not json"']]) {
+    const r = run(stubBin(`pr-${name}`, `if [ "$1" = api ]; then\n${json(ISSUES)}\nelse\n${answer}\nfi`));
+    assert.match(ctxOf(r), /Issue #7/, name);
+    assert.doesNotMatch(ctxOf(r), /PR #/, name);
+  }
 });
 
 // CURRENT.md handoffs: a gitignored file in the main checkout, found with a
