@@ -94,9 +94,8 @@ Read on 2026-12-25. Each was checked against its page a second time, and the fir
 
 ## Open
 
-- A full-size deep-research run with the lean type.
 - The rendered block on Codex and on Antigravity. The tests above used a code word in a small file.
-- Whether the shorter rule text changes how well a session follows the rules. It was compared line by line, and no paid task test has run on it.
+- Whether a session that only ever receives the comment-free text follows every rule as well as before. Four tasks passed 20 of 20 runs with the new text, as they had with the old (`research/ablation/2026-12-25-comment-anchors.md`), but each of those sessions had opened the rule file itself, comments included.
 
 ## Caveats
 
