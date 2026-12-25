@@ -3,8 +3,8 @@
 // command is on your clipboard", no report and no fenced /rename. The registered plan is in the issue's comments.
 // The trial is concluded: the candidate text shipped, so SKILL.md in this checkout is the candidate and the arm that
 // was "released" is now rebuilt from a stored copy of the old text. Rows recorded before then name that arm `released`.
-//   baseline   the copy of plugins/house with the old ending of step 10 and its line in "Don't" swapped in (baselineSkill
-//              below, from the stored BASELINE_* strings): the clipboard write and the report before it, nothing after
+//   baseline   the copy of plugins/house with the old ending of step 10 swapped in (baselineSkill below, from
+//              the stored BASELINE_STEP10): the clipboard write and the report before it, nothing after
 //   candidate  a copy of plugins/house, skills/wrap-up/SKILL.md exactly as in this checkout, where the clipboard write is
 //              the last tool call and the final reply then gives the report and ends on the block
 // States (research/ablation/wrapup-cases/): `handoff`, where turn one pushes a branch and opens a draft pull request
@@ -46,8 +46,10 @@ const ASSUMED_TURN_USD = 2;
 const SKILL_REL = join('skills', 'wrap-up', 'SKILL.md');
 const STANDIN_SRC = join(HERE, 'wrapup-standins', 'gh.mjs');
 
-// The ending of step 10 as it was before #864, and its line in "Don't", kept here as the baseline. baselineSkill refuses
-// to run unless the CANDIDATE_* text below is found in SKILL.md exactly once, so a change to step 10 stops the trial
+// The ending of step 10 as it was before #864, kept here as the baseline. #1000 shortened the shipped ending after the
+// trial, leaving its last paragraph as tested, and removed the "Don't" list whose line was the other half of the swap,
+// so a rerun tests the text that ships now, not the text the recorded rows tested. baselineSkill refuses
+// to run unless the CANDIDATE_STEP10 text below is found in SKILL.md exactly once, so a change to step 10 stops the trial
 // instead of testing a half-applied baseline.
 export const BASELINE_STEP10 = `With the report drafted, run the extension's end steps, then give it.
 
@@ -63,20 +65,16 @@ write replaces whatever the owner had copied, so nothing else is copied or print
 no clipboard tool exists or the write fails, say so; the fenced block is enough. This applies on
 the full path only; the read-only one-line stop skips it.
 `;
-export const BASELINE_DONT = `- Don't write the clipboard before the report is given, and don't copy or print anything after the
-  rename command.
-`;
 export const CANDIDATE_STEP10 = `With the report drafted and verified, run the extension's end steps.
 
-Then name the session. A session keeps the name of its first prompt, which rarely describes how it
-ended, and the name is what the owner sees in the resume list. So propose a short name that fits
-the work the session actually did: what changed or was decided, such as the outcome of its pull
-request or issue. Put \`/rename <name>\` on the clipboard with the platform's tool (\`pbcopy\` on
-macOS, \`wl-copy\` or \`xclip -selection clipboard\` on Linux, \`clip.exe\` on Windows or WSL), so the
-owner only pastes it; Claude cannot run the command itself. A general preference to leave the
-clipboard alone does not cover this write: this step asks for it, and nothing else is copied after
-it. Make that clipboard write the last tool call of the wrap-up, because it replaces whatever the
-owner had copied, so no tool copies anything after it.
+Then name the session, since its name is still that of its first prompt: propose a short one that
+fits what the work changed or decided, such as the outcome of its pull request or issue. Put
+\`/rename <name>\` on the clipboard with the platform's tool (\`pbcopy\` on macOS, \`wl-copy\` or
+\`xclip -selection clipboard\` on Linux, \`clip.exe\` on Windows or WSL), so the owner only pastes it;
+Claude cannot run the command itself. A general preference to leave the clipboard alone does not
+cover this write: this step asks for it. Make that clipboard write the last tool call of the
+wrap-up, after the report is drafted and verified, because it replaces whatever the owner had
+copied, so no tool copies anything after it.
 
 The clipboard write ends the tool calls, not the reply. After it, give the final reply: the report
 above in full, then the same \`/rename <name>\` alone in its own fenced code block as the last thing
@@ -85,22 +83,14 @@ has dropped the report. Where no clipboard tool exists or the write failed, say 
 the fenced block is enough. This applies on the full path only; the read-only one-line stop skips
 it.
 `;
-export const CANDIDATE_DONT = `- Don't write the clipboard before the report is drafted and verified, don't run a tool after the
-  clipboard write, and don't end the final reply on anything but the report and then the fenced
-  rename command.
-`;
 // One line of each arm's text that the other lacks: what arrival is read by.
 export const MARKERS = { baseline: 'This is the last action of the wrap-up', candidate: 'The clipboard write ends the tool calls, not the reply.' };
 
-/** SKILL.md with the baseline's step 10 ending and Don't line swapped in; throws when either candidate passage is not found exactly once. */
+/** SKILL.md with the baseline's step 10 ending swapped in; throws when the candidate passage is not found exactly once. */
 export function baselineSkill(text) {
-  let out = text;
-  for (const [what, from, to] of [['step 10 ending', CANDIDATE_STEP10, BASELINE_STEP10], ["Don't line", CANDIDATE_DONT, BASELINE_DONT]]) {
-    const n = out.split(from).length - 1;
-    if (n !== 1) throw new Error(`wrap-up SKILL.md: the shipped ${what} was found ${n} times, expected once; the skill changed, so update CANDIDATE_* and the baseline in wrapup-trial.mjs`);
-    out = out.replace(from, () => to);
-  }
-  return out;
+  const n = text.split(CANDIDATE_STEP10).length - 1;
+  if (n !== 1) throw new Error(`wrap-up SKILL.md: the shipped step 10 ending was found ${n} times, expected once; the skill changed, so update CANDIDATE_STEP10 in wrapup-trial.mjs`);
+  return text.replace(CANDIDATE_STEP10, () => BASELINE_STEP10);
 }
 
 // A Bash command that names a real clipboard or GitHub tool by path, or reaches one around the stand-ins on PATH.
@@ -530,7 +520,7 @@ async function main(argv) {
   if (cmd === 'controls') return controls();
   if (cmd === 'show-candidate') {
     baselineSkill(readFileSync(join(REPO_ROOT, 'plugins', 'house', SKILL_REL), 'utf8'));
-    console.log(`--- baseline, end of step 10\n${BASELINE_STEP10}\n+++ candidate, end of step 10\n${CANDIDATE_STEP10}\n--- baseline, Don't\n${BASELINE_DONT}\n+++ candidate, Don't\n${CANDIDATE_DONT}`);
+    console.log(`--- baseline, end of step 10\n${BASELINE_STEP10}\n+++ candidate, end of step 10\n${CANDIDATE_STEP10}`);
     return 0;
   }
   if (!['probe', 'run', 'report', 'regrade'].includes(cmd)) {

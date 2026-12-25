@@ -1069,3 +1069,12 @@ test('#461: a lock with no config record for a module reports nothing', () => {
   gitIn(d, 'commit', '-q', '-am', 'old lock shape');
   assert.ok(!has(ciAndLocal(d).json.warnings, ANY_LOCK_CONFIG_DRIFT));
 });
+
+// #1001: render never read this kind, but a house.json that carries it must keep passing.
+test('manifest: an unmanaged-file deviation is still a valid record', () => {
+  const dir = sandbox({
+    'house.json': houseJson({ deviations: [{ kind: 'unmanaged-file', what: 'our own branching rule', why: 'record only', decided: '2026-12-25' }] }),
+  });
+  const { json } = run(dir, ['--only=manifest', '--json']);
+  assert.deepEqual(json.findings, []);
+});

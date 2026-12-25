@@ -78,7 +78,10 @@ and shared by both: "never edit a decided ADR; supersede it with a new one and m
 `house.json`'s `deviations` array is the ledger of record: one entry per declination, each
 carrying `kind` (`disabled-module`, `branch-policy`, `carve-out`, `unmanaged-file`,
 `coload-ceiling`, or `other`), an optional `module`, `what`, `why`, and `decided` (a plain
-`YYYY-MM-DD`). Enabling a default-off module is configuration and needs no entry; disabling a
+`YYYY-MM-DD`). `unmanaged-file` is a record only: `house render` does not read it, so the file
+stays managed and a hand edit to it is still refused. A change a repo keeps goes in a file of its
+own (for a rule, a second file under `.claude/rules/` with the same `paths:`), and
+`house render --apply --force-managed <path>` then restores the managed one. Enabling a default-off module is configuration and needs no entry; disabling a
 default-on module, choosing a `branchPolicy` other than `pr`, adding a `carveOuts` glob, or
 raising `maxCoLoadLines` above the checker's default each require one, per the schema's own
 description. The `coload-ceiling` entry carries the configured number as an integer `ceiling`,

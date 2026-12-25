@@ -132,7 +132,8 @@ because of this repo's code, stack, vendors, data or owner.
   instruction-file plugin's revise command performs, and the reason this skill exists instead.
 - Don't write a rule sentence whose anchor you have not checked against the codebase.
 - Don't restate an incident's date, name, or number inside rule prose; point at the archive.
-- Don't edit a vendored house rule file in place. Propose it upstream or record a deviation.
+- Don't edit a vendored house rule file in place. Propose it upstream, or write the repo's
+  exception in a file of its own and record a deviation.
 - Don't name an adopter's scripts, commands, data, vendors, or purpose in an upstream issue.
 - Don't save an edit the person has not seen, unless they told you plainly to just make it or it
   comes from a wrap-up.

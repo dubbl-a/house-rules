@@ -4,7 +4,7 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.33.1 module=security source=modules/security/rules/security-server.md body-sha256=148fc06340fa0b48d8532fdb955afa5612be6ff5f03dbc93b19a1f035ebe6bd5 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.33.1 module=security source=modules/security/rules/security-server.md body-sha256=148fc06340fa0b48d8532fdb955afa5612be6ff5f03dbc93b19a1f035ebe6bd5 DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/security.md`. -->
 # Security: server code
 

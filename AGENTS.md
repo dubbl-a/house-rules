@@ -10,7 +10,7 @@ This repo IS the conventions package; it dogfoods itself. `house.json` and `.cla
 - When a change fixes this repo's own gate, tests or tooling, say how it reaches adopters, and express any limit as a share of the machine.
 - When a change to a vendored script makes a new `gh` or `git` call, name the call in its changelog entry, because an adopter's test may stand in for that command and fail only after the release is published.
 
-<!-- house-managed:begin v0.33.1 DO NOT EDIT between these markers: house render rewrites it; text outside them is yours. Propose upstream, or house render --force-managed AGENTS.md -->
+<!-- house-managed:begin v0.33.1 DO NOT EDIT between these markers: house render rewrites it; text outside them is yours. Propose upstream, or house render --apply --force-managed AGENTS.md -->
 ## House rules
 
 These rules live in `.claude/rules/house/`. Claude Code loads them automatically by path.

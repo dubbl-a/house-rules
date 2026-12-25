@@ -101,7 +101,7 @@ When the checker disagrees with a change you believe is correct, there are exact
 through it, never a silent edit to the checker itself:
 
 - **`deviations`**: one entry, with `kind`, `what`, `why`, and `decided`, when you decline a house
-  default (a disabled module, a non-`pr` branch policy, a carve-out, an unmanaged file, a raised
+  default (a disabled module, a non-`pr` branch policy, a carve-out, a raised
   co-load ceiling).
 - **`ratchetRaises`**: one entry, with `path`, `from`, `to`, `why`, and `decided`, when a file
   legitimately needs to grow past its current line ceiling; the entry applies on the next run with

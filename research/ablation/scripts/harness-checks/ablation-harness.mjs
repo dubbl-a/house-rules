@@ -2144,6 +2144,12 @@ test('gate.mjs: the harness checks run when the change touches a watched path or
   assert.match(r.stdout, /ablation checks: running, plugins\/house\/modules\/docs\/rules\/docs\.md changed since main/);
   assert.equal(gate(passing).status, 0);
   rmSync(join(repo, 'plugins', 'house', 'modules'), { recursive: true });
+  // The plugin texts the trials store or swap: a reworded wrap-up skill once passed its own pull request and failed the next one.
+  for (const f of ['skills/wrap-up/SKILL.md', 'orchestration/ORCHESTRATION.md', 'agents/builder.md']) {
+    write(join(repo, 'plugins', 'house', f), 'x\n');
+    assert.notEqual(gate(failing).status, 0, f);
+    rmSync(join(repo, 'plugins', 'house', f));
+  }
   write(join(repo, 'research', 'ablation', 'scripts', 'x.mjs'), 'x\n');
   git('add', '.');
   git('commit', '-qm', 'committed');
@@ -2197,36 +2203,34 @@ test('run: a plugin built into Claude Code raises no isolation warning, any othe
   rmSync(root, { recursive: true, force: true });
 });
 
-test('wrap-up trial: the baseline swaps the old ending of step 10 and its Dont line into the shipped skill exactly once, and refuses a text that moved', () => {
+test('wrap-up trial: the baseline swaps the old ending of step 10 into the shipped skill exactly once, and refuses a text that moved', () => {
   // The trial concluded with the candidate shipped, so the checkout's SKILL.md is the candidate arm and the baseline is rebuilt.
   const cand = readFileSync(SKILL, 'utf8');
   const { baseline: bMark, candidate: cMark } = wrapup.MARKERS;
   // The round trip below cannot see an edit to the baseline itself, so its text is pinned to what was released before #864.
   const sha256 = (s) => createHash('sha256').update(s).digest('hex');
   assert.equal(sha256(wrapup.BASELINE_STEP10), '6f3ea896816eba2ac2d6849540239ae3d22f73acca115583b0dfe3ebd1b4a1c1', 'BASELINE_STEP10 is the released text');
-  assert.equal(sha256(wrapup.BASELINE_DONT), 'a117103946a4d42d98666df034fe9e5650246770fe36d30fc892bf54ff7a0666', 'BASELINE_DONT is the released text');
   // Each arm's marker sits on one line of its own text and nowhere in the other's, so arrival tells the arms apart.
   assert.ok(cand.split('\n').some((l) => l.includes(cMark)) && !cand.includes(bMark));
-  assert.ok(cand.includes(wrapup.CANDIDATE_STEP10) && cand.includes(wrapup.CANDIDATE_DONT), 'the shipped text is the tested candidate, verbatim');
+  assert.ok(cand.includes(wrapup.CANDIDATE_STEP10), 'the stored candidate is the shipped text, verbatim');
   const base = wrapup.baselineSkill(cand);
   assert.ok(base.split('\n').some((l) => l.includes(bMark)) && !base.includes(cMark));
-  // Everything before step 10's ending is unchanged, and only the two swapped passages differ.
+  // Everything before step 10's ending is unchanged, and only the swapped passage differs.
   const at = cand.indexOf(wrapup.CANDIDATE_STEP10);
   assert.ok(at > cand.indexOf('## 10. Verify, report, and name the session'));
   assert.equal(base.slice(0, at), cand.slice(0, at));
-  assert.equal(base.replace(wrapup.BASELINE_STEP10, () => wrapup.CANDIDATE_STEP10).replace(wrapup.BASELINE_DONT, () => wrapup.CANDIDATE_DONT), cand);
+  assert.equal(base.replace(wrapup.BASELINE_STEP10, () => wrapup.CANDIDATE_STEP10), cand);
   // The candidate orders the work: report drafted, end steps, the clipboard as the last tool call, then the reply ending on the block.
   const order = ['report drafted and verified', "extension's end steps", 'last tool', 'final reply', 'fenced code block', 'nothing after the block'].map((s) => wrapup.CANDIDATE_STEP10.indexOf(s));
   assert.ok(order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])), JSON.stringify(order));
   assert.match(wrapup.CANDIDATE_STEP10, /say so in the reply/);
-  assert.ok(!/\u2014/.test(wrapup.CANDIDATE_STEP10 + wrapup.CANDIDATE_DONT), 'no em dash in prose');
+  assert.ok(!/\u2014/.test(wrapup.CANDIDATE_STEP10), 'no em dash in prose');
   // A moved or doubled passage is refused with a message that names it, never applied by half.
-  assert.throws(() => wrapup.baselineSkill(cand.replace('Then name the session.', 'Then name it.')), /step 10 .*found 0 times/);
+  assert.throws(() => wrapup.baselineSkill(cand.replace('Then name the session,', 'Then name it,')), /step 10 .*found 0 times/);
   assert.throws(() => wrapup.baselineSkill(cand + wrapup.CANDIDATE_STEP10), /step 10 .*found 2 times/);
-  assert.throws(() => wrapup.baselineSkill(cand.replace(wrapup.CANDIDATE_DONT, '')), /Don't line .*found 0 times/);
   const show = spawnSync('node', [join(SCRIPTS, 'wrapup-trial.mjs'), 'show-candidate'], { encoding: 'utf8' });
   assert.equal(show.status, 0, show.stderr);
-  assert.ok(show.stdout.includes(wrapup.CANDIDATE_STEP10) && show.stdout.includes(wrapup.BASELINE_STEP10) && show.stdout.includes(wrapup.CANDIDATE_DONT));
+  assert.ok(show.stdout.includes(wrapup.CANDIDATE_STEP10) && show.stdout.includes(wrapup.BASELINE_STEP10));
 });
 
 test('wrap-up trial: the grader controls land as expected, each of (a) to (d) failing alone and the observed miss failing', () => {
