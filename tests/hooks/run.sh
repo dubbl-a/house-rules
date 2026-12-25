@@ -417,7 +417,7 @@ deny_cmds "a command beside a message or a comment" "$unw" "$FLOOR" "# a note \\
 # ── the gaps ADR 0029 lists, one row a class ─────────────────────────────
 allow_cmds "RESIDUE, armed" "$arw" 'git -C "" replace a b' 'git -c "user.name=a log" replace a b' 'git -C "$(pwd)" replace a b' 'git >log replace a b' 'git>log replace a b' \
   "bash -c \$'ls\\ngit replace a b'" "cat > f <<EOF${NL}# \$(git replace a b)${NL}EOF" 'git checkout --ignore-other-worktrees -B master' 'git --git-di=/x commit -m x' \
-  '/usr/lib/git-core/git-send-pack origin master' 'git again' 'rm -rf .githoo*'
+  '/usr/lib/git-core/git-send-pack origin master' 'git again' 'rm -rf .githoo*' '/bin/rm .githooks/pre-push' 'find .githooks -delete' 'echo x >|.githooks/pre-push'
 allow_cmds "RESIDUE, not armed" "$unw" 'bash -c "$(cat s.sh)" -m git push origin master' 'git checkout - && git commit -m x' 'git checkout master && git push origin HEAD' "cd $T/bare.git && git push origin x:master"
 allow_cmds "RESIDUE, not armed, on master" "$un" 'git push origin > "my log"'
 

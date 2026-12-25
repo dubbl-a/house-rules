@@ -125,6 +125,9 @@ It refuses some commands it allowed, so it is the breaking class under ADR 0011 
   `git-send-pack` run by its own path
 * a file tool's path that reaches the floor through a symlink, a hard link or a `..` behind a folder that is not
   there; an MCP string of several lines; and a wildcard, as in `rm -rf .githoo*`
+* a change to a floor file by a writer the disable list does not name, as in `/bin/rm .githooks/pre-push`,
+  `find .githooks -delete` or `echo x >|.githooks/pre-push`; a changed floor file is no longer trusted, so the
+  guard then reads the way it does where the floor is not armed
 * setting `core.ignorecase` to false, which turns off the case folding of protected names in the guard and the
   floor, a deliberate act (#982); and `refs/Heads/main`, since only the branch name is folded
 
