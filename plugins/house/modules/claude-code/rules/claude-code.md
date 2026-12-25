@@ -11,7 +11,7 @@ Open the file by naming what to read first and which file wins a conflict, and k
 
 ## Keep the auto-memory index to hooks, and hold it under its cap
 
-Write one line per memory as the cue to open the file, not the fact itself. Put an instruction Claude must follow in a `CLAUDE.md` or a rule file, not the index, which Claude does not treat as instructions.
+Write one line per memory as the cue to open the file, not the fact itself. Put an instruction Claude must follow in a `CLAUDE.md` or a rule file, not the index, which Claude does not treat as instructions to follow exactly.
 Move any fact the index is the only copy of into its topic file before shortening the line.
 When a later memory supersedes an earlier one, keep the newer cue and record the hand-off in the older topic file.
 Run `house-rules:trim-memory` when the harness's shorten reminder or the checker warning appears.

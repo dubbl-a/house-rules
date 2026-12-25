@@ -21,7 +21,7 @@ Give a work stream's state one home and link to it from the others.
 ## State a rule as imperative, why, anchor, receipts, and keep dates, names, and measured numbers out of it
 
 Make the heading itself the rule, in the imperative. Under it write the instruction, with a one-clause why where the why decides a case the rule does not name. State a prohibition in the rule it belongs to.
-End the section with a comment that starts its own line, `<!-- Anchor: ... -->`, holding what enforces the rule, or `none (because ...)`, and the pointer to its receipt. Claude Code drops such a comment when it loads the file, so nothing a session has to do may stand only there.
+End the section with a one-line comment on a line of its own, `<!-- Anchor: ... -->`, holding what enforces the rule, or `none (because ...)`, and the pointer to its receipt. Claude Code drops such a comment when it loads the file, so nothing a session has to do may stand only there.
 Cite a receipt by its quoted heading, and title each archive entry as a one-line lesson. Where one archive file holds the evidence for every rule in the file under that rule's own heading, name it once in the introduction instead.
 Make each rule specific enough to act on and general enough to leave judgment open.
 Keep em dashes out of prose. The scan always covers the README, and by default detects any website or knowledge base people read, public or internal to a team; `modules.docs.config.emDash.paths` adds more, `exclude` removes a file with its reason beside it, and `detect: false` turns detection off. Agent-facing files and verbatim records stay out.
@@ -39,12 +39,12 @@ On each trim, look across the root file and the rule files for a section to dele
 Trim the root file with the `house-rules:trim-claude-md` skill.
 Treat these as bloat: a script walkthrough, a versioned stack list, a file-conventions list, three-level nesting, and example code that is not a workaround.
 Prune on evidence too: shorten the file when one of its rules keeps getting ignored, and reword it when sessions ask a question it already answers.
-Split only into a path-scoped rule, a nested instruction file, or a skill; an `@` import and a rule with no `paths:` load at launch, so they narrow nothing. Keep a nested `CLAUDE.md` or a path-scoped rule under the harness's per-file limit for files that load on demand, since past it Claude receives only the start.
+Split a topic only when a session then loads less: into a path-scoped rule, a nested instruction file, or a skill and its references. An `@` import and a rule with no `paths:` load at launch, so they narrow nothing. Keep a nested `CLAUDE.md` or a path-scoped rule under the harness's per-file limit for files that load on demand (`ON_DEMAND_INSTRUCTION_MAX_CHARS` in `.house/check.mjs`), since past it Claude receives only the start.
 Pick the remedy by what is squeezing: split too many rules into a path-scoped directory along a real axis (write-side, measurement, dated evidence), never by size alone; move too much history to the archive with one-hop links; start a new subsystem as its own path-scoped file, not in the root file.
 When you split, name the sibling and the structural blind spot it fills, cross-reference it, and say its rules are never restated here.
 Take a path off a rule only when its text guides no work on that file. Check each file that loses the rule against the rule's sentences, and send a refuter over any narrowing, since the checker cannot see that loss.
 Resolve a co-load collision in this order: narrow the colliding module's path slot in `house.json`, tighten this repo's own `paths:`, trim what loads together, and only then raise `maxCoLoadLines` or the `coload:bytes` record, with the entry the checker's message describes.
-<!-- Anchor: `npm run check:house` (lengths and ratchet) tightens on every shrink, and lengths also warns, without failing, on a path-scoped rule or nested `CLAUDE.md` past the smallest on-demand limit (`ON_DEMAND_INSTRUCTION_MAX_CHARS` in `.house/check.mjs`). Co-load caps the summed lines and bytes of every rule whose `paths:` match one file, counting what is left after each comment that starts its own line is dropped. -->
+<!-- Anchor: `npm run check:house` (lengths and ratchet) tightens on every shrink, and lengths also warns, without failing, on a path-scoped rule or nested `CLAUDE.md` past that limit. Co-load caps the summed lines and bytes of every rule whose `paths:` match one file, comments included, since agents other than Claude Code receive them. -->
 
 ## Opt a point-in-time doc out with a file-level reason
 
@@ -59,7 +59,7 @@ Put maintainer notes in block-level HTML comments. The harness strips them from 
 
 ## Ship the docs and changelog edit in the same PR as the change
 
-Ship the docs edit whenever a change adds or renames a script, an env variable, an endpoint behavior, or a maintenance step. Answer the pull-request template's docs check, and say in the body that you checked when no edit was needed. Ship every artifact produced, including ones the script's own instructions forget.
+Ship the docs edit whenever a change adds or renames a script, an env variable, an endpoint behavior, or a maintenance step. Answer the pull-request template's docs check where there is one, and say in the body that you checked when no edit was needed. Ship every artifact produced, including ones the script's own instructions forget.
 A docs-only pull request is fine; skills follow the docs workflow, not a code deploy.
 Log in the changelog only what the audience would notice, by hand, under an unreleased heading in reverse-chronological dated sections; leave refactors, infra, and silent fixes to git history.
 When two open pull requests would add entries at the same position of an append-style document, add the second one's entries after the first merges, still in that second pull request, and say in its description that they are owed.

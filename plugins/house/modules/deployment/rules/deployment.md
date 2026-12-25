@@ -9,7 +9,7 @@ State in the repo whether a merge deploys, and name every surface where merged i
 
 ## Chain the deploy guards before building anything, and give them one named escape hatch
 
-Call `scripts/house/deploy-guards.mjs` as the deploy script's first step, so every guard runs before the build starts: checkout clean and level with the remote, CI green on the tip, and the tip commit belonging to a merged pull request.
+As the deploy script's first step, before the build starts, call `assertMainAtOrigin`, `assertCiGreen` and `assertPrProvenance` from `scripts/house/deploy-guards.mjs`, each with the script's name: checkout clean and level with the remote, CI green on the tip, and the tip commit belonging to a merged pull request. That file is a library; run as a command it checks nothing and exits 0.
 Skip the pull request check, and say so, only where the remote plainly requires a pull request on the default branch. Protection that only requires status checks, or a ruleset that only blocks deletion or force-push, still allows a direct push, and a failed query proves nothing.
 Refuse a tip with no check runs unless the merged pull request whose merge commit is the tip had at least one check run on its head, all passing, on a tree equal to the tip's, and say which condition failed.
 Ask what else has written to the shared state the build reads, because a deploy publishes that store as it is now.
@@ -49,6 +49,6 @@ Keep a contract file, where the producer's owner will read it, that lists every 
 
 ## Restore a backup before calling it a backup
 
-Document the restore procedure and its cadence. Write a restore test that runs at setup and on that cadence and records the last passing restore.
+Document the restore procedure and its cadence. Keep a restore test that runs at setup and on that cadence and records the last passing restore.
 Encrypt the backup at rest and prune by count on the client, so a stretch offline expires nothing.
 <!-- Anchor: that restore test. -->

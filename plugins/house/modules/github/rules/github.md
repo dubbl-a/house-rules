@@ -5,7 +5,7 @@
 ## Gate every PR on checks that need no credential, and name what is not gated
 
 Gate on file-only checks that need no database, network, or secret. Push stateful checks to a retro or a local pre-deploy step.
-Where the repo has no `.github/workflows/pr-checks.yml`, start from the scaffold `house render --apply` offers once (`--scaffold` offers it again).
+Where no workflow gates pull requests yet, start from the `.github/workflows/pr-checks.yml` scaffold `house render --apply` offers once (`--scaffold` offers it again).
 Name what is deliberately not gated, and why, inside the workflow that gates. An agent review, hosted or local, blocks nothing: name it a gap, not a gate.
 Run the same set locally before opening the PR, and fail loudly on a missing secret before any lane starts.
 <!-- Anchor: `.github/workflows/pr-checks.yml`; `node .house/check.mjs --only=workflows` warns (`pr-credential`) when a pull-request workflow reads a secret other than `GITHUB_TOKEN` or grants a write permission. -->
@@ -39,10 +39,10 @@ Where a silent miss of a local scheduled job (launchd, cron) would cost you, giv
 
 ## Turn on push protection, head-branch deletion, and grouped dependency updates
 
-Turn on secret scanning push protection and automatic head-branch deletion, and group dependency updates with security updates left on.
+Turn on secret scanning push protection and automatic head-branch deletion, and group dependency updates, with a cooldown and with security updates left on.
 Where the plan refuses push protection, scan content instead with the house scanner: `scripts/house/scan-dist-secrets.mjs --history --rev=HEAD` in CI over the full history the checked-out commit carries (a branch never opened as a PR is not scanned there) plus `--staged` in a pre-commit hook.
 The hook is the `25-secret-content` scaffold and the CI step is the `secret-scan` job in the pr-checks template. Both are written only where absent, so add the job by hand to an existing `pr-checks.yml`; nothing checks that it was added.
-The scanner catches only eight key formats (AWS, GitHub, Slack, Stripe, Google, Anthropic, OpenAI, a PEM header) and, in the hook only, the values in `.dev.vars`. It skips binary blobs and blobs over 2 MiB.
+In these two modes the scanner catches only eight key formats (AWS, GitHub, Slack, Stripe, Google, Anthropic, OpenAI, a PEM header) and, in the hook, the values in `.dev.vars`. It skips binary blobs and blobs over 2 MiB.
 <!-- Anchor: the rendered `.github/dependabot.yml` carries the grouping and a cooldown, and `node .house/check.mjs --only=workflows` warns on an update entry with no cooldown; the other two are repository settings, confirmed at adoption. -->
 
 ## Protect the default branch at the remote, and name an owner for what runs with privilege
@@ -86,7 +86,7 @@ Cross-check a branch's unique commits by squash-title references on the protecte
 Read a closed-but-unmerged PR's closing comment before calling the branch dead or salvageable. When a merge looks failed locally, verify the PR state before retrying.
 When an agent-side remote-branch delete is refused, as it always is in a cloud session, hand the user the exact command instead of retrying it another way, and rely on automatic head-branch deletion to stop merged branches accumulating.
 When merging, don't pass a delete-branch flag from the checkout with the branch open.
-After the PR merges, run `scripts/house/cleanup-worktree.sh` from the main checkout. By hand, remove the worktree first, then the local branch, then the remote through the API.
+After the PR merges, run `scripts/house/cleanup-worktree.sh <worktree-path>` from the main checkout. By hand, remove the worktree first, then the local branch, then the remote through the API.
 <!-- Anchor: `scripts/house/cleanup-worktree.sh`, which classifies from PR state before deleting anything. -->
 
 ## Keep credentials out of the repo, the commit, and the chat
@@ -101,13 +101,13 @@ A session can read credential files and its subprocesses inherit its environment
 
 Scrub the build environment and hide the secrets file from disk during the build, since an adapter can read that file directly. A session-run build needs this too; the sandbox's credential deny or mask, once enabled, scrubs the environment for the commands it wraps.
 Scan the built output anyway, and fail the build on an embedded credential or personal data.
-In CI, write obviously fake credentials to `.dev.vars` before the build, run `scripts/house/scan-dist-secrets.mjs` after it, then remove them, so a scrub regression fails the PR. Run it with `--self-test` as a CI step too.
+In CI, before the build, write obviously fake credentials of at least 8 characters to the secrets file the build reads, and export the same values to the build step. After it, with that file back in place, run `scripts/house/scan-dist-secrets.mjs` (`--vars-file=` where that file is not `.dev.vars`, `--dist-dir=` where the output is not `dist`), then remove them, so a scrub regression fails the PR. This mode finds the values in that file, `--patterns` entries, and Postgres and Anthropic prefixes, not the eight formats above. Run it with `--self-test` as a CI step too.
 <!-- Anchor: that scan and that self-test. -->
 
 ## Give a restricted key exactly one writable scope
 
 Give the key read-only access everywhere else.
-Read the scopes off the vendor dashboard the day you issue the key, and cross-check with a live probe test that calls every resource the key can reach and asserts each write outside the one scope fails.
+Read the scopes off the vendor dashboard the day you issue the key, and cross-check with a live probe test that calls every resource the key can reach and asserts each write outside the one scope fails, using only writes that would change nothing if they went through.
 <!-- Anchor: that probe test. -->
 
 ## Treat a preview URL as production for exposure

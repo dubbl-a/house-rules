@@ -8,7 +8,7 @@ Keep the free, deterministic tests in the merge gate. Run the paid, nondetermini
 
 ## Prove an eval can fail, then grade it with the cheapest grader that can
 
-Let the runner set up the with and without arms and repeat each case. Read the delta as the measurement, and refuse the number when the arms do not diverge. Write the cases from failures you watched happen, before the prose, then only enough rule text to pass them. Give each case its own graders and threshold, and compare arms that differ in one thing only.
+Let the runner set up the with and without arms and repeat each case. Read the delta as the measurement, and refuse the number when the arms do not diverge. Write the cases from failures you watched happen, before the prose, then only enough rule text to pass them. Give each case its own graders, and compare arms that differ in one thing only.
 Start from the runner's deterministic grader types and use a model judge only for what none of them can settle. Have the grader flag an assertion too easy to satisfy, and read the transcripts before you trust the number.
 <!-- Anchor: those cases. -->
 
@@ -75,5 +75,5 @@ In the record proposing a build, name the transcripts read and the share of the 
 Tell two corpora apart by a fingerprint of their content, never by a count. Where a side has no fingerprint, fall back to the count and say a same-count change cannot be ruled out.
 With each report, record the harness version, the model, tool, server, and plugin lists and the server and plugin error lists the session reports at start, and a fingerprint of the labels in force. Compare them between arms and print one line naming every compared field that differs.
 When a label declares files interchangeable, count the group once in every measure that reads it.
-Write tests that feed this repo's own comparison code a same-count content edit, a changed label set, and a citation of two members of one group.
+Test the repo's own comparison code with a same-count content edit, a changed label set, and a citation of two members of one group.
 <!-- Anchor: those tests. -->

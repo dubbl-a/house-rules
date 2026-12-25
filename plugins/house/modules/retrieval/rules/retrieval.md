@@ -6,20 +6,20 @@ For repos answering questions from a corpus. Measuring the agent that answers, f
 ## Diagnose a failed answer by stage before fixing anything
 
 Check the stages in order: was the answer in the corpus, was it surfaced, was it read, and only then did the model misuse it.
-Add a failure report to this repo that groups failed runs by stage. Count failures per stage before choosing what to build, and build for the stage the count points at.
+Count failures per stage, in a report that groups the failed runs, before choosing what to build, and build for the stage the count points at.
 <!-- Anchor: that report; the package ships none. -->
 
 ## Label every failed run with its stage from the transcript, and keep an undetermined outcome
 
 Assign the stage from what the transcript shows was surfaced, opened, and cited, never from the final answer alone.
 Label a run the transcript cannot place as undetermined, never as the nearest stage.
-Add a scorer to this repo that refuses a failed run with no stage label; Claude Code's plugin eval graders return only pass or fail.
+Have this repo's scorer refuse a failed run with no stage label; Claude Code's plugin eval graders return only pass or fail.
 <!-- Anchor: that scorer; the package ships none. -->
 
 ## Verify each quote word for word against the cited document
 
-Add a quote checker to this repo's scorer that matches every quote mechanically, word for word, against the document it cites, and fails a quote stitched from two places.
-<!-- Anchor: that quote checker; the package ships none. -->
+Have this repo's scorer match every quote mechanically, word for word, against the document it cites, and fail a quote stitched from two places.
+<!-- Anchor: that scorer; the package ships none. -->
 
 ## Keep a map of the classes of quality problem, and say how each is detected
 

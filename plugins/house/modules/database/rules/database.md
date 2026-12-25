@@ -21,7 +21,7 @@ Diff the schema and the row counts before and after, and paste the diff.
 Store how a row got its values, never infer the link later, and never collapse two roles that differ in the real world.
 Never let a sync overwrite a row marked as human-asserted, meaning any non-machine provenance, and read the provenance before writing, not after.
 Make every machine writer enumerate the columns it does not own.
-Write a sync test that runs twice over a hand-edited row and asserts both the edit and its provenance survive the second run.
+Give each sync a test that runs it twice over a hand-edited row and asserts both the edit and its provenance survive the second run.
 <!-- Anchor: that test. -->
 
 ## Let row lifecycle decide a new table, never ownership
@@ -41,7 +41,7 @@ Before any publish or deploy, run a schema invariant that checks the registry ag
 ## Store money as integer cents and reconcile against the books
 
 Store money as integer cents with the floating-point type banned at the schema, and read a fee from the provider's record of that transaction rather than arithmetic on the gross.
-Write a reconciliation check that compares the summed rows against an external statement and fails on any difference, and do not trust a sync until it passes.
+Keep a reconciliation check that compares the summed rows against an external statement and fails on any difference, and do not trust a sync until it passes.
 <!-- Anchor: the column type in the schema, and that check. -->
 
 ## Give each initiative its own least-privilege role

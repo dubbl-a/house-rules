@@ -12,7 +12,7 @@ Check whether the platform already measures the thing before modelling it, lift 
 ## Keep one implementation per computation, and let the gate and the report share it
 
 Compute a value once and have every surface read it.
-Generate every published figure and gate it in `prebuild`, verbatim in each surface, diagrams included; gate a retired value as absent from all of them. Derive types from the schema. When one input feeds two renderers, change both and their shared types together.
+Generate every published figure and gate it verbatim in each surface, diagrams included; gate a retired value as absent from all of them. Derive types from the schema. When one input feeds two renderers, change both and their shared types together.
 <!-- Anchor: the published-figure gate in `prebuild`, plus schema-derived types -->
 
 ## Prove a check can fail before trusting that it passed
@@ -29,13 +29,13 @@ Assert the new content present and the prior content absent, whitespace normaliz
 
 ## Validate the body before writing it, because a status code is not a content check
 
-Call `validate()` on the fetch path before anything touches disk, and test it in `tests/` with an error body returned under a success status.
+Validate the payload before anything touches disk, and test that in `tests/` with an error body returned under a success status.
 On a rejection write neither the artifact nor its ledger row. Read a structured column back after a scripted write to confirm its stored type before a consumer depends on it.
 <!-- Anchor: that test. -->
 
 ## Assert an invariant where its state is created, with a why and a remedy
 
-Write each invariant as key, severity, title, why, remedy, and check, and run it through `retro.mjs` where the repo has that script.
+Write each invariant as key, severity, title, why, remedy, and check. Where the repo has `scripts/house/retro.mjs`, add it to a domain module that file's `evaluateDomain` checks.
 Treat a cost constraint as an invariant too, so a spend limit fails the run.
 <!-- Anchor: data-pipelines' `retro.mjs` rejects missing why or remedy and exits nonzero for hard violations. No check without that module. -->
 
@@ -64,7 +64,7 @@ Record a ruling apart from a measurement: a change adopted on other grounds afte
 
 ## Land a build-time guard with the code it protects
 
-Guards exist for a failure class that renders fine, builds green, and is invisible to review. Wire each one into `prebuild` or `postbuild` in the same change as the code it protects.
+Guards exist for a failure class that renders fine, builds green, and is invisible to review. Wire each one into `prebuild` or `postbuild`, or into the repo's gate where there is no `build` script, in the same change as the code it protects.
 Open each guard by naming the failure class it catches, and order guards first, generators second, and the check needing that output last. Add a root-file line only for a guard whose failure class Claude would not learn by reading the guard itself.
 <!-- Anchor: that wiring. -->
 
@@ -77,7 +77,7 @@ Enter a research recommendation in the plan as a hypothesis with a stated confid
 
 ## Pin a framework default your output depends on, with the reason beside it
 
-Pin an adapter's default too. Put the reason in the config file itself, or in a sibling note where the format cannot hold a comment (strict JSON such as Claude Code settings), and check in `postbuild` that the behavior the pin protects still holds.
+Pin an adapter's default too. Put the reason in the config file itself, or in a sibling note where the format cannot hold a comment (strict JSON such as Claude Code settings), and have the repo's gate, or `postbuild` for a build output, check that the behavior the pin protects still holds.
 Justify a threshold constant with the range that makes it right, record a vendor quirk with its mitigation and removal cost, and give a temporary flag an expiry and removal condition. Name a local scheduled job's interpreter and tools by a version-stable path (the package manager's stable prefix, or a pinned versioned formula), never a versioned install path an upgrade removes.
 <!-- Anchor: that reason and that check. -->
 

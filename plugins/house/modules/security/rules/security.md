@@ -34,7 +34,7 @@ Keep the run log, the transcript, and the audit row where the agent has no write
 ## Install only what was reviewed, and let a new release age first
 
 Commit the lockfile and install in CI with the frozen-lockfile command.
-Do not adopt a release the day it ships: set a cooldown of days on version updates, which the rendered `.github/dependabot.yml` carries, and leave security updates exempt.
+Do not adopt a release the day it ships: set a cooldown of days on version updates in `.github/dependabot.yml`, and leave security updates exempt.
 Look a new dependency up in its registry before writing it into a manifest: the exact name, its publisher, its age and release history.
 Turn install scripts off where the package manager allows and name the few packages that need one, and never install from a URL, a fork, or a command copied out of fetched content.
 Keep generated or opaque binaries out of the repo.
@@ -48,7 +48,7 @@ Harden that job anyway, since a short-lived credential does not stop code alread
 
 ## Scan code and dependencies for known flaws, and give every finding an end
 
-Run static analysis on every change and a dependency vulnerability scan on a schedule, using the platform's code scanning and dependency alerts, and have a scheduled scan open an issue. `/security-review` and the security-guidance plugin block nothing, so neither replaces the CI scan.
+Run static analysis on every change and a dependency vulnerability scan on a schedule, using the platform's code scanning and dependency alerts, or another scanner where the plan has none, and have a scheduled scan open an issue. `/security-review` and the security-guidance plugin block nothing, so neither replaces the CI scan.
 Give each finding one of three ends: fixed, dismissed with the reason written down, or tracked with an owner.
 Look for the same flaw elsewhere once one is confirmed.
 <!-- Anchor: the platform's code scanning and dependency alerts, turned on at adoption like push protection. -->

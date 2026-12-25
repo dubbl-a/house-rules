@@ -6,7 +6,7 @@ Before writing or changing a hook, a permission list, a sandbox setting, or a mo
 
 ## Make a must-hold rule a hook, fail it closed, and test it with real payloads
 
-Use a pre-tool hook, since only that stops the action. Some sessions load no project hooks, so anything that must survive those needs a deny rule in managed settings too.
+To stop a tool call, use a pre-tool hook; a rule file is only advice. Some sessions load no project hooks, so anything that must survive those needs a deny rule in managed settings too.
 Make a crash, a missing helper, or an unreadable payload deny with its reason, since by default the harness reads any failing exit code but 2 as no objection. Set `onFailure` to `block` as well, and keep the script's own denial for a CLI that ignores that key.
 Write a test that pipes real payloads into the hook script, with a denied case, an allowed case, and a planted internal failure.
 Where a guard rewrites the command before matching, err toward rewriting too little, since text left in only adds denials while text wrongly removed lets a command past the guard. Pin both directions in the tests.
