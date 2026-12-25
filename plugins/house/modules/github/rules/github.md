@@ -33,7 +33,7 @@ Set `actionsBudgetMinutes` to null on a public repo. On a private one, going ove
 Have a scheduled audit open or update an issue rather than turn the run red.
 A scheduled agent run writes only to its run log unless its prompt directs it to post and its `--allowedTools` names the issue command. Grant that on the command line, since the run ignores the committed allow rules in a folder never trusted, and put the whole list in one quoted value.
 Keep a read-only data-quality report non-failing on purpose, and say so in a comment.
-Comment a cron out with its reason instead of deleting it. Verify a stale issue's premise against current code and live data first.
+Comment a cron out with its reason instead of deleting it. Before acting on a stale issue, verify its premise against current code and live data.
 Where a silent miss of a local scheduled job (launchd, cron) would cost you, give it a watcher outside itself: a missed-run check that reads the expected output or the scheduler's last exit status.
 <!-- Anchor: none (because a failure policy is a per-workflow choice). -->
 
@@ -101,7 +101,7 @@ A session can read credential files and its subprocesses inherit its environment
 
 Scrub the build environment and hide the secrets file from disk during the build, since an adapter can read that file directly. A session-run build needs this too; the sandbox's credential deny or mask, once enabled, scrubs the environment for the commands it wraps.
 Scan the built output anyway, and fail the build on an embedded credential or personal data.
-Write obviously fake credentials before the CI build, scan after it, then remove them, so a scrub regression fails the PR. Also run `scripts/house/scan-dist-secrets.mjs --self-test` as a CI step after the build.
+In CI, write obviously fake credentials to `.dev.vars` before the build, run `scripts/house/scan-dist-secrets.mjs` after it, then remove them, so a scrub regression fails the PR. Run it with `--self-test` as a CI step too.
 <!-- Anchor: `scripts/house/scan-dist-secrets.mjs --self-test` as a CI step after the build, canary written before and removed after. -->
 
 ## Give a restricted key exactly one writable scope

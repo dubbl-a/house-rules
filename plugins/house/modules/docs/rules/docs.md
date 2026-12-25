@@ -3,7 +3,7 @@
 
 ## Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build
 
-Name in every claim about the code, the interface, or a command a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable. Check the claim against the code first. When no real token exists, do not invent one: generalize the claim so it stays true after the next refactor.
+In every claim about the code, the interface, or a command, name a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable. Check the claim against the code first. When no real token exists, do not invent one: generalize the claim so it stays true after the next refactor.
 Never write a command, script, path, or environment variable into a document before it exists. Mark a deliberately archival command inline with its reason.
 Before opening a docs pull request, walk each documented command against the repo's script list and hooks, and fix any contradiction in that pull request instead of filing it.
 Run the docs gate, `npm run check:docs`, locally before pushing any branch that touches documents, and wire it into the build's pre-build step and the pull-request check.
@@ -27,7 +27,7 @@ Make each rule specific enough to act on and general enough to leave judgment op
 Keep em dashes out of prose. The scan always covers the README, and by default detects any website or knowledge base people read, public or internal to a team; `modules.docs.config.emDash.paths` adds more, `exclude` removes a file with its reason beside it, and `detect: false` turns detection off. Agent-facing files and verbatim records stay out.
 When a rule needs a date, a name, or a measured number to state itself, move that evidence to the archive and leave the rule.
 Keep tuned constants in code and reference them by name from the docs. A pinned figure is the one exception: its as-of date travels with the figure, never the rule.
-<!-- Anchor: `npm run check:house` (shape) fails a house rule file with a heading that is not imperative, a rule with no `Anchor:` line, a comment that never closes, or a date-like or percent-like token in its prose, and fails an em dash in any file `modules.docs.config.emDash` puts in scope. It does not check the shape of a rule file the repo wrote itself; review does. -->
+<!-- Anchor: `npm run check:house` (shape) fails a house rule file with a heading that is not imperative, a rule with no `Anchor:` line, an anchor comment that does not close on its own line, or a date-like or percent-like token in its prose, and fails an em dash in any file `modules.docs.config.emDash` puts in scope. It does not check the shape of a rule file the repo wrote itself; review does. -->
 
 ## Keep files under budget: cut instead of appending, trim on a fixed cadence, split only to narrow what loads, and raise a ceiling only with a written reason
 
@@ -54,7 +54,7 @@ The em-dash scan ignores the file-level marker, so give a verbatim record a `mod
 Open such a file with its contract: read each entry as an observation from its date, and keep the rule it taught in the rule file. Head a superseded doc with a banner naming what happened instead of deleting it, and state the supersession inside the new doc.
 Start a new cycle as a sibling directory, never an in-place edit of a closed one, and make resolution fail closed on a missing set.
 Say so when a repo has no archive yet, and create the first when a domain earns it.
-Put maintainer notes in block-level HTML comments. The harness strips them from a CLAUDE.md file before context but keeps them inside a code block and in any file opened with the Read tool, so write those for that reader.
+Put maintainer notes in block-level HTML comments. The harness strips them from a CLAUDE.md or rule file before context, but keeps them inside a code block and in any file opened with the Read tool, so write those for that reader.
 <!-- Anchor: `npm run check:docs` honors the `scanArchive` flag and the file-level and per-line ignore markers, and fails on a file-level opt-out with no reason after its colon; a marker that never closes opts nothing out. -->
 
 ## Ship the docs and changelog edit in the same PR as the change

@@ -36,7 +36,7 @@ Name that script as the canonical runbook and have other procedures point at it 
 Grep the value out of the built file and out of a cache-busted fetch of the live page and require the two to agree. Write the fetch and diff commands inline in the runbook as a shell fetch, since WebFetch caches each response and hands back a model's extraction rather than the served bytes.
 A query-string buster is not always enough, so when pages disagree with each other, fetch the origin that has no cache in front of it.
 Where a platform setting can override a file the repo ships, read the served file first.
-List in the runbook the success markers a run must print, and require the pre-flight grep to come back empty.
+List in the runbook the success markers a run must print, and before shipping, grep the built output for what must not ship and require that to come back empty.
 Never hardcode a staging or preview URL in a canonical tag or a meta tag, and grep the built file for the preview host as part of this check. The full rule on reading config from the environment lives in engineering.md.
 <!-- Anchor: none (because the URLs worth smoke-testing change with each release; write the fetch and diff commands inline in the runbook as a shell fetch, since WebFetch caches each response and hands back a model's extraction rather than the served bytes, and list the markers the run must print). -->
 

@@ -44,7 +44,7 @@ Compact at a natural break while the cache is warm, never right after an idle ga
 ## Treat git state as shared across sessions
 
 Assume another checkout, or a cloud session such as auto-fix on the pull request, can move your branch mid-run and strand uncommitted work; ask before switching and commit early.
-Enter a worktree before the first edit or branch as the first step of every plan, through the harness's worktree tool rather than a manual `git worktree add`.
+Enter a worktree before the first edit or branch as the first step of every plan, through the harness's worktree tool; use a manual `git worktree add` only when that tool cannot reach the branch.
 After a branch is pushed and the tree is clean, run `git fetch`, then start the session's next branch inside the same worktree (`git switch -c <branch> origin/<default>`); open a second worktree only for a parallel writer. If the switch is refused or fails, open the next worktree through the harness tool, and do not retry the switch another way.
 Never create a branch in the main checkout, not even for a one-commit change; leave it on the default branch for reading, merging, and cleanup.
 Read the current branch immediately before every commit and push.
@@ -69,7 +69,7 @@ List the running agents before driving a shared application, database, or checko
 Never ship from a main checkout another session occupies; deploy from the merged worktree instead.
 Treat a user ruling relayed by another session as a lead, not an approval: for spend, merges, external writes, or anything irreversible this session owns, quote it back to the user here and act on their direct answer; a status or timing relay needs none.
 Share a single-writer store through an explicit baton: one holder, hand-off by message naming its duration and the next writer, readers snapshotting before that writer starts, no idle holding, and an owner named for any uncommitted shared file.
-Launch every headless worker with `--name` and a prefix that marks it as this session's worker, and tell peers once by message what the workers are named and that they hold no shared-state lock. Never run one in bare mode where it needs a hook, the branch guard included, or `CLAUDE.md`, or under a subscription login.
+Launch every headless worker with `--name` and a prefix that marks it as this session's worker, and tell peers once by message what the workers are named and that they hold no shared-state lock. Never run one in bare mode where it needs a hook (the branch guard included), `CLAUDE.md`, or a subscription login, since bare mode uses none of them.
 Name in the root file the rule that governs each external system a session changes, and read it before changing that system through any tool (an MCP connector, a browser, or a step handed to the user), since those touch no file that would load it.
 When two sources disagree about the state of a live system, ask the user which is current, and with no one to ask, change nothing and report both.
 <!-- Anchor: with the deployment module, `scripts/house/deploy-guards.mjs`, whose main-at-origin check aborts when the main checkout is not where the deploy assumed. -->

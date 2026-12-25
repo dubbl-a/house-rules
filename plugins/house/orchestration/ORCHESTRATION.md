@@ -55,7 +55,7 @@ Each plugin agent (`house-rules:<name>`) pins its model, effort, and tools: `sco
 - Batch related fixes into one brief.
 - A builder commits when its brief says so; the session pushes and opens the PR. A confirmed
   must-fix past a quick, targeted fix goes back to a builder as a new brief, so the fix is tested
-  and reviewed like the build. On the user's "merge" it waits for green
+  and reviewed like the build. On the user's "merge" the session waits for green
   checks (`gh pr checks <n> --watch`), reporting a red or stuck one instead of merging, then merges
   and cleans up the worktree (unless the next branch started there), branches, prune and pull:
   one `scripts/house/cleanup-worktree.sh <worktree>` call, else plain calls. A merge is not a

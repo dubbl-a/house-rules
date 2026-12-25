@@ -8,7 +8,7 @@ These rules cover any path where a model writes text or records that a person, a
 Generate into a gitignored drafts directory that the pre-commit hook refuses to stage, and let a person move each file into the tracked one; that move is the sign-off. The harness's approval prompt on a write is no substitute.
 Never let a model approve, promote, or merge its own output: a queued row stays pending until a person promotes it, a dry run may admit nobody, and a hand-edited review file is never overwritten.
 Surface the real records for a person to direct, then execute the write and carry it through every downstream stage yourself.
-This governs an artifact heading for the tracked tree or published output, content a user or future session reads as finished; a status-tagged row scoped for auto-approval is a different surface below.
+This governs an artifact heading for the tracked tree or published output, content a user or future session reads as finished; a status-tagged row scoped for auto-approval falls under the status-tags rule below.
 <!-- Anchor: hook. The pre-commit hook refuses to stage the gitignored drafts directory. -->
 
 ## Keep a deterministic backbone and let the model fill the slots
@@ -66,7 +66,7 @@ Add a diff check that fails the run when a locked span changes without a matchin
 
 ## Treat silence as not approval
 
-Outside a write the harness gates, show the diff and wait for an explicit yes before generating a file. Silence, an unanswered question, or a missing field is not approval, of a change or of data. A printed run has nobody to answer, so ask for the yes yourself.
+Outside a write the harness gates, show the diff and wait for an explicit yes before generating a file. Silence, an unanswered question, or a missing field is not approval, of a change or of data. A printed run has nobody to answer a prompt, so end it with the diff and the question.
 A question the tool's optional timeout closes is a no, even where the session proceeds on its own judgment, and an output style that tells Claude to start work and assume routine decisions does not waive the wait.
 Plan mode holds edits until approved, but the hold ends there, does not bind where bypass permissions apply, covers edits rather than every write, and a teammate's plan is approved in the lead's session unread.
 <!-- Anchor: none (because the gate is the person). -->

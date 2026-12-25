@@ -6,7 +6,7 @@ The evals that measure a rule's effect, and the measurement rules they share, li
 ## Give the agent a check it can run before you walk away
 
 Ship one command, a `verify` script, that answers "did this work" with nobody watching: it exits non-zero on failure, chains the suite, the guard tests, and the repo checker, and is named in the root file. Never hand a change back for review without a command the reviewer can run.
-When the repo ships it as a project skill, name the skill `verify` and keep it in the repo's own skills directory, not a plugin's, so the harness tells Claude to run it before each commit.
+When the repo ships it as a project skill, name the skill `verify` and keep it in the repo's own skills directory, not a plugin's, so the harness can tell Claude to run it before a commit.
 <!-- Anchor: the repo's own `verify` script. -->
 
 ## Scale the pyramid to the repo you have, and route what the PR gate cannot afford
