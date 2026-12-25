@@ -4,7 +4,7 @@
 import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdtempSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -260,6 +260,18 @@ test('structure: each check fails on a broken sample (negative control)', () => 
 test('structure: well-formed samples, including code that looks broken, pass (positive control)', () => {
   const ok = 'Text\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n- one\n- two\n\nUse `a.- b` here.\n\n```\nx.- y\n| A |\n|---|\n```\n';
   assert.deepEqual(structureFindings('s', ok), []);
+});
+
+// A skill or hook that names a plugin file which has moved fails only in a real session.
+const PLUGIN = join(ROOT, 'plugins/house');
+function missingPluginFiles(text) {
+  return [...text.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([\w./-]*\w)/g)].map((m) => m[1]).filter((rel) => !existsSync(join(PLUGIN, rel)));
+}
+
+test('every file the plugin names through CLAUDE_PLUGIN_ROOT exists in it', () => {
+  const texts = readdirSync(PLUGIN, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(md|json)$/.test(f));
+  assert.deepEqual(texts.flatMap((f) => missingPluginFiles(readFileSync(join(PLUGIN, f), 'utf8')).map((rel) => `${f}: ${rel}`)), []);
+  assert.deepEqual(missingPluginFiles('node ${CLAUDE_PLUGIN_ROOT}/scripts/house and ${CLAUDE_PLUGIN_ROOT}/scripts/moved.mjs.'), ['scripts/moved.mjs']);
 });
 
 // Frontmatter plain scalars (#868): an agent description holding `implementation: any`
