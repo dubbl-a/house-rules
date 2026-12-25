@@ -52,6 +52,8 @@ A text-deletion rule needs its removals read, not only its matches. In aaron-gtm
 
 repo-b's `revops.md` refuses to delete more than 10% of a table in one run, with an explicit `--force` flag to override. repo-d's `publish-voters.mjs` carries the same brake as a percentage-threshold refusal on a destructive publish, with `--force`, `--dry-run`, and a unit test of the brake predicate itself, because a brake nobody has watched trip is only a comment in the code, not a control.
 
+The harness's permission check and auto mode classifier judge the command line, never the rows a script deletes once it is running.
+
 Native floor, as of 2026-09-02: the permission flow for a destructive filesystem command, which still prompts for an rm or rmdir against a critical path even in auto-allow sandbox mode, and which never sees a row delete a script issues (https://code.claude.com/docs/en/sandboxing).
 
 ## Drive writes from a policy registry that fails closed on an unknown policy

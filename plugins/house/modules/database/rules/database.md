@@ -25,7 +25,7 @@ Anchor: a sync test that runs twice over a hand-edited row and asserts both the 
 
 ## Let row lifecycle decide a new table, never ownership
 
-Add columns to the existing table of the same grain first, and give machine output its own table only when its writer deletes and recreates rows on every run. Ownership is not a normalization criterion: who writes a column says nothing about whether the row survives the next run.
+Add columns to the existing table of the same grain first, and give machine output its own table only when its writer deletes and recreates rows on every run.
 Test row churn, not the writer, because a rebuild that drops and reinserts rows destroys hand-entered columns and no label or grant can prevent that. A writer that upserts stable rows and owns named columns can share a table safely.
 Key human-authored and derived tuning rows separately from rebuilt rows so they survive every rebuild. Put a scoping key on every scoped table, and roll forward by inserting rows under a new key, never by a migration and never by a truncate.
 Anchor: column-scoped grants on a mixed-ownership table, so a hand edit to a machine column is rejected at save instead of silently reverted on the next run.
@@ -34,7 +34,7 @@ Anchor: column-scoped grants on a mixed-ownership table, so a hand edit to a mac
 
 Ship the registry line for a new table in the same PR as the migration that creates it, because a registry filled in later is a registry filled in from memory.
 Record purpose, writer, readers, and data class for each table, so the next database review starts from a lookup instead of archaeology.
-Check the registry against live grants in both directions, because a table missing from the registry and a registry line whose grants no longer exist are both drift, and only the two-way check catches the second.
+Check the registry against live grants in both directions, because a table missing from the registry and a registry line whose grants no longer exist are both drift.
 Anchor: a schema invariant that fails on an unregistered table and on a stale registry line, run before any publish or deploy.
 
 ## Store money as integer cents and reconcile against the books
@@ -46,7 +46,7 @@ Anchor: the column type in the schema, plus a reconciliation check that compares
 
 Separate publishable data from sensitive data by schema and by role, give each initiative its own role and its own env file, and never let one reach the other, because crossing the streams once is enough to leak.
 Assert the running role before a pipeline touches anything, and refuse to run as the wrong one, because a privileged connection turns a read-only job into an unlogged write.
-Enforce the firewall with a runtime guard and not only with a grant whenever the build itself runs as a privileged role, since a grant that permits the read cannot stop it and the harness stops at the tool boundary: permission rules and the sandbox never reach inside a script's own database queries. Ship the guard with its own falsification procedure.
+Enforce the firewall with a runtime guard and not only with a grant whenever the build itself runs as a privileged role, since a grant that permits the read cannot stop it, and permission rules and the sandbox never reach inside a script's own database queries. Ship the guard with its own falsification procedure.
 State where a rule's inverse does not generalize, because a new relation can auto-grant on the publishable side while the sensitive side needs no revoke, and a reader will otherwise reason from one to the other.
 Anchor: a runtime guard that throws on any query naming a sensitive table, plus a role assertion at the top of every pipeline entry point.
 
