@@ -52,10 +52,12 @@ Tested on 2.1.358, on a rule file with `paths:` and on an `AGENTS.md` that `CLAU
 |---|---|
 | Starts at the left margin and closes on its line: under a paragraph, under a list, after a blank line, with `<x>` or `--` inside | Nothing |
 | Starts at the left margin and closes on a later line | Nothing, and nothing of a heading inside it |
-| Indented by two spaces, under a paragraph or inside a list item | The comment |
+| Indented by up to three spaces, after a blank line and outside a list | Nothing |
+| Indented, right under a paragraph or inside a list item | The comment |
 | Is itself a list item, sits in a quote, or follows text on the same line | The comment |
 | Inside a code fence | The comment |
 | Never closes | The comment and what follows it |
+| Opens in the middle of a line and does not close there | The line and what follows it |
 
 The Claude Code docs describe this for `CLAUDE.md` only. Someone else's test of 22 placements on 2.1.336 found the same in an imported file, in rule files and in `CLAUDE.local.md` (https://github.com/fn-danko/danko-plugins-claude/issues/1). With this repo's rendered `AGENTS.md`, a session received 8,775 of its 10,756 bytes: no comment, and all 81 rule names. `bash research/token-cost/scripts/comment-probe.sh` repeats the two cases house relies on, for about a cent. Run it when a release changes how instruction files load.
 

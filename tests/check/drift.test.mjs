@@ -48,14 +48,30 @@ test('drift: a path that does not exist is a finding inside an anchor comment, a
   assert.equal(other.code, 0, other.out);
 });
 
-test('drift: two comments on an anchor line do not hide the lines below them', () => {
-  const dir = sandbox({
+test('drift: a line that closes its comments, or holds an opener inside its text, does not hide the lines below it', () => {
+  for (const first of [
+    '<!-- Anchor: a --> <!-- b -->',
+    '<!-- Anchor: the `<!--` test -->',
+    '<!-- a --> <!-- b',
+    'Write `<!--` to open a comment.',
+  ]) {
+    const { code, out } = run(sandbox({
+      'src/real.ts': 'export const x = 1;\n',
+      'README.md': `${first}\nSee \`src/gone-one.ts\`.\nSee \`src/gone-two.ts\`.\n\n<!-- end -->\n`,
+    }), ['--only=drift']);
+    assert.equal(code, 1, `${first}\n${out}`);
+    assert.match(out, /README\.md:2 \[file path\] src\/gone-one\.ts/, first);
+    assert.match(out, /README\.md:3 \[file path\] src\/gone-two\.ts/, first);
+  }
+});
+
+test('drift: a comment that starts a line and closes further down is not read, and the text after it is', () => {
+  const { code, out } = run(sandbox({
     'src/real.ts': 'export const x = 1;\n',
-    'README.md': '<!-- Anchor: a --> <!-- b -->\nSee `src/gone-one.ts`.\nSee `src/gone-two.ts`.\n',
-  });
-  const { code, out } = run(dir, ['--only=drift']);
+    'README.md': '<!-- a note\nSee `src/gone-one.ts`.\n--> See `src/gone-two.ts`.\n',
+  }), ['--only=drift']);
   assert.equal(code, 1, out);
-  assert.match(out, /README\.md:2 \[file path\] src\/gone-one\.ts/);
+  assert.doesNotMatch(out, /gone-one/);
   assert.match(out, /README\.md:3 \[file path\] src\/gone-two\.ts/);
 });
 

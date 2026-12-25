@@ -308,10 +308,13 @@ test('shape: a rule file with no `##` heading is a finding', () => {
   assert.match(out, /git\.md \[shape\] rule file has no `## ` heading/);
 });
 
-test('shape: a comment left open on its line is a finding at that line', () => {
-  const { code, out } = shapeOf(`<!-- left open\n\n## Use branches\n\n${anchor('the branch guard')}\n`);
-  assert.equal(code, 1, out);
-  assert.match(out, /git\.md:6 \[shape\] a comment must close on its own line/);
+test('shape: a comment left open on its line is a finding at that line, and an opener inside a line of text is not', () => {
+  const open = shapeOf(`<!-- left open\n\n## Use branches\n\n${anchor('the branch guard')}\n`);
+  assert.equal(open.code, 1, open.out);
+  assert.match(open.out, /git\.md:6 \[shape\] a comment must close on its own line/);
+
+  const text = shapeOf(`## Use branches\n\nWrite \`<!--\` to open a comment.\n${anchor('the `<!--` test')}\n`);
+  assert.equal(text.code, 0, text.out);
 });
 
 test('shape: a date or a percent inside an anchor comment is a finding, and inside another comment is not', () => {

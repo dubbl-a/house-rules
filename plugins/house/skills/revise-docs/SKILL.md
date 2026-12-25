@@ -58,7 +58,7 @@ topic and a later reader would otherwise repeat the mistake or lose a measured r
      `paths:` already covers the surface the learning touches.
    - If one covers it, fold the point into the heading that covers it, trading a line out where
      one can go. Follow the rule shape: an imperative heading that is itself the rule; the
-     instruction, with a one-clause why where one is needed, any prohibition included; and a
+     instruction, with a one-clause why where one is needed, any prohibition included; and an
      unindented comment on a line of its own, `<!-- Anchor: ... -->`, naming what enforces it and pointing at
      the archive entry. Claude Code drops that comment on loading, so nothing a session has to do
      may stand only there.

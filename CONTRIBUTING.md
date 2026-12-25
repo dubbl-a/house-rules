@@ -83,7 +83,7 @@ A rule that breaks one of these fails `npm run verify`:
 ## The rule-file prose shape
 
 Every rule, in its module source and in the rendered copy, follows one shape: an imperative
-heading that is itself the rule, the instruction, with a one-clause why where one is needed, and a
+heading that is itself the rule, the instruction, with a one-clause why where one is needed, and an
 unindented comment on a line of its own, `<!-- Anchor: ... -->`, naming what enforces it. Claude Code drops
 that comment when it loads the file, so nothing a session has to do may stand only there. A
 prohibition goes in the rule it belongs to. The rule's evidence goes in the handbook chapter, under

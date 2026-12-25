@@ -137,9 +137,33 @@ function docsMarker(line, kind) {
   }
   return null;
 }
-// An anchor is a comment closed on its own line: Claude Code drops it on load,
-// and one left open would drop the rules below it too.
+// An anchor is a comment closed on its own line, which Claude Code drops on load.
 const ANCHOR_COMMENT_RE = /^<!-- Anchor: ((?:(?!-->).)+) -->$/;
+// A line's text without its comments; null on a line inside one. As in Claude
+// Code, only an opener that starts its line runs on to later lines, and it hides
+// them. An anchor's text stays, because the paths it names are claims.
+function withoutComments(line, state) {
+  const anchor = state.open ? null : line.trimEnd().match(ANCHOR_COMMENT_RE);
+  if (anchor) return anchor[1];
+  let from = 0;
+  if (state.open) {
+    const close = line.indexOf('-->');
+    if (close === -1) return null;
+    state.open = false;
+    from = close + 3;
+  } else if (/^\s*<!--/.test(line) && !line.includes('-->')) {
+    state.open = true;
+    return '';
+  }
+  let text = '';
+  for (;;) {
+    const start = line.indexOf('<!--', from);
+    const end = start === -1 ? -1 : line.indexOf('-->', start + 4);
+    if (end === -1) return text + line.slice(from);
+    text += line.slice(from, start);
+    from = end + 3;
+  }
+}
 function mk(family, path, line, kind, message) { return { family, path, line: line ?? null, kind, message }; }
 function isPlainObject(x) { return x !== null && typeof x === 'object' && !Array.isArray(x); }
 function isNonEmptyString(x) { return typeof x === 'string' && x.trim().length > 0; }
@@ -936,16 +960,14 @@ function checkRulesTable(ctx) {
   const findings = [];
   for (const { path: docPath, lines } of rootInstructionSources(ctx.repoRoot)) {
     let inFence = false;
-    let inComment = false;
+    const comment = { open: false };
     for (const { n, text: line } of lines) {
       if (/^\s*```/.test(line)) { inFence = !inFence; continue; }
       if (inFence) continue;
       // A row inside an HTML comment (the skeleton's own TODO block) is not live.
-      if (inComment) { if (line.includes('-->')) inComment = false; continue; }
-      const open = line.indexOf('<!--');
-      if (open !== -1 && !line.includes('-->', open)) { inComment = true; continue; }
-      if (!line.trimStart().startsWith('|')) continue;
-      const cells = line.split('|').map((c) => c.trim());
+      const row = withoutComments(line, comment) ?? '';
+      if (!row.trimStart().startsWith('|')) continue;
+      const cells = row.split('|').map((c) => c.trim());
       const file = (cells[1] || '').match(/\.claude\/rules\/house\/[^\s)`\]]+\.md/);
       if (!file) continue;
       const rowGlobs = [...(cells[2] || '').matchAll(/`([^`]+)`/g)].map((m) => m[1].trim().replace(/^["']|["']$/g, ''));
@@ -1259,7 +1281,7 @@ function checkDrift(ctx) {
 
     let inFence = false;
     let fenceStart = -1;
-    let inComment = false;
+    const comment = { open: false };
     let pendingIgnore = false;
     // ADR 0015: a locked AGENTS.md block is generated and skipped, but only while
     // its body matches the lock; a hand-edited block is gated like any text.
@@ -1273,21 +1295,8 @@ function checkDrift(ctx) {
       if (/^\s*```/.test(line)) { inFence = !inFence; fenceStart = inFence ? lineNo : -1; return; }
       if (inFence) return;
 
-      // An anchor's tokens are claims, so it is unwrapped before the strip;
-      // every other comment stays unscanned.
-      let scan = inComment ? line : line.trimEnd().replace(ANCHOR_COMMENT_RE, '$1');
-      if (inComment) {
-        const end = scan.indexOf('-->');
-        if (end === -1) return;
-        scan = scan.slice(end + 3);
-        inComment = false;
-      }
-      while (scan.includes('<!--')) {
-        const start = scan.indexOf('<!--');
-        const end = scan.indexOf('-->', start + 4);
-        if (end === -1) { scan = scan.slice(0, start); inComment = true; break; }
-        scan = scan.slice(0, start) + scan.slice(end + 3);
-      }
+      const scan = withoutComments(line, comment);
+      if (scan === null) return;
 
       // The marker suppresses only the line immediately below it, blank or not, so a
       // stray marker cannot cover a later claim.
@@ -1545,29 +1554,14 @@ function checkShapeFile(file, raw, findings) {
   }
 
   let inFence = false;
-  let inComment = false;
+  const comment = { open: false };
   lines.forEach((line, idx) => {
     if (/^\s*```/.test(line)) { inFence = !inFence; return; }
     if (inFence) return;
 
-    let scan = inComment ? line : line.trimEnd().replace(ANCHOR_COMMENT_RE, '$1');
-    if (inComment) {
-      const end = scan.indexOf('-->');
-      if (end === -1) return;
-      scan = scan.slice(end + 3);
-      inComment = false;
-    }
-    while (scan.includes('<!--')) {
-      const start = scan.indexOf('<!--');
-      const end = scan.indexOf('-->', start + 4);
-      if (end === -1) {
-        scan = scan.slice(0, start);
-        inComment = true;
-        findings.push(mk('shape', file, idx + 1, 'shape', 'a comment must close on its own line: one left open hides what follows from a session'));
-        break;
-      }
-      scan = scan.slice(0, start) + scan.slice(end + 3);
-    }
+    const scan = withoutComments(line, comment);
+    if (scan === null) return;
+    if (comment.open) findings.push(mk('shape', file, idx + 1, 'shape', 'a comment must close on its own line: one that closes further down hides everything between from a session'));
 
     if (/\b20\d\d-\d\d\b/.test(scan)) findings.push(mk('shape', file, idx + 1, 'shape', 'date-like token in rule prose'));
     if (/\d+%/.test(scan)) findings.push(mk('shape', file, idx + 1, 'shape', 'percent-like token in rule prose'));
