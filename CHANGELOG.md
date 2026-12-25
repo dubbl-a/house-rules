@@ -6,6 +6,12 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Fixed
+
+- **`house upgrade` shows an unpinned install how to update and stay unpinned (#997).** Its plan and its `--apply` refusal offered only `--pin`. Both now also print `claude plugin marketplace update house-rules` and `claude plugin update house-rules@house-rules` at the install's scope, followed by a restart; these install the current state of the branch the install follows, which can be ahead of the latest release. `house doctor` and the README point at that plan in place of `house upgrade --apply` alone. It reaches adopters with the plugin update.
+- **`/house-rules:run-deep-research` states what a run's agents see as tested (#988).** From a trusted repo an agent also gets the user-level and repo instruction files, the repo's memory index, and git status with recent commit subjects; from an empty folder, only the user-level file. It reaches adopters with the plugin update.
+- **`house doctor` no longer tells a repo that never adopted house to wire the checker into `package.json`.** Its `npm wiring` line there says the repo has not adopted house and has no `next:` line. In a subdirectory of a repo that has, that line now says to run doctor at the root, instead of to add scripts the root may already have. It reaches adopters with the plugin update.
+
 ## [0.33.1] - 2026-12-25
 
 A patch release under ADR 0012: no rule heading, config slot or guard refusal changes. `house doctor` prints each next action itself, its skill is a tenth of its length, and the checker and CLI lose about 1,450 lines of comments. Upgrading from 0.33.0: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and brings the checker with shorter comments and one corrected message in the arming script. A script that matches the end of a `house doctor` line needs a look first; see the first entry.

@@ -77,7 +77,7 @@ const CATALOGUE = [
   { re: /^pin v\S+ is ahead of installed plugin v\S+$/, next: /^update the plugin with `claude plugin update .+; never `house render --apply`/ },
   { re: /^pin v\S+ differs from installed plugin v\S+$/, next: /^read both versions and decide by hand/ },
   { re: /^no version pin \(/, next: /^`\/house-rules:bootstrap`$|^restore house\.json from HEAD|^fix the JSON in house\.json$|^`house render --apply`, which writes the pin$/ },
-  { re: /^latest release v\S+; installed v\S+ \(\d+ behind\)$/, next: /^`house upgrade` .+ then `house upgrade --apply`, restart Claude Code/ },
+  { re: /^latest release v\S+; installed v\S+ \(\d+ behind\)$/, next: /^`house upgrade` .+ then do what that plan says, restart Claude Code/ },
   { re: /^installed v\S+ is the latest release$/, next: false },
   { re: /^latest release v\S+; installed v\S+ is ahead of it \(unreleased\)$/, next: false },
   { re: /^latest release v\S+; installed \S+ is not a release version$/, next: false },
@@ -113,7 +113,8 @@ const CATALOGUE = [
   { re: RP_LINE('cannot tell: \\S*package\\.json is unreadable$'), next: /^fix \S*package\.json$/ },
   { re: /^recommended packages: cannot tell \(.+\)$/, next: /^`?\/house-rules:sync`?$/ },
   { re: /^npm wiring \(\.house\/check\.mjs referenced by\): (?=.*\bcheck:docs\b)(?=.*\bcheck:house\b)\S.*$/, next: false },
-  { re: /^npm wiring \(\.house\/check\.mjs referenced by\): (?!(?=.*\bcheck:docs\b)(?=.*\bcheck:house\b))(none found|\S.*)$/, next: /^the owner adds to package\.json \"scripts\": \"check:(docs|house)\": \"node \.house\/check\.mjs/ },
+  { re: /^npm wiring \(\.house\/check\.mjs referenced by\): (?!(?=.*\bcheck:docs\b)(?=.*\bcheck:house\b))(?!.*has not adopted house)(none found|\S.*)$/, next: /^the owner adds to package\.json \"scripts\": \"check:(docs|house)\": \"node \.house\/check\.mjs/ },
+  { re: /^npm wiring \(\.house\/check\.mjs referenced by\): none found \(this repo has not adopted house\)$/, next: false },
   { re: /^\.claude\/settings\.local\.json: (present|absent)$/, next: false },
   { re: /^rule-load positive control: repo \(\.claude\/settings\.json\)$/, next: false },
   { re: /^rule-load positive control: plugin hook; log \S+: last load \S+, \d+ of \d+ vendored rules seen$/, next: false },
@@ -676,6 +677,7 @@ test('the actions carry their warnings and the exact commands', () => {
   assert.match(nextOf('floor unset, foreign hooks', 'git-hook floor:'), /once the hooks listed below are chained/);
   assert.match(nextOf('rule-load log, pooled, every target', 'rule-load positive control:'), /^a lead, not a verdict/);
   assert.match(nextOf('auto-compact window out of range', 'auto-compact:'), /where \/autocompact shows the full window/);
+  assert.equal(nextOf('plain repo', 'npm wiring'), null, 'a repo that never adopted house has no checker to wire');
   assert.match(nextOf('floor off, dead hooksPath', 'core.hooksPath is'), /`git config --unset core\.hooksPath`/);
   assert.match(nextOf('floor off, dead global hooksPath', 'core.hooksPath is'), /`git config --file "\S+doctor-skill-gitconfig-\S+\/config" --unset core\.hooksPath`/, 'a plain --unset would not reach the global file');
   assert.match(nextOf('head-branch deletion off', 'head-branch deletion:'), /gh repo edit o\/r --delete-branch-on-merge$/);
@@ -730,7 +732,7 @@ test('doctor pointed at a subdirectory says to run it at the root, never to rest
   const dir = rendered();
   const lines = paired('--repo <subdirectory>', 'stdout', runDoctor(join(dir, '.house')).stdout);
   assert.ok(lines.some((l) => l.next && /^run doctor at the repo root/.test(l.next)));
-  assert.ok(!lines.some((l) => l.next && /restore house\.json|bootstrap/.test(l.next)));
+  assert.ok(!lines.some((l) => l.next && /restore house\.json|bootstrap|package\.json/.test(l.next)));
 });
 
 test('--json next holds the printed actions in order, and no other field gains one', () => {

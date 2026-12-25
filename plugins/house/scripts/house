@@ -25,7 +25,16 @@
 // (never adopted); 1 when a removal is refused, an unrecoverable house.json is
 // unflagged, files look managed but nothing records them, or a run could not
 // finish; 0 otherwise, a rerun of a finished uninstall included. check --
-// whatever check.mjs exits. doctor -- always 0.
+// whatever check.mjs exits. doctor -- 0, or 2 outside a git repository with no
+// --repo, as in every command that needs one. disable -- as enable, plus 2
+// when --apply needs a --why and has none. defer -- as decline, plus 2 for a
+// missing or past --until, an empty --ref, or a step already declined. changes
+// -- 2 on bad arguments, 0 otherwise, an unreadable release list included.
+// upgrade -- 2 when it refuses before running anything, 1 when the release list
+// cannot be read, claude is not on PATH, a step fails or the new ref does not
+// read back, 0 otherwise. hook add -- 2 when it refuses, 1 when the file is
+// written but the git-hook floor is not armed, 0 otherwise. cost -- whatever
+// cost-report.mjs exits.
 
 import {
   readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, unlinkSync,
@@ -3927,7 +3936,7 @@ async function latestReleaseStatus(pluginVersion) {
   if (cmp > 0) return [{ checked: true, latest, installed: pluginVersion, behind: null, ahead: true, line: `latest release v${latest}; installed v${pluginVersion} is ahead of it (unreleased)` }, null];
   const behind = versions.filter((v) => compareSemver(v, pluginVersion) > 0).length;
   return [{ checked: true, latest, installed: pluginVersion, behind, ahead: false, line: `latest release v${latest}; installed v${pluginVersion} (${behind} behind)` },
-    '`house upgrade` (prints the plan, writes nothing), then `house upgrade --apply`, restart Claude Code and re-run doctor'];
+    '`house upgrade` (prints the plan, writes nothing), then do what that plan says, restart Claude Code and re-run doctor'];
 }
 
 // #366: release notes for from < version <= to, from the GitHub release bodies
@@ -4150,11 +4159,20 @@ async function cmdUpgrade(rest) {
   if (unpinned) console.log(`This install is unpinned (${origRef ? `its ref "${origRef}" is not a release tag` : 'it follows the default branch'}). Upgrading pins it to ${tag} and stops that tracking.`);
   console.log('plan:');
   steps.forEach((s, i) => console.log(`  ${i + 1}. ${s.text}`));
+  // #997: wherever --pin is asked for, also show how to update and stay unpinned.
+  // Claude Code registers the marketplace under its own name, whatever key the settings entry has.
+  const follows = origRef ? `the ref "${origRef}"` : 'the default branch';
+  const choices = () => [
+    `To pin to ${tag}: --apply --pin runs the plan above; then restart Claude Code.`,
+    `To stay unpinned: run these two commands, then restart Claude Code. They install the current state of ${follows}, which can be ahead of the latest release:`,
+    `  ${cmdText(['plugin', 'marketplace', 'update', HOUSE_PLUGIN_KEY.split('@')[1]])}`,
+    `  ${cmdText(updateArgv)}`,
+  ].join('\n');
   if (!args.apply) {
-    console.log(unpinned ? 'Plan only; nothing changed. Add --apply --pin to run it.' : 'Plan only; nothing changed. Add --apply to run it.');
+    console.log(unpinned ? `Plan only; nothing changed.\n${choices()}` : 'Plan only; nothing changed. Add --apply to run it.');
     return;
   }
-  if (unpinned && !args.pin) fail(2, `the entry is unpinned; --apply also needs --pin to confirm it should stop following the default branch. Nothing changed.`);
+  if (unpinned && !args.pin) fail(2, `the entry is unpinned; --apply also needs --pin to confirm it should stop following ${follows}. Nothing changed.\n${choices()}`);
   if (!onPath('claude')) fail(1, 'claude not found on PATH; nothing changed');
 
   let backup = null;
@@ -4562,8 +4580,8 @@ async function cmdDoctor(args) {
 
   // HEAD still has a house.json the working tree lost or broke: restore it, never bootstrap over it.
   let restoreNext = null;
+  let below = '';
   if (policy && !houseData) {
-    let below = '';
     try { below = git(repoRoot, ['rev-parse', '--show-prefix']).trim(); } catch { /* read as the root */ }
     // The root's own file may be intact and hold uncommitted edits a restore would lose.
     restoreNext = below ? 'run doctor at the repo root, where house.json is read from' : 'restore house.json from HEAD, or fix it if it is unreadable';
@@ -4671,8 +4689,10 @@ async function cmdDoctor(args) {
   if (headBranchDeletion) say(headBranchDeletion.line, headNext);
   for (const [row, action] of packageRows || []) say(row.line, action);
   const unwired = [['check:docs', 'node .house/check.mjs --only=drift,todo'], ['check:house', 'node .house/check.mjs']].filter(([name]) => !npmWiring.includes(name));
-  say(`npm wiring (.house/check.mjs referenced by): ${npmWiring.length ? npmWiring.join(', ') : 'none found'}`,
-    unwired.length ? `the owner adds to package.json "scripts": ${unwired.map(([name, cmd]) => `"${name}": "${cmd}"`).join(', ')}` : null);
+  // With no house.json here or at HEAD there is no checker to wire.
+  const adopted = houseExists || Boolean(restoreNext);
+  say(`npm wiring (.house/check.mjs referenced by): ${npmWiring.length ? npmWiring.join(', ') : 'none found'}${adopted ? '' : ' (this repo has not adopted house)'}`,
+    below ? restoreNext : adopted && unwired.length ? `the owner adds to package.json "scripts": ${unwired.map(([name, cmd]) => `"${name}": "${cmd}"`).join(', ')}` : null);
   say(`.claude/settings.local.json: ${settingsLocalExists ? 'present' : 'absent'}`, null);
   if (ruleLoadProbe.source === 'repo') {
     say('rule-load positive control: repo (.claude/settings.json)', null);
