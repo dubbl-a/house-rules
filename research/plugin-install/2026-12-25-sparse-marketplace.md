@@ -1,8 +1,8 @@
-# Sparse marketplace install: install and update hold, `house upgrade --apply` does not (2026-12-25)
+# Sparse marketplace install: `house upgrade --apply` failed on it, and is fixed (2026-12-25)
 
-Research note for issue #1023. It asked whether `claude plugin marketplace add <source> --sparse .claude-plugin plugins/house` works for install, update and pin. The third step fails, so the README does not recommend it.
+Research note for issue #1023. It asked whether `claude plugin marketplace add <source> --sparse .claude-plugin plugins/house` works for install, update and pin. Install and update held. The first trial's `house upgrade --apply` failed, and the fix landed with this note, so the README offers the sparse install as optional from plugin 0.34.1 (see "Outcome: the fix" at the end). The sections before it record the first trial, of 0.34.0.
 
-On a sparse install, `house upgrade --apply` edits the `ref` in the settings entry and then runs `claude plugin marketplace add` without `--sparse`. Claude Code refuses that add, because its source no longer matches the entry's `sparsePaths`. The command stops with the settings on the new tag and `known_marketplaces.json` on the old one, and the next session loads no house plugin, so no branch guard either.
+On a sparse install, 0.34.0's `house upgrade --apply` edits the `ref` in the settings entry and then runs `claude plugin marketplace add` without `--sparse`. Claude Code refuses that add, because its source no longer matches the entry's `sparsePaths`. The command stops with the settings on the new tag and `known_marketplaces.json` on the old one, and the next session loads no house plugin, so no branch guard either.
 
 ## Method
 
@@ -75,7 +75,7 @@ The unauthenticated release list began answering HTTP 403 partway through. The r
 
 No read outside `.claude-plugin/` and `plugins/house/` turned up. The plugin runs from its cache folder, which holds `plugins/house` only in both arms, and `house changes` reads the release list, not `CHANGELOG.md`.
 
-## What would have to change
+## What would have to change (as of the first trial)
 
 - `house upgrade` passes `--sparse` with the entry's `sparsePaths` (or those Claude Code recorded) to its add, in the run and in every command it prints.
 - A sparse user upgrades with the CLI already installed, so 0.34.0 and earlier stay affected. A recommendation should pin a release that has the fix. `house doctor` tells a sparse user on those versions to run the command that fails.
@@ -92,3 +92,20 @@ A recommendation would name Claude Code 2.1.284 for `sparsePaths` on git before 
 - Project and local scope, managed settings, auto-update, Codex.
 - A committed `extraKnownMarketplaces` entry with `sparsePaths`, including one that disagrees with a teammate's full install. Try it before adopters carry it.
 - `marketplace update` picking up new commits on a sparse `github` source; step 2 used a `git` URL.
+
+## Outcome: the fix
+
+`house upgrade` now appends `--sparse` and the entry's `sparsePaths` (or those Claude Code recorded) to its add, and refuses a path that is empty, not a string or starts with `-`. When the add fails after the `ref` was edited and `known_marketplaces.json` does not show the new tag, it restores the settings file from the backup, if the file still holds what the edit wrote. The cases are in `tests/cli-house.test.mjs`, under #1023.
+
+Live, with that CLI run against a pinned sparse install of v0.33.1 in two fresh scratch configs. The release API still answered 403, so both set `HOUSE_RELEASES_FIXTURE`. The failure was forced by giving the upgrade alone an `HTTPS_PROXY` on a closed port, so the real `claude plugin marketplace add` could not clone.
+
+| `house upgrade --apply` | Add succeeds | Add fails |
+|---|---|---|
+| Exit | 0 | 1 |
+| Settings `ref`, recorded `ref` | v0.34.0, v0.34.0 | v0.33.1, v0.33.1 |
+| Settings file | edited | same hash as before |
+| Installed version | 0.34.0 | 0.33.1 |
+| Clone | sparse | sparse |
+| Plugin in the next session | 0.34.0, 13 skills, 6 agents | 0.33.1, 13 skills, 5 agents |
+
+Still as the first trial left it: the README's by-hand way to move a pin gives a full clone, a committed `sparsePaths` entry is untested, and the CLI in 0.34.0 and earlier still fails on a sparse install.

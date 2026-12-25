@@ -9,6 +9,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 ### Fixed
 
 - **`/house-rules:run-deep-research` says what to do when a run stops with `not found. Available agents:`.** A session opened before the plugin was updated does not have the fork's agent; `/reload-plugins` or a new session gets it. It comes with the plugin update.
+- **`house upgrade` works on a sparse marketplace install, and a failed add no longer leaves the new tag in settings (#1023).** Claude Code refuses a `marketplace add` whose `--sparse` paths differ from the entry's `sparsePaths`, so the upgrade stopped with the new tag in settings and the next session loaded no house plugin, branch guard included. The add now passes those paths. When an add fails after the `ref` was edited, the settings file is restored from its backup, unless something else changed it in the meantime. The README shows the sparse install as optional. It comes with the plugin update, so an upgrade run by 0.34.0 or earlier still fails on a sparse install.
 
 ## [0.34.0] - 2026-12-25
 
