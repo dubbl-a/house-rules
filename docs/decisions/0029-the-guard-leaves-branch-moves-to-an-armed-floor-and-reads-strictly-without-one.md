@@ -136,6 +136,7 @@ and a commit beside a computed directory.
   push from inside a bare repository entered with `cd`
 * `git checkout --ignore-other-worktrees -B <protected branch>` in a linked worktree, and an abbreviated
   `--git-di=`
+* a comment line that ends in a word with a backslash glued to it, `# C:\dir\`, over `git replace` or `send-pack`
 * `env -C <dir> git ...` where the floor is not armed, and an alias given inline with `-c`
 * a nested shell whose name is computed, `git-send-pack` run by its own path, and an alias of an alias
 * a file tool's path that reaches the floor through a symlink, a hard link or a `..` behind a folder that is not

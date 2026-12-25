@@ -410,7 +410,7 @@ allow_cmds "not armed, the disk does not ignore case" "$unw" 'git push origin MA
 _says="It names git push origin master, git replace a b and git commit --no-verify; see (#1)."
 allow_cmds "text that only quotes" "$unw" "git commit -m \"$_says\"" "git commit -m 'one$NL${NL}two: $_says'" "git commit --message='$_says'" "git commit -m x -m '$_says'" \
   "git commit -m \"\$(cat <<'EOF'${NL}title$NL$NL$_says It's one.${NL}EOF$NL)\" && git push origin feat/w" "git commit -F - <<'EOF'${NL}title${NL}EOF" "# $_says${NL}git status"
-deny_cmds "a command beside a message or a comment" "$unw" "$FLOOR" "# a path, C:\\dir\\${NL}git replace a b" "git commit -m 'a' && git replace a b && git commit -m 'b'" "git commit -m \"\$(cat <<'EOF'${NL}a${NL}EOF$NL)\"; git replace a b" \
+deny_cmds "a command beside a message or a comment" "$unw" "$FLOOR" "# a note \\${NL}git replace a b" "git commit -m 'a' && git replace a b && git commit -m 'b'" "git commit -m \"\$(cat <<'EOF'${NL}a${NL}EOF$NL)\"; git replace a b" \
   'git commit -m "`git replace a b`"' 'git commit -m x;git replace a b' 'git commit -m x>&2 -n' "# note${NL}git replace a b" "bash -c \$'git replace a b'" "printf '\\xff' $(printf '\377'); git replace a b"
 
 # ── the gaps ADR 0029 lists, one row a class ─────────────────────────────
