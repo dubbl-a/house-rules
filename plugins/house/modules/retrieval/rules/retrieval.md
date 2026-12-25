@@ -13,13 +13,13 @@ Anchor: a failure report that groups failed runs by stage; the package ships non
 ## Label every failed run with its stage from the transcript, and keep an undetermined outcome
 
 Assign the stage from what the transcript shows was surfaced, opened, and cited, never from the final answer alone, since an answer that names no source looks the same whether the source was never found or found and ignored.
-Keep undetermined as an explicit label, so a run the transcript cannot place is counted as such, not forced into the nearest stage.
-Anchor: a scorer that writes one stage label per failed run from the transcript's tool calls, with undetermined in the label set, and refuses a failed run with no label; the package ships none, and Claude Code's plugin eval graders can read the trace and tool calls but return only pass or fail, so this repo adds it.
+Label a run the transcript cannot place as undetermined, never as the nearest stage.
+Anchor: a scorer that refuses a failed run with no stage label; the package ships none, and Claude Code's plugin eval graders return only pass or fail, so this repo adds it.
 
 ## Verify each quote word for word against the cited document
 
 Match every quote mechanically, word for word, against the document it cites, and fail a quote stitched from two places, since it reads as one source saying what it never said.
-Anchor: a quote checker in this repo's scorer that matches each whole quotation against one passage of the cited document; the package ships none, so this repo adds it.
+Anchor: a quote checker in this repo's scorer; the package ships none, so this repo adds it.
 
 ## Keep a map of the classes of quality problem, and say how each is detected
 
@@ -31,8 +31,8 @@ Anchor: none (because whether the map is complete is a judgment).
 ## Cite a primary source for every lesson, with the quote and where it was read
 
 Back each lesson and each line of reference material with the primary source that states it, quoting the passage and naming where it was read, because a summary of a summary drifts and cannot be checked.
-Treat a secondary write-up as a pointer to the primary source, not a substitute for it, and a WebFetch result the same way: WebFetch returns a separate model's answer about the page, so take the quote from the raw text.
-Anchor: none (because whether a source is primary is a judgment); a reviewer can open each citation's quote and location.
+Treat a secondary write-up as a pointer to the primary source, and a WebFetch result the same way: WebFetch returns a separate model's answer about the page, so take the quote from the raw text.
+Anchor: none (because whether a source is primary is a judgment).
 
 ## Don't
 
