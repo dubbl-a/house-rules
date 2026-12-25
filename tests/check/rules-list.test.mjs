@@ -8,9 +8,9 @@ import '../tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { sandbox, run, houseJson } from './helpers.mjs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { sandbox, run, houseJson, CHECK_SRC } from './helpers.mjs';
 
 const LIST = '.claude/rules/house/all-rules.md';
 // A heading with a backticked token that names nothing here: an anchor check
@@ -103,6 +103,15 @@ test('lengths: the generated list is not held to the vendored-rule limit, a hand
   const r = run(handWritten, ['--only=lengths']);
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /all-rules\.md \[length\] 456 lines \(limit 420\)/, 'the same file unrecorded is a rule like any other');
+});
+
+// ADR 0030: render shortens the list where CLAUDE.md imports AGENTS.md, and
+// the checker reads AGENTS.md there, so the two must decide "imports" alike.
+test('the CLAUDE.md import test is textually identical in the house CLI and check.mjs', () => {
+  const cli = readFileSync(join(dirname(CHECK_SRC), '..', 'scripts', 'house'), 'utf8');
+  const chk = readFileSync(CHECK_SRC, 'utf8');
+  const pick = (src) => { const m = src.match(/^function claudeImportsAgents\(repoRoot\) \{\n[^]*?\n\}$/m); assert.ok(m, 'missing claudeImportsAgents'); return m[0]; };
+  assert.equal(pick(cli), pick(chk));
 });
 
 test('manifest: "rulesList" takes true or false and nothing else', () => {

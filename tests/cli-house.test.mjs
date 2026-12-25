@@ -7114,6 +7114,91 @@ test('ADR 0021 render: a repo file of its own at the list path is refused as the
   assert.equal(readFileSync(join(repo, RULES_LIST), 'utf8'), '# Our own list\n', 'the repo\'s file is left alone');
 });
 
+// ADR 0030: where root CLAUDE.md imports AGENTS.md, Claude Code loads the
+// block's headings, so the list holds only the names the block leaves out.
+const RULES_LIST_UNLISTED = [
+  '<!-- house-managed v9.9.9 generated=rules-list DO NOT EDIT: house render writes this list from the rule files beside it; "rulesList": false in house.json turns it off -->',
+  'Each line is a rule this repo follows that `AGENTS.md` does not list; that file names the rest. The full text is in `.claude/rules/house/`.',
+  '',
+  '### claude-code.md',
+  '- Keep the thing local',
+  '',
+].join('\n');
+const WRAPPER = '# Repo\n\n@AGENTS.md\n';
+
+// The alpha/beta fixture plus a claude-code module, the one the block omits,
+// and a repo that targets codex with `claudeMd` as its root file (null: none).
+function importingRepo(claudeMd = WRAPPER, targets = ['claude-code', 'codex']) {
+  const fx = buildFixturePlugin();
+  writeTree(fx.dir, {
+    'modules/claude-code/module.json': `${JSON.stringify({ name: 'claude-code', default: 'off', rules: ['rules/claude-code.md'], files: [], configSlots: [], defaultPaths: ['src/**'] }, null, 2)}\n`,
+    'modules/claude-code/rules/claude-code.md': '# Claude Code rules\n\n## Keep the thing local\nAnchor: none (because fixture)\n\nBody text.\n',
+  });
+  const repo = buildTargetRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', ...(claudeMd === null ? {} : { 'CLAUDE.md': claudeMd }) });
+  const modules = { alpha: { enabled: true, config: {} }, beta: { enabled: true, config: { slot: ['src/**'] } }, 'claude-code': { enabled: true, config: {} } };
+  const house = { ...BASE_HOUSE_JSON, ...(targets ? { targets } : {}), modules };
+  writeHouseJson(repo, house);
+  const render = () => {
+    const r = runCli(fx.cliPath, ['render', '--repo', repo, '--apply']);
+    assert.equal(r.code, 0, r.out + r.err);
+    return r;
+  };
+  return { repo, house, render };
+}
+const listText = (repo) => readFileSync(join(repo, RULES_LIST), 'utf8');
+const headingCounts = (repo) => {
+  const text = [RULES_LIST, 'AGENTS.md'].filter((f) => existsSync(join(repo, f))).map((f) => readFileSync(join(repo, f), 'utf8')).join('\n');
+  return ['Do the thing', 'Detect the thing', 'Keep the thing local'].map((h) => text.split('\n').filter((l) => l === `- ${h}`).length);
+};
+
+test('ADR 0030 render: with the import and the block, the list holds only the names the block leaves out, each name is in one file once, and a second render changes nothing', () => {
+  const { repo, render } = importingRepo();
+  assert.ok(!existsSync(join(repo, 'AGENTS.md')), 'the block is created by this same render');
+  render();
+  assert.equal(listText(repo), RULES_LIST_UNLISTED);
+  assert.deepEqual(headingCounts(repo), [1, 1, 1]);
+  commitAll(repo, 'adopt');
+  render();
+  assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: repo, encoding: 'utf8' }), '');
+});
+
+test('ADR 0030 render: without the import, or without the block, the list is the full one', () => {
+  const full = (name) => `### ${name}.md`;
+  for (const [claudeMd, targets] of [
+    [null, ['claude-code', 'codex']],
+    ['# Repo\n\nSee AGENTS.md.\n', ['claude-code', 'codex']],
+    ['# Repo\n\nWrite `@AGENTS.md` here.\n\n```\n@AGENTS.md\n```\n', ['claude-code', 'codex']],
+    [WRAPPER, null],
+  ]) {
+    const { repo, render } = importingRepo(claudeMd, targets);
+    render();
+    const list = listText(repo);
+    for (const m of ['alpha', 'beta', 'claude-code']) assert.ok(list.includes(full(m)), `${JSON.stringify([claudeMd, targets])}: ${m} missing from\n${list}`);
+    assert.equal(list.split('\n')[1], 'Each line is a rule this repo follows. The full text is in `.claude/rules/house/`.');
+  }
+});
+
+test('ADR 0030 render: removing the import brings the full list back', () => {
+  const { repo, render } = importingRepo();
+  render();
+  writeFileSync(join(repo, 'CLAUDE.md'), '# Repo\n');
+  commitAll(repo, 'drop the import');
+  render();
+  assert.match(listText(repo), /### alpha\.md\n- Do the thing\n\n### beta\.md\n- Detect the thing\n\n### claude-code\.md/);
+});
+
+test('ADR 0030 render: with the import and the block but no claude-code module, there is no list and the old one is removed', () => {
+  const { repo, house, render } = importingRepo('# Repo\n');
+  render();
+  assert.ok(existsSync(join(repo, RULES_LIST)));
+  writeFileSync(join(repo, 'CLAUDE.md'), WRAPPER);
+  writeHouseJson(repo, { ...house, modules: { ...house.modules, 'claude-code': { enabled: false, config: {} } } });
+  render();
+  assert.ok(!existsSync(join(repo, RULES_LIST)), 'nothing left to list');
+  assert.ok(!JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8')).files.some((e) => e.path === RULES_LIST));
+  assert.deepEqual(headingCounts(repo), [1, 1, 0]);
+});
+
 test('ADR 0021 doctor: a lock entry whose kind was edited to "rules-list" still counts as a vendored rule', () => {
   const { cliPath } = buildFixturePlugin();
   const repo = buildTargetRepo();

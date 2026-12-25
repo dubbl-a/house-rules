@@ -320,7 +320,8 @@ the same rules plus this list passed 41 and 40
 Claude Code loads it at launch ("Rules without `paths` frontmatter are loaded at launch with the
 same priority as `.claude/CLAUDE.md`", https://code.claude.com/docs/en/memory), and render never
 has to edit the adopter's root file. It costs 104 to 155 lines in the adopters, is not counted in
-the co-load sums, and `"rulesList": false` in `house.json` turns it off.
+the co-load sums, and `"rulesList": false` in `house.json` turns it off. Where `CLAUDE.md` imports
+the `AGENTS.md` block, the file holds less (ADR 0030, under "Adopting on Codex").
 
 repo-d is the fleet's negative case and the clearest argument for the heading. It has no
 rule-file scoping mechanism at all: one unscoped root file, 479 lines and about 102 KB, which
@@ -381,7 +382,8 @@ headings at `.claude/rules/house/all-rules.md` with no `paths:`, so it loads at 
 session knows which rules exist before it reads a matching file (ADR 0021, issue #810). The
 checker exempts it only where `.house/lock.json` records it as `kind: "rules-list"`; the same file
 written by hand, or any other rule with no `paths:`, still fails. `"rulesList": false` in
-`house.json` turns it off.
+`house.json` turns it off. Where `CLAUDE.md` imports the `AGENTS.md` block, the list holds only the
+headings the block leaves out (ADR 0030).
 
 ### Adopting in a repo split from an adopted one (#795)
 
@@ -444,10 +446,13 @@ a separate warning. The docs and
 claude-code rules name `AGENTS.md` in their default `docFiles` and `claudeGlobs`, so they load when it
 is edited. `house init` proposes `"targets": ["claude-code", "codex"]` for a repo that already has an
 `AGENTS.md`, and the skeleton render offers such a repo comes in this shape; a repo already offered
-the skeleton is not offered it again. An importing repo's Claude sessions load the rule headings
-twice, in the block and in `all-rules.md`, and both stay: the list's tested wording is
-`all-rules.md`'s (ADR 0021), the block's is untested as Claude's only list, and the repeat costs a
-few kilobytes a session, which is not worth risking how well rules are followed. The block tells Codex to run `node .house/check.mjs --coload-for <path>` before
+the skeleton is not offered it again. An importing repo's Claude sessions load the block, so render
+leaves the names it lists out of `all-rules.md`, which then holds only the `claude-code` module's and
+says so on its second line; with that module off there is no file. Each name loads once (ADR 0030),
+and a repo without the import or without the block gets the full list. The block alone passed 21 of
+25 sessions against 22 with both lists (`research/ablation/2026-12-25-one-rules-list.md`); what ships
+is a superset of the form tested, and was not itself run. Removing the import leaves the block's
+names unloaded until the next render. The block tells Codex to run `node .house/check.mjs --coload-for <path>` before
 editing a file, and, where render vendors the git-hook floor for a `branchPolicy` of "pr", to run
 `--floor-status` before its first commit and tell the user if it prints `floor: NOT ARMED`. Both were
 followed in the one run that checked, on 2026-12-22 in a clone of an adopter: the main session listed

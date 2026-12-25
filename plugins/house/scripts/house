@@ -51,7 +51,7 @@ import {
   chmodSync, copyFileSync, statSync, renameSync, rmdirSync, realpathSync, lstatSync, accessSync, constants as fsConstants,
 } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import path from 'node:path';
+import path, { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
@@ -1095,18 +1095,41 @@ function ruleHeadings(content) {
 // rule by its heading, grouped by the file that holds the full text. Built
 // from the rule entries of the plan, so it lists exactly the rules this render
 // writes; with none there is no list. `"rulesList": false` turns it off.
+//
+// ADR 0030: with `blockLoads` (render writes the AGENTS.md block and CLAUDE.md
+// imports AGENTS.md) Claude Code already loads the block's headings at launch,
+// so the list holds only the names the block leaves out.
 function wantsRulesList(houseData) { return !(isPlainObject(houseData) && houseData.rulesList === false); }
 
-function buildRulesList(plan, pluginVersion) {
+function safeRead(p) {
+  if (notRegularReason(p)) return '';
+  try { return readFileSync(p, 'utf8'); } catch { return ''; }
+}
+
+// Verbatim copy of check.mjs's claudeImportsAgents() (ADR 0026), so render and
+// the checker decide "CLAUDE.md imports AGENTS.md" alike;
+// tests/check/rules-list.test.mjs pins the two copies.
+function claudeImportsAgents(repoRoot) {
+  let inFence = false;
+  for (const line of safeRead(join(repoRoot, 'CLAUDE.md')).split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) { inFence = !inFence; continue; }
+    if (inFence) continue;
+    if (/(^|\s)@(\.\/)?AGENTS\.md(?=\s|$)/.test(line.replace(/`[^`]*`/g, ''))) return true;
+  }
+  return false;
+}
+
+function buildRulesList(plan, pluginVersion, blockLoads) {
   const groups = [];
   for (const p of plan) {
-    if (p.target.kind !== 'rule') continue;
+    if (p.target.kind !== 'rule' || (blockLoads && blockNames(p.target))) continue;
     const headings = ruleHeadings(p.target.content);
     if (headings.length) groups.push('', `### ${path.posix.basename(p.target.path)}`, ...headings.map((h) => `- ${h}`));
   }
   if (!groups.length) return null;
   const header = `<!-- house-managed v${pluginVersion} generated=rules-list DO NOT EDIT: house render writes this list from the rule files beside it; "rulesList": false in house.json turns it off -->`;
-  return [header, `Each line is a rule this repo follows. The full text is in \`${VENDORED_RULE_PREFIX}\`.`, ...groups, ''].join('\n');
+  const which = blockLoads ? `follows that \`${AGENTS_MD}\` does not list; that file names the rest` : 'follows';
+  return [header, `Each line is a rule this repo ${which}. The full text is in \`${VENDORED_RULE_PREFIX}\`.`, ...groups, ''].join('\n');
 }
 
 // ── targets: the AGENTS.md block (ADR 0015) ──────────────────────────────
@@ -1133,6 +1156,8 @@ function houseTargets(houseData) {
   return TARGETS.filter((x) => t.includes(x));
 }
 function wantsAgentsBlock(targets) { return targets.includes('codex') || targets.includes('gemini'); }
+// The block leaves out the claude-code module, which another agent cannot act on.
+function blockNames(target) { return target.module !== 'claude-code'; }
 
 // Unreadable input fails closed: a `targets` render cannot read would
 // otherwise fall back to ["claude-code"] and remove a block the repo asked
@@ -1185,7 +1210,7 @@ function agentsBlock(raw) {
 function buildAgentsBlock(plan, pluginVersion, floor) {
   const byModule = new Map();
   for (const p of plan) {
-    if (p.target.kind !== 'rule' || p.target.module === 'claude-code') continue;
+    if (p.target.kind !== 'rule' || !blockNames(p.target)) continue;
     if (!byModule.has(p.target.module)) byModule.set(p.target.module, []);
     byModule.get(p.target.module).push(p.target);
   }
@@ -1962,14 +1987,16 @@ function buildRenderPlan(repoRoot, houseData, modules, pluginVersion, forceManag
     plan.push(classify(repoRoot, { path: '.house/check.mjs', module: '_payload', source: 'payload/check.mjs', content, lockHash, kind: 'payload' }, priorLock, forceManagedPath));
   }
 
-  // ADR 0021: after the rules, since the list is built from them.
-  const rulesList = wantsRulesList(houseData) ? buildRulesList(plan, pluginVersion) : null;
+  // ADR 0021: after the rules, since the list is built from them. A block
+  // render refuses is not on disk as built, but a refusal writes nothing.
+  const targets = houseTargets(houseData);
+  const blockLoads = wantsAgentsBlock(targets) && claudeImportsAgents(repoRoot);
+  const rulesList = wantsRulesList(houseData) ? buildRulesList(plan, pluginVersion, blockLoads) : null;
   if (rulesList) {
     plan.push(classify(repoRoot, { path: RULES_LIST, module: '_render', source: 'rules-list', content: rulesList, lockHash: sha256Hex(managedBody(rulesList)), kind: 'rules-list' }, priorLock, forceManagedPath, treatAsAbsent));
   }
 
   // ADR 0015: last, because the block is built from the rule entries above.
-  const targets = houseTargets(houseData);
   let blockRemoval = null;
   // ADR 0027: the floor is armed whatever the branch policy, since under
   // "direct" it still runs the secrets hooks, so vendoring it is the test.
