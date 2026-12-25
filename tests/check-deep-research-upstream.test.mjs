@@ -1,11 +1,5 @@
-// Tests for the vendored claude-code module file under plugins/house/modules/
-// (claude-code/check-deep-research-upstream.mjs).
-//
-// These are the literal files a consuming repo gets copied into
-// scripts/house/** by `house render` (module.json's files[] entries) — they
-// are tested here directly at their files/ source path, not through the
-// render pipeline (that's tests/cli-house.test.mjs's job). One file per
-// module; the helpers they share are in module-files-helpers.mjs.
+// Tests for plugins/house/scripts/check-deep-research-upstream.mjs, the
+// plugin's builder and checker of the /deep-research fork.
 //
 // Every sandbox is a throwaway dir under the OS tmpdir. No network calls.
 
@@ -19,11 +13,11 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT, mktemp } from './module-files-helpers.mjs';
 
-// ── claude-code/check-deep-research-upstream.mjs ────────────────────────────
+// ── check-deep-research-upstream.mjs ────────────────────────────
 // No installed Claude Code binary is required: each test plants a fake binary
 // holding a template-literal-escaped copy of a minimal deep-research body.
 
-const DR_CHECK = join(ROOT, 'plugins/house/modules/claude-code/files/check-deep-research-upstream.mjs');
+const DR_CHECK = join(ROOT, 'plugins/house/scripts/check-deep-research-upstream.mjs');
 
 /** A minimal native body carrying every anchor the fork's pins rely on. */
 function fakeNativeBody(overrides = {}) {

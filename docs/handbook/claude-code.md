@@ -1296,7 +1296,7 @@ https://code.claude.com/docs/en/env-vars, fetched 2026-10-09) do not name the va
 changelog line and the binary are the record until they do.
 
 The bundled script out of reach, 2026-12-09: under Claude Code 2.1.340, installed from npm in a
-cloud session, `node scripts/house/check-deep-research-upstream.mjs --json` found the binary and
+cloud session, `node plugins/house/scripts/check-deep-research-upstream.mjs --json` found the binary and
 exited 1 with "bundled deep-research script not found in binary", and `--install` failed the same
 way and wrote no fork. The 2.1.340 binary still carries the workflow's `meta` strings
 (`name: 'deep-research'`) but no `// deep-research:` body, which the 2.1.337 binary carries once;

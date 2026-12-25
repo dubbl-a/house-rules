@@ -21,9 +21,9 @@
 // the locally installed binary.
 //
 // Usage:
-//   node scripts/house/check-deep-research-upstream.mjs [--binary=<path>] [--baseline=<sha256>] [--json]
-//   node scripts/house/check-deep-research-upstream.mjs --rebuild=<out.js> [--force] [--binary=<path>]
-//   node scripts/house/check-deep-research-upstream.mjs --install[=<path>] [--binary=<path>]
+//   node plugins/house/scripts/check-deep-research-upstream.mjs [--binary=<path>] [--baseline=<sha256>] [--json]
+//   node plugins/house/scripts/check-deep-research-upstream.mjs --rebuild=<out.js> [--force] [--binary=<path>]
+//   node plugins/house/scripts/check-deep-research-upstream.mjs --install[=<path>] [--binary=<path>]
 //
 // --install rebuilds the fork to <CLAUDE_CONFIG_DIR or ~/.claude>/workflows/deep-research-tiered.js
 // (or <path>), overwriting any existing file and creating parent dirs. It is

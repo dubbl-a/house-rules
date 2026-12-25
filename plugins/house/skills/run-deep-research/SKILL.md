@@ -13,8 +13,7 @@ below says SUNSET.
 
 ## 1. Make sure the fork is current
 
-Run the fork checker, `scripts/house/check-deep-research-upstream.mjs` in a repo that vendors it, else
-`${CLAUDE_PLUGIN_ROOT}/modules/claude-code/files/check-deep-research-upstream.mjs`. Run it after each
+Run the fork checker, `${CLAUDE_PLUGIN_ROOT}/scripts/check-deep-research-upstream.mjs`. Run it after each
 Claude Code upgrade too. Read the verdict by name, because two of the outcomes share an exit code:
 
 | Verdict | Exit | Do |
@@ -30,8 +29,7 @@ The checker reads only Claude Code's bundled script, so "unchanged" says nothing
 fork. Before launch, also confirm the fork you will copy is current: the `deep-research fork:` line of
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/house doctor` must not say STALE, and the fork's text must contain
 `confirmedMaxAgents`, the check that refuses an above-line run. If either fails, run the install
-command on the `next:` line under doctor's `deep-research fork:` line, which is the plugin's own checker, not a repo's vendored copy,
-whose older build would reinstall the same stale fork. After it, the fork's text must contain
+command on the `next:` line under doctor's `deep-research fork:` line. After it, the fork's text must contain
 `confirmedMaxAgents`; if it still does not, stop and tell the user rather than launch.
 
 `--install` writes the fork to `~/.claude/workflows/deep-research-tiered.js`, or under
