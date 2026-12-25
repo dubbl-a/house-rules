@@ -4,14 +4,13 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.32.0 module=security source=modules/security/rules/security-server.md body-sha256=8827e03d1d5d5136adf113bea4f743a9dca9f45372dcd06109963a54fea9e236 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.32.0 module=security source=modules/security/rules/security-server.md body-sha256=ae8c8dd936c8a1df86e3b653118159fba60407dc890ec5b9a639993c2af004a6 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Security: server code
 
 What the code a session writes must never do once it handles a request, a query, a credential, or a secret.
-The handbook's coverage map lists each rule's standards and deliberate exclusions.
-Take the specifics a principle cannot carry, such as password policy, header values, and cipher choices, from the current first level of a maintained verification standard; the map lists which requirements these rules leave to it.
-What a session may trust, install, and release is security.md's, which loads on agent config and the supply-chain files. Neither file restates the other.
+Take the specifics a principle cannot carry, such as password policy, header values, and cipher choices, from the current first level of a maintained verification standard.
+What a session may trust, install, and release is security.md's. Neither file restates the other.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/security.md`.
 
 ## Supply untrusted input as a parameter, never by building a string

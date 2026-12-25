@@ -3,11 +3,11 @@ paths:
   - ".claude/settings*.json"
   - "plugins/*/hooks/**"
 ---
-<!-- house-managed v0.32.0 module=claude-code source=modules/claude-code/rules/claude-code-hooks.md body-sha256=dfa925f17338898a6dcb3d098050b6f461c50aa7ccb6de0ff453fb1ecd102ba0 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.32.0 module=claude-code source=modules/claude-code/rules/claude-code-hooks.md body-sha256=9744f4bdbbce5e9c0d2635cfb5e2ad8628d19353114ed2c96530aa12327b0ca3 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Claude Code: hooks and settings
 
-This file loads on the settings files and the hooks folder; what belongs in the root file, a rule, or a skill is in claude-code.md.
+What belongs in the root file, a rule, or a skill is in claude-code.md.
 Before writing or changing a hook, a permission list, a sandbox setting, or a model or effort variable, load the `house-rules:configure-claude-code` skill, which holds where each one stops working. Where the plugin is not installed, read it at `plugins/house/skills/configure-claude-code/SKILL.md` in the public `dubbl-a/house-rules` repo on GitHub.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`.
 

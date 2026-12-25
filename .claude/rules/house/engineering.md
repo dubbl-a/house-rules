@@ -4,7 +4,7 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.32.0 module=engineering source=modules/engineering/rules/engineering.md body-sha256=5e23a757a138e94a281266eee17cfefe796ebab2d0097cf3991f10a2bdfe1c6b DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.32.0 module=engineering source=modules/engineering/rules/engineering.md body-sha256=878e74e3a286e476c3475bdc7887c8d20b1c94fd3c2b1f537ba0905391f64bdb DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Engineering
 
@@ -21,7 +21,7 @@ Anchor: none (because "simplest" is a design call).
 
 Compute a value once and have every surface read it, because a gate and a report with separate copies will eventually disagree about what the rule means.
 Generate every published figure and gate it verbatim in each surface, diagrams included, and gate a retired value as absent from all of them; derive types from the schema so column drift fails the typecheck; and when one input feeds two renderers, change both and their shared types together.
-Anchor: the published-figure gate in `prebuild`, plus schema-derived types, so a duplicate computation fails the build
+Anchor: the published-figure gate in `prebuild`, plus schema-derived types
 
 ## Prove a check can fail before trusting that it passed
 
@@ -117,7 +117,7 @@ Anchor: the config module throws at startup on a missing key, and `.env.example`
 ## Keep shell for glue, and give every script that lives a check the gate runs
 
 Keep shell for glue, and when a script grows branching, parsing, or state, move the logic into any language that has a checker, since model-written shell degrades past one-liners. Give a script the repo owns and keeps its tests plus its language's checker where one exists, run by the gate, because a type annotation nothing checks is a comment; any language with a checker the gate can run satisfies this, and everything past it is a default a stated reason can override.
-Default to TypeScript or Python for new code with no existing stack and for building agents, on ecosystem coverage and not because agents write them better; keep a repo's existing language (moving JavaScript to TypeScript, or adding types in place, stays in it, and neither is pushed), and port code to another language only for a stated reason; in TypeScript, default to strict mode and a lint against `any`, and where Node runs `.ts` directly, turn on `erasableSyntaxOnly` and keep `tsc --noEmit` in the gate, since Node strips types without checking them and ignores `tsconfig.json`; hold the checker to code that will be kept.
+Default to TypeScript or Python for new code with no existing stack and for building agents, on ecosystem coverage; keep a repo's existing language (moving JavaScript to TypeScript, or adding types in place, stays in it, and neither is pushed), and port code to another language only for a stated reason; in TypeScript, default to strict mode and a lint against `any`, and where Node runs `.ts` directly, turn on `erasableSyntaxOnly` and keep `tsc --noEmit` in the gate, since Node strips types without checking them and ignores `tsconfig.json`; hold the checker to code that will be kept.
 Anchor: the gate runs each kept script's tests and its language's checker and fails on a non-zero exit.
 
 ## Don't

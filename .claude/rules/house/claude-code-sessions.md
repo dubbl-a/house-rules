@@ -4,17 +4,16 @@ paths:
   - "CLAUDE.md"
   - "AGENTS.md"
 ---
-<!-- house-managed v0.32.0 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=71318808d95a6e6803087fa26c2f6149478338e0d866fd6b10a737a3b5c7bad4 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.32.0 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=1ba8b73a0ea87e1bd443d7b951d40b7a2f0e80b2455294b5be0943bb0a28f6c7 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Claude Code: sessions
 
-This file loads with claude-code.md.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`.
 
 ## Set the model explicitly on every subagent and workflow agent
 
 Name the model on every agent call, because an omitted one can run a wide fan-out on the session's own model, and name the effort on a call outside the plugin's roster too.
-Match the tier to the task: mechanical joins and receipt checks on Haiku, code and prose on Sonnet, judgment and adjudication on Opus, even when the session itself is on Opus, because the verdict is the product and Opus is moderately priced.
+Match the tier to the task: mechanical joins and receipt checks on Haiku, code and prose on Sonnet, judgment and adjudication on Opus, even when the session itself is on Opus, because the verdict is the product.
 Keep every agent below the session by default, and never run Fable on a subagent unless the user asks for it.
 Reach for the plugin's pinned roster before a bare agent call: scout on Haiku, researcher and builder on Sonnet, refuter and debugger on Opus.
 State the tier a procedure requires and stop when the session is below it. Give a scripted run a budget ceiling, and leave headroom, since the cap is an estimate that spend can pass.
@@ -42,7 +41,7 @@ After a failed attempt, `/rewind` code and conversation to just after the reads 
 A rewind reverts only files Claude edited with its file tools, so shell changes to other files, commits, and a background review's other fixes stay: stop that review, check `git status` and `git log`, and undo with git only what the failed attempt made, by hunk where the user also edited the file. Leave the user's edits and other sessions' commits alone, and ask when you cannot tell who made a change.
 Clear the context after two failed corrections on the same issue, counting a rewound re-prompt that fails as one; a context full of failed approaches loses to a clean session with a better prompt.
 Re-read the source of a ruling immediately before you act on it, not once at session start, since a ruling can land mid-session.
-Anchor: none (because the harness cannot see that a correction failed; the second failed correction is the signal).
+Anchor: none (because the harness cannot see that a correction failed).
 
 ## Keep a session to one task, and start fresh rather than resume a large idle one
 
@@ -71,7 +70,7 @@ Record a thing deferred by decision, with its reason, where the decision already
 Before ending, save every worktree (commit, push, confirm nothing ahead of upstream, a draft pull request if there is none), since a stash, an unpushed commit and the chat reach no one else.
 Then write a handoff for work that continues, replacing the last one: a `## Handoff` section in the pull request description, a comment on the Linear issue with a one-line pointer in that section for a Linear repo, or a comment on the tracker issue when no pull request exists. Keep it to goal, state, what failed, decisions with where each is recorded, one next step, and resume checks the next session runs before trusting it. Gate verdicts and counts are re-run from the recorded commit, never copied in.
 State measurements in a hand-off with their sample and run count, label estimates, put your own interpretations in a section marked unverified, and link the prior research, so the next session tests the mechanism an issue names against saved evidence before building from it.
-Anchor: the `/house-rules:wrap-up` skill, whose steps are that shape, and the `plugins/house/hooks/handoff-pointer.mjs` SessionStart hook, which names to a new session a user's open pull requests and issue comments carrying a `## Handoff` heading, and live `CURRENT.md` files.
+Anchor: the `/house-rules:wrap-up` skill, and the `plugins/house/hooks/handoff-pointer.mjs` SessionStart hook, which names to a new session a user's open pull requests and issue comments carrying a `## Handoff` heading, and live `CURRENT.md` files.
 
 ## Check for a peer session before driving shared external state
 

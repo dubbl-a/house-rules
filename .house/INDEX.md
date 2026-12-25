@@ -52,7 +52,7 @@
 - State a rule as imperative, why, anchor, receipts, and keep dates, names, and measured numbers out of it
   Write each rule as an imperative heading that is itself the rule, then a one-clause why, then the line naming what enforces it, then a pointer to its receipt. A reader who disagrees needs the why and the evidence in front of them, or the rule gets worked around, not revised.
 - Keep files under budget: cut instead of appending, trim on a fixed cadence, split only to narrow what loads, and raise a ceiling only with a written reason
-  Hold every document to its own ceiling: root file, rule files, README, skill bodies, handbook chapters. The Claude Code docs say a file over 200 lines "may reduce adherence", and every loaded line costs context on each read.
+  Hold every document to its own ceiling: root file, rule files, README, skill bodies, handbook chapters. The Claude Code docs say a file over 200 lines "may reduce adherence".
 - Opt a point-in-time doc out with a file-level reason
   Scan the archive tier by default: a repo's docs are checked for drift unless it says otherwise. Opt a point-in-time document out at file level with its reason in the marker: a day-captured survey, a superseded design doc, a spec with deliberate forward references.
 - Ship the docs and changelog edit in the same PR as the change
@@ -116,7 +116,7 @@
 - Evaluate the path a session actually takes
   Score the path everyday sessions use, since a strong score on a tuned path nobody takes says little; when the instrument and daily use diverge, measure the one in use or move the tuning there.
 - Deny the eval session what the project allows, and fail a run whose results contain the key
-  Pass every project allow, project skill tool grant, and project server the eval does not itself grant as a command-line deny, and turn off from the command line any project hook the eval does not measure, since a print-mode run uses a project's skill grants, servers, hooks, and env block even in a folder it never trusted, a trusted folder adds its allows, and a broad allow written for daily work is an open door in a measurement.
+  Pass every project allow, project skill tool grant, and project server the eval does not itself grant as a command-line deny, and turn off from the command line any project hook the eval does not measure, since a print-mode run uses a project's skill grants, servers, hooks, and env block even in a folder it never trusted, and a trusted folder adds its allows.
 - Count what the agent did, not only whether it passed
   Print the tool-call mix per arm, such as searches, document opens, shell reads, and verification calls, beside the outcome measures, because a prompt change can alter behaviour nobody asked about while every outcome measure stays flat.
 - Split a score gap into its causes from the transcripts before building to close it
@@ -172,7 +172,7 @@
 - Give an agent, a key, and a token only what one task needs
   Scope every grant to the job in front of it (the tools, the paths and hosts, what a key may write, how long a token lives) so a leaked credential has a blast radius statable in one sentence; prefer an identity issued per run, and remove a grant when its task ends.
 - Review a change to agent config as code, and keep a second party on every consequential action
-  A hook, a server entry, a plugin, a mod, and a settings file all run or steer commands with the full access of whoever opens the repo, no sandbox contains them, and a print-mode or SDK run uses a repo's hooks and servers without the approval an interactive session asks for.
+  A hook, a server entry, a plugin, a mod, and a settings file all run or steer commands with the full access of whoever opens the repo, and no sandbox contains them.
 - Bound an agent's loops, spend, and reach from outside it, and keep a record it cannot rewrite
   Set the turn limit, the cost ceiling, and the timeout where the agent cannot raise them, and keep the run log, the transcript, and the audit row where it has no write access, because a cap or a record the agent holds is a suggestion.
 - Install only what was reviewed, and let a new release age first
@@ -212,13 +212,13 @@
 - Feed a real payload through the real wiring, and never re-implement the logic under test
   Drive the test through the real entry point with a real payload, never through a helper that restates the rule, because two copies of one rule pass together whenever both are wrong.
 - Test behavior through the public interface, so a test changes only when a requirement changes
-  Assert on the state or result a call produces, never on the calls made to get there, because a test that breaks on a refactor that changed no behavior is a defect in the test. Before adding a test, look for one that already takes the same branch of the code and add the new input to it as a case, and write a new test only for a branch or requirement no test reaches, because agents add tests far more often than they remove them and a test that repeats a covered branch adds reading and run time and catches nothing new.
+  Assert on the state or result a call produces, never on the calls made to get there, because a test that breaks on a refactor that changed no behavior is a defect in the test. Before adding a test, look for one that already takes the same branch of the code and add the new input to it as a case, and write a new test only for a branch or requirement no test reaches, because a test that repeats a covered branch adds reading and run time and catches nothing new.
 - Ship every gate with a positive control and a negative control
   Commit the case the gate must fail beside the case it must pass, and run both in the same job, because a suite of passing cases cannot tell a working check from one that always passes.
 - Read the snapshot diff before accepting it, because a snapshot is a drift gate
   Read the diff a snapshot gate prints and say what changed before accepting the new snapshot, because accepting it unread turns a drift gate into a rubber stamp.
 - Quarantine a flaky test loudly, and never retry it into silence
-  Fix the root cause of a flaky test first; when that cannot happen now, move it into a named quarantine list that the run reports, with an owning team, an exit deadline, and the condition for taking it back out, because a quarantine is a holding state and not a resting place, a deletion converts an intermittent defect into nothing, and a retry nobody sees converts it into silence.
+  Fix the root cause of a flaky test first; when that cannot happen now, move it into a named quarantine list that the run reports, with an owning team, an exit deadline, and the condition for taking it back out, because a quarantine is a holding state and not a resting place, and a deletion converts an intermittent defect into nothing.
 - Delete a test with the code it covered, and prove a test redundant before removing it as a duplicate
   Delete a test in the same change that removes the code it covered, because nothing is left for it to guard.
 - Fix the test smells that hide what broke, not the ones a detector counts
