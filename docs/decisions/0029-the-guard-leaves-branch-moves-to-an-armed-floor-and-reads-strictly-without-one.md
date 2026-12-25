@@ -179,4 +179,12 @@ released guard and this one, armed and unarmed. 200 that the released guard refu
 git were then run for real, each in a fresh clone with the floor armed: none moved a protected branch, there or on
 its remote. That comparison missed one shape, a path with a space, which was found by hand and is pinned now.
 
-Prior art: to be added by the session.
+Prior art, read on 2026-12-24: nothing contradicts the design and nothing simpler covers it.
+Claude Code's own docs say a Bash deny rule is no security boundary and that a rule for `git push` misses
+`git -C . push` (https://code.claude.com/docs/en/permissions). git documents that `--no-verify` skips the
+commit hooks and the push hook (https://raw.githubusercontent.com/git/git/master/Documentation/githooks.adoc),
+which is why the disable list stays.
+The `no-commit-to-branch` hook of pre-commit asks git for HEAD and reads no command text
+(https://github.com/pre-commit/pre-commit-hooks), the choice made here for an armed floor. Codex makes `.git`
+read-only inside its writable folders (https://github.com/openai/codex), a layer a hook cannot add. The docs
+sites of Codex and Cursor were not reached.
