@@ -19,19 +19,19 @@ Generate every published figure and gate it in `prebuild`, verbatim in each surf
 
 Give each check a positive and a negative control in the repo's own tests, and run a positive control with a known-independent answer before trusting a clean result. Make the real case a review surfaced the acceptance test of its fix.
 Return a null rather than a false when a check cannot evaluate. Never call a no-op run evidence that a tool works.
-<!-- Anchor: a positive and a negative control for each check, in the repo's own tests. -->
+<!-- Anchor: those controls. -->
 
 ## Verify the served artifact, not the source
 
 Read the bytes that ship, with a check that runs after the build where the repo has one; an option's name is never the evidence.
 Assert the new content present and the prior content absent, whitespace normalized on both sides. Prove no visual change with a computed-style diff across pages and widths, and query the upstream rather than a cache.
-<!-- Anchor: a check that reads the emitted bytes after the build, where the repo has a build. -->
+<!-- Anchor: that check. -->
 
 ## Validate the body before writing it, because a status code is not a content check
 
 Call `validate()` on the fetch path before anything touches disk, and test it in `tests/` with an error body returned under a success status.
 On a rejection write neither the artifact nor its ledger row. Read a structured column back after a scripted write to confirm its stored type before a consumer depends on it.
-<!-- Anchor: a `validate()` call on the fetch path, exercised in `tests/` with a success-status error body -->
+<!-- Anchor: that test. -->
 
 ## Assert an invariant where its state is created, with a why and a remedy
 
@@ -48,12 +48,12 @@ Give a gate that protects an integrity claim no waiver, and short-circuit it bef
 ## Read a missing field as missing, because absence is not confidence
 
 Report an explicit false and an absent value as different outcomes, and cover a missing field with a case in `tests/`.
-<!-- Anchor: the reporting layer keeps false and missing distinct, covered by a missing-field case in `tests/` -->
+<!-- Anchor: that test case. -->
 
 ## Demote a gate that has been wrong before
 
 Keep a checker's false-positive tally in the checker's own header. Once it has been wrong, print its verdict as advisory, and assert that in `tests/`.
-<!-- Anchor: the tally lives in the checker's own header and its verdict prints as advisory, asserted in `tests/`. -->
+<!-- Anchor: that test. -->
 
 ## Record a significant decision as a numbered, immutable record
 
@@ -66,27 +66,27 @@ Record a ruling apart from a measurement: a change adopted on other grounds afte
 
 Guards exist for a failure class that renders fine, builds green, and is invisible to review. Wire each one into `prebuild` or `postbuild` in the same change as the code it protects.
 Open each guard by naming the failure class it catches, and order guards first, generators second, and the check needing that output last. Add a root-file line only for a guard whose failure class Claude would not learn by reading the guard itself.
-<!-- Anchor: `prebuild` and `postbuild` wiring landed in the same change as the guard -->
+<!-- Anchor: that wiring. -->
 
 ## Search public prior art before building a tool, and record what you did not adopt
 
 Record the tools you evaluated, the deciding case, and the adopt call in `docs/decisions/`; an approved plan is not that record.
 Judge a system against its own rules first, then against current external guidance with the sources listed.
 Enter a research recommendation in the plan as a hypothesis with a stated confidence and the test that could refute it; a null result keeps the status quo.
-<!-- Anchor: a `docs/decisions/` record naming the candidates, the deciding case, and the adopt call -->
+<!-- Anchor: that record. -->
 
 ## Pin a framework default your output depends on, with the reason beside it
 
 Pin an adapter's default too. Put the reason in the config file itself, or in a sibling note where the format cannot hold a comment (strict JSON such as Claude Code settings), and check in `postbuild` that the behavior the pin protects still holds.
 Justify a threshold constant with the range that makes it right, record a vendor quirk with its mitigation and removal cost, and give a temporary flag an expiry and removal condition. Name a local scheduled job's interpreter and tools by a version-stable path (the package manager's stable prefix, or a pinned versioned formula), never a versioned install path an upgrade removes.
-<!-- Anchor: the reason beside the pinned value or in its sibling note, and a `postbuild` check that the pin's protected behavior still holds. -->
+<!-- Anchor: that reason and that check. -->
 
 ## Enumerate from the system of record, and fail hard on a missing member
 
 Build a list at run time by reading the thing that defines it, never by typing the members. Exit non-zero on an unresolvable member, and test that in `tests/` with a planted missing member.
 When told to remove something, enumerate every surface in the source and in the built output, and remove them all in one pass with no carve-outs.
 Date "new since" by an item's first appearance in the system of record's history (git, an append-only log), never a last-modified field, since any refresh rewrites it; keep a refreshed-but-old negative control.
-<!-- Anchor: the enumerator reads the system of record at run time and exits non-zero on an unresolvable member, planted-missing-member case in `tests/` -->
+<!-- Anchor: that test. -->
 
 ## Normalize against fixed anchors, never against the live population
 
@@ -97,13 +97,13 @@ State a share on a denominator that could produce the numerator, subtracting the
 
 Print the working directory, the two states that disagree, and labelled remediations in a refusal, and record the symptom beside the fix. Exercise every guard's refusal path in `tests/` and assert its remediation text. Fail fast on missing config.
 Parse arguments strictly in any CLI that writes, spends, or calls a model: `--help` prints usage and does nothing, and an unknown flag, stray positional, or bad value prints usage and exits non-zero before any side effect. Test both paths.
-<!-- Anchor: every guard's refusal path is exercised in `tests/` and asserts its remediation text. -->
+<!-- Anchor: those tests. -->
 
 ## Read config from the environment, and keep build, release, and run separate
 
 Read all config from the environment, have the config module throw at startup on a missing key, and list every key in `.env.example`.
 Avoid named config groups, which multiply combinations. Give each release a unique id and never mutate one, and keep the run stage simple. Resist different backing services between development and production, even behind an adapter.
-<!-- Anchor: the config module throws at startup on a missing key, and `.env.example` lists every key. -->
+<!-- Anchor: the config module and `.env.example`. -->
 
 ## Keep shell for glue, and give every script that lives a check the gate runs
 

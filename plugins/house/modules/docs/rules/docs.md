@@ -1,4 +1,4 @@
-<!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's docs/handbook/docs.md. -->
+<!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/docs.md`. -->
 # Maintaining the docs
 
 ## Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build

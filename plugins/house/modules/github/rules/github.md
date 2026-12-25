@@ -1,4 +1,4 @@
-<!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's docs/handbook/github.md. -->
+<!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/github.md`. -->
 
 # GitHub, CI, and credentials
 
@@ -8,7 +8,7 @@ Gate on file-only checks that need no database, network, or secret. Push statefu
 Where the repo has no `.github/workflows/pr-checks.yml`, start from the scaffold `house render --apply` offers once (`--scaffold` offers it again).
 Name what is deliberately not gated, and why, inside the workflow that gates. An agent review, hosted or local, blocks nothing: name it a gap, not a gate.
 Run the same set locally before opening the PR, and fail loudly on a missing secret before any lane starts.
-<!-- Anchor: `.github/workflows/pr-checks.yml`, a scaffold which `house render --apply` offers once, where the file is absent (`--scaffold` offers it again); `node .house/check.mjs --only=workflows` warns (`pr-credential`) when a pull-request workflow reads a secret other than `GITHUB_TOKEN` or grants a write permission. An agent review, hosted or local, blocks nothing: name it a gap, not a gate. -->
+<!-- Anchor: `.github/workflows/pr-checks.yml`; `node .house/check.mjs --only=workflows` warns (`pr-credential`) when a pull-request workflow reads a secret other than `GITHUB_TOKEN` or grants a write permission. -->
 
 ## Give a workflow read-only permissions and pin every action by SHA
 
@@ -26,7 +26,7 @@ Pause an expensive cron by hand, then ship a one-shot job to re-enable it, since
 Read the check-run annotation when a run dies at startup: a billing failure carries no logs.
 Set `timeout-minutes` on every job near a small multiple of its normal run time. In an agent workflow it is the only wall-clock stop, and there is no turn or spend cap unless `claude_args` pass `--max-turns` or `--max-budget-usd`.
 Set `actionsBudgetMinutes` to null on a public repo. On a private one, going over it only warns; the platform's spending budget is the hard stop.
-<!-- Anchor: `node .house/check.mjs --only=minutes` warns, never fails, when its estimate of scheduled runs is over `actionsBudgetMinutes`; the platform's spending budget is the hard stop. -->
+<!-- Anchor: `node .house/check.mjs --only=minutes` warns, never fails, when its estimate of scheduled runs is over `actionsBudgetMinutes`. -->
 
 ## Open an issue instead of failing a scheduled run, and comment out a cron with its reason
 
@@ -43,7 +43,7 @@ Turn on secret scanning push protection and automatic head-branch deletion, and 
 Where the plan refuses push protection, scan content instead with the house scanner: `scripts/house/scan-dist-secrets.mjs --history --rev=HEAD` in CI over the full history the checked-out commit carries (a branch never opened as a PR is not scanned there) plus `--staged` in a pre-commit hook.
 The hook is the `25-secret-content` scaffold and the CI step is the `secret-scan` job in the pr-checks template. Both are written only where absent, so add the job by hand to an existing `pr-checks.yml`; nothing checks that it was added.
 The scanner catches only eight key formats (AWS, GitHub, Slack, Stripe, Google, Anthropic, OpenAI, a PEM header) and, in the hook only, the values in `.dev.vars`. It skips binary blobs and blobs over 2 MiB.
-<!-- Anchor: the rendered `.github/dependabot.yml` carries the grouping and a cooldown, and `node .house/check.mjs --only=workflows` warns on an update entry with no cooldown; the other two are repository settings, confirmed at adoption. The content-scanning fallback is the `25-secret-content` scaffold and a `secret-scan` job in the pr-checks template, both written only where absent, so add the job by hand to an existing `pr-checks.yml`; nothing checks that it was added. -->
+<!-- Anchor: the rendered `.github/dependabot.yml` carries the grouping and a cooldown, and `node .house/check.mjs --only=workflows` warns on an update entry with no cooldown; the other two are repository settings, confirmed at adoption. -->
 
 ## Protect the default branch at the remote, and name an owner for what runs with privilege
 
@@ -77,7 +77,7 @@ After merging a stack's parent, confirm each child re-targeted its base, and fix
 ## Stage explicit paths, never everything at once
 
 Stage by path, since staging everything sweeps in untracked local-only files never meant to leave the machine. A permission rule that allows staging broadly allows the sweep too.
-<!-- Anchor: the `pre-commit` template refuses a staged secret; it does not catch a local-only file that holds no secret. A permission rule that allows staging broadly allows the sweep too. -->
+<!-- Anchor: the `pre-commit` template refuses a staged secret; it does not catch a local-only file that holds no secret. -->
 
 ## Classify a merged branch by its PR state, and never delete it from its own worktree
 
@@ -87,7 +87,7 @@ Read a closed-but-unmerged PR's closing comment before calling the branch dead o
 When an agent-side remote-branch delete is refused, as it always is in a cloud session, hand the user the exact command instead of retrying it another way, and rely on automatic head-branch deletion to stop merged branches accumulating.
 When merging, don't pass a delete-branch flag from the checkout with the branch open.
 After the PR merges, run `scripts/house/cleanup-worktree.sh` from the main checkout. By hand, remove the worktree first, then the local branch, then the remote through the API.
-<!-- Anchor: `scripts/house/cleanup-worktree.sh`, run from the main checkout after the PR merges, classifies from PR state before deleting anything. -->
+<!-- Anchor: `scripts/house/cleanup-worktree.sh`, which classifies from PR state before deleting anything. -->
 
 ## Keep credentials out of the repo, the commit, and the chat
 
@@ -102,19 +102,19 @@ A session can read credential files and its subprocesses inherit its environment
 Scrub the build environment and hide the secrets file from disk during the build, since an adapter can read that file directly. A session-run build needs this too; the sandbox's credential deny or mask, once enabled, scrubs the environment for the commands it wraps.
 Scan the built output anyway, and fail the build on an embedded credential or personal data.
 In CI, write obviously fake credentials to `.dev.vars` before the build, run `scripts/house/scan-dist-secrets.mjs` after it, then remove them, so a scrub regression fails the PR. Run it with `--self-test` as a CI step too.
-<!-- Anchor: `scripts/house/scan-dist-secrets.mjs --self-test` as a CI step after the build, canary written before and removed after. -->
+<!-- Anchor: that scan and that self-test. -->
 
 ## Give a restricted key exactly one writable scope
 
 Give the key read-only access everywhere else.
 Read the scopes off the vendor dashboard the day you issue the key, and cross-check with a live probe test that calls every resource the key can reach and asserts each write outside the one scope fails.
-<!-- Anchor: a probe test that calls every resource the key can reach and asserts each write outside the one scope fails. -->
+<!-- Anchor: that probe test. -->
 
 ## Treat a preview URL as production for exposure
 
 Cover every route of a preview URL with the auth policy, and write down any bypass as a decision.
 Send an unauthenticated request to every route on production and preview hosts, as the deploy script's post-deploy step and after any auth or routing change.
-<!-- Anchor: the deploy script's post-deploy step, sending an unauthenticated request to every route on production and preview hosts. -->
+<!-- Anchor: that post-deploy step. -->
 
 ## Label a non-secret as a non-secret
 
@@ -135,4 +135,4 @@ Read the policy from `HEAD:house.json`, never the working tree, so a flipped `br
 Keep the PreToolUse hook's job to verifying the floor is intact and refusing its disable/bypass list (`--no-verify`, `core.hooksPath` or `include.path` in any form, `GIT_CONFIG_*`, `git replace`, `send-pack`, a `GIT_DIR`-named repo), never inferring a branch or tree from text where the floor is armed.
 Read `house doctor` for whether the floor is armed here, or `node .house/check.mjs --floor-status` where `house` is not on PATH (a cloud session, say).
 A single-repo cloud session arms the floor through the `SessionStart` entry render writes into the committed `.claude/settings.json` (`cloudArming: false` removes it). In an Anthropic-hosted cloud environment a project thread or a multi-repo session applies no repo hooks, so there the remote branch rule above is the only guard unless the claude.ai account added the plugin.
-<!-- Anchor: `.githooks/pre-commit` and `.githooks/pre-push` are the floor. In a single-repo cloud session the floor is armed by the `SessionStart` entry render writes into the committed `.claude/settings.json` (`cloudArming: false` removes it); in an Anthropic-hosted cloud environment a project thread or a multi-repo session applies no repo hooks, so there the remote branch rule above is the only guard unless the claude.ai account added the plugin. -->
+<!-- Anchor: `.githooks/pre-commit` and `.githooks/pre-push`, the floor. -->

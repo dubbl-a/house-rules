@@ -1,4 +1,4 @@
-<!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's docs/handbook/claude-code.md. -->
+<!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`. -->
 # Claude Code: sessions
 
 ## Set the model explicitly on every subagent and workflow agent

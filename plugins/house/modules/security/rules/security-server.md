@@ -8,7 +8,7 @@ What a session may trust, install, and release is security.md's.
 
 Bind values into a query, encode output for its context, pass process arguments as a list, log a value as a field, validate at the trust boundary against what is allowed, and never evaluate input as code.
 In the change that adds a sink, write a test that feeds it a quote, a tag, a newline, and a shell metacharacter and asserts each arrives inert. The security-guidance plugin and `/security-review` block nothing, so that test is the gate.
-<!-- Anchor: a test per sink that feeds a quote, a tag, a newline, and a shell metacharacter and asserts each arrives inert; the security-guidance plugin and `/security-review` block nothing, so the test is the gate. -->
+<!-- Anchor: that test. -->
 
 ## Never let a request choose what the server fetches, opens, loads, or runs
 

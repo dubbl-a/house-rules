@@ -29,7 +29,7 @@ Run generated or fetched code only inside a boundary that code cannot edit, such
 
 Set the turn limit, the cost ceiling, and the timeout in a file the agent cannot edit: the print-mode turn limit, which is off unless set; the print-mode budget cap, with headroom because a run can pass it; a subagent's turn limit; and the workflow's job timeout. An admin's spend limit is not per run.
 Keep the run log, the transcript, and the audit row where the agent has no write access: export telemetry to a store it cannot reach, with the exporter locked in managed settings.
-<!-- Anchor: the runner's own ceiling flags (the print-mode turn limit, off unless set, and the print-mode budget cap, an estimate a run can pass, so leave headroom), a subagent's turn limit, and the workflow's job timeout, set in a file the agent cannot edit; an interactive session has no turn cap, and an admin's spend limit is not per run. The record is telemetry exported to a store the agent cannot reach, with the exporter locked in managed settings. -->
+<!-- Anchor: those limits, in a file the agent cannot edit; an interactive session has no turn cap. -->
 
 ## Install only what was reviewed, and let a new release age first
 
@@ -51,4 +51,4 @@ Harden that job anyway, since a short-lived credential does not stop code alread
 Run static analysis on every change and a dependency vulnerability scan on a schedule, using the platform's code scanning and dependency alerts, and have a scheduled scan open an issue. `/security-review` and the security-guidance plugin block nothing, so neither replaces the CI scan.
 Give each finding one of three ends: fixed, dismissed with the reason written down, or tracked with an owner.
 Look for the same flaw elsewhere once one is confirmed.
-<!-- Anchor: the platform's code scanning and dependency alerts, turned on at adoption like push protection; a scheduled scan opens an issue, per github.md's scheduled-run rule; `/security-review` and the security-guidance plugin block nothing, so neither replaces the CI scan. -->
+<!-- Anchor: the platform's code scanning and dependency alerts, turned on at adoption like push protection. -->

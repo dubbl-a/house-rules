@@ -1,4 +1,4 @@
-<!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's docs/handbook/claude-code.md. -->
+<!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`. -->
 # Claude Code: hooks and settings
 
 What belongs in the root file, a rule, or a skill is in claude-code.md.
@@ -13,7 +13,7 @@ Where a guard rewrites the command before matching, err toward rewriting too lit
 Match broadly and keep the decision in the script rather than in a hook's fine-grained filter.
 Escalate as autonomy rises, from a prompt, to a check the agent runs before you walk away, to a hook, to a verification subagent.
 Read a permission block as evidence of a wrong step earlier, not as an obstacle to route around.
-<!-- Anchor: the repo's own hook test, which pipes real payloads into the hook script, with a denied case, an allowed case, and a planted internal failure. -->
+<!-- Anchor: that test. -->
 
 ## Keep the committed settings narrow and the local settings local
 
