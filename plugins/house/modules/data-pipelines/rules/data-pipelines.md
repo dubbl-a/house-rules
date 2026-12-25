@@ -23,14 +23,14 @@ Anchor: the run log or ledger table, plus a retro invariant asserting every run 
 
 ## Write nothing when a record is unchanged
 
-Compare before writing and stamp a timestamp only on substantive change: a no-op write churns the modified column, floods every downstream change feed, and buries the one row that really moved.
-When a scoped hand write is unavoidable, mirror the pipeline's exact output fields, so the next full run is a no-op, not a fight between hand and script.
+Compare before writing and stamp a timestamp only on substantive change: a no-op write churns the modified column, and floods every downstream change feed.
+When a scoped hand write is unavoidable, mirror the pipeline's exact output fields, so the next full run is a no-op.
 
 Anchor: a unit test running the writer twice over unchanged input, asserting the second run reports zero writes.
 
 ## Default to a dry run and require an explicit flag to write
 
-Make the dry run the default and `--apply` the opt-in: the harness gates the file tools Claude calls directly, and its sandbox, when enabled, bounds where a script may write, but neither judges what a running script writes to a store, and rewind cannot undo it. So a new script's first run is a plan a human reads, not an unasked change.
+Make the dry run the default and `--apply` the opt-in: neither the harness nor its sandbox judges what a running script writes to a store, and rewind cannot undo it. So a new script's first run is a plan a human reads, not an unasked change.
 Plan, validate, execute: emit a machine-verifiable diff, check it, then write, and leave an audit row per write. Gate deletion behind one script, one call site, its own breadcrumb.
 Roll out in tiers, small push before full, and head a script whose dry run would itself surface regressions with a do-not-run note, since the dry half isn't always the safe half.
 Review a rule that deletes text by reading what it removes on a full copy of real data, behind structural guards (headings removed only where the rule declares it, code fences still paired, answer-key passages still present, a second run removing nothing), since a rule written from positive examples passes its tests while removing neighbouring content.
@@ -39,7 +39,7 @@ Anchor: a unit test per write script asserting a default run issues no write cal
 
 ## Brake a prune at a share of the table, and unit-test the brake
 
-Refuse to delete more than a set share of a table per run and require explicit `--force` to override: the harness's permission check and auto mode classifier judge the command line, never the rows a script deletes once running, so a table-emptying run looks like one clearing a few stale rows until the count returns.
+Refuse to delete more than a set share of a table per run and require explicit `--force` to override: a table-emptying run looks like one clearing a few stale rows until the count returns.
 Unit-test the brake rule at both sides of the share; a brake nobody has watched trip is a comment.
 
 Anchor: a unit test of the brake predicate just under and just over the share, run in CI.
@@ -54,7 +54,7 @@ Anchor: a schema test rejecting an unknown policy string, and a write planner re
 ## Make unmapped input loud
 
 Fail a gate when input lands in no bucket above a threshold: the silent version of this failure is a new upstream category vanishing from every report while every page renders and every total still adds up.
-Parse an external tabular source by header, never position, so an inserted or reordered column is a loud mismatch, not dates quietly read as amounts.
+Parse an external tabular source by header, never position, so an inserted or reordered column is a loud mismatch.
 Review a parser or extraction change against a census of the live input, not only fixtures from the expected markup, account for every transformed element (present equals kept plus recorded removed), and test the output through the next stage that consumes it. A new path producing content an old path already produces inherits the old path's cleanup rules: check for rules scoped to the old path only, and count known boilerplate before and after a large re-extraction.
 
 Anchor: a build gate counting unbucketed input and failing above the threshold, plus a header-contract assertion at parse time.
@@ -69,7 +69,7 @@ Anchor: the archive write and ledger insert share one transaction, plus a retro 
 
 ## Reconcile a vendor's success response against an independent count
 
-Never treat a vendor's success response as proof past a plan cap: the API can answer ok while the tier silently truncates the batch and nothing in the response says so.
+Never treat a vendor's success response as proof past a plan cap: the API can answer ok while the tier silently truncates the batch.
 Reconcile after every push by paginating what the vendor actually holds, compare that count against what you sent, and fail on a mismatch.
 
 Anchor: a reconcile pass listing the vendor's own records after each push, exiting non-zero when the counts disagree.
@@ -86,8 +86,8 @@ Anchor: a review-queue status for held rows, plus a matcher test asserting an am
 
 Key every published projection on the whole natural key of its source, and widen that key in the same change that widens the source: a projection keyed on yesterday's grain collapses two now-different rows into one.
 Prove the grain with a unique constraint on the source rather than trusting the query that reads it: two rows that ought to differ are indistinguishable from one until something downstream writes both.
-Treat an added column as a breaking change whenever it widens what makes a row unique: every schema-evolution tool classes an addition as safe, and none ask whether the grain moved.
-Assert each projection's write key against that constraint as a run invariant: this failure passes the migration, passes the write, and first appears as an opaque error two systems away, naming nothing that caused it.
+Treat an added column as a breaking change whenever it widens what makes a row unique: every schema-evolution tool classes an addition as safe.
+Assert each projection's write key against that constraint as a run invariant: this failure passes the migration, passes the write, and first appears as an opaque error two systems away.
 
 Anchor: a retro invariant comparing every projection's write key against its source table's unique constraint, run by this module's retro runner before any publish.
 

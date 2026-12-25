@@ -1,7 +1,6 @@
 <!-- Source vendored by /house-rules:sync -->
 # Deployment
 
-Merging and deploying are two different acts.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/deployment.md`.
 
 ## Deploy manually after the merge, because a merge is not a production update
