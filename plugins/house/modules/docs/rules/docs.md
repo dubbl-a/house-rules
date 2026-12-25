@@ -7,56 +7,57 @@ Background and evidence: the same heading in the house-rules package's `docs/han
 ## Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build
 
 Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable, because free-form prose drifts silently when the thing is renamed. Check a claim against the code before you anchor it, since a real token can sit beside a claim that was never true. When a claim cannot be anchored, generalize it to stay true after the next refactor.
-Never write a command, script, path, or environment variable into a document before it exists; a README telling you to run a missing command is worse than a short one. Mark a deliberately archival command inline with its reason, so a later reader reads it as history, not drift.
+Never write a command, script, path, or environment variable into a document before it exists, since a reader will run it. Mark a deliberately archival command inline with its reason, so a later reader reads it as history, not drift.
 Before opening a docs pull request, walk each documented command against the repo's script list and hooks, and fix any contradiction in the same pull request instead of filing it.
 Run the docs gate locally before pushing any branch that touches documents, and wire it into the build's pre-build step and the pull-request check.
-Anchor: `npm run check:docs` resolves every backticked token in a scanned doc, and each `npm run <name>` and bare script token against the repo's script list; an env variable, constant, or class prefix resolves only against the code under `modules.docs.config.haystackDirs`, so an empty list fails them. The github module's pr-checks scaffold runs the full checker, drift included. Nothing checks that the build or the pull-request check still runs the gate.
+Anchor: `npm run check:docs` resolves every backticked token in a scanned doc, and each `npm run <name>` and bare script token against the repo's script list; an env variable, constant, or class prefix resolves only against the code under `modules.docs.config.haystackDirs`, so an empty list fails them. The github module's pr-checks scaffold runs the full checker. Nothing checks that the build or the pull-request check still runs the gate.
 
 ## Put a fact where its litmus test says it belongs
 
-Give working rules, a runbook, strategy, the changelog, reference, and orientation each their own document (the README for a landing human, the archive for a dated observation), restating neither the code nor the manifest; say outright when a method doc is meant to be copied, and keep its worked examples: moves transfer, tables do not.
+Give working rules, a runbook, strategy, the changelog, reference, and orientation each their own document (the README for a landing human, the archive for a dated observation), restating neither the code nor the manifest.
+Say outright when a method doc is meant to be copied, and keep its worked examples, since the method transfers even where the figures do not.
 Route auto memory by the same test: personal working preferences and collaboration feedback stay there, and a fact that would be true and needed for another person or machine belongs in the repo.
 Keep the four documentation modes apart (tutorial, how-to, reference, explanation); a document trying to be all four serves none.
-Give a work stream's state one home and link to it from the others instead of copying it, since copies of fast-changing state drift.
-Anchor: none (because fact placement requires judgment beyond length checks).
+Give a work stream's state one home and link to it from the others, since copies of fast-changing state drift.
+Anchor: none (because fact placement is a judgment call).
 
 ## State a rule as imperative, why, anchor, receipts, and keep dates, names, and measured numbers out of it
 
-Write each rule as an imperative heading that is itself the rule, then a one-clause why, then the line naming what enforces it, then a pointer to its receipt. A reader who disagrees needs the why and the evidence in front of them, or the rule gets worked around, not revised.
-Cite a receipt by its quoted heading so the pointer survives a reorder, and title each archive entry as a one-line lesson so it reads as a claim, not a filename. Where one archive file holds the evidence for every rule in the file under that rule's own heading, name it once in the introduction instead.
-Pitch each rule at the right altitude: specific enough to act on, general enough to leave judgment open. End every rule file with a `## Don't` section, and keep em dashes out of prose. The README always gets the scan, and any website or knowledge base people read, public or internal to a team, is detected by default; `modules.docs.config.emDash.paths` adds more, `exclude` removes a file with its reason, and `detect: false` turns detection off. Agent-facing files and verbatim records stay out.
-Keep each `## Don't` line the negative of a rule above, so it inherits that rule's reason instead of reading as a bare ban.
-A rule that needs a date, a name, or a measured number to state itself is history wearing a rule's clothes. Move the evidence to the archive; leave the rule.
-Keep tuned constants in code and reference them by name from the docs; a threshold copied into prose reads as a rule and goes stale with nothing to catch it.
-A pinned figure is the one exception, not a stale one: its as-of date is part of the claim, so it travels with the figure, never the rule.
-Anchor: `npm run check:house` (shape) fails a house rule file with a heading that is not imperative, a rule with no `Anchor:` line, no `## Don't` section, or a date-like or percent-like token in its prose, and fails an em dash in any file `modules.docs.config.emDash` puts in scope. It does not check the shape of a rule file the repo wrote itself; review is the check there.
+Write each rule as an imperative heading that is itself the rule, then a one-clause why, then the line naming what enforces it, then a pointer to its receipt, so a reader who disagrees can revise the rule instead of working around it.
+Cite a receipt by its quoted heading so the pointer survives a reorder, and title each archive entry as a one-line lesson. Where one archive file holds the evidence for every rule in the file under that rule's own heading, name it once in the introduction instead.
+Pitch each rule at the right altitude: specific enough to act on, general enough to leave judgment open. End every rule file with a `## Don't` section, each line the negative of a rule above, so it inherits that rule's reason.
+Keep em dashes out of prose. The README always gets the scan, and any website or knowledge base people read, public or internal to a team, is detected by default; `modules.docs.config.emDash.paths` adds more, `exclude` removes a file with its reason, and `detect: false` turns detection off. Agent-facing files and verbatim records stay out.
+A rule that needs a date, a name, or a measured number to state itself is history. Move the evidence to the archive; leave the rule.
+Keep tuned constants in code and reference them by name from the docs, since a threshold copied into prose goes stale with nothing to catch it. A pinned figure is the one exception: its as-of date travels with the figure, never the rule.
+Anchor: `npm run check:house` (shape) fails a house rule file with a heading that is not imperative, a rule with no `Anchor:` line, no `## Don't` section, or a date-like or percent-like token in its prose, and fails an em dash in any file `modules.docs.config.emDash` puts in scope. It does not check the shape of a rule file the repo wrote itself; review does.
 
 ## Keep files under budget: cut instead of appending, trim on a fixed cadence, split only to narrow what loads, and raise a ceiling only with a written reason
 
 Hold every document to its own ceiling: root file, rule files, README, skill bodies, handbook chapters. The Claude Code docs say a file over 200 lines "may reduce adherence".
 Give a doc that a rule tells sessions to read at start a `lengthLimits` entry with `bytes` as well as lines, and give a paragraph rewritten every session a stated size, since line counts miss long lines and "short" alone does not hold.
-Raising a ceiling takes an entry naming the path, the old and new limit (the old must be the file's ratchet entry, or its configured limit when it has none, so a raise is spent once the file tightens), the reason, and the date decided, so it argues for itself in the diff, not as a quiet edit; it takes effect on its own, with no flag to run.
-When you add to a document, trade something out; a file that only grows is one nobody reads to the end. Cut any paragraph that records something happened rather than changes what the next session does.
+Raising a ceiling takes a `ratchetRaises` entry naming the path, the old and new limit (the old must be the file's ratchet entry, or its configured limit when it has none, so a raise is spent once the file tightens), the reason, and the date decided; it takes effect on its own, with no flag to run.
+When you add to a document, trade something out. Cut any paragraph that records something happened rather than changes what the next session does.
 Trim on a fixed cadence, looking across the root file and the rule files for a section to delete, and let the ratchet hold the floor. A pass that finds no candidate cuts nothing.
 Trim the root file with the `house-rules:trim-claude-md` skill, which tests the new text against the old, since a review alone can miss a lost line that was preventing a mistake.
 Know the bloat smells: a script walkthrough, a versioned stack list, a file-conventions list, three-level nesting, and example code that is not a workaround.
 Prune on evidence too: a rule that keeps getting ignored means the file is too long; a question the file already answers means the phrasing is ambiguous.
-Split a topic only when the split makes a session load less. Two files that always load together are worse than one: identical context, plus a second place a rule can hide.
-The harness loads an `@` import and a rule with no `paths:` at launch, so splitting into either narrows nothing; only a path-scoped rule, a nested instruction file, or a skill defers what loads, and a nested `CLAUDE.md` or a path-scoped rule over the harness's per-file limit for files that load on demand reaches Claude cut to its start, so keep each short enough that it arrives whole.
+Split a topic only when the split makes a session load less, since two files that always load together cost the same context and add a second place a rule can hide.
+The harness loads an `@` import and a rule with no `paths:` at launch, so splitting into either narrows nothing; only a path-scoped rule, a nested instruction file, or a skill defers what loads. A nested `CLAUDE.md` or a path-scoped rule over the harness's per-file limit for files that load on demand reaches Claude cut to its start, so keep each short enough that it arrives whole.
 Pick the escape valve by what is squeezing: too many rules split into a path-scoped directory along a real axis (write-side, measurement, dated evidence), never size alone; too much history moves to the archive with one-hop links; a new subsystem starts as its own path-scoped file, not more of the root file.
-When you do split, name the sibling and the structural blind spot it fills, then cross-reference it and say its rules are never restated here.
-Take a path off a rule only when its text guides no work on that file, checking each file that loses the rule against the rule's sentences; the checker cannot see a rule that stopped loading where it guides, so send a refuter over any narrowing, and give each file a split creates its own `## Don't`, which the shape check requires.
-Resolve a co-load collision in order: narrow the colliding module's path slot in `house.json`, tighten this repo's own `paths:`, trim what loads together, and only then raise `maxCoLoadLines`, with a dated `coload-ceiling` deviation carrying the new number as `ceiling`; the summed bytes are a growth budget `house render --apply` records in `ratchet` as `coload:bytes`, exceeded only with a `ratchetRaises` entry.
-Anchor: `npm run check:house` (lengths and ratchet) tightens on every shrink; `lengthLimits` accepts `{lines, bytes}`, and lengths also warns, without failing, on a path-scoped rule or nested `CLAUDE.md` past the smallest on-demand limit (`ON_DEMAND_INSTRUCTION_MAX_CHARS` in `.house/check.mjs`). Co-load caps the summed lines and holds the summed bytes to that record for every rule whose `paths:` match one file.
+When you do split, name the sibling and the structural blind spot it fills, then cross-reference it and say its rules are never restated here. Give each file a split creates its own `## Don't`, which the shape check requires.
+Take a path off a rule only when its text guides no work on that file, checking each file that loses the rule against the rule's sentences. The checker cannot see a rule that stopped loading where it guides, so send a refuter over any narrowing.
+Resolve a co-load collision in order: narrow the colliding module's path slot in `house.json`, tighten this repo's own `paths:`, trim what loads together, and only then raise `maxCoLoadLines`, with a dated `coload-ceiling` deviation carrying the new number as `ceiling`. The summed bytes are a growth budget `house render --apply` records in `ratchet` as `coload:bytes`, exceeded only with a `ratchetRaises` entry.
+Anchor: `npm run check:house` (lengths and ratchet) tightens on every shrink; `lengthLimits` accepts `{lines, bytes}`, and lengths also warns, without failing, on a path-scoped rule or nested `CLAUDE.md` past the smallest on-demand limit (`ON_DEMAND_INSTRUCTION_MAX_CHARS` in `.house/check.mjs`). Co-load caps the summed lines and bytes of every rule whose `paths:` match one file.
 
 ## Opt a point-in-time doc out with a file-level reason
 
-Scan the archive tier by default: a repo's docs are checked for drift unless it says otherwise. Opt a point-in-time document out at file level with its reason in the marker: a day-captured survey, a superseded design doc, a spec with deliberate forward references.
-Set `scanArchive: false` in `house.json` to keep a repo's prior opt-in posture (an archive tier excluded wholesale, not marked file by file) instead of scan-by-default; this is a real difference in what gets caught, so say plainly which posture it runs.
+Scan the archive tier for drift by default, and opt a point-in-time document out at file level with its reason in the marker: a day-captured survey, a superseded design doc, a spec with deliberate forward references.
+Set `scanArchive: false` in `house.json` to keep a repo's prior opt-in posture (an archive tier excluded wholesale, not marked file by file); it catches less, so say plainly which posture the repo runs.
 The file-level marker covers drift only; the em-dash scan ignores it, so a verbatim record keeps its punctuation through a `modules.docs.config.emDash.exclude` entry with its reason.
 Open such a file with its contract: read each entry as an observation from its date, and keep the rule it taught in the rule file. Head a superseded doc with a banner naming what happened instead of deleting it, and state the supersession inside the new doc.
-Treat a closed cycle the same way: a new cycle is a sibling directory, never an in-place edit, and resolution fails closed on a missing set.
-Say honestly when a repo has no archive yet; the first is created when a domain earns it. Maintainer notes belong in block-level HTML comments, which the harness strips from a CLAUDE.md file before context but keeps inside a code block and in any file opened with the Read tool, so write those for that reader.
+Start a new cycle as a sibling directory, never an in-place edit of a closed one, and make resolution fail closed on a missing set.
+Say honestly when a repo has no archive yet; the first is created when a domain earns it.
+Maintainer notes belong in block-level HTML comments, which the harness strips from a CLAUDE.md file before context but keeps inside a code block and in any file opened with the Read tool, so write those for that reader.
 Anchor: `npm run check:docs` honors the `scanArchive` flag and the file-level and per-line ignore markers, reads a marker's reason after the colon, and fails on a file-level opt-out with no reason; a marker with no closing `-->` opts nothing out.
 
 ## Ship the docs and changelog edit in the same PR as the change
@@ -64,7 +65,7 @@ Anchor: `npm run check:docs` honors the `scanArchive` flag and the file-level an
 When a change adds or renames a script, an env variable, an endpoint behavior, or a maintenance step, its docs edit ships in the same pull request; one opened afterward drifts. Say in the body that you checked when no edit was needed, and ship every artifact produced, including ones the script's own instructions forget.
 A standalone docs pull request is fine with no code change at all; skills follow the docs workflow, not a code deploy.
 Log in the changelog only what the audience would notice, by hand, under an unreleased heading in reverse-chronological dated sections; refactors, infra, and silent fixes live in git history.
-When two open pull requests would add entries at the same position of an append-style document, land the second one's entries after the first merges, and say in its description that they are still owed. The entries still ship in that pull request; only their timing moves.
+When two open pull requests would add entries at the same position of an append-style document, land the second one's entries after the first merges, still in that second pull request, and say in its description that they are owed.
 Open a change entry by saying plainly whether the substance moved, then what changed and what is open. When a no-op refactor turns up a real bug, split it out as a correction, not buried in the cleanup.
 Anchor: the pull-request template's docs-check binary, plus `npm run check:docs` as a step in the pull-request workflow.
 
