@@ -3,12 +3,19 @@
  *
  * Pre-flight check for scripts that push effects to a live system (a deploy,
  * an email send, a DB write). Aborts loudly if the current checkout isn't on
- * the repo's default branch at origin/<branch>, with a clean tree. Catches
- * the "stale checkout left on a feature branch" failure mode — running a
- * live-effect script from the wrong state ships stale or unintended content.
+ * the repo's default branch at the commit origin holds now, with a clean tree.
+ * Catches the "stale checkout" failure mode — running a live-effect script
+ * from the wrong state ships stale or unintended content.
+ *
+ * The tip is asked of the remote (`git ls-remote`, which writes nothing), never
+ * read from the local origin/<branch>, which is as old as the last fetch. When
+ * the remote cannot be asked (offline, no access, no answer in 30 s, no such
+ * branch) the guard refuses.
  *
  * Which branch is "the" branch is resolved in this order:
- *   1. house.json's `defaultBranch` at the repo root, if present.
+ *   1. house.json's `defaultBranch` as committed at HEAD. The file in the
+ *      working tree counts only when HEAD has none, so an uncommitted edit
+ *      cannot change what the guard accepts.
  *   2. the `DEPLOY_BRANCH` environment variable.
  *   3. autodetection: origin/HEAD's target if the local clone recorded one,
  *      else whichever of `main`/`master` exists locally (preferring `main`,
@@ -24,19 +31,30 @@
  *   DEPLOY_FROM=any DEPLOY_FROM_REASON="<why>" npm run deploy
  */
 
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, basename } from 'node:path';
 
 const ALWAYS_ALLOWED_DIRTY = [];
+const REMOTE_TIMEOUT_MS = 30_000;
 
-function git(cmd) {
-  return execSync(`git ${cmd}`, { encoding: 'utf8' }).trim();
+function git(args, opts = {}) {
+  return execFileSync('git', args, { encoding: 'utf8', ...opts }).trim();
+}
+
+/** Whether a git command exits 0; its output is dropped. */
+function gitOk(args) {
+  try {
+    git(args, { stdio: 'pipe' });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function repoRoot() {
   try {
-    return git('rev-parse --show-toplevel');
+    return git(['rev-parse', '--show-toplevel']);
   } catch {
     return process.cwd();
   }
@@ -44,9 +62,16 @@ function repoRoot() {
 
 function readHouseJsonDefaultBranch() {
   try {
-    const p = join(repoRoot(), 'house.json');
-    if (!existsSync(p)) return null;
-    const parsed = JSON.parse(readFileSync(p, 'utf8'));
+    let text;
+    // --no-replace-objects: a replace ref changes what HEAD reads as with no commit.
+    if (gitOk(['--no-replace-objects', 'rev-parse', '--verify', '--quiet', 'HEAD:house.json'])) {
+      text = git(['--no-replace-objects', 'show', 'HEAD:house.json']);
+    } else {
+      const p = join(repoRoot(), 'house.json');
+      if (!existsSync(p)) return null;
+      text = readFileSync(p, 'utf8');
+    }
+    const parsed = JSON.parse(text);
     return typeof parsed.defaultBranch === 'string' && parsed.defaultBranch.trim()
       ? parsed.defaultBranch.trim()
       : null;
@@ -59,7 +84,7 @@ function readHouseJsonDefaultBranch() {
 
 function detectMainOrMaster() {
   try {
-    const ref = git('symbolic-ref refs/remotes/origin/HEAD'); // e.g. refs/remotes/origin/main
+    const ref = git(['symbolic-ref', 'refs/remotes/origin/HEAD']); // e.g. refs/remotes/origin/main
     const branch = ref.split('/').pop();
     if (branch) return branch;
   } catch {
@@ -67,12 +92,7 @@ function detectMainOrMaster() {
     // `git remote set-head origin --auto`) — fall through to a local guess.
   }
   for (const candidate of ['main', 'master']) {
-    try {
-      git(`show-ref --verify --quiet refs/heads/${candidate}`);
-      return candidate;
-    } catch {
-      // that candidate doesn't exist locally; try the next
-    }
+    if (gitOk(['show-ref', '--verify', '--quiet', `refs/heads/${candidate}`])) return candidate;
   }
   return 'main';
 }
@@ -110,6 +130,55 @@ export function requireEscapeHatchReason(scriptName) {
   return true;
 }
 
+const remoteTips = new Map();
+
+/**
+ * remoteTipSha(scriptName, branch) — the commit origin's <branch> points at
+ * now, shared by every guard in this file and in deploy-guards.mjs and looked
+ * up once per branch per process. Exits when it cannot be read: the local
+ * origin/<branch> is no substitute, since a stale one is what the guards catch.
+ *
+ * @param {string} scriptName
+ * @param {string} branch
+ * @param {{ timeoutMs?: number }} [opts]
+ * @returns {string}
+ */
+export function remoteTipSha(scriptName, branch, { timeoutMs = REMOTE_TIMEOUT_MS } = {}) {
+  const known = remoteTips.get(branch);
+  if (known) return known;
+  const ref = `refs/heads/${branch}`;
+  let out = '';
+  let why = `origin has no branch ${branch}`;
+  let detail = [];
+  try {
+    out = git(['ls-remote', '--exit-code', 'origin', ref], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: timeoutMs,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    });
+  } catch (err) {
+    if (err.code === 'ETIMEDOUT') {
+      why = `origin did not answer within ${timeoutMs / 1000}s`;
+    } else if (err.status !== 2) { // 2 is --exit-code's "no matching ref"
+      why = 'could not read origin (offline, or no access)';
+      detail = String(err.stderr || err.message).trim().split('\n').slice(0, 3);
+    }
+  }
+  // ls-remote matches the end of a ref name, so refs/x/refs/heads/main can be listed too.
+  const sha = out.split('\n').map((l) => l.split('\t')).find(([, name]) => name === ref)?.[0];
+  if (!sha) {
+    fail(scriptName, [
+      `refuses: ${why}, so the tip of ${branch} is unknown.`,
+      ``,
+      ...detail.map((l) => `  ${l}`),
+      `Check it with:  git ls-remote --exit-code origin ${ref}`,
+      ...escapeHatchLines(scriptName),
+    ]);
+  }
+  remoteTips.set(branch, sha);
+  return sha;
+}
+
 /**
  * @param {string} scriptName  — used in error output, e.g. 'deploy'
  * @param {{ branch?: string, allowedDirty?: string[], allowUntracked?: boolean }} [opts]
@@ -123,19 +192,9 @@ export function assertMainAtOrigin(scriptName, opts = {}) {
   if (requireEscapeHatchReason(scriptName)) return;
 
   const branch = opts.branch ?? resolveDefaultBranch();
-  const headRef = git('rev-parse --abbrev-ref HEAD');
-  const headSha = git('rev-parse HEAD');
-
-  let originSha;
-  try {
-    originSha = git(`rev-parse origin/${branch}`);
-  } catch {
-    fail(scriptName, [
-      `no local ref for origin/${branch}.`,
-      ``,
-      `Run \`git fetch origin ${branch}\` first, then retry.`,
-    ]);
-  }
+  const headRef = git(['rev-parse', '--abbrev-ref', 'HEAD']);
+  const headSha = git(['rev-parse', 'HEAD']);
+  const originSha = remoteTipSha(scriptName, branch);
 
   if (headRef !== branch) {
     const repoName = basename(repoRoot());
@@ -161,22 +220,25 @@ export function assertMainAtOrigin(scriptName, opts = {}) {
   }
 
   if (headSha !== originSha) {
+    // Fails, so reads as not ahead, when this clone does not hold origin's commit yet.
+    const ahead = gitOk(['merge-base', '--is-ancestor', originSha, 'HEAD']);
     fail(scriptName, [
       `${branch} HEAD does not match origin/${branch}.`,
       ``,
       `  HEAD:   ${headSha.slice(0, 8)}`,
       `  origin: ${originSha.slice(0, 8)}`,
       ``,
-      `If you haven't pulled lately:  git pull --ff-only`,
-      `If your fetch is stale:        git fetch origin ${branch} && git pull --ff-only`,
+      ahead
+        ? `HEAD is ahead of origin. Push it, then retry:  git push origin ${branch}`
+        : `Update this checkout, then retry:  git pull --ff-only`,
     ]);
   }
 
   const allowed = new Set([...ALWAYS_ALLOWED_DIRTY, ...(opts.allowedDirty ?? [])]);
-  const status = git('status --porcelain');
+  // Not through git(), which trims: an unstaged edit's line starts with a space, and the path is at column 3.
+  const status = execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' });
   const dirty = status
     .split('\n')
-    .map((l) => l.trim())
     .filter((l) => l.length > 0)
     .filter((l) => !(opts.allowUntracked && l.startsWith('??')))
     .filter((l) => !allowed.has(l.slice(3)));

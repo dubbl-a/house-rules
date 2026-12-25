@@ -12,7 +12,7 @@
 import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -23,6 +23,51 @@ const DEPLOY_GUARDS = join(ROOT, 'plugins/house/modules/deployment/files/deploy-
 
 const ASSERT_MAIN_URL = pathToFileURL(ASSERT_MAIN).href;
 const DEPLOY_GUARDS_URL = pathToFileURL(DEPLOY_GUARDS).href;
+
+/** Runs `code` in `cwd` with `m` bound to deploy-guards.mjs, which re-exports assertMainAtOrigin. */
+function runGuard(cwd, code, env = {}) {
+  return runNode(`import(${JSON.stringify(DEPLOY_GUARDS_URL)}).then((m) => { ${code}; });`, { cwd, env });
+}
+
+const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+
+/** Commits one file and returns the new HEAD. */
+function commitFile(dir, name, body) {
+  writeFileSync(join(dir, name), body);
+  git(dir, 'add', name);
+  git(dir, 'commit', '-q', '-m', `add ${name}`);
+  return git(dir, 'rev-parse', 'HEAD');
+}
+
+/** makeRepoWithOrigin plus a second clone that pushed one more commit `work` has not fetched. */
+function repoBehindOrigin() {
+  const { base, work, origin } = makeRepoWithOrigin('main');
+  const other = join(base, 'other');
+  execFileSync('git', ['clone', '-q', '-b', 'main', origin, other]);
+  git(other, 'config', 'user.email', 'test@example.com');
+  git(other, 'config', 'user.name', 'House Test');
+  const tip = commitFile(other, 'g', 'y\n');
+  git(other, 'push', '-q', 'origin', 'main');
+  return { base, work, origin, tip };
+}
+
+/**
+ * A `git` on PATH that logs each ls-remote and its GIT_TERMINAL_PROMPT, then runs `onLsRemote`
+ * (shell) or the real git.
+ */
+function fakeGitEnv(onLsRemote = '') {
+  const dir = mktemp('house-fake-git-');
+  const log = join(dir, 'log');
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(dir, 'git'), `#!/bin/sh
+if [ "$1" = ls-remote ]; then
+  echo "$* prompt=$GIT_TERMINAL_PROMPT" >> '${log}'
+  ${onLsRemote || ':'}
+fi
+exec '${real}' "$@"
+`, { mode: 0o755 });
+  return { env: { PATH: `${dir}:${process.env.PATH}` }, calls: () => readFileSync(log, 'utf8').trim().split('\n') };
+}
 
 // ===========================================================================
 // deployment/assert-main-at-origin.mjs + deployment/deploy-guards.mjs
@@ -93,6 +138,14 @@ test('deploy-guards: evaluatePrProvenance requires at least one merged PR', asyn
   assert.deepEqual(ok.mergedPulls, [2]);
 });
 
+test('deploy-guards: evaluatePrProvenance with a branch counts only a PR merged into it (#1006)', async () => {
+  const { evaluatePrProvenance } = await import(DEPLOY_GUARDS_URL);
+  const into = (ref, number) => ({ number, merged_at: '2026-01-01T00:00:00Z', base: { ref } });
+  assert.equal(evaluatePrProvenance([into('side', 1)], 'main').ok, false);
+  assert.equal(evaluatePrProvenance([{ number: 1, merged_at: '2026-01-01T00:00:00Z' }], 'main').ok, false, 'no base is not a match');
+  assert.deepEqual(evaluatePrProvenance([into('side', 1), into('main', 2)], 'main'), { ok: true, mergedPulls: [2] });
+});
+
 test('assert-main-at-origin: resolveDefaultBranch prefers house.json defaultBranch over autodetection', () => {
   const { work } = makeRepoWithOrigin('main');
   writeFileSync(join(work, 'house.json'), JSON.stringify({ defaultBranch: 'custom-branch' }));
@@ -101,6 +154,25 @@ test('assert-main-at-origin: resolveDefaultBranch prefers house.json defaultBran
   );
   assert.equal(res.status, 0, res.stderr);
   assert.equal(res.stdout.trim(), 'custom-branch');
+});
+
+test('assert-main-at-origin: an uncommitted defaultBranch edit is ignored where HEAD has a house.json (#1006)', () => {
+  const { work } = makeRepoWithOrigin('main');
+  commitFile(work, 'house.json', JSON.stringify({ defaultBranch: 'main' }));
+  writeFileSync(join(work, 'house.json'), JSON.stringify({ defaultBranch: 'feature/x' }));
+  const edited = runGuard(work, 'console.log(m.resolveDefaultBranch())');
+  assert.equal(edited.stdout.trim(), 'main', edited.stderr);
+  commitFile(work, 'house.json', '{}');
+  writeFileSync(join(work, 'house.json'), JSON.stringify({ defaultBranch: 'feature/x' }));
+  const unnamed = runGuard(work, 'console.log(m.resolveDefaultBranch())');
+  assert.equal(unnamed.stdout.trim(), 'main', 'a committed file that names no branch still outranks the edit');
+});
+
+test('assert-main-at-origin: a branch name never reaches a shell (#1006)', () => {
+  const { work } = makeRepoWithOrigin('main');
+  const res = runGuard(work, "m.assertMainAtOrigin('t', { branch: 'main; touch pwned; echo ' })");
+  assert.equal(res.status, 1);
+  assert.equal(existsSync(join(work, 'pwned')), false);
 });
 
 test('assert-main-at-origin: resolveDefaultBranch autodetects the local main/master when house.json and DEPLOY_BRANCH are both absent', () => {
@@ -121,6 +193,27 @@ test('assert-main-at-origin: assertMainAtOrigin passes on the default branch at 
   assert.match(res.stdout, /OK/);
 });
 
+test('assert-main-at-origin: allowedDirty lets a listed file through, staged or not, and nothing else', () => {
+  const { work } = makeRepoWithOrigin('main');
+  writeFileSync(join(work, 'notes.txt'), 'one\n');
+  writeFileSync(join(work, 'other.txt'), 'one\n');
+  execFileSync('git', ['-C', work, 'add', 'notes.txt', 'other.txt']);
+  execFileSync('git', ['-C', work, 'commit', '-q', '-m', 'add']);
+  execFileSync('git', ['-C', work, 'push', '-q', 'origin', 'main']);
+  const run = () => runNode(
+    `import(${JSON.stringify(ASSERT_MAIN_URL)}).then((m) => { process.chdir(${JSON.stringify(work)}); m.assertMainAtOrigin('t', { allowedDirty: ['notes.txt'] }); console.log('OK'); });`,
+  );
+  writeFileSync(join(work, 'notes.txt'), 'two\n');
+  const unstaged = run();
+  assert.equal(unstaged.status, 0, unstaged.stderr);
+  execFileSync('git', ['-C', work, 'add', 'notes.txt']);
+  assert.equal(run().status, 0);
+  writeFileSync(join(work, 'other.txt'), 'two\n');
+  const other = run();
+  assert.equal(other.status, 1);
+  assert.match(other.stderr, /^ {3}M other\.txt$/m);
+});
+
 test('assert-main-at-origin: the wrong-branch refusal names the npm script, not a scripts/house path (#179)', () => {
   const { work } = makeRepoWithOrigin('main');
   execFileSync('git', ['-C', work, 'checkout', '-q', '-b', 'feature/x']);
@@ -131,6 +224,87 @@ test('assert-main-at-origin: the wrong-branch refusal names the npm script, not 
   assert.match(res.stderr, /must run from main at origin\/main/);
   assert.match(res.stderr, /^ +npm run deploy \.\.\.$/m);
   assert.doesNotMatch(res.stderr, /scripts\/house\//);
+});
+
+test('assert-main-at-origin: a clone behind origin that has not fetched is refused, with the pull to run (#1005)', () => {
+  const { work, tip } = repoBehindOrigin();
+  const res = runGuard(work, "m.assertMainAtOrigin('deploy')");
+  assert.equal(res.status, 1, res.stdout);
+  assert.match(res.stderr, new RegExp(`origin: ${tip.slice(0, 8)}`));
+  assert.match(res.stderr, /git pull --ff-only/);
+  assert.doesNotMatch(res.stderr, /git push/);
+});
+
+test('assert-main-at-origin: a checkout ahead of origin is told to push, not to pull (#1005)', () => {
+  const { work } = makeRepoWithOrigin('main');
+  commitFile(work, 'g', 'y\n');
+  const res = runGuard(work, "m.assertMainAtOrigin('deploy')");
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /git push origin main/);
+  assert.doesNotMatch(res.stderr, /git pull/);
+});
+
+test('deploy guards: a remote tip that cannot be read refuses, says which way it failed, and names the override (#1005)', () => {
+  const cases = {
+    'origin is unreachable': { act: (r) => git(r.work, 'remote', 'set-url', 'origin', join(r.base, 'gone.git')), says: /could not read origin[^]*gone\.git/ },
+    'origin has no such branch': { act: (r) => git(r.origin, 'update-ref', '-d', 'refs/heads/main'), says: /origin has no branch main/ },
+    'only a longer ref ends in the name': {
+      act: (r) => { git(r.origin, 'update-ref', 'refs/x/refs/heads/main', 'main'); git(r.origin, 'update-ref', '-d', 'refs/heads/main'); },
+      says: /origin has no branch main/,
+    },
+  };
+  for (const [what, { act, says }] of Object.entries(cases)) {
+    const repo = makeRepoWithOrigin('main');
+    act(repo);
+    for (const guard of ['assertMainAtOrigin', 'assertCiGreen', 'assertPrProvenance']) {
+      const res = runGuard(repo.work, `m.${guard}('deploy', { repo: 'o/r', retries: 0 })`, fakeGhEnv(greenEverywhere));
+      assert.equal(res.status, 1, `${what}, ${guard}: ${res.stderr}`);
+      assert.match(res.stderr, says, `${what}, ${guard}`);
+      assert.match(res.stderr, /DEPLOY_FROM=any/, `${what}, ${guard}`);
+    }
+  }
+});
+
+test('assert-main-at-origin: remoteTipSha gives up on a remote that does not answer (#1005)', () => {
+  const { work } = makeRepoWithOrigin('main');
+  const res = runNode(
+    `import(${JSON.stringify(ASSERT_MAIN_URL)}).then((m) => m.remoteTipSha('deploy', 'main', { timeoutMs: 300 }));`,
+    { cwd: work, env: fakeGitEnv('exec sleep 20').env },
+  );
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /did not answer within 0\.3s/);
+});
+
+test('deploy guards: all three share one lookup, which never prompts (#1005)', () => {
+  const { work } = makeRepoWithOrigin('main');
+  const { env, calls } = fakeGitEnv();
+  const ghDir = fakeGhEnv(greenEverywhere).PATH.split(':')[0];
+  const res = runGuard(
+    work,
+    "m.assertMainAtOrigin('t'); m.assertCiGreen('t', { repo: 'o/r' }); m.assertPrProvenance('t', { repo: 'o/r' })",
+    { PATH: `${ghDir}:${env.PATH}` },
+  );
+  assert.equal(res.status, 0, res.stderr);
+  assert.deepEqual(calls(), ['ls-remote --exit-code origin refs/heads/main prompt=0']);
+});
+
+test('deploy guards: assertCiGreen and assertPrProvenance judge the remote tip, not the last fetched one (#1005)', () => {
+  const { work, tip } = repoBehindOrigin();
+  // Only the remote tip has an answer; asking about any other commit fails.
+  const env = fakeGhEnv({ [`/commits/${tip}/check-runs`]: { check_runs: [okRun] }, [`/commits/${tip}/pulls`]: [mergedPr] });
+  for (const guard of ['assertCiGreen', 'assertPrProvenance']) {
+    const res = runGuard(work, `m.${guard}('t', { repo: 'o/r', retries: 0 })`, env);
+    assert.equal(res.status, 0, `${guard}: ${res.stderr}`);
+  }
+});
+
+test('deploy guards: an explicit sha asks the remote nothing (#1005)', () => {
+  const { work } = makeRepoWithOrigin('main');
+  git(work, 'remote', 'remove', 'origin');
+  for (const guard of ['assertCiGreen', 'assertPrProvenance']) {
+    const res = runGuard(work, `m.${guard}('t', { repo: 'o/r', sha: 'abc', retries: 0 })`, fakeGhEnv(greenEverywhere));
+    assert.equal(res.status, 0, `${guard}: ${res.stderr}`);
+  }
 });
 
 test('assert-main-at-origin: DEPLOY_FROM=any without DEPLOY_FROM_REASON proceeds and prints a plain notice', () => {
@@ -208,51 +382,31 @@ function runProvenance(answers, opts = {}) {
   );
 }
 
-test('deploy-guards: evaluateBranchProtection counts only a pull-request requirement, and any failure as none', async () => {
-  const { evaluateBranchProtection } = await import(DEPLOY_GUARDS_URL);
-  const pr = { required_pull_request_reviews: { required_approving_review_count: 1 } };
-  assert.deepEqual(evaluateBranchProtection(pr, null), { requiresPr: true, via: 'branch protection' });
-  assert.deepEqual(evaluateBranchProtection(null, [{ type: 'pull_request' }]), { requiresPr: true, via: 'ruleset' });
-  assert.equal(evaluateBranchProtection({ required_status_checks: {} }, null).requiresPr, false);
-  assert.equal(evaluateBranchProtection(null, [{ type: 'deletion' }, { type: 'non_fast_forward' }]).requiresPr, false);
-  assert.equal(evaluateBranchProtection(null, null).requiresPr, false);
-  assert.equal(evaluateBranchProtection({ message: 'Upgrade to GitHub Pro' }, []).requiresPr, false);
+test('deploy-guards: assertPrProvenance checks the PR whatever the remote requires (#1006)', () => {
+  const protection = {
+    'branch protection': { '/branches/main/protection': { required_pull_request_reviews: {} } },
+    'a ruleset': { '/rules/branches/main': [{ type: 'pull_request' }] },
+    'neither, or unavailable': {},
+  };
+  for (const [what, answers] of Object.entries(protection)) {
+    const refused = runProvenance({ ...answers, '/pulls': [] });
+    assert.equal(refused.status, 1, what);
+    assert.match(refused.stderr, /does not belong to a merged pull request/, what);
+    const passed = runProvenance({ ...answers, '/pulls': [mergedPr] });
+    assert.equal(passed.status, 0, `${what}: ${passed.stderr}`);
+  }
 });
 
-test('deploy-guards: assertPrProvenance skips the PR check when branch protection requires a pull request', () => {
-  // No /pulls answer: if the guard asked for provenance, the fake gh would fail and the guard would refuse.
-  const res = runProvenance({ '/branches/main/protection': { required_pull_request_reviews: {} } });
-  assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stderr, /PR provenance skipped, main requires a pull request at the remote \(branch protection\)/);
-});
-
-test('deploy-guards: assertPrProvenance skips the PR check when a ruleset has a pull_request rule', () => {
-  const res = runProvenance({ '/rules/branches/main': [{ type: 'pull_request' }] });
-  assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stderr, /\(ruleset\)/);
-});
-
-test('deploy-guards: assertPrProvenance runs the PR check when protection or rules do not require a pull request', () => {
-  const statusOnly = runProvenance({ '/branches/main/protection': { required_status_checks: {} }, '/pulls': [] });
-  assert.equal(statusOnly.status, 1);
-  assert.match(statusOnly.stderr, /does not belong to a merged pull request/);
-  const deletionOnly = runProvenance({ '/rules/branches/main': [{ type: 'deletion' }], '/pulls': [] });
-  assert.equal(deletionOnly.status, 1);
-  assert.match(deletionOnly.stderr, /does not belong to a merged pull request/);
-});
-
-test('deploy-guards: assertPrProvenance still runs the PR check when protection is unavailable', () => {
-  const refused = runProvenance({ '/pulls': [] });
-  assert.equal(refused.status, 1);
-  assert.match(refused.stderr, /checking PR provenance/);
-  assert.match(refused.stderr, /does not belong to a merged pull request/);
-  const passed = runProvenance({ '/pulls': [{ number: 7, merged_at: '2026-01-01T00:00:00Z' }] });
-  assert.equal(passed.status, 0, passed.stderr);
+test('deploy-guards: assertPrProvenance refuses a tip whose PR was merged into another branch, naming both (#1006)', () => {
+  const res = runProvenance({ '/pulls': [{ ...mergedPr, number: 5, base: { ref: 'side' } }] });
+  assert.equal(res.status, 1, res.stdout);
+  assert.match(res.stderr, /PR #5 was merged into side, not main/);
+  const both = runProvenance({ '/pulls': [{ ...mergedPr, number: 5, base: { ref: 'side' } }, mergedPr] });
+  assert.equal(both.status, 0, both.stderr);
 });
 
 test('deploy-guards: assertPrProvenance waits for a fresh merge to register, then passes (#859)', () => {
-  const merged = { number: 7, merged_at: '2026-01-01T00:00:00Z' };
-  const res = runProvenance({ '/pulls': { sequence: [[], [], [merged]] } });
+  const res = runProvenance({ '/pulls': { sequence: [[], [], [mergedPr]] } });
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stderr, /no merged pull request yet, retrying/);
 });
@@ -276,8 +430,10 @@ test('deploy-guards: assertPrProvenance does not retry a failed lookup (#859)', 
 
 const TIP = 'abcdef1234567890';
 const HEAD = '1234567890abcdef';
-const mergedPr = { number: 7, merged_at: '2026-01-01T00:00:00Z', merge_commit_sha: TIP, head: { sha: HEAD } };
+const mergedPr = { number: 7, merged_at: '2026-01-01T00:00:00Z', merge_commit_sha: TIP, head: { sha: HEAD }, base: { ref: 'main' } };
 const okRun = { name: 'ci', conclusion: 'success' };
+// Answers for any commit, so only the tip lookup can make a guard refuse.
+const greenEverywhere = { '/check-runs': { check_runs: [okRun] }, '/pulls': [mergedPr] };
 
 function runCiGreen(answers, { branch = 'main' } = {}) {
   return runNode(

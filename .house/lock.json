@@ -52,7 +52,7 @@
       "path": "scripts/house/scan-dist-secrets.mjs",
       "module": "github",
       "source": "modules/github/files/scan-dist-secrets.mjs",
-      "bodySha256": "97fa633877b1389a59f469b8128d428a068b9bb148d33cb8242de709496ef27a"
+      "bodySha256": "b94435ebfbb97706f3179d7f839c456d5bb1ebd429ce35a9a3061b3399abf53e"
     },
     {
       "path": "scripts/house/cleanup-worktree.sh",
@@ -142,7 +142,7 @@
       "path": ".house/check.mjs",
       "module": "_payload",
       "source": "payload/check.mjs",
-      "bodySha256": "c608eec4e94eb7e543f100a00c31c7ad9175da0fba350ef9b28bc42d456588b5"
+      "bodySha256": "67858808468b154601a31ea5abb3b8cc391391fca67b4da048887dd8fe22ceee"
     },
     {
       "path": ".claude/rules/house/all-rules.md",
