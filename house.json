@@ -207,7 +207,7 @@
     }
   },
   "ratchet": {
-    "README.md": 189,
+    "README.md": 195,
     "coload:bytes": 31909
   },
   "ratchetRaises": [
@@ -231,6 +231,13 @@
       "to": 190,
       "why": "the README now carries the pinned install, how to move a pin, and what the hooks run (#133), none of which an adopter can get from the install prompt",
       "decided": "2026-10-03"
+    },
+    {
+      "path": "README.md",
+      "from": 189,
+      "to": 195,
+      "why": "the optional sparse install (#1023) needs its two commands and the versions it needs beside the install command, or a reader cannot use it safely",
+      "decided": "2026-12-25"
     }
   ],
   "deviations": [

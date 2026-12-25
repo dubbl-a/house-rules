@@ -4062,6 +4062,8 @@ async function cmdChanges(args) {
 // is missing in, the `extraKnownMarketplaces` entry, and a bumped ref alone
 // leaves known_marketplaces.json behind. So: set the ref, `marketplace add`,
 // `plugin update`. Plan only without --apply; unpinned installs also need --pin.
+// #1023: it also refuses an add whose `--sparse` paths differ from the entry's
+// `sparsePaths`, and a failed add must not leave the ref moved.
 const HOUSE_MARKETPLACE_REPO = 'dubbl-a/house-rules';
 const HOUSE_PLUGIN_KEY = 'house-rules@house-rules';
 const UPGRADE_USAGE = 'usage: house upgrade [<tag>] [--apply] [--pin] [--allow-downgrade] [--repo <path>]   (tag as X.Y.Z or vX.Y.Z; default the latest release)';
@@ -4113,9 +4115,10 @@ function editMarketplaceRef(m, tag) {
   const backup = backupSettingsFile(m.file);
   m.source.ref = tag;
   delete m.source.sha;
+  m.wrote = JSON.stringify(m.obj, null, 2) + (m.raw.endsWith('\n') ? '\n' : '');
   const tmp = `${real}.house-upgrade-${process.pid}.tmp`;
   try {
-    writeFileSync(tmp, JSON.stringify(m.obj, null, 2) + (m.raw.endsWith('\n') ? '\n' : ''));
+    writeFileSync(tmp, m.wrote);
     chmodSync(tmp, statSync(real).mode & 0o777);
     renameSync(tmp, real);
   } catch (e) {
@@ -4123,6 +4126,22 @@ function editMarketplaceRef(m, tag) {
     throw e;
   }
   return backup;
+}
+
+// Puts the backup back only while the file still holds what the edit wrote.
+function restoreSettingsFile(m, backup) {
+  const real = realpathSync(m.file);
+  if (readFileSync(real, 'utf8') !== m.wrote) return false;
+  const tmp = `${real}.house-upgrade-${process.pid}.tmp`;
+  try {
+    copyFileSync(backup, tmp);
+    chmodSync(tmp, statSync(real).mode & 0o777);
+    renameSync(tmp, real);
+  } catch (e) {
+    try { unlinkSync(tmp); } catch { /* never created */ }
+    throw e;
+  }
+  return true;
 }
 
 async function cmdUpgrade(rest) {
@@ -4223,7 +4242,11 @@ async function cmdUpgrade(rest) {
   const origRef = m ? ref : null;
   // A branch ref still tracks, so it is unpinned too.
   const unpinned = !(ref && SEMVER_TAG.test(ref));
-  const addArgv = ['plugin', 'marketplace', 'add', `${HOUSE_MARKETPLACE_REPO}#${tag}`, '--scope', scope];
+  const sparse = source && Array.isArray(source.sparsePaths) ? source.sparsePaths : [];
+  const badPath = sparse.findIndex((p) => typeof p !== 'string' || !p || p.startsWith('-'));
+  if (badPath >= 0) fail(2, `sparsePaths has ${JSON.stringify(sparse[badPath])}, which cannot be passed to --sparse (each entry is a non-empty path that does not start with "-"); fix it in ${m ? m.file : knownFile} and rerun, nothing changed`);
+  // --sparse takes every argument after it, so it goes last.
+  const addArgv = ['plugin', 'marketplace', 'add', `${HOUSE_MARKETPLACE_REPO}#${tag}`, '--scope', scope, ...(sparse.length ? ['--sparse', ...sparse] : [])];
   const updateArgv = ['plugin', 'update', HOUSE_PLUGIN_KEY, '-s', scope];
   const steps = [];
   if (m) steps.push({ edit: true, text: `set extraKnownMarketplaces["${m.key}"].source.ref to "${tag}" in ${m.file} (backup first${'sha' in m.source ? '; drops source.sha, which would disagree with the new ref' : ''})` });
@@ -4280,6 +4303,8 @@ async function cmdUpgrade(rest) {
       "restore the backup and re-add the marketplace by hand; see README 'To move a pin'",
     ];
   };
+  // Ctrl-C or a closed terminal reaches the child too: stay alive to put the settings back.
+  for (const sig of ['SIGINT', 'SIGHUP']) process.on(sig, () => {});
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
     let problem = null;
@@ -4292,16 +4317,25 @@ async function cmdUpgrade(rest) {
       }
       // Project and local scope run from the repo root.
       const r = problem ? { status: 0 } : spawnSync('claude', s.argv, { stdio: 'inherit', ...(scope !== 'user' && repoRoot ? { cwd: repoRoot } : {}) });
-      if (r.error) problem = r.error.message; else if (r.status !== 0) problem = `exit ${r.status}`;
+      if (r.error) problem = r.error.message; else if (r.signal) problem = `stopped by ${r.signal}`; else if (r.status !== 0) problem = `exit ${r.status}`;
     }
     if (problem) {
       const lines = [`house upgrade: step ${i + 1} failed: ${s.edit ? 'settings edit' : s.text} (${problem})`];
-      if (done.length) {
+      // A moved ref over a marketplace record still on the old one loads no plugin.
+      let restored = false;
+      if (s.argv === addArgv && m && knownRefNow() !== tag) {
+        try { restored = restoreSettingsFile(m, backup); } catch (e) { lines.push(`could not restore ${m.file}: ${e.message}`); }
+      }
+      if (done.length && !restored) {
         lines.push('done:');
         done.forEach((d) => lines.push(`  ${d}`));
       }
-      lines.push('remaining:', ...steps.slice(i).map((r) => `  ${r.edit ? `edit ${m.file} (set the ref to "${tag}")` : r.text}`));
-      lines.push(...rollbackLines());
+      lines.push('remaining:', ...steps.slice(restored ? 0 : i).map((r) => `  ${r.edit ? `edit ${m.file} (set the ref to "${tag}")` : r.text}`));
+      // The two can have differed before this run: a failed upgrade by 0.34.0 or earlier leaves that.
+      const [was, recorded] = [origRef ?? 'none', knownRefNow() ?? 'none'];
+      const agree = was === recorded;
+      if (restored) lines.push(`restored ${m.file} from the backup${agree ? ', so there is nothing to undo' : `; before this run its ref was already ${was}, and known_marketplaces.json shows ${recorded}`}`);
+      if (!restored || !agree) lines.push(...rollbackLines());
       console.error(lines.join('\n'));
       process.exit(1);
     }
