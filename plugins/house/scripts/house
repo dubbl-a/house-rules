@@ -1044,10 +1044,10 @@ function buildAgentsBlock(plan, pluginVersion, floor) {
   ];
   for (const [mod, rules] of byModule) {
     const globs = [...new Set(rules.flatMap((r) => r.globs))];
-    // Either would end the comment early and load the rest of the line.
-    const bad = [...globs, ...rules.map((r) => r.path)].find((v) => /-->|[\r\n]/.test(v));
+    // Each would end the comment early, for Claude Code or for a browser, and show the rest of the line.
+    const bad = [...globs, ...rules.map((r) => r.path)].find((v) => /--!?>|[\r\n]/.test(v));
     if (bad !== undefined) {
-      console.error(`house: ${JSON.stringify(bad)} cannot go in the ${AGENTS_MD} block: "-->" or a line break would end its comment early. Change the glob in house.json's module config, or rename the path.`);
+      console.error(`house: ${JSON.stringify(bad)} cannot go in the ${AGENTS_MD} block: "-->", "--!>" or a line break would end its comment early. Change the glob in house.json's module config, or rename the path.`);
       process.exit(2);
     }
     const list = (values) => values.map((v) => `\`${v}\``).join(', ');

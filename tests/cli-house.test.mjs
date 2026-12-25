@@ -2513,13 +2513,16 @@ test('targets: every block line only other agents need is a one-line comment, af
 
 test('targets: render refuses a glob that would end its block comment early, and writes nothing', () => {
   const { cliPath } = buildTargetsFixture();
-  const repo = targetsRepo({ 'a-->b/c.js': '//c\n' });
-  writeHouseJson(repo, targetsHouse(['claude-code', 'codex'], { beta: { enabled: true, config: { slot: ['a-->b/**'] } } }));
-  const res = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  exits(2, res);
-  assert.match(res.err, /"a-->b\/\*\*" cannot go in the AGENTS\.md block/);
-  assert.ok(!existsSync(join(repo, 'AGENTS.md')));
-  assert.ok(!existsSync(join(repo, '.house', 'lock.json')));
+  // A browser, so GitHub's page too, also ends a comment at `--!>`.
+  for (const dir of ['a-->b', 'a--!>b']) {
+    const repo = targetsRepo({ [`${dir}/c.js`]: '//c\n' });
+    writeHouseJson(repo, targetsHouse(['claude-code', 'codex'], { beta: { enabled: true, config: { slot: [`${dir}/**`] } } }));
+    const res = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+    exits(2, res);
+    assert.ok(res.err.includes(`"${dir}/**" cannot go in the AGENTS.md block`), res.err);
+    assert.ok(!existsSync(join(repo, 'AGENTS.md')));
+    assert.ok(!existsSync(join(repo, '.house', 'lock.json')));
+  }
 });
 
 test('targets: a hand edit inside the block is refused and --force-managed AGENTS.md restores it; an edit outside is never refused', () => {
