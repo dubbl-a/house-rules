@@ -1,27 +1,17 @@
 #!/usr/bin/env bash
 # house pre-push dispatcher.
 #
-# Managed by house: `house render` writes this file and .house/lock.json
-# records it, so a local edit is reported as tamper. Put your own hooks in
-# .githooks/pre-push.d/ instead; every file there runs in name order, gets the
-# same arguments and the same stdin, and the first one to exit non-zero stops
-# the push.
+# Managed by house: .house/lock.json records it, so a local edit is reported as
+# tamper. Put your own hooks in .githooks/pre-push.d/: every file there runs in name
+# order with the same arguments and stdin, and the first to exit non-zero stops the
+# push.
 #
-# 10-house-branch, the managed branch guard, runs FIRST when it is there, and
-# every other file follows in name order. Name order alone would hand an
-# unmanaged `00-` hook the chance to delete the guard before it ever ran.
+# 10-house-branch, the managed guard, runs FIRST, or a `00-` hook could delete it.
+# Skipped: a name that starts with `.` or ends in `~`, `.disabled` or `.sample`. A file
+# that is untracked or git-ignored refuses the push. One that is not executable runs
+# with bash and a warning, since git would ignore it silently.
 #
-# A file in the .d directory is silently skipped when its name starts with
-# `.`, or when it ends in `~`, `.disabled` or `.sample`. A file git does not
-# have refuses the push instead: only a file that is tracked in this repo and
-# not excluded by .gitignore runs (the managed guard itself is exempt, see
-# below), and one that is neither is named on stderr and blocks, because a
-# script no review and no PR ever carried must not get a silent pass. A file
-# that is not executable is still run, with bash, and named in a warning:
-# githooks(5) ignores a non-executable hook silently, and a silently ignored
-# guard is a guard that fails open.
-#
-# Bash 3.2 compatible. See ADR 0013 and issue #58.
+# Bash 3.2 compatible. See ADR 0013.
 set -u
 
 HOUSE_GITHOOKS_DIR=$(cd "$(dirname "$0")" && pwd)
@@ -31,16 +21,14 @@ hook_dir="$HOUSE_GITHOOKS_DIR/$hook_name.d"
 
 [ -d "$hook_dir" ] || exit 0
 
-# Sort by byte value, not by locale, so 10- before 20- everywhere.
+# Name order by byte value, not by locale.
 LC_ALL=C
 export LC_ALL
 
-# git feeds pre-push its ref lines on stdin, which can only be read once.
-# Read them here and hand every hook the same copy.
+# stdin can be read only once, so every hook is handed this copy.
 payload=$(cat)
 
-# house_d_file_state <path>: 0 run it, 1 not tracked, 2 git-ignored. Answers 0
-# whenever the question cannot be asked at all.
+# 0 run it (also when git could not be asked), 1 not tracked, 2 git-ignored.
 house_d_file_state() {
   local f="$1" name line
   [ "$tracked_known" -eq 0 ] || return 0
@@ -58,9 +46,7 @@ EOF
   return 1
 }
 
-# The managed guard first, then the rest in name order. Collected with an
-# explicit counter because bash 3.2 under `set -u` treats ${#a[@]} on an empty
-# array as unbound.
+# Counted by hand: bash 3.2 under `set -u` treats ${#a[@]} on an empty array as unbound.
 guard="$hook_dir/10-house-branch"
 ordered=()
 ordered_n=0
@@ -81,27 +67,13 @@ for f in "$hook_dir"/*; do
   candidates_n=$((candidates_n + 1))
 done
 
-# Only a TRACKED file runs. A script git does not have in its index, or one
-# .gitignore excludes, is a script no review and no PR ever carried. Running it
-# would hand anything that can write a file the ability to run code inside
-# every commit and every push, and the obvious use is to disarm the floor from
-# behind the guard that has just allowed a commit on a feature branch.
+# Only a tracked file runs: any other is a script no PR carried, which could disarm the
+# floor from behind the guard. The guard itself is collected above, before this test,
+# so that `git rm --cached` on it does not switch the floor off.
 #
-# The question goes to the repo that CONTAINS the .d directory, not to the one
-# git is running for: with a linked worktree those differ, and the hooks live
-# in the main one. A .d directory that is in no repo at all cannot be asked,
-# and then everything runs, as it did before this rule.
-#
-# 10-house-branch is collected above, before this test, on purpose:
-# `git rm --cached` on the managed guard must not be a way to switch the floor
-# off. Whether that file is still the one house rendered is .house/lock.json's
-# question, not this dispatcher's.
-#
-# git exports GIT_DIR, GIT_WORK_TREE and friends into every hook it runs. From
-# a LINKED worktree those point at the worktree, while `-C "$hook_dir"` points
-# the cwd at the main checkout, so the two calls below would otherwise answer
-# for the wrong repo (or the wrong path prefix) and report every tracked hook
-# as untracked. Clearing them makes `-C` the only thing that decides the repo.
+# The question goes to the repo that holds the .d directory. From a linked worktree git
+# exports a GIT_DIR and friends that name the worktree instead, so they are cleared. A
+# directory in no repo cannot be asked, and then everything runs.
 if [ "$candidates_n" -gt 0 ]; then
   house_git_env_clean() {
     env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY \
@@ -122,20 +94,14 @@ if [ "$candidates_n" -gt 0 ]; then
       names[i]="${f##*/}"
       i=$((i + 1))
     done
-    # --no-index, so a file force-added past .gitignore still reads as
-    # excluded: the test is what the repo's own rules admit, not what someone
-    # managed to get into the index. One call for the whole directory, so the
-    # rule costs two git processes however many hooks are in it.
+    # --no-index, so a file force-added past .gitignore still reads as ignored.
     ignored_names=$(house_git_env_clean -C "$hook_dir" -c core.quotePath=false check-ignore --no-index -- "${names[@]}" 2>/dev/null) ||
       ignored_names=""
   fi
 fi
 
-# A file in state 1 or 2 refuses the whole run: report every offender before
-# exiting, so one push names all of them instead of the first, and never run
-# any hook (not even a tracked one, not even the guard) once one is found,
-# because a tracked hook that got to mark success would hide that the run was
-# never a complete, reviewed one.
+# Every offender is named, and no hook runs once there is one: a hook that recorded
+# success would hide that the run was not complete.
 refused=0
 i=0
 while [ "$i" -lt "$candidates_n" ]; do

@@ -70,49 +70,49 @@
       "path": "scripts/house/arm-git-hooks.sh",
       "module": "github",
       "source": "modules/github/files/arm-git-hooks.sh",
-      "bodySha256": "817dc49cb63b08bda9865cc690af0a7a5b9df3b1b72e8558c2f8c2c4f912aa67"
+      "bodySha256": "c6ef231eb61a6112411f3c44ba13f8262be5e8e95a9dfc80d3289b452e10ef56"
     },
     {
       "path": ".githooks/pre-commit",
       "module": "github",
       "source": "modules/github/files/githooks/pre-commit",
-      "bodySha256": "ae0c683f0219c04b2020efd36f0d9aba93ec575a2b1bd7a2e99410d0a68ed4b0"
+      "bodySha256": "fc697d0f7b4fc4c249f7880342378b21612f8af336203e68e95d0c1bd7ac8eb2"
     },
     {
       "path": ".githooks/pre-push",
       "module": "github",
       "source": "modules/github/files/githooks/pre-push",
-      "bodySha256": "b02cd0109cae5e3c6a82369be709b291b7842f566f5b2352bb3c9457b539e3aa"
+      "bodySha256": "a3807709072551b15667575c971aee0f3fef10114b1ef7c4296a7a6f34955050"
     },
     {
       "path": ".githooks/reference-transaction",
       "module": "github",
       "source": "modules/github/files/githooks/reference-transaction",
-      "bodySha256": "4b1704e8f183142baa37d1c0fc40627976ffb5e0783403d2b89a15b46fd5a2bc"
+      "bodySha256": "e5067a8fff733b757e31b8d1b0bbcef5c495ac80b3266e9fa57efb7a275e13a7"
     },
     {
       "path": ".githooks/house-lib.sh",
       "module": "github",
       "source": "modules/github/files/githooks/house-lib.sh",
-      "bodySha256": "0ca569bff63dde49a4222790d5f939fe51ac1864b52851fd2e5ec7d73bb3d984"
+      "bodySha256": "98004501624a6ee5f67c6a2f56e3b082b15a8a4c0d1899e7e8db83f7de1bcdde"
     },
     {
       "path": ".githooks/pre-commit.d/10-house-branch",
       "module": "github",
       "source": "modules/github/files/githooks/pre-commit.d/10-house-branch",
-      "bodySha256": "a0f686a5351941bf85ef00207f7ea1e92c862f5487c4e2f10a947445fbc44874"
+      "bodySha256": "dad5ddd3ad6f48040f306a399eed066a9f9e62c941ea8836389b285cd436b637"
     },
     {
       "path": ".githooks/pre-push.d/10-house-branch",
       "module": "github",
       "source": "modules/github/files/githooks/pre-push.d/10-house-branch",
-      "bodySha256": "c47e74ca48be98f1a1e96d5872b072d1626a6c52b24f779f177ecb00a494db30"
+      "bodySha256": "089ba0a26b159d14cd807ea681a4b95d2a2be3a4d8fa388388560f2f3712af52"
     },
     {
       "path": ".githooks/reference-transaction.d/10-house-branch",
       "module": "github",
       "source": "modules/github/files/githooks/reference-transaction.d/10-house-branch",
-      "bodySha256": "e26d8582351ff7d5bf53ae44395eec26004558cbfec084db1f421283625a4291"
+      "bodySha256": "5780d01cb9be4ce5d643030440a4d71fe3515f5e0d15e661e3d2cf6653d8c869"
     },
     {
       "path": ".claude/rules/house/security.md",
