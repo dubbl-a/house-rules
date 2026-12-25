@@ -6054,11 +6054,10 @@ function buildCloudArmingFixture() {
   const fx = buildFloorFixture();
   const mjPath = join(fx.dir, 'modules', 'github', 'module.json');
   const mj = JSON.parse(readFileSync(mjPath, 'utf8'));
-  mj.files.push({ src: 'files/arm-git-hooks.sh', dest: 'scripts/house/arm-git-hooks.sh' });
+  mj.files.push({ src: 'files/../../../hooks/arm-git-hooks.sh', dest: 'scripts/house/arm-git-hooks.sh' });
   mj.configSlots.push({ name: 'cloudArming', default: true });
   writeFileSync(mjPath, `${JSON.stringify(mj, null, 2)}\n`);
-  copyFileSync(REAL_ARM_SCRIPT, join(fx.dir, 'modules', 'github', 'files', 'arm-git-hooks.sh'));
-  chmodSync(join(fx.dir, 'modules', 'github', 'files', 'arm-git-hooks.sh'), 0o755);
+  chmodSync(join(fx.dir, 'hooks', 'arm-git-hooks.sh'), 0o755);
   return fx;
 }
 
@@ -6084,6 +6083,20 @@ test('ADR 0019 render: an absent .claude/settings.json is planned on a dry run, 
   const script = join(repo, 'scripts', 'house', 'arm-git-hooks.sh');
   assert.equal(readFileSync(script, 'utf8'), readFileSync(REAL_ARM_SCRIPT, 'utf8'));
   assert.ok(modeOf(script) & 0o100, 'the vendored script is executable');
+});
+
+test('render: a lock naming the script\'s old module source renders cleanly, and the label moves to the hook', () => {
+  const { cliPath, repo } = cloudFixture();
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  const entryOf = ({ files }) => files.find((f) => f.path === 'scripts/house/arm-git-hooks.sh');
+  editJson(repo, '.house/lock.json', (lock) => { entryOf(lock).source = 'modules/github/files/arm-git-hooks.sh'; });
+  commitAll(repo, 'rendered');
+  const res = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  assert.doesNotMatch(res.out, /REFUSE/);
+  const script = join(repo, 'scripts', 'house', 'arm-git-hooks.sh');
+  assert.equal(readFileSync(script, 'utf8'), readFileSync(REAL_ARM_SCRIPT, 'utf8'));
+  assert.ok(modeOf(script) & 0o100, 'the vendored script is still executable');
+  assert.equal(entryOf(JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8'))).source, 'hooks/arm-git-hooks.sh');
 });
 
 test('ADR 0019 render: an adopter settings file gains only the entry, every other key and hook byte for byte, and a second render changes nothing', () => {

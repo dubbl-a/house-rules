@@ -822,12 +822,14 @@ test('pr-checks template: a secret-scan job checks out full history and runs the
 // github/arm-git-hooks.sh (ADR 0019)
 // ===========================================================================
 
-const ARM_VENDORED = join(ROOT, 'plugins/house/modules/github/files/arm-git-hooks.sh');
 const ARM_PLUGIN = join(ROOT, 'plugins/house/hooks/arm-git-hooks.sh');
 
-test('arm-git-hooks.sh: the github module copy is byte-identical to the plugin hook and executable, so one script arms the floor everywhere', () => {
-  assert.equal(readFileSync(ARM_VENDORED, 'utf8'), readFileSync(ARM_PLUGIN, 'utf8'), 'the two copies differ: copy plugins/house/hooks/arm-git-hooks.sh over the module copy');
-  assert.ok(statSync(ARM_VENDORED).mode & 0o100, 'the module copy lost its execute bit');
+test('arm-git-hooks.sh: the github module vendors the plugin hook itself, executable, so one script arms the floor everywhere', () => {
+  const moduleDir = join(ROOT, 'plugins/house/modules/github');
+  const { files } = JSON.parse(readFileSync(join(moduleDir, 'module.json'), 'utf8'));
+  const entry = files.find((f) => f.dest === 'scripts/house/arm-git-hooks.sh');
+  assert.equal(join(moduleDir, entry.src), ARM_PLUGIN);
+  assert.ok(statSync(ARM_PLUGIN).mode & 0o100, 'the plugin hook lost its execute bit');
 });
 
 test('arm-git-hooks.sh: run from scripts/house/, the not-rendered hint names `house render --apply`, not a CLI path that does not exist there', () => {
@@ -835,7 +837,7 @@ test('arm-git-hooks.sh: run from scripts/house/, the not-rendered hint names `ho
   execFileSync('git', ['init', '-q', repo]);
   writeFileSync(join(repo, 'house.json'), `${JSON.stringify({ branchPolicy: 'pr', modules: { github: { enabled: true } } })}\n`);
   mkdirSync(join(repo, 'scripts', 'house'), { recursive: true });
-  copyFileSync(ARM_VENDORED, join(repo, 'scripts', 'house', 'arm-git-hooks.sh'));
+  copyFileSync(ARM_PLUGIN, join(repo, 'scripts', 'house', 'arm-git-hooks.sh'));
   const res = spawnSync('bash', [join(repo, 'scripts', 'house', 'arm-git-hooks.sh'), '--repo', repo], { encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /git-hook floor not rendered here \(missing: .*; run: house render --apply\)/);
