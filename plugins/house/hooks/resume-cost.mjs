@@ -44,7 +44,7 @@ try {
     if (expired === true && Number.isFinite(usd) && Number.isFinite(tokens) && Number.isFinite(secs) && usd >= threshold) {
       const systemMessage = `house: this session's prompt cache has likely expired (last response ${idle(secs)} ago, or a later compaction replaced it). ` +
         `Your first message will rewrite about ${tokens.toLocaleString('en-US')} tokens of context into the cache, an estimated $${usd.toFixed(2)} at list price. ` +
-        'If you do not need this history, /clear and start fresh from a handoff note in the repo; a /compact now would pay the same rewrite first. ' +
+        'If you do not need this history, /clear and start fresh from a handoff note in the repo; if you need only the gist of it, run /compact first: that costs less than this rewrite and makes each later message cheaper, but loses some exact details. ' +
         `${handoffSentence(findLiveHandoffs(typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd(), HANDOFF_LOOKUP_MS))} ` +
         'To silence this, set HOUSE_RESUME_COST_WARN=off, or raise HOUSE_RESUME_COST_WARN_USD (default 5), in your shell or the env block of your settings.';
       process.stdout.write(JSON.stringify({ systemMessage }) + '\n');

@@ -4,7 +4,7 @@ paths:
   - "CLAUDE.md"
   - "AGENTS.md"
 ---
-<!-- house-managed v0.34.0 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=1b0fb559de493821ddb98e252316a108b46e6216249dfc2e7c56496d2d0f6d6a DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
+<!-- house-managed v0.34.0 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=ae440df41d0364b07fa6642bb4ff7087fd1d62cda6b9a322ca6fe9afbd43cc3a DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`. -->
 # Claude Code: sessions
 
@@ -44,8 +44,8 @@ Re-read the source of a ruling immediately before you act on it.
 ## Keep a session to one task, and start fresh rather than resume a large idle one
 
 Run `/clear` between unrelated tasks.
-When stepping away from a session whose context has grown large, leave a handoff in the repo and start fresh rather than resume, since the first message after a long idle gap pays to cache all of it again; resume only when the history itself is the work.
-Compact at a natural break while the cache is warm, never right after an idle gap, and keep auto-compact on as the backstop.
+When stepping away from a large session, leave a handoff in the repo and start fresh rather than resume, since the first message after a long idle gap caches all of it again; resume only when the history itself is the work, and compact first, which costs less, unless you need its exact details.
+Compact at a natural break while the cache is warm, and keep auto-compact on as the backstop.
 <!-- Anchor: `house doctor` prints an `auto-compact:` line, information only; the `plugins/house/hooks/resume-cost.mjs` hook states the rewrite cost on resume, and the `plugins/house/hooks/idle-cache-hold.mjs` hook holds the first prompt after an idle gap once. -->
 
 ## Treat git state as shared across sessions

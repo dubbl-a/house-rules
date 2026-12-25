@@ -196,7 +196,7 @@ try {
             if (held !== marker) {
               const why = `the prompt cache has likely expired (last response ${idle(gap)} ago, cache lifetime ${ttl === 3600 ? '1 h' : '5 min'}). ` +
                 `Sending this prompt rewrites about ${context.toLocaleString('en-US')} tokens of context into the cache, an estimated $${usd.toFixed(2)} at list price. ` +
-                'If you do not need this history, /clear and start fresh from a handoff note in the repo; a /compact now would pay the same rewrite first. ' +
+                'If you do not need this history, /clear and start fresh from a handoff note in the repo; if you need only the gist of it, run /compact first: that costs less than this rewrite and makes each later message cheaper, but loses some exact details. ' +
                 `${handoffSentence(findLiveHandoffs(typeof cwd === 'string' && cwd ? cwd : process.cwd(), HANDOFF_LOOKUP_MS))} `;
               const tune = 'To change this, set HOUSE_IDLE_CACHE_HOLD=off or =warn, or raise HOUSE_IDLE_CACHE_HOLD_USD (default 5), in your shell or the env block of your settings.';
               const interactive = (process.env.CLAUDE_CODE_ENTRYPOINT || entry.entrypoint) === 'cli';
