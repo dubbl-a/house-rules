@@ -5192,7 +5192,7 @@ test('#364 upgrade: an unpinned entry is refused with --apply alone, and applied
   assert.deepEqual(f.calls(), [ADD_V10, UPDATE_USER]);
 });
 
-test('#997 upgrade: at project scope the stay-unpinned commands carry the scope, a quoted cd and the entry\'s own name', () => {
+test('#997 upgrade: at project scope the stay-unpinned commands carry the scope, a quoted cd and the registered name, not the settings key', () => {
   const repo = mkdtempSync(join(tmpdir(), 'house upgrade repo '));
   CLEANUP_DIRS.push(repo);
   const f = upgradeFixture({
@@ -5200,7 +5200,7 @@ test('#997 upgrade: at project scope the stay-unpinned commands carry the scope,
     settingsFile: join(repo, '.claude', 'settings.json'), records: [{ scope: 'project', projectPath: repo, version: '9.9.8' }],
   });
   const r = exits(0, f.run(['--repo', repo]));
-  assert.ok(r.out.includes(`\n  cd '${repo}' && claude plugin marketplace update hr-mirror\n  cd '${repo}' && claude plugin update house-rules@house-rules -s project\n`), r.out);
+  assert.ok(r.out.includes(`\n  cd '${repo}' && claude plugin marketplace update house-rules\n  cd '${repo}' && claude plugin update house-rules@house-rules -s project\n`), r.out);
   assert.deepEqual(f.calls(), []);
 });
 

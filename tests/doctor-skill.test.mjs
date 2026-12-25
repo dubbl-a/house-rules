@@ -732,7 +732,7 @@ test('doctor pointed at a subdirectory says to run it at the root, never to rest
   const dir = rendered();
   const lines = paired('--repo <subdirectory>', 'stdout', runDoctor(join(dir, '.house')).stdout);
   assert.ok(lines.some((l) => l.next && /^run doctor at the repo root/.test(l.next)));
-  assert.ok(!lines.some((l) => l.next && /restore house\.json|bootstrap/.test(l.next)));
+  assert.ok(!lines.some((l) => l.next && /restore house\.json|bootstrap|package\.json/.test(l.next)));
 });
 
 test('--json next holds the printed actions in order, and no other field gains one', () => {

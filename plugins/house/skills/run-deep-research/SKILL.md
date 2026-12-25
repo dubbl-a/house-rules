@@ -119,8 +119,8 @@ above the line needs the confirmation above, and `confirmedMaxAgents` in its arg
   against an ask of about 310 agents, and a batch of three more was launched on one tap.
 - **Trusting a capped report as fully checked.** One run verified 8 of 42 claims and read as finished.
 - **Taking the question for all the agents see.** From a trusted repo, each also gets the user-level
-  and repo instruction files and the repo's memory index; from an empty folder, the user-level file and
-  account email, nothing from a repo. A real run's agents held chat messages, though a test name in
+  and repo instruction files, the repo's memory index, and git status with recent commit subjects; from
+  an empty folder, only the user-level file. A real run's agents held chat messages, though a test name in
   chat reached none. These agents write the web searches, so a name left out can still reach one, and
   the owner's view can come back as a finding. When a question has to stay private or
   neutral, say so before launch, launch from an empty folder, search the agents' queries for the names

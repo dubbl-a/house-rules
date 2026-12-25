@@ -25,7 +25,8 @@
 // (never adopted); 1 when a removal is refused, an unrecoverable house.json is
 // unflagged, files look managed but nothing records them, or a run could not
 // finish; 0 otherwise, a rerun of a finished uninstall included. check --
-// whatever check.mjs exits. doctor -- always 0. disable -- as enable, plus 2
+// whatever check.mjs exits. doctor -- 0, or 2 outside a git repository with no
+// --repo, as in every command that needs one. disable -- as enable, plus 2
 // when --apply needs a --why and has none. defer -- as decline, plus 2 for a
 // missing or past --until, an empty --ref, or a step already declined. changes
 // -- 2 on bad arguments, 0 otherwise, an unreadable release list included.
@@ -4159,11 +4160,12 @@ async function cmdUpgrade(rest) {
   console.log('plan:');
   steps.forEach((s, i) => console.log(`  ${i + 1}. ${s.text}`));
   // #997: wherever --pin is asked for, also show how to update and stay unpinned.
+  // Claude Code registers the marketplace under its own name, whatever key the settings entry has.
   const follows = origRef ? `the ref "${origRef}"` : 'the default branch';
   const choices = () => [
     `To pin to ${tag}: --apply --pin runs the plan above; then restart Claude Code.`,
     `To stay unpinned: run these two commands, then restart Claude Code. They install the current state of ${follows}, which can be ahead of the latest release:`,
-    `  ${cmdText(['plugin', 'marketplace', 'update', m.key])}`,
+    `  ${cmdText(['plugin', 'marketplace', 'update', HOUSE_PLUGIN_KEY.split('@')[1]])}`,
     `  ${cmdText(updateArgv)}`,
   ].join('\n');
   if (!args.apply) {
@@ -4578,8 +4580,8 @@ async function cmdDoctor(args) {
 
   // HEAD still has a house.json the working tree lost or broke: restore it, never bootstrap over it.
   let restoreNext = null;
+  let below = '';
   if (policy && !houseData) {
-    let below = '';
     try { below = git(repoRoot, ['rev-parse', '--show-prefix']).trim(); } catch { /* read as the root */ }
     // The root's own file may be intact and hold uncommitted edits a restore would lose.
     restoreNext = below ? 'run doctor at the repo root, where house.json is read from' : 'restore house.json from HEAD, or fix it if it is unreadable';
@@ -4690,7 +4692,7 @@ async function cmdDoctor(args) {
   // With no house.json here or at HEAD there is no checker to wire.
   const adopted = houseExists || Boolean(restoreNext);
   say(`npm wiring (.house/check.mjs referenced by): ${npmWiring.length ? npmWiring.join(', ') : 'none found'}${adopted ? '' : ' (this repo has not adopted house)'}`,
-    adopted && unwired.length ? `the owner adds to package.json "scripts": ${unwired.map(([name, cmd]) => `"${name}": "${cmd}"`).join(', ')}` : null);
+    below ? restoreNext : adopted && unwired.length ? `the owner adds to package.json "scripts": ${unwired.map(([name, cmd]) => `"${name}": "${cmd}"`).join(', ')}` : null);
   say(`.claude/settings.local.json: ${settingsLocalExists ? 'present' : 'absent'}`, null);
   if (ruleLoadProbe.source === 'repo') {
     say('rule-load positive control: repo (.claude/settings.json)', null);

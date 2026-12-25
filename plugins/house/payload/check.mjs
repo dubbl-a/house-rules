@@ -71,7 +71,8 @@
 // house.json's root is additionalProperties: false, so a new top-level key needs
 // a schema update first.
 //
-// Exit codes: 0 clean (warnings allowed), 1 findings, 2 unusable house.json
+// Exit codes: 0 clean (warnings allowed), 1 findings, 2 a bad argument, no git
+// repository and no --repo, or an unusable house.json
 // (only when a requested family that needs it -- tamper, manifest, coload,
 // guard -- can't get one; drift/todo/behind/shape/lengths/minutes/workflows/
 // agent-config/lockfile degrade gracefully with defaults instead of failing the
