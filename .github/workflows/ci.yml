@@ -53,8 +53,26 @@ jobs:
   # BSD sed rejects makes the guard refuse every command, and a release cannot be
   # changed once published, so these suites run there before a merge. One job, not
   # one per suite: GitHub cancels a job it finds no Mac for, and each needs its own.
+  # For the same reason it runs only when the change touches what it tests (#990):
+  # scripts/needs-macos.mjs holds the list and answers true when it cannot tell.
+  macos-needed:
+    name: is a Mac needed
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      needed: ${{ steps.ask.outputs.needed }}
+    steps:
+      # Full history, so the script can find the merge base with the target branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc }
+      - id: ask
+        run: node scripts/needs-macos.mjs
   macos:
     name: macos (guard, git hooks)
+    needs: macos-needed
+    if: needs.macos-needed.outputs.needed != 'false'
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -138,14 +156,22 @@ jobs:
       # why it skipped and passes. An unknown base runs them, never skips.
       - run: npm run test:ablation
   verify:
-    needs: [test, hooks, macos, suites, lint, ablation]
+    needs: [test, hooks, macos-needed, macos, suites, lint, ablation]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
+      # A skipped job passes only when it is the macOS one and no Mac was needed.
       - name: Every job passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          MACOS: ${{ needs.macos.result }}
+          MACOS_NEEDED: ${{ needs.macos-needed.outputs.needed }}
         run: |
-          echo "results: $RESULTS"
-          for r in $RESULTS; do [ "$r" = success ] || exit 1; done
+          echo "results: $RESULTS; macOS: $MACOS, needed: $MACOS_NEEDED"
+          skipped=0
+          for r in $RESULTS; do
+            case "$r" in success) ;; skipped) skipped=$((skipped + 1)) ;; *) exit 1 ;; esac
+          done
+          if [ "$MACOS" = skipped ] && [ "$MACOS_NEEDED" = false ]; then skipped=$((skipped - 1)); fi
+          [ "$skipped" -eq 0 ]
