@@ -8,7 +8,11 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Changed
 
-- **`/house-rules:wrap-up` and `/house-rules:sync` are shorter.** Wrap-up goes from 4,510 words to 4,051 and sync from 3,239 to 2,449. A rule stated both in its step and in a closing list now sits at the step, most reasons are a clause or gone, and sync no longer repeats what `house render`, `house doctor` and `house changes` print. One step differs: when the plugin is behind, sync offers the command `house upgrade` prints in its plan, which depends on whether the install is pinned, instead of always `house upgrade --apply`. It reaches adopters with the plugin update; nothing is vendored.
+- **`/house-rules:wrap-up` and `/house-rules:sync` are shorter.** Wrap-up goes from 4,510 words to 4,051 and sync from 3,239 to 2,436. A rule stated both in its step and in a closing list now sits at the step, most reasons are a clause or gone, and sync no longer repeats what `house render`, `house doctor` and `house changes` print. One step differs: when the plugin is behind, sync offers the command `house upgrade` prints in its plan, which depends on whether the install is pinned, instead of always `house upgrade --apply`. It reaches adopters with the plugin update; nothing is vendored.
+
+### Fixed
+
+- **`/house-rules:sync` no longer says two things render does not do.** It said `--apply` writes the other files when one is refused; a refused file stops the whole write. Its staging step left out `.githooks/` and `AGENTS.md`, which render also writes, so a sync could commit without them. Both corrections come with the plugin update.
 
 ## [0.33.1] - 2026-12-25
 

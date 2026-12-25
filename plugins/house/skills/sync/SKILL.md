@@ -79,7 +79,7 @@ Print the plan before doing anything else, even when every file is clean. Do not
 
 ### 3. Locally modified: three exits, never a silent choice
 
-A locally modified managed file is not merged (there is no merge mode), not overwritten, and not quietly left alone. Print the diff between the on-disk file and what house would render, then print exactly these three exits, in this order, and stop for the file (it stays untouched under `--apply` too, it is simply excluded from the write):
+A locally modified managed file is not merged (there is no merge mode), not overwritten, and not quietly left alone. Print the diff between the on-disk file and what house would render, then print exactly these three exits, in this order, and stop: while any file is refused, `--apply` writes nothing at all.
 
 1. **Upstream-first.** Open a PR against the house package repo itself (`dubbl-a/house-rules`) carrying the intended change, so the edit becomes the new house rule for everyone instead of a private fork. This is the preferred exit.
 2. **Record a deviation and unmanage.** Add an entry to `house.json`'s `deviations` array with a `why`, drop the file from the managed set, and mirror it in the repo's CLAUDE.md `## Deviations from house` section. Use this when the edit is genuinely repo-specific and will never go upstream.
@@ -93,13 +93,13 @@ Do not offer a fourth option and do not turn this into an interactive menu that 
 
 ### 4. Apply
 
-Once clean and missing files are accounted for and every locally modified file has been routed to one of the three exits (or deliberately left refused), apply:
+Once every locally modified file has gone through one of the three exits, so the plan refuses nothing, apply:
 
 ```
 node ${CLAUDE_PLUGIN_ROOT}/scripts/house render --repo <path> --apply
 ```
 
-This writes clean and missing files. It never writes a still-refused locally modified file; `--force-managed` is the only path that does, and only for the one path named.
+This writes clean and missing files. Only `--force-managed` overwrites a locally modified file, and only the one path named.
 
 If render printed a `warning: ... is git-ignored` line, stop and fix the ignore rule as that line says before going on.
 
@@ -113,7 +113,7 @@ If render or the checker printed `warning: module `<name>` is not in house.json,
 git add house.json .house/ .claude/rules/house/
 ```
 
-Add `scripts/house/` to that command only when the render plan listed a file there, and `.claude/settings.json` only when the plan printed a `-hook` or `-rule` line for it, since git refuses the whole command when any pathspec matches nothing. Never `git add -A`: the checker and CI read `git ls-files`, so an unstaged rendered file goes unchecked, and a blanket add sweeps in whatever else is in the tree.
+Add any other path the render plan listed (such as `AGENTS.md`, `.githooks/` or `scripts/house/`) to that command only when it is in the plan, and `.claude/settings.json` only when the plan printed a `-hook` or `-rule` line for it, since git refuses the whole command when any pathspec matches nothing. Never `git add -A`: the checker and CI read `git ls-files`, so an unstaged rendered file goes unchecked, and a blanket add sweeps in whatever else is in the tree.
 
 Render's `Scaffolded` list is not managed, so the `[untracked]` warning cannot see it: review those files, then stage them by path too. A scaffold is offered once per repo, so one that was deleted stays deleted; `render --apply --scaffold` writes any missing scaffold and never overwrites a file that is there.
 
