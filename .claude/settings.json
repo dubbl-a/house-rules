@@ -27,7 +27,7 @@
       "Bash(python3 -c *)",
       "Bash(python3 * -c *)",
       "Bash(git -c *)",
-      "Bash(git * -c *)",
+      "Bash(git * -c *=*)",
       "Bash(git --exec-path*)",
       "Bash(git * --exec-path*)",
       "Bash(psql *\\!*)"
