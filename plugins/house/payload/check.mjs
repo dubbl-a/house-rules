@@ -73,8 +73,9 @@
 //
 // Exit codes: 0 clean (warnings allowed), 1 findings, 2 unusable house.json
 // (only when a requested family that needs it -- tamper, manifest, coload,
-// guard -- can't get one; drift/todo/behind/shape/lengths/minutes degrade
-// gracefully with defaults instead of failing the whole run).
+// guard -- can't get one; drift/todo/behind/shape/lengths/minutes/workflows/
+// agent-config/lockfile degrade gracefully with defaults instead of failing the
+// whole run).
 //
 // House-managed files (first line after any frontmatter is the
 // `<!-- house-managed ... -->` header) describe the PACKAGE, and a consuming repo
@@ -449,6 +450,7 @@ function agentsBlock(raw) {
 // ADR 0026: true when CLAUDE.md imports AGENTS.md outside fenced blocks and code
 // spans, which Claude Code skips. Every check that reads CLAUDE.md by name must
 // ask this.
+// plugins/house/scripts/house keeps a verbatim copy; change both together.
 function claudeImportsAgents(repoRoot) {
   let inFence = false;
   for (const line of safeRead(join(repoRoot, 'CLAUDE.md')).split('\n')) {
