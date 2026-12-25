@@ -220,7 +220,7 @@ deny_cmds "disable list" "$arw" "$FLOOR" \
   'sed -i s/a/b/ .githooks/pre-push' 'echo x > .githooks/pre-push' 'rm .GitHooks/pre-push' 'echo x >> .git/config' 'rm .git/hooks/pre-commit' \
   'bash -c "git commit --no-verify -m x"' 'git status && git commit --no-verify -m x' 'git commit --no-\verify -m x' "git commit --no-\\${NL}verify -m x" 'git commit --no-"verify" -m x'
 allow_cmds "disable list, the innocent neighbour" "$arw" \
-  'git commit -m "say --no-verify less"' 'git push -n origin feat/w' 'git log -n 3' 'git config --get core.hooksPath' 'git config --get-regexp core.hookspath' \
+  'git commit -m "say --no-verify less"' 'git commit -am "say --no-verify less"' 'git push -n origin feat/w' 'git log -n 3' 'git config --get core.hooksPath' 'git config --get-regexp core.hookspath' \
   'echo core.hooksPath' 'grep -rn "include.path" docs' 'HUSKY=1 git commit -m x' 'cat .githooks/pre-push' 'ls .githooks 2>&1' 'bash tests/githooks/run.sh' \
   'sed -n 1p .githooks/pre-push' 'cat .git/config' 'echo x >> .gitignore' 'rm notes.txt && cat .githooks/pre-push'
 deny_cmds "a refusal over the hooks path says how to ask instead" "$arw" "--floor-status" 'git config core.hooksPath'
@@ -348,6 +348,9 @@ s="$T/spot-own"; new_repo "$s" "$PR"; add_floor "$s"; printf '#!/bin/sh\n' >"$s/
 deny_cmds "not armed over a hook in .git/hooks" "$s" "$NEEDS_PR" 'git commit -m x'
 hooks_path_is "not armed over a hook in .git/hooks: still unset" "$s" unset
 hooks_path_is "not armed where the policy is direct" "$di" unset
+s="$T/spot-read"; new_repo "$s" "$PR"; add_floor "$s"
+deny_cmds "not armed where the command only reads" "$ar" "is not armed in this checkout" "git -C $s log -1; git commit -m x"
+hooks_path_is "not armed where the command only reads: still unset" "$s" unset
 
 # ── not armed: the strict reader ─────────────────────────────────────────
 deny "not armed, on master: a commit; the refusal names the way on" "$(bash_call 'git commit -m x' "$un")" "$NEEDS_PR" "worktree tool" "read-only" "house render --apply" "--body-file"
@@ -407,7 +410,7 @@ allow_cmds "not armed, the disk does not ignore case" "$unw" 'git push origin MA
 _says="It names git push origin master, git replace a b and git commit --no-verify; see (#1)."
 allow_cmds "text that only quotes" "$unw" "git commit -m \"$_says\"" "git commit -m 'one$NL${NL}two: $_says'" "git commit --message='$_says'" "git commit -m x -m '$_says'" \
   "git commit -m \"\$(cat <<'EOF'${NL}title$NL$NL$_says It's one.${NL}EOF$NL)\" && git push origin feat/w" "git commit -F - <<'EOF'${NL}title${NL}EOF" "# $_says${NL}git status"
-deny_cmds "a command beside a message or a comment" "$unw" "$FLOOR" "git commit -m 'a' && git replace a b && git commit -m 'b'" "git commit -m \"\$(cat <<'EOF'${NL}a${NL}EOF$NL)\"; git replace a b" \
+deny_cmds "a command beside a message or a comment" "$unw" "$FLOOR" "# a path, C:\\dir\\${NL}git replace a b" "git commit -m 'a' && git replace a b && git commit -m 'b'" "git commit -m \"\$(cat <<'EOF'${NL}a${NL}EOF$NL)\"; git replace a b" \
   'git commit -m "`git replace a b`"' 'git commit -m x;git replace a b' 'git commit -m x>&2 -n' "# note${NL}git replace a b" "bash -c \$'git replace a b'" "printf '\\xff' $(printf '\377'); git replace a b"
 
 # ── the gaps ADR 0029 lists, one row a class ─────────────────────────────
@@ -423,7 +426,7 @@ for _t in Edit Write MultiEdit NotebookEdit; do
   deny "$_t of a hook" "$(file_call "$_t" "$ar/.githooks/pre-push" "$ar")" "$HOOKS_FILE" "house render --apply"
   allow "$_t of an ordinary file" "$(file_call "$_t" "$ar/src/a.ts" "$ar")"
 done
-mkdir -p "$ar/sub"
+mkdir -p "$ar/sub" "$ar/tests/fixture/.githooks" "$ar/tests/fixture/.git"
 for _p in .githooks/pre-push .githooks/pre-commit.d/new .GitHooks/pre-push .git/config .git/hooks/pre-commit sub/../.githooks/pre-push "$ar/.git/worktrees/armed-wt/config"; do
   deny "$(label "a Write into the floor" "$_p")" "$(file_call Write "$_p" "$ar")" "$HOOKS_FILE"
 done

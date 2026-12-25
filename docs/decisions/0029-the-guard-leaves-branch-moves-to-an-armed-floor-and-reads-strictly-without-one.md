@@ -52,10 +52,11 @@ do not workable.
   (`floor_is_merged`): a merged pull request vouched for it. The other integrity tests stay, asked in one `git
   status` that lists untracked and ignored files too: an edited, deleted, planted or symlinked file under
   `.githooks` is not armed, and neither is one git cannot answer for.
-* **An unset floor is armed on the spot.** Where `core.hooksPath` is unset or names a directory that is
-  gone, and the command holds a commit, push or history verb, the guard runs the `arm-git-hooks.sh` beside
-  it for the main checkout and reads the floor once more. That script refuses to overwrite another tool's
-  hooks.
+* **An unset floor is armed on the spot.** Where `core.hooksPath` is unset or names a `.githooks` folder that
+  is gone, and the command holds a commit, push or history verb, the guard runs the `arm-git-hooks.sh` beside
+  it for the main checkout and reads the floor once more. Only for the checkout the command starts in: a clone
+  that the command names beside it keeps its hooks off. That script refuses to overwrite another tool's hooks,
+  and gives the vendored files back a lost execute bit.
 * **Otherwise a strict reader** (`unarmed_scan`), for a repo whose hooks another manager owns, whose floor
   files are edited or not committed yet, or whose git is older than 2.28. It reads the command once.
   * The checkouts a command may touch are a set: the working directory and every path after `cd`, `pushd`
@@ -84,7 +85,7 @@ the minor (ADR 0012).
 * Good, because one reading of the text is left, and no later one can disagree with it.
 * Bad, because a commit on a protected branch is now refused by git, after the command before it in the same
   call has run, and with git's message instead of the guard's.
-* Bad, because the guard now writes one git setting, `core.hooksPath`, in a clone that had none.
+* Bad, because the guard now writes one git setting, `core.hooksPath`, in the clone a command starts in.
 * Bad, because `floor_is_merged` trusts a remote-tracking ref, so a forged one (ADR 0013) vouches for a
   floor too. The guard still refuses the plumbing that writes one.
 
@@ -135,6 +136,7 @@ and a commit beside a computed directory.
   push from inside a bare repository entered with `cd`
 * `git checkout --ignore-other-worktrees -B <protected branch>` in a linked worktree, and an abbreviated
   `--git-di=`
+* `env -C <dir> git ...` where the floor is not armed, and an alias given inline with `-c`
 * a nested shell whose name is computed, `git-send-pack` run by its own path, and an alias of an alias
 * a file tool's path that reaches the floor through a symlink, a hard link or a `..` behind a folder that is not
   there; an MCP string of several lines; and a wildcard, as in `rm -rf .githoo*`
