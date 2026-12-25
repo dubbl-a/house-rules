@@ -122,8 +122,9 @@ above the line needs the confirmation above, and `confirmedMaxAgents` in its arg
   and repo instruction files and the repo's memory index; from an empty folder, the user-level file and
   account email, nothing from a repo. A real run's agents held chat messages, though a test name in
   chat reached none. These agents write the web searches, so a name left out can still reach one, and
-  the owner's view can come back as a finding. Say so before launch when a question has to stay private
-  or neutral, search their queries for the names after, and never promise that a name stays out.
+  the owner's view can come back as a finding. When a question has to stay private or
+  neutral, say so before launch, launch from an empty folder, search the agents' queries for the names
+  after, and never promise that a name stays out.
 - **Running the bundled name.** It looks the same and puts every agent on the session's model.
 
 An edit to this skill reaches a repo with the next plugin release, and a session started after it.
