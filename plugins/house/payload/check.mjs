@@ -9,7 +9,8 @@
 //   node check.mjs [--only=fam,fam,...] [--json] [--repo <path>]
 //   node check.mjs --coload-floor=<n> [--only=coload] [--json]   (also list every co-load set of n lines or more; --json adds coloadSets)
 //   node check.mjs --coload-for=<path> [--json]   (the rules that load on one repo-relative path, each with its lines, and their sum against the ceiling; runs no family)
-//   node check.mjs --floor-status [--json] [--repo <path>]   (is this machine's git-hook floor armed; always exits 0)
+//   node check.mjs --floor-status [--json] [--repo <path>]   (is this machine's git-hook floor armed; exits 0 whatever it finds, 2 on a bad argument)
+//   node check.mjs --help   (prints the usage; runs no family)
 //   (--accept-lengths is still accepted and does nothing)
 //   (--json always carries coloadBytes, the worst co-load set by rule bytes, or null when no rule loads)
 //
@@ -71,10 +72,14 @@
 // house.json's root is additionalProperties: false, so a new top-level key needs
 // a schema update first.
 //
-// Exit codes: 0 clean (warnings allowed), 1 findings, 2 unusable house.json
+// Exit codes: 0 clean (warnings allowed), 1 findings, 2 a bad argument (an unknown
+// flag or family, a stray argument, an empty --only or --repo, a --coload-floor
+// that is not a number; no family runs), no git
+// repository and no --repo, or an unusable house.json
 // (only when a requested family that needs it -- tamper, manifest, coload,
-// guard -- can't get one; drift/todo/behind/shape/lengths/minutes degrade
-// gracefully with defaults instead of failing the whole run).
+// guard -- can't get one; drift/todo/behind/shape/lengths/minutes/workflows/
+// agent-config/lockfile degrade gracefully with defaults instead of failing the
+// whole run).
 //
 // House-managed files (first line after any frontmatter is the
 // `<!-- house-managed ... -->` header) describe the PACKAGE, and a consuming repo
@@ -449,6 +454,7 @@ function agentsBlock(raw) {
 // ADR 0026: true when CLAUDE.md imports AGENTS.md outside fenced blocks and code
 // spans, which Claude Code skips. Every check that reads CLAUDE.md by name must
 // ask this.
+// plugins/house/scripts/house keeps a verbatim copy; change both together.
 function claudeImportsAgents(repoRoot) {
   let inFence = false;
   for (const line of safeRead(join(repoRoot, 'CLAUDE.md')).split('\n')) {
@@ -521,8 +527,13 @@ function resolvedIsInside(realRoot, real) {
 // case-insensitively, for case-insensitive filesystems; containment is not.
 // `rootOk` lets a detect path name the repo root. `real` is a parameter for
 // tests.
+const CONTROL_CHAR = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+// A finding quotes text the repo supplies (a path, a lock field), so it is printed on one line: a line break in that
+// text could otherwise start a line that reads as a finding or a command of its own.
+const oneLine = (s) => s.replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u2028\u2029]/g, (c) => ({ '\n': '\\n', '\r': '\\r' })[c] || `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 function unsafeLockPathReason(repoRoot, rel, { rootOk = false, real = realpathSync.native } = {}) {
   if (typeof rel !== 'string' || rel === '') return 'is not a non-empty string';
+  if (CONTROL_CHAR.test(rel)) return 'holds a control character, which render never writes (remove the entry by hand and read the commit that added it)';
   if (isAbsolute(rel)) return 'is an absolute path';
   let norm = normalize(rel);
   while (norm.length > 1 && /[\\/]$/.test(norm)) norm = norm.slice(0, -1);
@@ -1300,9 +1311,15 @@ function checkTodo(ctx) {
 
 // ── tamper ───────────────────────────────────────────────────────────────
 
+const REPEAT_FORCE = 'With more than one file refused, repeat `--force-managed <path>` once per file in one command.';
+
+// The quoting is copied from shellQuote in plugins/house/scripts/house: this file ships alone.
+const forceCommand = (a) => `house render --apply --force-managed ${(/^[A-Za-z0-9_.\/:=@+-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`)}`;
+
 function tamperMessage(p) {
-  return `${p} no longer matches its managed source. Exits: propose the change upstream in house, ` +
-    `record a deviation and unmanage this file, or run \`house render --force-managed ${p}\` to accept local drift.`;
+  return `${p} no longer matches its managed source. Exits: copy your change into a file of your own ` +
+    `(for a rule, a second file under .claude/rules/ with the same paths:), without its house-managed line, then run \`${forceCommand(p)}\`; ` +
+    `or run that alone to drop the change. ${REPEAT_FORCE} If every repo should have it, propose the change upstream in house.`;
 }
 
 function checkTamper(ctx) {
@@ -1390,11 +1407,11 @@ function checkTamper(ctx) {
         const where = blk.markers.map((m) => `${relPath}:${m.i + 1}`).join(', ');
         // Render's force repair handles only one lone marker.
         const fix = blk.markers.length === 1
-          ? `If it is what is left of the block after its other marker was deleted, \`house render --force-managed ${relPath}\` repairs it; if it is your own text, reword it, then \`house render --apply\`.`
+          ? `If it is what is left of the block after its other marker was deleted, \`${forceCommand(relPath)}\` repairs it (if the block was also edited, delete what is left of it by hand, then \`house render --apply\`); if it is your own text, reword it, then \`house render --apply\`. ${REPEAT_FORCE}`
           : `Remove or reword the extra marker lines by hand (in an example, write house_managed), then \`house render --apply\`.`;
         findings.push(mk('tamper', relPath, null, 'tamper', `${where}: ${blk.begins.length} house-managed:begin and ${blk.ends.length} house-managed:end marker line(s), where the block needs exactly one of each, begin first. These lines are reserved for the house block and cannot appear elsewhere in ${relPath}, including inside code examples. ${fix}`));
       } else if (typeof bodySha256 === 'string' && sha256Hex(blk.body) !== bodySha256) {
-        findings.push(mk('tamper', relPath, null, 'tamper', `the house-managed block in ${relPath} was edited by hand. Exits: move your edit outside the markers (that text is yours and never checked), propose the change upstream in house, or run \`house render --force-managed ${relPath}\` to restore the block.`));
+        findings.push(mk('tamper', relPath, null, 'tamper', `the house-managed block in ${relPath} was edited by hand. Exits: move your edit outside the markers (that text is yours and never checked), then run \`${forceCommand(relPath)}\`; or run that alone to drop the edit. ${REPEAT_FORCE} If every repo should have it, propose the change upstream in house.`));
       }
       continue;
     }
@@ -3911,34 +3928,47 @@ function checkGuard(ctx) {
 
 // ── CLI / orchestration ──────────────────────────────────────────────────
 
-function parseColoadFloor(v) {
-  if (/^\d+$/.test(v || '')) return Number(v);
-  process.stderr.write(`house check: --coload-floor needs a non-negative integer (got ${JSON.stringify(v ?? '')}); ignoring it\n`);
-  return null;
-}
+const FLAGS = ['--only=<families>', '--json', '--repo <path>', '--coload-floor=<n>', '--coload-for=<path>', '--floor-status', '--accept-lengths', '--help'];
+const usageText = () => `usage: node check.mjs [flags]\nFlags: ${FLAGS.join(', ')}\nFamilies: ${ALL_FAMILIES.join(', ')}`;
 
 function parseArgs(argv) {
-  const out = { only: null, json: false, acceptLengths: false, repo: null, floorStatus: false, coloadFloor: null, coloadFor: null };
+  const out = { only: null, json: false, acceptLengths: false, repo: null, floorStatus: false, coloadFloor: null, coloadFor: null, help: false, bad: [] };
+  const only = (v) => {
+    const names = v.split(',').map((s) => s.trim()).filter(Boolean);
+    if (names.length === 0) out.bad.push('--only names no family');
+    for (const f of names) if (!ALL_FAMILIES.includes(f)) out.bad.push(`unknown --only family: ${f}`);
+    out.only = [...new Set([...(out.only || []), ...names])];
+  };
+  const repo = (v) => {
+    out.repo = v;
+    if (!v) out.bad.push('--repo needs a path');
+  };
+  const floor = (v) => {
+    if (/^\d+$/.test(v)) out.coloadFloor = Number(v);
+    else out.bad.push(`--coload-floor needs a non-negative integer (got ${JSON.stringify(v)})`);
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--json') out.json = true;
     else if (a === '--accept-lengths') out.acceptLengths = true;
     else if (a === '--floor-status') out.floorStatus = true;
-    else if (a === '--repo') out.repo = argv[++i];
-    else if (a.startsWith('--repo=')) out.repo = a.slice('--repo='.length);
-    else if (a.startsWith('--coload-floor=')) out.coloadFloor = parseColoadFloor(a.slice('--coload-floor='.length));
-    else if (a === '--coload-floor') out.coloadFloor = parseColoadFloor(argv[++i]);
+    else if (a === '--repo') repo(argv[i + 1] === undefined || argv[i + 1].startsWith('--') ? '' : argv[++i]);
+    else if (a.startsWith('--repo=')) repo(a.slice('--repo='.length));
+    else if (a.startsWith('--coload-floor=')) floor(a.slice('--coload-floor='.length));
+    else if (a === '--coload-floor') floor(argv[i + 1] === undefined || argv[i + 1].startsWith('--') ? '' : argv[++i]);
     else if (a.startsWith('--coload-for=')) out.coloadFor = a.slice('--coload-for='.length);
     else if (a === '--coload-for') out.coloadFor = argv[i + 1] === undefined || argv[i + 1].startsWith('--') ? '' : argv[++i];
-    else if (a === '--only') out.only = (argv[++i] || '').split(',').map((s) => s.trim()).filter(Boolean);
-    else if (a.startsWith('--only=')) out.only = a.slice('--only='.length).split(',').map((s) => s.trim()).filter(Boolean);
+    else if (a === '--only') only(argv[++i] || '');
+    else if (a.startsWith('--only=')) only(a.slice('--only='.length));
+    else if (a === '--help') out.help = true;
+    else out.bad.push(a.startsWith('-') ? `unknown flag: ${a}` : `unexpected argument: ${a}`);
   }
   return out;
 }
 
 function formatLine(f) {
   const loc = f.line ? `${f.path}:${f.line}` : f.path;
-  return `${loc} [${f.kind}] ${f.message}`;
+  return oneLine(`${loc} [${f.kind}] ${f.message}`);
 }
 
 function report({ families, results, findings, warnings, info, scannedDocs, coloadWorst, coloadSets, coloadBytes, coloadFloor, json }) {
@@ -3962,7 +3992,7 @@ function report({ families, results, findings, warnings, info, scannedDocs, colo
   if (coloadFloor !== null && results.coload && !results.coload.skipped) {
     console.log(`== coload sets >= ${coloadFloor} lines ==`);
     if (coloadSets.length === 0) console.log('(none)');
-    for (const s of coloadSets) console.log(`co-load ${s.sum} lines on ${s.paths} path(s), e.g. ${s.path}, from: ${s.rules.map((r) => `${r.file} (${r.lines})`).join(', ')}`);
+    for (const s of coloadSets) console.log(oneLine(`co-load ${s.sum} lines on ${s.paths} path(s), e.g. ${s.path}, from: ${s.rules.map((r) => `${r.file} (${r.lines})`).join(', ')}`));
   }
   const famSummaries = families
     .map((f) => {
@@ -3990,12 +4020,14 @@ function report({ families, results, findings, warnings, info, scannedDocs, colo
 function main() {
   const args = parseArgs(process.argv.slice(2));
 
-  let families = ALL_FAMILIES.slice();
-  if (args.only) {
-    const unknown = args.only.filter((f) => !ALL_FAMILIES.includes(f));
-    if (unknown.length) process.stderr.write(`house check: ignoring unknown --only name(s): ${unknown.join(', ')}\n`);
-    families = args.only.filter((f) => ALL_FAMILIES.includes(f));
+  // #1003: a gate that checks less than it was asked to must not pass.
+  if (args.bad.length) {
+    process.stderr.write(`${args.bad.map((b) => `house check: ${b}`).join('\n')}\nNothing was checked.\n${usageText()}\n`);
+    process.exitCode = 2;
+    return;
   }
+  if (args.help) { console.log(usageText()); return; }
+  const families = args.only || ALL_FAMILIES.slice();
 
   if (args.floorStatus) {
     let root = null;
