@@ -464,6 +464,7 @@ test('#1001 render: following the printed exit on an edited rule keeps the text 
   for (const out of [refused.out, checked.stdout]) {
     assert.match(out, /copy your change into a file of your own \(for a rule, a second file under \.claude\/rules\/ with the same paths:\)/);
     assert.doesNotMatch(out, /unmanage|record a deviation/);
+    assert.match(out, /without its house-managed line/);
     command = out.match(/`house (render --apply --force-managed [^`]+)`/)?.[1];
     assert.equal(command, `render --apply --force-managed ${rel}`, out);
   }
@@ -2706,12 +2707,17 @@ test('targets: --force-managed refuses, naming the lines, when a broken block\'s
   assert.match(r.out, /AGENTS\.md:3-\d+/, 'names the unattributable lines');
   assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), broken, 'nothing written');
 
-  // #1001: without the flag it is not offered, and the printed instruction works.
-  const plain = exits(2, runCli(cliPath, ['render', '--repo', repo, '--apply']));
-  assert.doesNotMatch(plain.out, /house render [^`]*--force-managed/);
-  assert.match(plain.out, /Remove or reword the extra marker lines .*, then `house render --apply`/);
-  writeFileSync(join(repo, 'AGENTS.md'), broken.replace(/<!-- house-managed:begin .*\n/, ''));
-  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  // #1001: without the flag too, the refusal names the stale lines, and deleting them leaves one block.
+  for (const [targets, blocks] of [[['claude-code', 'codex'], 1], [null, 0]]) {
+    writeFileSync(join(repo, 'AGENTS.md'), broken);
+    writeHouseJson(repo, targetsHouse(targets));
+    const plain = exits(2, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+    assert.doesNotMatch(plain.out, /house render [^`]*--force-managed/);
+    deleteNamedLines(repo, plain.out);
+    exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+    assert.equal(count(repo, /^## House rules$/gm), blocks, plain.out);
+    assert.match(plain.out, /Delete the stale block lines there by hand/);
+  }
 });
 
 test('targets: an invalid `targets` value makes render refuse instead of falling back and removing the block', () => {
@@ -3004,7 +3010,8 @@ const vendoredTamper = (repo) => spawnSync(process.execPath, [join(repo, '.house
 
 // #1001: runs the command a message printed, as printed, then shows the next --apply finishes.
 function followPrinted(cliPath, repo, text) {
-  const command = text.match(/house (render (?:--apply )?--force-managed [^\s`]+)/)?.[1];
+  // The last one printed: with several files refused that is the closing line's.
+  const command = [...text.matchAll(/house (render (?:--apply )?--force-managed [^\s`]+(?: --force-managed [^\s`]+)*)/g)].at(-1)?.[1];
   assert.ok(command, text);
   exits(0, runCli(cliPath, [...command.split(' '), '--repo', repo]), command);
   exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']), `after \`house ${command}\``);
@@ -3509,9 +3516,92 @@ test('#151 render refuses to delete a hand-edited managed file whose module was 
   assert.match(r.out, /^REFUSE\s+\.claude\/rules\/house\/gamma\.md/m);
   assert.ok(existsSync(gamma), 'the edited file stays');
   assert.equal(readFileSync(join(repo, '.house', 'lock.json'), 'utf8'), lockBefore, 'nothing rewritten');
-  assert.match(r.out, /copy your edit somewhere that is yours, then run/);
+  assert.match(r.out, /copy your edit somewhere that is yours, without its house-managed line, then run/);
   followPrinted(cliPath, repo, r.out);
   assert.ok(!existsSync(gamma), '--force-managed names the file, and render removes it');
+});
+
+// #1001: with more than one file refused, no one-flag command finishes, so render prints one that does.
+const editAt = (repo, rel, edit = (s) => `${s}- ours\n`) => writeFileSync(join(repo, rel), edit(readFileSync(join(repo, rel), 'utf8')));
+const rewordBlock = (s) => s.replace('- Do the thing\n', '- Do the thing, locally reworded\n');
+const brokenAndEdited = (s) => rewordBlock(s).replace('<!-- house-managed:end -->\n', '');
+const count = (repo, re) => (readFileSync(join(repo, 'AGENTS.md'), 'utf8').match(re) || []).length;
+// Deletes the AGENTS.md lines a message names, as it says to.
+function deleteNamedLines(repo, out) {
+  const [, from, to = from] = out.match(/AGENTS\.md:(\d+)(?:-(\d+))?/);
+  editAt(repo, 'AGENTS.md', (s) => { const lines = s.split('\n'); lines.splice(from - 1, to - from + 1); return lines.join('\n'); });
+}
+function closingPaths(out) {
+  const line = out.match(/^Nothing is written while any file is refused\..*`house render --apply((?: --force-managed [^\s`]+)+)`$/m);
+  assert.ok(line, out);
+  return line[1].split(' ').filter((w) => w && w !== '--force-managed').sort();
+}
+const GAMMA_RULE = '.claude/rules/house/gamma.md';
+
+test('#1001 render: two refused rules and the rule list are forced by the closing command, a flag already given included', () => {
+  const { cliPath, repo } = gammaFixture();
+  const rels = [ALPHA_RULE, GAMMA_RULE, RULES_LIST];
+  const contents = () => rels.map((rel) => readFileSync(join(repo, rel), 'utf8'));
+  const before = contents();
+  rels.forEach((rel) => editAt(repo, rel));
+  const r = exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  followPrinted(cliPath, repo, r.out);
+  assert.deepEqual(contents(), before);
+  assert.deepEqual(closingPaths(r.out), [...rels].sort());
+
+  editAt(repo, ALPHA_RULE);
+  editAt(repo, GAMMA_RULE);
+  const one = exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply', '--force-managed', ALPHA_RULE]));
+  followPrinted(cliPath, repo, one.out);
+  assert.deepEqual(contents(), before);
+});
+
+for (const [name, targets] of [['an edited block', ['claude-code', 'codex']], ['an edited block being removed', null]]) {
+  test(`#1001 render: a refused rule and ${name} are forced by the closing command`, () => {
+    const { cliPath, repo } = renderedBlockRepo();
+    editAt(repo, ALPHA_RULE);
+    editAt(repo, 'AGENTS.md', rewordBlock);
+    writeHouseJson(repo, targetsHouse(targets));
+    const r = exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+    followPrinted(cliPath, repo, r.out);
+    assert.deepEqual(closingPaths(r.out), [ALPHA_RULE, 'AGENTS.md'].sort());
+  });
+}
+
+test('#1001 render: two edited files render would remove are both forced by the closing command', () => {
+  const { cliPath, repo } = gammaFixture();
+  const rels = [ALPHA_RULE, GAMMA_RULE];
+  rels.forEach((rel) => editAt(repo, rel));
+  editJson(repo, 'house.json', (house) => { house.modules.alpha.enabled = false; house.modules.gamma.enabled = false; });
+  commitAll(repo, 'both modules off');
+  const r = exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  followPrinted(cliPath, repo, r.out);
+  for (const rel of rels) assert.ok(!existsSync(join(repo, rel)), rel);
+  assert.deepEqual(closingPaths(r.out), rels);
+});
+
+test('#1001 render: the closing command leaves out a file --force-managed cannot clear, and finishes after that file\'s own step', () => {
+  const { cliPath, repo } = renderedBlockRepo();
+  editAt(repo, ALPHA_RULE);
+  editAt(repo, 'AGENTS.md', brokenAndEdited);
+  const r = exits(2, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  assert.match(r.out, /^Nothing is written while any file is refused\. AGENTS\.md needs its own step first/m);
+  assert.deepEqual(closingPaths(r.out), [ALPHA_RULE]);
+  deleteNamedLines(repo, r.out);
+  followPrinted(cliPath, repo, r.out);
+  assert.equal(count(repo, /^## House rules$/gm), 1);
+});
+
+test('#1001 render: an edited floor file the remote holds is not offered --force-managed', () => {
+  const { cliPath } = buildFloorFixture();
+  const { clone } = adoptedFloorRemote(cliPath);
+  githubOffInWorkingTree(clone);
+  editAt(clone, '.githooks/pre-push', (s) => `${s}# ours\n`);
+  editAt(clone, '.house/check.mjs', (s) => `${s}// ours\n`);
+  const r = exits(1, runCli(cliPath, ['render', '--repo', clone, '--apply']));
+  assert.doesNotMatch(r.out, /--force-managed \.githooks/);
+  assert.match(r.out, /^Nothing is written while any file is refused\. .*\.githooks\/pre-push.* needs? (its|their) own step first/m);
+  assert.deepEqual(closingPaths(r.out), ['.house/check.mjs']);
 });
 
 // ── #151 review notes ────────────────────────────────────────────────────
@@ -6311,7 +6401,7 @@ test('#1001 ADR 0021: each way out the hand-edited list refusal prints lets the 
 
   edit();
   const r = exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply']));
-  assert.match(r.out, /set "rulesList": false in house\.json and rename the file to keep your text/);
+  assert.match(r.out, /set "rulesList": false in house\.json and rename the file to keep your text, without its house-managed line/);
   renameSync(join(repo, RULES_LIST), join(repo, 'our-rules.md'));
   writeHouseJson(repo, { ...on, rulesList: false });
   exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));

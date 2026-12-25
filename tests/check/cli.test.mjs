@@ -76,6 +76,13 @@ test('cli: --repo with no value exits 2', () => {
   for (const args of [['--repo'], ['--repo='], ['--repo', '--json']]) refused(args, /--repo needs a path/);
 });
 
+test('cli: --coload-floor with no number exits 2 and leaves the next flag to be read', () => {
+  for (const args of [['--coload-floor'], ['--coload-floor='], ['--coload-floor=abc'], ['--coload-floor', 'abc'], ['--coload-floor', '--json']]) {
+    refused(args, /--coload-floor needs a non-negative integer/);
+  }
+  refused(['--coload-floor', '--onyl'], /unknown flag: --onyl/);
+});
+
 test('cli: repeated --only flags add up, and a repeated name runs once', () => {
   const { code, out } = run(todoRepo(), ['--only=todo', '--only=todo', '--only', 'drift']);
   assert.equal(code, 1, out);

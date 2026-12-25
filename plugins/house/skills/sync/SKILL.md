@@ -87,19 +87,19 @@ A locally modified managed file is not merged (there is no merge mode), not over
    ```
    node ${CLAUDE_PLUGIN_ROOT}/scripts/house render --repo <path> --force-managed <path>
    ```
-   Use this only when the local edit is confirmed disposable, never as the default because it is fastest. Ask the user to confirm before running it; never pick it unprompted on their behalf.
+   Repeat the flag once per confirmed file. Use this only when the local edit is confirmed disposable, never as the default because it is fastest. Ask the user to confirm before running it; never pick it unprompted on their behalf.
 
 Do not offer a fourth option and do not turn this into an interactive menu that loops waiting for a choice. State the three exits as the outcome of the run, then let the user (or a later invocation of this skill) act on one.
 
 ### 4. Apply
 
-Apply only when the plan refuses nothing. Exit 1 leaves the file refused, so stop there and report it; once a release carries the change, use exit 3. After exit 2 or 3, once the user has confirmed the overwrite, add the same `--force-managed <path>` to this command:
+Apply only when the plan refuses nothing. Exit 1 leaves the file refused, so stop there and report it; once a release carries the change, use exit 3. After exit 2 or 3, once the user has confirmed the overwrite, add the same `--force-managed <path>`, one per confirmed file, to this command:
 
 ```
 node ${CLAUDE_PLUGIN_ROOT}/scripts/house render --repo <path> --apply
 ```
 
-This writes clean and missing files. Only `--force-managed` overwrites a locally modified file, and only the one path named.
+This writes clean and missing files. Only `--force-managed` overwrites a locally modified file, and only the paths named.
 
 If render printed a `warning: ... is git-ignored` line, stop and fix the ignore rule as that line says before going on.
 

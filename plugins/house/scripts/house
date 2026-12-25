@@ -1100,9 +1100,15 @@ function reservedMarkerMessage(markerLines, repairable) {
   const where = markerLines.map((n) => `${AGENTS_MD}:${n}`).join(', ');
   return `${where} ${markerLines.length === 1 ? 'is a house-managed marker line' : 'are house-managed marker lines'}, and they do not form one block render recorded. These lines are reserved for the house block and cannot appear elsewhere in ${AGENTS_MD}, including inside code examples; the file needs exactly one begin line followed by one end line. Remove or reword the extra marker lines (in an example, write house_managed instead of house-managed), then \`house render --apply\`${repairable ? `; if this is what is left of a house block whose other marker was deleted, \`house render --apply --force-managed ${AGENTS_MD}\` removes it` : ''}.`;
 }
-// Repairable only as --force-managed can do it: one lone marker the lock can attribute.
+// A lone marker the lock recorded is repairable only when --force-managed can
+// attribute it. When it cannot, name the stale lines: rewording the marker alone
+// would leave them behind and the next render would add a second block.
 function reservedRefusal(blk, recordedHash) {
-  const repairable = blk.markers.length === 1 && Boolean(recordedHash) && attributeBlockRegions(blk, recordedHash).problems.length === 0;
+  const repairable = blk.markers.length === 1 && Boolean(recordedHash);
+  if (repairable) {
+    const { problems } = attributeBlockRegions(blk, recordedHash);
+    if (problems.length) return { reason: 'unattributed', problems };
+  }
   return { reason: 'reserved', markerLines: blk.markers.map((m) => m.i + 1), repairable };
 }
 
@@ -1906,7 +1912,7 @@ function printSettingsPlan(settingsEntry) {
   }
 }
 
-function printRenderPlan({ repoRoot, plan, skips, moduleWarnings, available, droppedDefaults, ignoredDests, migrations, blockRemoval, settingsEntry = null, geminiScaffold, editedOrphans, unsafeOrphans, floorHeld, orphans, unmanaged, differing, json, apply }) {
+function printRenderPlan({ repoRoot, plan, skips, moduleWarnings, available, droppedDefaults, ignoredDests, migrations, blockRemoval, settingsEntry = null, geminiScaffold, editedOrphans, unsafeOrphans, floorHeld, heldEdited, orphans, unmanaged, differing, json, apply }) {
   if (json) {
     console.log(JSON.stringify({
       plan: plan.map((p) => ({
@@ -1948,14 +1954,15 @@ function printRenderPlan({ repoRoot, plan, skips, moduleWarnings, available, dro
     } else if (p.status === 'refuse' && p.target.kind === 'rules-list' && p.unrecorded) {
       console.log(`  this repo already has its own file at ${RULES_LIST}, which render did not write and will not overwrite. Exits: rename your file, or set "rulesList": false in house.json so render writes no list there (ADR 0021).`);
     } else if (p.status === 'refuse' && p.target.kind === 'rules-list') {
-      console.log(`  ${RULES_LIST} was edited by hand since the last render; it is generated from the rule files, so an edit there has no upstream. Exits: \`house render --apply --force-managed ${RULES_LIST}\` to rewrite it, or set "rulesList": false in house.json and rename the file to keep your text.`);
+      console.log(`  ${RULES_LIST} was edited by hand since the last render; it is generated from the rule files, so an edit there has no upstream. Exits: \`house render --apply --force-managed ${RULES_LIST}\` to rewrite it, or set "rulesList": false in house.json and rename the file to keep your text, without its house-managed line.`);
     } else if (p.status === 'refuse') {
-      console.log(`  on-disk body no longer matches its managed source. Exits: copy your change into a file of your own (for a rule, a second file under .claude/rules/ with the same paths:), then run \`house render --apply --force-managed ${p.target.path}\`; or run that alone to drop the change. If every repo should have it, propose the change upstream in house.`);
+      console.log(`  on-disk body no longer matches its managed source. Exits: copy your change into a file of your own (for a rule, a second file under .claude/rules/ with the same paths:), without its house-managed line, then run \`house render --apply --force-managed ${p.target.path}\`; or run that alone to drop the change. If every repo should have it, propose the change upstream in house.`);
     }
   }
   for (const rel of arr(editedOrphans)) {
     console.log(`${'REFUSE'.padEnd(15)} ${rel}  (no longer in the plan, so render would remove it)`);
-    console.log(`  on-disk body no longer matches what render last wrote, so it is not removed silently. Exits: copy your edit somewhere that is yours, then run \`house render --apply --force-managed ${rel}\` to remove the file; or run that alone to drop the edit.`);
+    if (arr(heldEdited).includes(rel)) console.log('  on-disk body no longer matches what render last wrote, and it is a git-hook floor file the hold below covers, so --force-managed cannot remove it.');
+    else console.log(`  on-disk body no longer matches what render last wrote, so it is not removed silently. Exits: copy your edit somewhere that is yours, without its house-managed line, then run \`house render --apply --force-managed ${rel}\` to remove the file; or run that alone to drop the edit.`);
   }
   for (const u of arr(unsafeOrphans)) {
     console.log(`${'REFUSE'.padEnd(15)} ${u.path}  (${u.reason})`);
@@ -1988,6 +1995,30 @@ function printRenderPlan({ repoRoot, plan, skips, moduleWarnings, available, dro
   for (const s of skips) {
     console.log(`${'skip'.padEnd(15)} ${s.path}  (module: ${s.module}) -- ${s.reason}`);
   }
+}
+
+// #1001: one refused file stops the whole write, so with several no one-file
+// command finishes. This line names every path one command can force, the ones
+// already forced included, and the paths it cannot.
+function printForceAllLine({ given, plan, blockRemoval, editedOrphans, unsafeOrphans, floorHeld, heldEdited, sideBlockers }) {
+  const force = [];
+  const own = [...unsafeOrphans, ...floorHeld, ...sideBlockers].map((u) => u.path).concat(heldEdited);
+  for (const p of plan.filter((x) => x.status === 'refuse')) {
+    const forces = p.reason === 'reserved' ? p.repairable : !p.reason && !(p.target.kind === 'rules-list' && p.unrecorded);
+    (forces ? force : own).push(p.target.path);
+  }
+  if (blockRemoval && blockRemoval.status === 'refuse') {
+    const forces = blockRemoval.reason === 'reserved' ? blockRemoval.repairable : !blockRemoval.reason && !blockRemoval.problems;
+    (forces ? force : own).push(blockRemoval.path);
+  }
+  force.push(...editedOrphans);
+  const blocked = [...new Set(own)];
+  const flagged = [...new Set([...given, ...force])].filter((rel) => !blocked.includes(rel));
+  if (!force.some((rel) => !blocked.includes(rel)) || (flagged.length < 2 && !blocked.length)) return;
+  const first = blocked.length
+    ? `${blocked.join(', ')} ${blocked.length === 1 ? 'needs its' : 'need their'} own step first, since --force-managed cannot clear ${blocked.length === 1 ? 'it' : 'them'}. Then copy out any edit worth keeping`
+    : 'Copy out any edit worth keeping first';
+  console.log(`\nNothing is written while any file is refused. ${first}, since this command drops them all: \`house render --apply ${flagged.map((rel) => `--force-managed ${rel}`).join(' ')}\``);
 }
 
 // #167: set by cmdDisable for its child render; not a documented switch.
@@ -2172,16 +2203,22 @@ function cmdRender(args) {
   // #161: no --force-managed way past.
   const floorHold = heldFloorRemovals(repoRoot, modules, sweepRemovals);
   const floorHeld = floorHold.held.map((rel) => ({ path: rel, reason: floorHoldReason(floorHold.hold) }));
-  printRenderPlan({ repoRoot, plan, skips, moduleWarnings, available, droppedDefaults, ignoredDests, migrations, blockRemoval, settingsEntry, geminiScaffold, editedOrphans, unsafeOrphans, floorHeld, orphans: sweepRemovals.filter((rel) => !floorHold.held.includes(rel)), unmanaged: sweep.unmanaged, differing: sweep.differing, json: args.json, apply: args.apply });
+  // An edited floor file stays held too, so it is never offered --force-managed.
+  const editedHold = heldFloorRemovals(repoRoot, modules, editedOrphans);
+  printRenderPlan({ repoRoot, plan, skips, moduleWarnings, available, droppedDefaults, ignoredDests, migrations, blockRemoval, settingsEntry, geminiScaffold, editedOrphans, unsafeOrphans, floorHeld, heldEdited: editedHold.held, orphans: sweepRemovals.filter((rel) => !floorHold.held.includes(rel)), unmanaged: sweep.unmanaged, differing: sweep.differing, json: args.json, apply: args.apply });
 
   const sideBlockers = renderSideFileBlockers(repoRoot);
   if (!args.json) for (const b of sideBlockers) console.log(`${'REFUSE'.padEnd(15)} ${b.path}  (${b.reason})`);
+  if (!args.json) {
+    printForceAllLine({ given: args.forceManaged.map(normalizeRepoPath), plan, blockRemoval, editedOrphans: editedOrphans.filter((rel) => !editedHold.held.includes(rel)), unsafeOrphans, floorHeld, heldEdited: editedHold.held, sideBlockers });
+  }
   if (sideBlockers.length) process.exit(1);
   const refusals = plan.filter((p) => p.status === 'refuse');
   // Unattributable marker lines are unreadable input: exit 2.
   const unreadable = (x) => x && (x.reason === 'reserved' || x.reason === 'unattributed' || Boolean(x.problems));
   if (refusals.some(unreadable) || unreadable(blockRemoval)) process.exit(2);
-  if (floorHold.held.length) { console.error(floorHoldMessage('render', floorHold.hold, 'To keep the module on, set modules.github.enabled back to true.')); process.exit(1); }
+  const hold = floorHold.hold || editedHold.hold;
+  if (hold) { console.error(floorHoldMessage('render', hold, 'To keep the module on, set modules.github.enabled back to true.')); process.exit(1); }
   if (refusals.length > 0 || editedOrphans.length > 0 || unsafeOrphans.length > 0 || (blockRemoval && blockRemoval.status === 'refuse')) process.exit(1);
 
   // #694: read before the writes below.

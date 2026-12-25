@@ -54,6 +54,7 @@ test('tamper: vendored body diverges from its pinned lock hash — finding', () 
   assert.equal(code, 1, out);
   assert.match(out, /\[tamper\]/);
   assert.match(out, /propose the change upstream/);
+  assert.match(out, /repeat `--force-managed <path>` once per file/);
 });
 
 test('tamper: a vendored body edited away from the pin is a finding with no installed plugin at all', () => {
@@ -272,6 +273,7 @@ test('tamper: a hand edit inside the AGENTS.md block is a finding naming --force
   assert.equal(code, 1, out);
   assert.match(out, /AGENTS\.md \[tamper\]/);
   assert.match(out, /--force-managed AGENTS\.md/);
+  assert.match(out, /repeat `--force-managed <path>` once per file/);
 });
 
 test('tamper: a removed block, a missing end marker, and a duplicated begin marker are each a finding', () => {

@@ -9,7 +9,7 @@
 //   node check.mjs [--only=fam,fam,...] [--json] [--repo <path>]
 //   node check.mjs --coload-floor=<n> [--only=coload] [--json]   (also list every co-load set of n lines or more; --json adds coloadSets)
 //   node check.mjs --coload-for=<path> [--json]   (the rules that load on one repo-relative path, each with its lines, and their sum against the ceiling; runs no family)
-//   node check.mjs --floor-status [--json] [--repo <path>]   (is this machine's git-hook floor armed; always exits 0)
+//   node check.mjs --floor-status [--json] [--repo <path>]   (is this machine's git-hook floor armed; exits 0 whatever it finds, 2 on a bad argument)
 //   node check.mjs --help   (prints the usage; runs no family)
 //   (--accept-lengths is still accepted and does nothing)
 //   (--json always carries coloadBytes, the worst co-load set by rule bytes, or null when no rule loads)
@@ -73,7 +73,8 @@
 // a schema update first.
 //
 // Exit codes: 0 clean (warnings allowed), 1 findings, 2 a bad argument (an unknown
-// flag or family, a stray argument, an empty --only or --repo; no family runs), no git
+// flag or family, a stray argument, an empty --only or --repo, a --coload-floor
+// that is not a number; no family runs), no git
 // repository and no --repo, or an unusable house.json
 // (only when a requested family that needs it -- tamper, manifest, coload,
 // guard -- can't get one; drift/todo/behind/shape/lengths/minutes/workflows/
@@ -1305,10 +1306,12 @@ function checkTodo(ctx) {
 
 // ── tamper ───────────────────────────────────────────────────────────────
 
+const REPEAT_FORCE = 'With more than one file refused, repeat `--force-managed <path>` once per file in one command.';
+
 function tamperMessage(p) {
   return `${p} no longer matches its managed source. Exits: copy your change into a file of your own ` +
-    `(for a rule, a second file under .claude/rules/ with the same paths:), then run \`house render --apply --force-managed ${p}\`; ` +
-    'or run that alone to drop the change. If every repo should have it, propose the change upstream in house.';
+    `(for a rule, a second file under .claude/rules/ with the same paths:), without its house-managed line, then run \`house render --apply --force-managed ${p}\`; ` +
+    `or run that alone to drop the change. ${REPEAT_FORCE} If every repo should have it, propose the change upstream in house.`;
 }
 
 function checkTamper(ctx) {
@@ -1396,11 +1399,11 @@ function checkTamper(ctx) {
         const where = blk.markers.map((m) => `${relPath}:${m.i + 1}`).join(', ');
         // Render's force repair handles only one lone marker.
         const fix = blk.markers.length === 1
-          ? `If it is what is left of the block after its other marker was deleted, \`house render --apply --force-managed ${relPath}\` repairs it (if the block was also edited, delete what is left of it by hand, then \`house render --apply\`); if it is your own text, reword it, then \`house render --apply\`.`
+          ? `If it is what is left of the block after its other marker was deleted, \`house render --apply --force-managed ${relPath}\` repairs it (if the block was also edited, delete what is left of it by hand, then \`house render --apply\`); if it is your own text, reword it, then \`house render --apply\`. ${REPEAT_FORCE}`
           : `Remove or reword the extra marker lines by hand (in an example, write house_managed), then \`house render --apply\`.`;
         findings.push(mk('tamper', relPath, null, 'tamper', `${where}: ${blk.begins.length} house-managed:begin and ${blk.ends.length} house-managed:end marker line(s), where the block needs exactly one of each, begin first. These lines are reserved for the house block and cannot appear elsewhere in ${relPath}, including inside code examples. ${fix}`));
       } else if (typeof bodySha256 === 'string' && sha256Hex(blk.body) !== bodySha256) {
-        findings.push(mk('tamper', relPath, null, 'tamper', `the house-managed block in ${relPath} was edited by hand. Exits: move your edit outside the markers (that text is yours and never checked), then run \`house render --apply --force-managed ${relPath}\`; or run that alone to drop the edit. If every repo should have it, propose the change upstream in house.`));
+        findings.push(mk('tamper', relPath, null, 'tamper', `the house-managed block in ${relPath} was edited by hand. Exits: move your edit outside the markers (that text is yours and never checked), then run \`house render --apply --force-managed ${relPath}\`; or run that alone to drop the edit. ${REPEAT_FORCE} If every repo should have it, propose the change upstream in house.`));
       }
       continue;
     }
@@ -3917,12 +3920,6 @@ function checkGuard(ctx) {
 
 // ── CLI / orchestration ──────────────────────────────────────────────────
 
-function parseColoadFloor(v) {
-  if (/^\d+$/.test(v || '')) return Number(v);
-  process.stderr.write(`house check: --coload-floor needs a non-negative integer (got ${JSON.stringify(v ?? '')}); ignoring it\n`);
-  return null;
-}
-
 const FLAGS = ['--only=<families>', '--json', '--repo <path>', '--coload-floor=<n>', '--coload-for=<path>', '--floor-status', '--accept-lengths', '--help'];
 const usageText = () => `usage: node check.mjs [flags]\nFlags: ${FLAGS.join(', ')}\nFamilies: ${ALL_FAMILIES.join(', ')}`;
 
@@ -3938,6 +3935,10 @@ function parseArgs(argv) {
     out.repo = v;
     if (!v) out.bad.push('--repo needs a path');
   };
+  const floor = (v) => {
+    if (/^\d+$/.test(v)) out.coloadFloor = Number(v);
+    else out.bad.push(`--coload-floor needs a non-negative integer (got ${JSON.stringify(v)})`);
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--json') out.json = true;
@@ -3945,8 +3946,8 @@ function parseArgs(argv) {
     else if (a === '--floor-status') out.floorStatus = true;
     else if (a === '--repo') repo(argv[i + 1] === undefined || argv[i + 1].startsWith('--') ? '' : argv[++i]);
     else if (a.startsWith('--repo=')) repo(a.slice('--repo='.length));
-    else if (a.startsWith('--coload-floor=')) out.coloadFloor = parseColoadFloor(a.slice('--coload-floor='.length));
-    else if (a === '--coload-floor') out.coloadFloor = parseColoadFloor(argv[++i]);
+    else if (a.startsWith('--coload-floor=')) floor(a.slice('--coload-floor='.length));
+    else if (a === '--coload-floor') floor(argv[i + 1] === undefined || argv[i + 1].startsWith('--') ? '' : argv[++i]);
     else if (a.startsWith('--coload-for=')) out.coloadFor = a.slice('--coload-for='.length);
     else if (a === '--coload-for') out.coloadFor = argv[i + 1] === undefined || argv[i + 1].startsWith('--') ? '' : argv[++i];
     else if (a === '--only') only(argv[++i] || '');
