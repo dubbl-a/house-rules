@@ -37,7 +37,7 @@ export const watchedPrefix = (file) => WATCHED.find((w) => file.startsWith(w));
 const git = (repo, ...args) => spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
 
 /** The merge base with the first base ref that resolves, or null. */
-function mergeBase(repo, base) {
+export function mergeBase(repo, base) {
   const candidates = base ? [base] : [process.env.GITHUB_BASE_REF && `origin/${process.env.GITHUB_BASE_REF}`, 'origin/main', 'main'].filter(Boolean);
   for (const ref of candidates) {
     const r = git(repo, 'merge-base', 'HEAD', ref);
@@ -47,7 +47,7 @@ function mergeBase(repo, base) {
 }
 
 /** Files changed since the merge base, committed or not: tracked changes against the working tree, plus untracked files. */
-function changedFiles(repo, sha) {
+export function changedFiles(repo, sha) {
   const lines = (r) => (r.status === 0 ? r.stdout.split('\n').filter(Boolean) : null);
   const tracked = lines(git(repo, 'diff', '--name-only', sha));
   const untracked = lines(git(repo, 'ls-files', '--others', '--exclude-standard'));
