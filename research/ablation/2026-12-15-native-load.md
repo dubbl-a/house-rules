@@ -127,7 +127,7 @@ With a fair task the list is enough on Opus. On Sonnet the miss is real, and the
 
 **Spend.** Cut details $85.09, shipped list $45.54 and $21.90, docs heading $13.01, judge calls included.
 
-**Data.** `research/ablation/results/2026-12-15-native/` holds `runs.jsonl`, `grades.jsonl` and `summary.json` for every batch, with the home path replaced by `~`. Raw traces stay local.
+**Data.** `research/ablation/results/2026-12-15-native/` holds `runs.jsonl`, `grades.jsonl` and `summary.json` for every batch, with the home path replaced by `~`. Raw traces stay local. These files left the tree on 2026-12-25: `git show 92b1daec:<path>` prints one and `git checkout 92b1daec -- research/ablation/results` restores all of them. They can also be read at https://github.com/dubbl-a/house-rules/tree/92b1daec/research/ablation/results.
 
 ## Addendum 2: an instruction in the list, and a check for the docs task
 
