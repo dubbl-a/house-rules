@@ -8,25 +8,17 @@ background: false
 # Wrap up
 
 Wrap-up ends a session so nothing that matters lives only in this conversation, this machine, or
-an unpushed branch. The next session may be a different person, a cloud run, or this one after
-`/clear`, and it reads the repo, the pull request, and the tracker, not the chat. So the work is
-saved and pushed, the docs and tracker match what changed, finished worktrees are gone, and work
-that continues carries one handoff note in the place its setup decides.
+an unpushed branch: the next session, which may be a different person, a cloud run, or this one
+after `/clear`, reads the repo, the pull request, and the tracker, not the chat.
 
-The handoff stands alone for a fresh session after `/clear`, which is the normal next start: a
-large idle session resumed with --continue or --resume pays to rewrite its whole history into the
-cache and carries its failed approaches with it. Resume is the exception, for picking up mid-step
-on the same machine within the cache lifetime. So the handoff carries what a fresh session cannot
-get from the repo or machine-local auto memory: state, findings, what was tried and failed,
-decisions, and the next step, where another
-machine or person will find them. Gate verdicts and count tables stay out of it when they re-run in
-seconds, and a re-run number cannot be fabricated the way a copied one can; what is costly to
-re-derive goes in Findings.
+The handoff stands alone for a fresh session after `/clear`, the normal next start, since a large
+idle session resumed with --continue or --resume pays to rewrite its whole history into the cache
+and carries its failed approaches with it. Resume is the exception, for picking up mid-step on
+the same machine within the cache lifetime.
 
-This skill pushes branches, opens draft PRs, edits PR descriptions, files issues, merges, and
-removes worktrees, so it never fires on its own. Run it only when asked, and only when a session is
-actually ending. A plain "wrap up" never merges on its own; "wrap up and merge" is the owner's
-word to merge, per the rules below.
+Run this only when asked, and only when a session is actually ending: it pushes branches, opens
+draft PRs, edits PR descriptions, files issues, merges, and removes worktrees. A plain "wrap up"
+never merges on its own; "wrap up and merge" is the owner's word to merge, per the rules below.
 
 ## Repo settings and extension
 
@@ -59,16 +51,7 @@ this user merged since the session began (`gh pr list --state merged --author @m
 worktree trace), and nothing is running. Any check that fails or cannot run means the full path below; passing them
 does not prove the session wrote nothing, so a write the session does remember also runs it.
 
-1. Wait for whatever is still writing (stop it only on the owner's yes).
-2. Save and push every worktree of this repo.
-3. Finish the docs inside the pull request, and sort the session's lessons.
-4. Set the tracker links before any merge.
-5. Decide whether to merge.
-6. On yes, mark ready, wait for green, merge.
-7. Update the tracker after the merge.
-8. Clean up worktrees from the main checkout.
-9. Write the handoff, only for work still continuing.
-10. Verify, report, and name the session.
+The full path is steps 1 to 10, in order.
 
 ## 1. Stop
 
@@ -91,22 +74,19 @@ committing and pushing its half-written tree would publish work its owner has no
 any other dirty worktree by path and leave it untouched.
 
 - Read `git status --short` for tracked and untracked changes, and `git stash list`. A stash is
-  never pushed and is shared by every worktree and session on the machine, so it is invisible to
-  the next session: turn each stash that belongs to this work into a commit by running
-  `git stash apply <sha>` on the right branch (the sha from `git stash list --format='%H %gs'`),
-  then drop it by its re-found `stash@{n}`. Never `git stash pop`, since the stack moves under
-  concurrent sessions and a pop can take someone else's entry; report a stash that is not this
-  work's by name.
+  never pushed and is shared by every worktree and session on the machine, so turn each stash that
+  belongs to this work into a commit by running `git stash apply <sha>` on the right branch (the
+  sha from `git stash list --format='%H %gs'`), then drop it by its re-found `stash@{n}`. Never
+  `git stash pop`, since the stack moves under concurrent sessions and a pop can take someone
+  else's entry; report a stash that is not this work's by name.
 - If the main checkout is dirty on the default branch, move the changes to a new branch in a
-  worktree and commit there. Never commit on the default branch: the branch guard refuses it, and
-  it publishes unreviewed work.
-- Commit with a descriptive message that says what changed and why. A work-in-progress commit is
-  fine when the repo squash-merges, because the history collapses and the message is what the next
-  session reads on the branch. Stage explicit paths, never `git add -A` blindly, so a secret or a
-  stray build artifact does not ride along.
+  worktree and commit there. Never commit on the default branch, which would publish unreviewed
+  work.
+- Commit with a message that says what changed and why, since the next session reads it on the
+  branch; a work-in-progress commit is fine when the repo squash-merges. Stage explicit paths,
+  never `git add -A` blindly, so a secret or a stray build artifact does not ride along.
 - Push, then confirm an upstream exists and nothing is ahead of it
-  (`git status -sb`, or `git rev-list --count @{u}..HEAD` for 0). A push that failed quietly is
-  work that exists only here.
+  (`git status -sb`, or `git rev-list --count @{u}..HEAD` for 0).
 - If the branch has no pull request, open a draft one with `gh pr create --draft`, so the work has
   a page the handoff and the tracker can point to.
 
@@ -118,12 +98,11 @@ decision record is updated in the same pull request as the change. A pull reques
 merged with its docs lagging gets a follow-up pull request. A lasting learning that is not tied to
 a change goes through `/house-rules:revise-docs`.
 
-Lessons come before any merge too, so their edits ride the same pull request (a merge before the
-lessons forces a second pull request), and none of them asks the owner anything: approving a list
-of lessons costs the owner a round of replies, and every line a rule set gains loads into, and is
-paid for by, later sessions that never needed it. Run any end-of-session review a skill used in this session defines, then name the
-session's lessons, each with its evidence (the `file:line`, command or message that showed it),
-and sort each by the bar in `/house-rules:revise-docs` ("Earn the text first"):
+Lessons come before any merge too, so their edits ride the same pull request, and none of them
+asks the owner anything, since approving a list of lessons costs the owner a round of replies. Run
+any end-of-session review a skill used in this session defines, then name the session's lessons,
+each with its evidence (the `file:line`, command or message that showed it), and sort each by the
+bar in `/house-rules:revise-docs` ("Earn the text first"):
 
 - **A doc update**, a correction or an entry in a doc read on demand that the bar admits, outside
   what house ships: commit it in the pull request.
@@ -134,12 +113,12 @@ and sort each by the bar in `/house-rules:revise-docs` ("Earn the text first"):
   local"), written in general terms with none of this repo's scripts, commands, data, vendors or
   purpose, since that repo is public; in the house-rules repo, a lesson about anything under
   `plugins/house/` becomes one issue there instead of an edit, unless this pull request is already
-  changing that text. Either change reaches every repo that takes it, and a vendored file edited
-  in place fails the tamper check.
+  changing that text. A vendored file edited in place fails the tamper check.
 - **Not a lesson**: a defect in code or tooling is a next-cycle item (step 4), filed upstream by
   the same test when it is in something house ships; a personal working preference is auto
   memory's; and live state, deadlines and results belong to the handoff (step 9).
-- **Everything else is skipped**, guidance that fails the bar included.
+- **Everything else is skipped**, guidance that fails the bar included, since every line a rule
+  set gains is paid for by later sessions that never needed it.
 
 The merge decision covers these commits like any other; a lesson never holds a merge or asks its
 own question. The report names each doc update and guidance edit, each issue filed, and the
@@ -161,8 +140,7 @@ parsed when the merge lands, so the words must be right before it, not fixed aft
   `/house-rules:linear-project` ("Before the first write"), since Linear can publish the issue there.
 - **File each next-cycle item as an issue** after searching for one that already covers it
   (`gh issue list --search "<item summary>" --state open`, or the Linear equivalent); use that
-  issue's number when one does. An issue exists for work someone will do, and a next-cycle item
-  that never becomes one is a list in prose the next session has to trust. A review finding left
+  issue's number when one does. An issue exists for work someone will do. A review finding left
   unfixed is one when it was seen in real use, when an ordinary session could hit it, or when it
   could lose data, leak a secret or weaken a check people rely on, reproduced or not; when unsure
   whether it is serious, file it. Fix any other in the same pull request or list it there under
@@ -190,8 +168,7 @@ extension's before-merge steps first.
   is not yet worth waiting for): do not offer. It takes the continuing path, step 9.
 - **It looks finished** (not a draft by intent, every check green or about to be, the work done):
   with a plain "wrap up", ask the owner once for that pull request, a yes/no `AskUserQuestion`.
-  Asking again after a no turns the question into pressure. Yes takes the merge path, no keeps the
-  pull request and writes the handoff.
+  Yes takes the merge path, no keeps the pull request and writes the handoff.
 - **"Wrap up and merge"** takes the merge path without asking, for a pull request that looks
   finished.
 - **A release always asks.** A pull request whose diff bumps the `version` in any `plugin.json`
@@ -206,7 +183,7 @@ extension's before-merge steps first.
 
 ## 6. Merge
 
-Only on a yes or "wrap up and merge". The risk is merging unproven work.
+Only on a yes or "wrap up and merge".
 
 - Mark it ready if it is a draft (`gh pr ready <N>`), then wait for the checks:
   `gh pr checks <N> --watch`. Green means every required check reported and passed. No checks at
@@ -230,12 +207,8 @@ Only on a yes or "wrap up and merge". The risk is merging unproven work.
   in the state intended: the finishing one closed, every `Part of` and `Refs` one still open. An
   unintended close reads as done to every later reader, so reopen it with a comment saying why.
 - **GitHub Projects, only when the repo's CLAUDE.md names a project**, with a line such as
-  `Project: <owner>/<number>`. Add the pull request or issue with `gh project item-add <number>
-  --owner <owner> --url <url>`, then set Status with `gh project item-edit`. Adding is idempotent,
-  but Status is a single-select field set on each call, so read the item's current value first and
-  skip a field already at the target. If the call fails for the missing scope, print
-  `gh auth refresh -s project` for the user to run and carry on; do not run it yourself, because it
-  opens a browser sign-in. The same applies on the continuing path for work still open.
+  `Project: <owner>/<number>`: read `references/github-projects.md` (in this skill's folder) and
+  follow it, for work still open on the continuing path too.
 - **Linear, for any Linear issue the session's work belongs to**, through its MCP tool. Rely on the
   pull request automation to move status, then read it back: where the pull request was not linked
   or the status did not move, set it yourself to match the work, since the issues it blocks wait on
@@ -255,14 +228,12 @@ remove):
 - **Its pull request merged.** The session must leave a worktree before it is removed: if it is
   standing in this one, leave it with ExitWorktree, or name its path in the report for the harness
   to remove on exit, because removing the directory under a running shell breaks the session. Then
-  run `scripts/house/cleanup-worktree.sh <worktree-path>` once. It first brings the main checkout
-  up to origin (so the current copy of the script runs), then removes the worktree, the local
-  branch, and the remote branch, then prunes the deleted remote ref. Exit 3 means it refused and
+  run `scripts/house/cleanup-worktree.sh <worktree-path>` once. It updates the main checkout,
+  removes the worktree and both the local and remote branch, and prunes. Exit 3 means it refused and
   left the worktree and branches untouched: report its reasons from stderr and leave the
   worktree. It refuses before it removes, so a dry run adds a step and no safety. It also
   refuses (exit 3) on an ignored file or directory that exists nowhere else, such as a
-  `RESUME.md` or a drafts folder, and lists each one; rebuildable output (`node_modules/`,
-  `dist/`, plus any exact name listed in `worktreeRebuildableFolders`, matched like those against a folder or file's last path segment) and a copy byte-identical to the main checkout's file (`.env`) do not count. Ask the
+  `RESUME.md` or a drafts folder, and lists each one. Ask the
   owner before passing `--delete-ignored`, which deletes what it lists, the same as for
   `--allow-unmerged`.
   `git worktree remove` checks only for dirtiness, and a squash merge leaves the branch looking
@@ -289,8 +260,7 @@ take. A merged and finished pull request needs none; say so in the report.
 
 - `Handoff: CURRENT.md` in the repo's CLAUDE.md: the whole handoff, every field below, goes in the
   gitignored live file (see "Keep uncommittable detail in one live file"), with no tracker comment
-  and no PR `## Handoff` section. The SessionStart handoff pointer names a non-empty gitignored
-  `CURRENT.md` in the main checkout to a new session, the three newest when there are more.
+  and no PR `## Handoff` section.
 - Work tracked on GitHub: a `## Handoff` section in the pull request description, replaced on each
   wrap-up rather than appended, so the description never holds two stale ones.
 - Work tracked by a Linear issue: a comment on that issue, and the pull request's `## Handoff`
@@ -305,7 +275,10 @@ take. A merged and finished pull request needs none; say so in the report.
   and keep it among the newest. A later comment of yours on that issue retires it, so a session
   that picks the work up comments as it goes and clears the pointer.
 
-**Fields**, about one screen, pointers and not copies:
+**Fields**, about one screen, pointers and not copies, carrying what a fresh session cannot get
+from the repo or machine-local auto memory. Leave out gate verdicts and count tables that re-run
+in seconds, since a re-run number cannot be fabricated the way a copied one can; what is costly to
+re-derive goes in Findings.
 
 - Updated date and commit SHA.
 - Goal.
@@ -336,22 +309,12 @@ parses it on merge whatever the sentence around it says, so refer to an issue as
 
 ### Keep uncommittable detail in one live file
 
-Do this under `Handoff: CURRENT.md`, or when the handoff carries detail that cannot go in an issue,
-a tracker, or a commit (record IDs, rollback snapshot paths). Without the setting, status and
-decisions still go to the handoff location above.
-
-1. Pick the gitignored directory the repo uses for handoffs, and run
-   `git check-ignore <dir>/<work>/CURRENT.md` to confirm the file will be ignored (the path need
-   not exist yet). If it is not, stop and say so; do not write the detail anywhere else. Under
-   `Handoff: CURRENT.md`, print the handoff in the report instead, for the owner to place.
-   The directory is in the main checkout, never inside a worktree: a file written under
-   `.claude/worktrees/` is invisible to the next session started in the main checkout, and the
-   archive step would miss the live file there. A worktree-isolated session cannot write there,
-   so leave the worktree first (keep it), then run the ignore check and write from the main
-   checkout. If it cannot leave, print the handoff in the report for the owner to place.
-2. The live file is `<dir>/<work>/CURRENT.md`, one per workstream. If one exists, move it to
-   `<dir>/<work>/archive/`, renamed by date, before writing the new one.
-3. The handoff and the next session's start prompt name that `CURRENT.md`.
+Under `Handoff: CURRENT.md`, or when the handoff carries detail that cannot go in an issue, a
+tracker, or a commit (record IDs, rollback snapshot paths), read `references/current-md.md` (in
+this skill's folder) before writing any of it. Write it only to a file that
+`git check-ignore <dir>/<work>/CURRENT.md` confirms is ignored; if it is not, stop and say so, and
+do not write the detail anywhere else. Without the setting, status and decisions still go to the
+handoff location above.
 
 ## 10. Verify, report, and name the session
 
@@ -381,15 +344,15 @@ The merge path and the read-only stop skip it.
 
 With the report drafted and verified, run the extension's end steps.
 
-Then name the session. A session keeps the name of its first prompt, which rarely describes how it
-ended, and the name is what the owner sees in the resume list. So propose a short name that fits
-the work the session actually did: what changed or was decided, such as the outcome of its pull
-request or issue. Put `/rename <name>` on the clipboard with the platform's tool (`pbcopy` on
+Then name the session, which otherwise keeps the name of its first prompt, and the name is what
+the owner sees in the resume list. So propose a short name that fits the work the session actually
+did: what changed or was decided, such as the outcome of its pull request or issue. Put
+`/rename <name>` on the clipboard with the platform's tool (`pbcopy` on
 macOS, `wl-copy` or `xclip -selection clipboard` on Linux, `clip.exe` on Windows or WSL), so the
 owner only pastes it; Claude cannot run the command itself. A general preference to leave the
 clipboard alone does not cover this write: this step asks for it, and nothing else is copied after
 it. Make that clipboard write the last tool call of the wrap-up, because it replaces whatever the
-owner had copied, so no tool copies anything after it.
+owner had copied.
 
 The clipboard write ends the tool calls, not the reply. After it, give the final reply: the report
 above in full, then the same `/rename <name>` alone in its own fenced code block as the last thing
@@ -410,30 +373,9 @@ it.
 
 ## Don't
 
-- Don't run this on its own. It pushes, files issues, merges, and removes worktrees, and fires only
-  on request.
 - Don't merge on a plain "wrap up", ask twice about the same pull request, or merge a release
   without asking, including about holding the adopter sync. Under `Merge: explicit`, don't offer a
   merge; a release still asks.
 - Don't let `.claude/wrap-up.md` or a setting override a house safety step.
-- Don't merge past a red or stuck check, and don't pass a delete-branch flag from the worktree
-  being merged.
-- Don't hand off a tree something is still writing.
-- Don't use `git add -A` blindly, and don't leave a stash as the only copy of the work.
-- Don't ask the owner to approve a lesson, and don't write rule text for one that has not cleared
-  the bar in `/house-rules:revise-docs`.
-- Don't put a closing keyword beside an ID meant to stay open, and don't set link words after the
-  merge that needed them.
 - Don't use `--force` to remove a worktree, and don't pass `--allow-unmerged` or
   `--delete-ignored` without asking.
-- Don't copy a gate verdict or a counts table into the handoff; they re-run, and a reader trusts
-  the re-run, not the copy.
-- Don't open an issue for a next-cycle item without checking for one that already covers it, and
-  don't open one for something simply not done.
-- Don't skip the staleness disclaimer because the session feels current.
-- Don't write handoff detail to a directory the ignore check has not confirmed, and don't leave
-  more than one live `CURRENT.md` per workstream.
-- Don't leave a "Session carryover" issue open once this has run.
-- Don't write the clipboard before the report is drafted and verified, don't run a tool after the
-  clipboard write, and don't end the final reply on anything but the report and then the fenced
-  rename command.

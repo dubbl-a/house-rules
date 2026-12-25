@@ -6,20 +6,24 @@
 import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // Line breaks in the prose are not part of the claim, so collapse them.
 const SKILL = readFileSync(join(HERE, '..', 'plugins', 'house', 'skills', 'wrap-up', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+const LIVE_FILE = readFileSync(join(HERE, '..', 'plugins', 'house', 'skills', 'wrap-up', 'references', 'current-md.md'), 'utf8').replace(/\s+/g, ' ');
 const REVISE = readFileSync(join(HERE, '..', 'plugins', 'house', 'skills', 'revise-docs', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
 const HANDBOOK = readFileSync(join(HERE, '..', 'docs', 'handbook', 'github.md'), 'utf8').replace(/\s+/g, ' ');
 
 test('the Handoff: CURRENT.md setting writes the whole handoff to the live file', () => {
   assert.match(SKILL, /`Handoff: CURRENT\.md`/);
   assert.match(SKILL, /no tracker comment and no PR `## Handoff` section/);
-  assert.match(SKILL, /SessionStart handoff pointer names a non-empty gitignored\s+`CURRENT\.md`/);
+  assert.match(LIVE_FILE, /SessionStart handoff pointer names a non-empty gitignored\s+`CURRENT\.md`/);
+  assert.match(SKILL, /read `references\/current-md\.md` \(in this skill's folder\) before writing any of it/);
+  assert.match(SKILL, /`git check-ignore <dir>\/<work>\/CURRENT\.md` confirms is ignored; if it is not, stop and say so/, 'the ignore check stays in the body');
 });
 
 test('the split Tracker setting is read from either CLAUDE.md, and its project work goes to Linear', () => {
@@ -113,8 +117,8 @@ test('Merge: explicit never silences the release ask, and the skip and live file
   assert.match(SKILL, /`git log origin\/<default>\.\.HEAD`/, 'the read-only skip counts pushed commits');
   assert.match(SKILL, /`gh pr list --head <branch>`/, 'the read-only skip counts an open pull request');
   assert.match(SKILL, /Any check that fails or cannot run means the full path/, 'the skip fails toward the full path');
-  assert.match(SKILL, /leave the worktree first \(keep it\)/, 'an isolated session leaves the worktree before writing the live file');
-  assert.match(SKILL, /The directory is in the main checkout, never inside a worktree/, 'the live file is not written in a worktree');
+  assert.match(LIVE_FILE, /leave the worktree first \(keep it\)/, 'an isolated session leaves the worktree before writing the live file');
+  assert.match(LIVE_FILE, /The directory is in the main checkout, never inside a worktree/, 'the live file is not written in a worktree');
 });
 
 test('the handbook documents both settings and the extension file', () => {
@@ -159,4 +163,35 @@ test('the handoff pointer cannot finish an open Linear issue at merge', () => {
 
 test('a Linear status the automation did not move is set by hand', () => {
   assert.match(SKILL, /where the pull request was not linked or the status did not move, set it yourself/);
+});
+
+// The skill reads its references on demand, so a file the body does not name is
+// never read, and a name with no file sends the session nowhere.
+function referenceFindings(skillDir) {
+  const body = readFileSync(join(skillDir, 'SKILL.md'), 'utf8');
+  const named = new Set([...body.matchAll(/references\/[\w./-]*\.md/g)].map((m) => m[0]));
+  const dir = join(skillDir, 'references');
+  const files = existsSync(dir) ? readdirSync(dir).map((f) => `references/${f}`) : [];
+  return [
+    ...files.filter((f) => !named.has(f)).map((f) => `${f}: not named in SKILL.md`),
+    ...[...named].filter((n) => !files.includes(n)).map((n) => `${n}: named in SKILL.md, no such file`),
+  ];
+}
+
+test('every wrap-up reference file is named in the body, and every file the body names exists', () => {
+  const dir = join(HERE, '..', 'plugins', 'house', 'skills', 'wrap-up');
+  assert.ok(existsSync(join(dir, 'references')), 'the skill has a references folder');
+  assert.deepEqual(referenceFindings(dir), []);
+});
+
+test('the reference check fails on an unnamed file and on a broken name (negative control)', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'house-wrap-ref-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'references'));
+  writeFileSync(join(dir, 'references', 'kept.md'), 'x\n');
+  writeFileSync(join(dir, 'SKILL.md'), 'read `references/gone.md`\n');
+  assert.deepEqual(referenceFindings(dir), [
+    'references/kept.md: not named in SKILL.md',
+    'references/gone.md: named in SKILL.md, no such file',
+  ]);
 });

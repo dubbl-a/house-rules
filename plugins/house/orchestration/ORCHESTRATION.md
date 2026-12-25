@@ -14,20 +14,18 @@ finding.
 ## Workspace
 
 - Enter a worktree before the first edit or branch through the harness's worktree tool. A manual
-  `git worktree add -b <branch> <path> origin/<default>` skips the tool's defaults and fails
-  read-only in the Bash sandbox on macOS and Linux; use it only when the tool cannot reach the
-  branch. Once pushed and clean, `git fetch`, then `git switch -c <branch> origin/<default>` in the
+  `git worktree add -b <branch> <path> origin/<default>` fails read-only in the Bash sandbox on
+  macOS and Linux; use it only when the tool cannot reach the branch. Once pushed and clean, `git fetch`, then `git switch -c <branch> origin/<default>` in the
   same worktree. If refused, use the tool; never retry another way.
   Keep the main checkout for reading, merging, and cleanup; never branch there.
 - Before handing the user a command, put the session where it must run (leave the worktree) and
   name the directory; one that writes shared state names its expected output. Anything to copy
-  sits alone in a fenced block, so `/copy` lifts it whole; terminal selection breaks wraps.
+  sits alone in a fenced block, so `/copy` lifts it whole.
 
 ## Roster
 
-Each plugin agent (`house-rules:<name>`) says in its description when to use it, and pins its
-model, effort, and tools: `scout` on Haiku, `researcher` and `builder` on Sonnet, `refuter` and
-`debugger` on Opus. Only `builder` edits. `CLAUDE_CODE_EFFORT_LEVEL` beats the effort pin.
+Each plugin agent (`house-rules:<name>`) pins its model, effort, and tools: `scout` on Haiku,
+`researcher` and `builder` on Sonnet, `refuter` and `debugger` on Opus. Only `builder` edits. `CLAUDE_CODE_EFFORT_LEVEL` beats the effort pin.
 
 ## Model tier
 
@@ -86,7 +84,7 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
 ```
 
 - Banned: "think deeply", "explore all approaches", "be thorough", project history, bundled future tasks.
-- A brief stands alone. "As we discussed" is a bug.
+- A brief stands alone.
 - CURRENT STATE quotes or cites (path, heading) research and documents, never paraphrases,
   and marks the session's own judgment; the refuter checks claims against the source.
 - A scope change is a new brief, never an edit to the running one.
