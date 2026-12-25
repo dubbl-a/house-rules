@@ -8,7 +8,7 @@ Research note. It holds the measurements behind [ADR 0032](../../docs/decisions/
 - **A sixth of the rule text described what enforces a rule.** 3,226 of 20,491 words were `Anchor:` lines. Claude Code drops a comment that starts at the left margin, so an anchor in a comment costs a session nothing and stays there for the checks, for maintainers and for other agents.
 - **A quarter of the block house writes into `AGENTS.md` is for other agents.** 22% to 30%, depending on the adopter. The same treatment fits it.
 - **Little else that house controls is worth cutting.** The descriptions of all its skills and agents come to 3.2 kB. The text that loads most on demand, the wrap-up skill, is about 8% of what a wrap-up costs.
-- **Most of what a session starts with is not house text.** In the adopters' main sessions since 2026-12-20, the medians were 53.9 kB of names of tools that can be loaded, 30.3 kB of skill list and 21.6 kB of instructions from connected servers, against 25.6 kB of instruction files. One connector that no session there had called in 30 days took 17 kB of that. Turning off what a repo never uses saves more than any further cut here, and only the owner of a setup can do it.
+- **Most of what a session starts with is not house text.** In the adopters' main sessions since 2026-12-20, the medians were 53.9 kB of names of tools that can be loaded, 30.3 kB of skill list and 21.6 kB of instructions from connected servers, against 25.6 kB of instruction files. One connector that no session there had called in 30 days took 17 kB of that. Turning off what a repo never uses saves more than any further cut here, and only the owner of a setup can do it. Turning off three unused services and a duplicate cut one adopter's start by 18% (measured below).
 
 ## How this was measured
 
@@ -45,6 +45,23 @@ A plugin agent with WebSearch, WebFetch, Read and Grep and `omitClaudeMd: true` 
 A small live run of the fork followed on 2026-12-25, in a throwaway repo and held to four sources and four claims. It started 19 agents of that type and all of them answered. Their first request had a median of 6,052 tokens, and an agent cost $0.055 at list price, against a mean of $0.12 for all workflow agents on this account. A code word in the repo's `CLAUDE.md` and one in the chat reached none of them. From its second request on, every agent also carried the instructions of all 14 connected servers, 17 kB, though it could not use their tools. That text names the connected accounts.
 
 A run at standard depth followed the same day, on a real question, from an empty folder and with no connected server. All 79 agents answered, their first request had a median of 7,413 tokens, an agent cost $0.078, and all 54 votes had checked a source. The report was scored against 27 facts written down beforehand: 17 right, 3 partly right, none wrong, 7 missing. Four of the missing ones had been found and left unchecked (#1010). This is one question, scored by the session that asked it, so it shows that the lean agents work at full size and not that they do better than the default type.
+
+## Turning off connected services
+
+The owner then turned off three connectors that no session on the machine had called in 60 days, and a plugin that offered the same service as another connector. One headless Haiku 5.5 session each in one adopter, on 2.1.358, counting all input tokens of the first request:
+
+| Setup | Tokens | Tools listed |
+|---|---|---|
+| Everything connected | 76,142 | 1,234 |
+| Without the three unused connectors | 65,475 | 777 |
+| Without the duplicate plugin as well | 62,324 | 628 |
+| No connected service at all | 42,746 | 25 |
+
+So connected services were 44% of the start. The names of their tools came to 51.4 kB before and 24.5 kB after; the largest service alone listed 333 of them, 15.0 kB.
+
+- **How to turn one off.** An entry with only the server's name in `permissions.deny`, such as `mcp__<server>`, keeps its tools from being listed. The service stays connected on the account, so other uses of it, such as a scheduled cloud task, keep working.
+- **How to measure it.** For about a cent, in the repo: `claude -p "Reply with the single word ok. Use no tools." --model claude-haiku-5-5 --output-format stream-json --verbose --max-turns 1`, then add the input, cache-creation and cache-read tokens of the result. `--disallowedTools "mcp__<server>"` tries a removal without changing a setting.
+- **Compare only runs with the same services connected.** The `init` event gives each one's status. A first baseline read 75,178 because two services were still connecting, which hid part of the saving.
 
 ## What Claude Code does with a comment
 
@@ -94,11 +111,13 @@ Read on 2026-12-25. Each was checked against its page a second time, and the fir
 
 ## Open
 
-- The rendered block on Codex and on Antigravity. The tests above used a code word in a small file.
+- The rendered block on Codex and on Antigravity (#1016). The tests above used a code word in a small file.
+- An outside review of the rule text, the code and the design by a second model. A usage limit cut it off on 2026-12-25 before it answered, and the owner put it off, because the text left to cut is small beside what connected services cost. Three statements still stand in two rule files each: paired controls (`engineering.md`, `testing.md`), what belongs in auto memory (`claude-code.md`, `docs.md`), and that `/security-review` blocks nothing (`security.md`, `security-server.md`). The last two pairs load together on some files. Each is a sentence or two, so merging them would save a few dozen words.
 - Whether a session that only ever receives the comment-free text follows every rule as well as before. Four tasks passed 20 of 20 runs with the new text, as they had with the old (`research/ablation/2026-12-25-comment-anchors.md`), but each of those sessions had opened the rule file itself, comments included.
 
 ## Caveats
 
 - One user's machine and one eleven-day window. A week without deep research would look different.
+- The four starts in "Turning off connected services" are one run each.
 - Dollar figures are list-price estimates.
 - The comment behaviour of other agents rests on one to two runs each.
