@@ -201,10 +201,11 @@ function fakeNativeBody(overrides = {}) {
     '  { label: "synthesize", schema: REPORT_SCHEMA }',
     ')',
     ...(overrides.selection === false || overrides.note === false ? [] : [
-      'if (killed.length > 0) return {',
+      'if (confirmed.length === 0) return {',
       '    stats: { angles: scope.angles.length, sources: allSources.length, claims: allClaims.length, verified: voted.length, confirmed: 0 },',
       '  }',
       'if (!report) return {',
+      '    confirmed: confirmed.map(c => ({ claim: webText(c.claim), source: webText(c.sourceUrl), quote: webText(c.quote), vote: (c.verdicts.length - c.refutedVotes) + "-" + c.refutedVotes })),',
       '    stats: { angles: scope.angles.length, sources: allSources.length, claims: allClaims.length, verified: voted.length, confirmed: 1 },',
       '  }',
     ]),
@@ -442,6 +443,18 @@ test('deep-research check: the rebuilt effort block applies args.efforts and rej
 
 const STAGE_AGENT = 'house-rules:deep-research-stage';
 
+/** Run a whole rebuilt fork the way the workflow runtime would, with a stubbed agent(). webText marks what passed through it. */
+function runFork(fork, args, agent) {
+  const runtime = {
+    args, agent, parallel: (thunks) => Promise.all(thunks.map((t) => t())), phase: () => {}, log: () => {}, budget: { remaining: () => Infinity },
+    normURL: String, stripLabelChars: String, quotedLabel: String, webText: (s) => `web(${s})`, c: { verdicts: [] },
+    impRank: { central: 0, supporting: 1, tangential: 2 }, qualRank: { primary: 0, secondary: 1, blog: 2, forum: 3, unreliable: 4 },
+    SEARCH_PROMPT: (angle) => angle.label, FETCH_PROMPT: (source) => source.url, VERIFY_PROMPT: (claim, v) => claim.claim + '#' + v,
+    SCOPE_SCHEMA: {}, SEARCH_SCHEMA: {}, EXTRACT_SCHEMA: {}, REPORT_SCHEMA: {},
+  };
+  return new AsyncFunction(...Object.keys(runtime), fork.replace('export const meta', 'const meta'))(...Object.values(runtime));
+}
+
 test('deep-research check: every agent() call in a whole run of the rebuilt fork launches the stage agent, retry and refill passes included', async () => {
   const { res, fork } = await rebuiltDefaultFork();
   assert.equal(res.status, 0, res.stdout + res.stderr);
@@ -456,15 +469,7 @@ test('deep-research check: every agent() call in a whole run of the rebuilt fork
     if (opts.phase === 'Verify') return { refuted: false, basis: 'supported', sourceChecked: !opts.label.startsWith('v0:'), evidence: 'e', confidence: 'high' };
     return { summary: 's' };
   };
-  const runtime = {
-    args: { question: 'q', budget: { maxFetch: 2, fetchOverflow: 0 } },
-    agent, parallel: (thunks) => Promise.all(thunks.map((t) => t())), phase: () => {}, log: () => {}, budget: { remaining: () => Infinity },
-    normURL: String, stripLabelChars: String, quotedLabel: String, webText: String, c: { verdicts: [] },
-    impRank: { central: 0 }, qualRank: { primary: 0 },
-    SEARCH_PROMPT: (angle) => angle.label, FETCH_PROMPT: () => '', VERIFY_PROMPT: () => '',
-    SCOPE_SCHEMA: {}, SEARCH_SCHEMA: {}, EXTRACT_SCHEMA: {}, REPORT_SCHEMA: {},
-  };
-  const out = await new AsyncFunction(...Object.keys(runtime), fork.replace('export const meta', 'const meta'))(...Object.values(runtime));
+  const out = await runFork(fork, { question: 'q', budget: { maxFetch: 2, fetchOverflow: 0 } }, agent);
   assert.equal(out.error, undefined);
   const labels = calls.map((o) => o.label);
   for (const stage of [/^scope$/, /^search:/, /^fetch:A\/1$/, /^fetch:A\/2$/, /^v\d:/, /^v\d retry:/, /^synthesize$/]) {
@@ -745,6 +750,92 @@ test('deep-research check: --rebuild selects verify claims tier by tier, round-r
   const all = select({ maxVerifyClaims: 4, minPerAngle: 3, maxVerifyCeiling: 10 });
   assert.equal(all.ids.length, 7);
   assert.equal(all.note, '');
+});
+
+/**
+ * A stubbed agent() for a whole run: angle A has two primary pages and a
+ * secondary one, angle B one primary page. calls records what the resume
+ * cache compares, each prompt and its options.
+ */
+const PAGES = {
+  'A/1': ['primary', ['central', 'supporting', 'central', 'central']],
+  'A/2': ['primary', ['central', 'central']],
+  'A/3': ['secondary', ['central']],
+  'B/1': ['primary', ['central', 'central']],
+};
+function pagedAgent({ refuted = false, report = { summary: 's' } } = {}) {
+  const calls = [];
+  const agent = async (prompt, opts) => {
+    calls.push([prompt, opts]);
+    if (opts.label === 'scope') return { angles: [{ label: 'A' }, { label: 'B' }] };
+    if (opts.phase === 'Search') return { results: Object.keys(PAGES).filter((url) => url.startsWith(prompt)).map((url) => ({ url, title: url, relevance: 'high' })) };
+    if (opts.phase === 'Fetch') {
+      const [sourceQuality, ranks] = PAGES[prompt];
+      return { sourceQuality, claims: ranks.map((importance, i) => ({ claim: `${prompt}:${i + 1}`, quote: `quote ${prompt}:${i + 1}`, importance })) };
+    }
+    if (opts.phase === 'Verify') return { refuted, basis: refuted ? 'unsupported' : 'supported', sourceChecked: true, evidence: 'e', confidence: 'high' };
+    return report;
+  };
+  return { agent, calls };
+}
+/** The claims a run checked, in the order their verifiers started. */
+const checkedIn = (calls) => [...new Set(calls.filter(([, o]) => o.phase === 'Verify').map(([prompt]) => prompt.split('#')[0]))];
+
+test('deep-research check: a run spreads an angle\'s checks over its pages before a second claim from one, at every cap a prefix of the larger (issue #1010)', async () => {
+  const { fork } = await rebuiltDefaultFork();
+  const checkedAt = async (maxVerifyClaims) => {
+    const { agent, calls } = pagedAgent();
+    const out = await runFork(fork, { question: 'q', budget: { maxVerifyClaims, minPerAngle: 0 } }, agent);
+    assert.equal(out.error, undefined);
+    return checkedIn(calls);
+  };
+  const all = await checkedAt(9);
+  // Position counts only claims of the same importance, so A/1's third claim is its second central one. Quality still
+  // outranks position: the secondary page waits for every claim of the primary ones.
+  assert.deepEqual(all, ['A/1:1', 'B/1:1', 'A/2:1', 'B/1:2', 'A/1:3', 'A/2:2', 'A/1:4', 'A/3:1', 'A/1:2']);
+  for (let cap = 1; cap < 9; cap++) assert.deepEqual(await checkedAt(cap), all.slice(0, cap), `cap ${cap}`);
+});
+
+test('deep-research check: args.claims adds the checked and unchecked claims to all three results after verify, and nothing else (issue #1008)', async () => {
+  const { fork } = await rebuiltDefaultFork();
+  const args = { question: 'q', budget: { maxVerifyClaims: 4, minPerAngle: 0 } };
+  const confirmed = ['A/1:1', 'B/1:1', 'A/2:1', 'B/1:2'].map((id) => ({ claim: `web(${id})`, source: `web(${id.slice(0, 3)})`, quote: `web(quote ${id})`, vote: '3-0' }));
+  const unchecked = [['A/1:2', 'supporting'], ['A/1:3', 'central'], ['A/1:4', 'central'], ['A/2:2', 'central'], ['A/3:1', 'central']]
+    .map(([id, importance]) => ({ claim: `web(${id})`, source: `web(${id.slice(0, 3)})`, angle: 'A', importance }));
+  const results = [
+    ['final', {}, confirmed],
+    ['synthesis failed', { report: null }, confirmed],
+    ['none confirmed', { refuted: true }, []],
+  ];
+  for (const [name, stub, expected] of results) {
+    const run = async (extra) => {
+      const { agent, calls } = pagedAgent(stub);
+      return { out: await runFork(fork, { ...args, ...extra }, agent), calls };
+    };
+    const [absent, off, on] = [await run({}), await run({ claims: false }), await run({ claims: true })];
+    assert.ok(!('claims' in absent.out), `${name}: absent by default`);
+    assert.deepEqual(off.out, absent.out, `${name}: false is the default`);
+    const { claims, ...rest } = on.out;
+    assert.deepEqual(rest, absent.out, `${name}: every other field as without it`);
+    assert.deepEqual(claims?.confirmed.toSorted((a, b) => a.claim.localeCompare(b.claim)), expected.toSorted((a, b) => a.claim.localeCompare(b.claim)), `${name}: confirmed`);
+    assert.deepEqual(claims?.unchecked.toSorted((a, b) => a.claim.localeCompare(b.claim)), unchecked, `${name}: unchecked`);
+    if (name === 'synthesis failed') assert.deepEqual(claims.confirmed, rest.confirmed, 'the same shape as the field this result already carries');
+    assert.deepEqual(on.calls, absent.calls, `${name}: the same prompts and options in the same order, so a resume takes every agent from the cache`);
+  }
+  const { agent } = pagedAgent();
+  const full = await runFork(fork, { question: 'q', claims: true }, agent);
+  assert.equal(full.claims.confirmed.length, 9);
+  assert.deepEqual(full.claims.unchecked, [], 'nothing is unchecked when the cap holds every claim');
+});
+
+test('deep-research check: a non-boolean args.claims returns an error before any agent starts (issue #1008)', async () => {
+  const { fork } = await rebuiltDefaultFork();
+  for (const claims of ['true', 1, null, {}]) {
+    const { agent, calls } = pagedAgent();
+    const out = await runFork(fork, { question: 'q', claims }, agent);
+    assert.match(String(out.error), /^args\.claims must be true or false, got /, JSON.stringify(claims));
+    assert.equal(calls.length, 0);
+  }
 });
 
 test('deep-research check: --rebuild refuses when the verify selection no longer matches exactly once', () => {
