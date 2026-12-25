@@ -762,10 +762,22 @@ function loadPriorLockJson(repoRoot) {
 function unparseableLockProblem(repoRoot) {
   const p = path.join(repoRoot, '.house', 'lock.json');
   if (!existsSync(p) || notRegularReason(p)) return null;
-  try { JSON.parse(readFileSync(p, 'utf8')); return null; }
+  let lock;
+  try { lock = JSON.parse(readFileSync(p, 'utf8')); }
   catch (e) {
     return `.house/lock.json is not valid JSON (${e.message.replace(/\s+/g, ' ')}), most likely from merge conflict markers, so nothing was written. Take either side of the lock (\`git checkout --ours .house/lock.json\`, or \`--theirs\`), or restore it from a commit, then run \`house render\` again.`;
   }
+  const odd = controlCharIn(lock);
+  return odd === null ? null : `.house/lock.json holds a control character in ${reportPath(odd)}, a name render never writes, so nothing was changed. Remove that entry by hand, read the commit that added it, and run again.`;
+}
+// The first name in the lock (an entry's path, module or source, a scaffold's template or path) holding a control
+// character, or null. These are printed line by line, so one with a line break could print a line, or a command, of
+// its own. Not every string: a block entry's `sep` is a line break.
+function controlCharIn(lock) {
+  const entries = Array.isArray(lock) ? lock : isPlainObject(lock) ? [...arr(lock.files), ...arr(lock.scaffolds)] : [];
+  const names = entries.flatMap((e) => (isPlainObject(e) ? [e.path, e.module, e.source, e.template] : [e]));
+  // As text, since a message prints an array's items too.
+  return names.filter((v) => v !== null && v !== undefined).map(String).find((v) => CONTROL_CHAR.test(v)) ?? null;
 }
 
 function loadPriorLock(repoRoot) {
@@ -773,8 +785,9 @@ function loadPriorLock(repoRoot) {
   const m = new Map();
   if (j === null) return m;
   const entries = Array.isArray(j) ? j : (Array.isArray(j.files) ? j.files : []);
-  // Same reading of a usable path as lockState's.
-  for (const e of entries) if (isPlainObject(e) && isNonEmptyString(e.path)) m.set(e.path, e);
+  // Same reading of a usable path as lockState's. Every verb that writes refuses a control character first; doctor,
+  // which reads on, leaves the entry out.
+  for (const e of entries) if (isPlainObject(e) && isNonEmptyString(e.path) && controlCharIn([e]) === null) m.set(e.path, e);
   return m;
 }
 
@@ -1977,7 +1990,6 @@ function printRenderPlan({ repoRoot, plan, skips, moduleWarnings, available, dro
   for (const rel of arr(editedOrphans)) {
     console.log(`${'REFUSE'.padEnd(15)} ${reportPath(rel)}  (no longer in the plan, so render would remove it)`);
     if (arr(heldEdited).includes(rel)) console.log('  on-disk body no longer matches what render last wrote, and it is a git-hook floor file the hold below covers, so --force-managed cannot remove it.');
-    else if (CONTROL_CHAR.test(rel)) console.log('  on-disk body no longer matches what render last wrote, and its name holds a control character, so no command is printed for it. A lock entry like this did not come from render: remove it from .house/lock.json by hand, read the commit that added it, and re-run.');
     else console.log(`  on-disk body no longer matches what render last wrote, so it is not removed silently. Exits: copy your edit somewhere that is yours, without its house-managed line, then run \`${forceCommand(rel)}\` to remove the file; or run that alone to drop the edit.`);
   }
   for (const u of arr(unsafeOrphans)) {
@@ -2027,9 +2039,9 @@ function printForceAllLine({ given, plan, blockRemoval, editedOrphans, unsafeOrp
     const forces = blockRemoval.reason === 'reserved' ? blockRemoval.repairable : !blockRemoval.reason && !blockRemoval.problems;
     (forces ? force : own).push(blockRemoval.path);
   }
-  for (const rel of editedOrphans) (CONTROL_CHAR.test(rel) ? own : force).push(rel);
+  force.push(...editedOrphans);
   const blocked = [...new Set(own)];
-  const flagged = [...new Set([...given, ...force])].filter((rel) => !blocked.includes(rel) && !CONTROL_CHAR.test(rel));
+  const flagged = [...new Set([...given, ...force])].filter((rel) => !blocked.includes(rel));
   if (!force.some((rel) => !blocked.includes(rel)) || (flagged.length < 2 && !blocked.length)) return;
   const first = blocked.length
     ? `${blocked.map(reportPath).join(', ')} ${blocked.length === 1 ? 'needs its' : 'need their'} own step first, since --force-managed cannot clear ${blocked.length === 1 ? 'it' : 'them'}. Then copy out any edit worth keeping`
@@ -3485,6 +3497,8 @@ function cmdUninstall(args) {
       process.exit(1);
     }
   }
+  const badLock = unparseableLockProblem(repoRoot);
+  if (badLock) { console.error(`house uninstall: ${badLock}`); process.exit(2); }
   if (args.keepConfig && args.discardUntrackedConfig) {
     console.error('house uninstall: --keep-config and --discard-untracked-config contradict each other; pass one. Nothing was planned or written.');
     process.exit(2);

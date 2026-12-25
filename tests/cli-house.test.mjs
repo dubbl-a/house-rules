@@ -3653,38 +3653,46 @@ test('render: a printed command quotes a path from the lock, so a shell runs not
   exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
 });
 
-test('render, disable and uninstall: a line break in a lock path never starts a line of its own, matching hash included', () => {
+test('a control character anywhere in the lock stops render, enable, disable and uninstall before they print or write', () => {
   const { cliPath, repo } = gammaFixture();
-  const rel = 'docs/a\nFORGED run this.md';
+  const lockFile = join(repo, '.house', 'lock.json');
+  const clean = readFileSync(lockFile, 'utf8');
   const body = 'text\n';
-  // The hash render records: the body with no managed header, so the entry reads as an unedited managed file.
-  for (const hash of [createHash('sha256').update(body).digest('hex'), undefined]) {
-    forgedLockEntry(repo, rel, hash);
-    for (const args of [['render'], ['disable', 'gamma'], ['uninstall'], ...(hash ? [['render', '--apply']] : [])]) {
-      const r = runCli(cliPath, [args[0], ...args.slice(1), '--repo', repo]);
-      assert.match(r.out, /a\\nFORGED run this/, `${args.join(' ')} ${hash}\n${r.out}`);
-      assert.doesNotMatch(r.out, /^\s*FORGED/m, `${args.join(' ')} ${hash}`);
+  const matching = createHash('sha256').update(body).digest('hex');
+  const forge = {
+    'an edited file': () => forgedLockEntry(repo, 'docs/a\nFORGED run this.md'),
+    // An unedited one is not refused as edited, so it once reached the output.
+    'an unedited file': () => forgedLockEntry(repo, 'docs/a\nFORGED run this.md', matching),
+    'a folder': () => forgedLockEntry(repo, 'gone\nFORGED run/x.md', matching),
+    'a module name': () => editJson(repo, '.house/lock.json', (lock) => { lock.files[0].module = 'x\nFORGED run this'; }),
+    'a module name in a list': () => editJson(repo, '.house/lock.json', (lock) => { lock.files[0].module = ['x\nFORGED run this']; }),
+    'a scaffold': () => editJson(repo, '.house/lock.json', (lock) => { lock.scaffolds = [{ template: 'x', path: 'x\nFORGED run this' }]; }),
+    'a terminal escape': () => editJson(repo, '.house/lock.json', (lock) => { lock.files[0].source = '\u001b[2JFORGED'; }),
+  };
+  for (const [name, plant] of Object.entries(forge)) {
+    plant();
+    const planted = readFileSync(lockFile, 'utf8');
+    for (const args of [['render'], ['render', '--apply'], ['disable', 'gamma'], ['disable', 'gamma', '--apply'], ['uninstall'], ['uninstall', '--apply']]) {
+      const label = `${args.join(' ')}, ${name}`;
+      const r = runCli(cliPath, [...args, '--repo', repo]);
+      assert.equal(r.code, 2, `${label}\n${r.out}${r.err}`);
+      assert.match(r.err, /holds a control character in "[^\n]*FORGED[^\n]*", a name render never writes, so nothing was changed/, label);
+      assert.doesNotMatch(r.out + r.err, /^\s*FORGED|\u001b/m, label);
+      assert.equal(readFileSync(lockFile, 'utf8'), planted, label);
     }
+    // Doctor only reads, and leaves the entry out.
+    assert.doesNotMatch(exits(0, runCli(cliPath, ['doctor', '--repo', repo])).out, /^\s*FORGED|\u001b/m, name);
+    writeFileSync(lockFile, clean);
   }
-  const { cliPath: cli, repo: other } = gammaFixture();
-  forgedLockEntry(other, rel, createHash('sha256').update(body).digest('hex'));
-  const gone = exits(0, runCli(cli, ['uninstall', '--apply', '--repo', other]));
-  assert.ok(!existsSync(join(other, rel)));
-  assert.match(gone.out.slice(gone.out.indexOf('\nRemoved:')), /a\\nFORGED run this/);
-  assert.doesNotMatch(gone.out, /^\s*FORGED/m);
-});
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
 
-test('render: a lock path holding a control character gets no command, and removing its entry finishes', () => {
-  const { cliPath, repo } = gammaFixture();
-  forgedLockEntry(repo, 'docs/a\nb.md');
-  editAt(repo, ALPHA_RULE);
-  const r = exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply']));
-  assert.match(r.out, /^REFUSE\s+"docs\/a\\nb\.md"/m);
-  assert.match(r.out, /holds a control character, so no command is printed/);
-  assert.match(r.out, /"docs\/a\\nb\.md" needs its own step first/);
-  assert.deepEqual(closingPaths(r.out), [ALPHA_RULE]);
-  editJson(repo, '.house/lock.json', (lock) => { lock.files.pop(); });
-  followPrinted(cliPath, repo, r.out);
+  // A lock that records no file still has its scaffolds printed.
+  exits(0, runCli(cliPath, ['uninstall', '--apply', '--keep-config', '--repo', repo]));
+  mkdirSync(join(repo, '.house'), { recursive: true });
+  writeFileSync(lockFile, JSON.stringify({ files: [], scaffolds: [{ template: 'x', path: 'docs/s\nFORGED run this' }] }));
+  const empty = runCli(cliPath, ['uninstall', '--repo', repo]);
+  assert.equal(empty.code, 2, empty.out + empty.err);
+  assert.doesNotMatch(empty.out + empty.err, /^\s*FORGED/m);
 });
 
 // ── #151 review notes ────────────────────────────────────────────────────

@@ -68,7 +68,7 @@ test('tamper: the printed command quotes the lock\'s path, and an entry whose pa
   assert.match(finding('docs/a b.md', { kind: 'block' }, block), /--force-managed 'docs\/a b\.md'`/);
   for (const [entry, body] of [[{}, 'text\n'], [{ kind: 'block' }, block]]) {
     const odd = finding('docs/a\nb.md', entry, body);
-    assert.match(odd, /^\.house\/lock\.json \[lock\] lock entry path `"docs\/a\\nb\.md"` holds a control character/m);
+    assert.match(odd, /^\.house\/lock\.json \[lock\] lock entry path `docs\/a\\nb\.md` holds a control character/m);
     assert.doesNotMatch(odd, /--force-managed|^b\.md/m);
   }
 });
