@@ -5138,6 +5138,7 @@ test('#364 upgrade: a pinned install prints the plan and changes nothing without
   assert.match(r.out, /claude plugin marketplace add 'dubbl-a\/house-rules#v9\.9\.10' --scope user/);
   assert.match(r.out, /claude plugin update house-rules@house-rules -s user/);
   assert.match(r.out, /--apply/);
+  assert.doesNotMatch(r.out, /stay unpinned|marketplace update/);
   assert.equal(readFileSync(f.file, 'utf8'), before);
   assert.deepEqual(f.calls(), []);
   assert.deepEqual(f.bakFiles(), []);
@@ -5177,6 +5178,11 @@ test('#364 upgrade: an unpinned entry is refused with --apply alone, and applied
   const refused = exits(2, f.run(['--apply']));
   assert.match(refused.err, /unpinned/);
   assert.match(refused.err, /--pin/);
+  // #997: the plan and the refusal both offer the way to update and stay unpinned.
+  for (const out of [plan.out, refused.err]) {
+    assert.match(out, /To pin to v9\.9\.10: .*--apply --pin/);
+    assert.match(out, /To stay unpinned: .*restart Claude Code\. .*the default branch, which can be ahead of the latest release:\n  claude plugin marketplace update house-rules\n  claude plugin update house-rules@house-rules -s user\n/);
+  }
   assert.equal(readFileSync(f.file, 'utf8'), before);
   assert.deepEqual(f.calls(), []);
   exits(0, f.run(['--apply', '--pin']));
@@ -5184,6 +5190,18 @@ test('#364 upgrade: an unpinned entry is refused with --apply alone, and applied
   assert.equal(e.source.ref, 'v9.9.10');
   assert.equal(e.autoUpdate, true);
   assert.deepEqual(f.calls(), [ADD_V10, UPDATE_USER]);
+});
+
+test('#997 upgrade: at project scope the stay-unpinned commands carry the scope, a quoted cd and the registered name, not the settings key', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'house upgrade repo '));
+  CLEANUP_DIRS.push(repo);
+  const f = upgradeFixture({
+    settings: { extraKnownMarketplaces: { 'hr-mirror': { source: { source: 'github', repo: UPGRADE_REPO } } } },
+    settingsFile: join(repo, '.claude', 'settings.json'), records: [{ scope: 'project', projectPath: repo, version: '9.9.8' }],
+  });
+  const r = exits(0, f.run(['--repo', repo]));
+  assert.ok(r.out.includes(`\n  cd '${repo}' && claude plugin marketplace update house-rules\n  cd '${repo}' && claude plugin update house-rules@house-rules -s project\n`), r.out);
+  assert.deepEqual(f.calls(), []);
 });
 
 test('#364 upgrade: with no settings entry it adds the marketplace at the tag and updates, at user scope', () => {
@@ -5384,6 +5402,9 @@ test('#364 upgrade: a branch ref is not a pin, so it needs --pin and its rollbac
   const f = upgradeFixture({ settings: pinnedEntry('main') });
   const refused = exits(2, f.run(['--apply']));
   assert.match(refused.err, /unpinned/);
+  assert.match(refused.err, /stop following the ref "main"\./);
+  assert.match(refused.err, /current state of the ref "main", which can be ahead of the latest release:\n  claude plugin marketplace update house-rules\n/);
+  assert.doesNotMatch(refused.err, /default branch/);
   assert.deepEqual(f.calls(), []);
   const r = exits(1, f.run(['--apply', '--pin'], { STUB_FAIL_UPDATE: '1' }));
   assert.match(r.err, /state now:/);
