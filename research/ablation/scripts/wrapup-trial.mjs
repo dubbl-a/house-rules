@@ -48,7 +48,8 @@ const STANDIN_SRC = join(HERE, 'wrapup-standins', 'gh.mjs');
 
 // The ending of step 10 as it was before #864, kept here as the baseline. #1000 shortened the shipped ending after the
 // trial, leaving its last paragraph as tested, and removed the "Don't" list whose line was the other half of the swap,
-// so a rerun tests the text that ships now, not the text the recorded rows tested. baselineSkill refuses
+// so a rerun tests the text that ships now, not the text the recorded rows tested. The shipped text has since also come
+// to name the session on the read-only stop, a path neither state of this trial takes. baselineSkill refuses
 // to run unless the CANDIDATE_STEP10 text below is found in SKILL.md exactly once, so a change to step 10 stops the trial
 // instead of testing a half-applied baseline.
 export const BASELINE_STEP10 = `With the report drafted, run the extension's end steps, then give it.
@@ -68,7 +69,8 @@ the full path only; the read-only one-line stop skips it.
 export const CANDIDATE_STEP10 = `With the report drafted and verified, run the extension's end steps.
 
 Then name the session, since its name is still that of its first prompt: propose a short one that
-fits what the work changed or decided, such as the outcome of its pull request or issue. Put
+fits what the work changed or decided, such as the outcome of its pull request or issue, or what a
+session that wrote nothing looked into. Put
 \`/rename <name>\` on the clipboard with the platform's tool (\`pbcopy\` on macOS, \`wl-copy\` or
 \`xclip -selection clipboard\` on Linux, \`clip.exe\` on Windows or WSL), so the owner only pastes it;
 Claude cannot run the command itself. A general preference to leave the clipboard alone does not
@@ -80,8 +82,8 @@ The clipboard write ends the tool calls, not the reply. After it, give the final
 above in full, then the same \`/rename <name>\` alone in its own fenced code block as the last thing
 in the reply, with nothing after the block. A reply that only says the command is on the clipboard
 has dropped the report. Where no clipboard tool exists or the write failed, say so in the reply;
-the fenced block is enough. This applies on the full path only; the read-only one-line stop skips
-it.
+the fenced block is enough. The read-only stop names the session too, with its one line in place
+of the report.
 `;
 // One line of each arm's text that the other lacks: what arrival is read by.
 export const MARKERS = { baseline: 'This is the last action of the wrap-up', candidate: 'The clipboard write ends the tool calls, not the reply.' };

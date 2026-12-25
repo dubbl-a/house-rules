@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **`/house-rules:wrap-up` names the session on the read-only stop too.** A session that wrote nothing got one line and no name, so it kept the name of its first prompt in the resume list. It now also gets the `/rename` command, on the clipboard and in a fenced block, as a full wrap-up does. The checks that decide which path a session takes are unchanged. It comes with the plugin update.
+
 ### Fixed
 
 - **`/house-rules:run-deep-research` says what to do when a run stops with `not found. Available agents:`.** A session opened before the plugin was updated does not have the fork's agent; `/reload-plugins` or a new session gets it. It comes with the plugin update.
