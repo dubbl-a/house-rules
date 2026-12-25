@@ -4061,7 +4061,7 @@ async function cmdChanges(args) {
 // #364: Claude Code refuses `marketplace add` when the tag's ref differs from, or
 // is missing in, the `extraKnownMarketplaces` entry, and a bumped ref alone
 // leaves known_marketplaces.json behind. So: set the ref, `marketplace add`,
-// `plugin update`. Plan only without --apply; unpinned entries also need --pin.
+// `plugin update`. Plan only without --apply; unpinned installs also need --pin.
 const HOUSE_MARKETPLACE_REPO = 'dubbl-a/house-rules';
 const HOUSE_PLUGIN_KEY = 'house-rules@house-rules';
 const UPGRADE_USAGE = 'usage: house upgrade [<tag>] [--apply] [--pin] [--allow-downgrade] [--repo <path>]   (tag as X.Y.Z or vX.Y.Z; default the latest release)';
@@ -4177,13 +4177,16 @@ async function cmdUpgrade(rest) {
     try { recs = JSON.parse(readFileSync(installedFile, 'utf8')).plugins[HOUSE_PLUGIN_KEY].filter((e) => isPlainObject(e) && typeof e.version === 'string' && e.version); } catch { /* none */ }
     return recs.find((e) => e.scope === sc && (sc === 'user' || (typeof e.projectPath === 'string' && realOrNull(e.projectPath) !== null && realOrNull(e.projectPath) === realOrNull(repoRoot)))) || null;
   };
-  const knownRefNow = () => {
+  const knownFile = path.join(cfgDir, 'plugins', 'known_marketplaces.json');
+  // Claude Code's record of this marketplace's source; null when it cannot be read or has none.
+  const knownSource = () => {
     try {
-      const known = JSON.parse(readFileSync(path.join(cfgDir, 'plugins', 'known_marketplaces.json'), 'utf8'));
+      const known = JSON.parse(readFileSync(knownFile, 'utf8'));
       const k = Object.values(known).find((e) => isPlainObject(e) && isPlainObject(e.source) && e.source.repo === HOUSE_MARKETPLACE_REPO);
-      return k ? k.source.ref : undefined;
-    } catch { return undefined; }
+      return k ? k.source : null;
+    } catch { return null; }
   };
+  const knownRefNow = () => knownSource()?.ref;
   const rec = installedRecord();
   if (!rec) {
     const elsewhere = ['user', 'project', 'local'].find((sc) => sc !== scope && installedRecord(sc));
@@ -4214,9 +4217,12 @@ async function cmdUpgrade(rest) {
   }
   if (installed.replace(/^v/, '') === target && (!m || m.source.ref === tag) && knownRefNow() === tag) { console.log(`already at ${tag}`); return; }
 
+  // With no entry, Claude Code's record says what the install follows.
+  const source = m ? m.source : knownSource();
+  const ref = source && typeof source.ref === 'string' && source.ref ? source.ref : null;
+  const origRef = m ? ref : null;
   // A branch ref still tracks, so it is unpinned too.
-  const origRef = m && typeof m.source.ref === 'string' && m.source.ref ? m.source.ref : null;
-  const unpinned = Boolean(m) && !(origRef && SEMVER_TAG.test(origRef));
+  const unpinned = !(ref && SEMVER_TAG.test(ref));
   const addArgv = ['plugin', 'marketplace', 'add', `${HOUSE_MARKETPLACE_REPO}#${tag}`, '--scope', scope];
   const updateArgv = ['plugin', 'update', HOUSE_PLUGIN_KEY, '-s', scope];
   const steps = [];
@@ -4225,12 +4231,16 @@ async function cmdUpgrade(rest) {
 
   const oldTag = `v${installed.replace(/^v/, '')}`;
   console.log(`house upgrade: ${HOUSE_PLUGIN_KEY} ${oldTag} -> ${tag} (${scope} scope)`);
-  if (unpinned) console.log(`This install is unpinned (${origRef ? `its ref "${origRef}" is not a release tag` : 'it follows the default branch'}). Upgrading pins it to ${tag} and stops that tracking.`);
+  if (unpinned) {
+    console.log(source
+      ? `This install is unpinned (${ref ? `its ref "${ref}" is not a release tag` : 'it follows the default branch'}). Upgrading pins it to ${tag} and stops that tracking.`
+      : `No settings file names the marketplace, and Claude Code's record of it (${knownFile}) could not be read or does not list it, so this install is treated as unpinned. Upgrading pins it to ${tag}.`);
+  }
   console.log('plan:');
   steps.forEach((s, i) => console.log(`  ${i + 1}. ${s.text}`));
   // #997: wherever --pin is asked for, also show how to update and stay unpinned.
   // Claude Code registers the marketplace under its own name, whatever key the settings entry has.
-  const follows = origRef ? `the ref "${origRef}"` : 'the default branch';
+  const follows = !source ? 'whatever it follows now' : ref ? `the ref "${ref}"` : 'the default branch';
   const choices = () => [
     `To pin to ${tag}: --apply --pin runs the plan above; then restart Claude Code.`,
     `To stay unpinned: run these two commands, then restart Claude Code. They install the current state of ${follows}, which can be ahead of the latest release:`,
@@ -4241,7 +4251,7 @@ async function cmdUpgrade(rest) {
     console.log(unpinned ? `Plan only; nothing changed.\n${choices()}` : 'Plan only; nothing changed. Add --apply to run it.');
     return;
   }
-  if (unpinned && !args.pin) fail(2, `the entry is unpinned; --apply also needs --pin to confirm it should stop following ${follows}. Nothing changed.\n${choices()}`);
+  if (unpinned && !args.pin) fail(2, `${m ? 'the entry is unpinned' : source ? 'this install is unpinned' : 'this install is not known to be pinned'}; --apply also needs --pin to confirm it should stop following ${follows}. Nothing changed.\n${choices()}`);
   if (!onPath('claude')) fail(1, 'claude not found on PATH; nothing changed');
 
   let backup = null;
@@ -4650,10 +4660,31 @@ async function cmdDoctor(args) {
   // HEAD still has a house.json the working tree lost or broke: restore it, never bootstrap over it.
   let restoreNext = null;
   let below = '';
-  if (policy && !houseData) {
-    try { below = git(repoRoot, ['rev-parse', '--show-prefix']).trim(); } catch { /* read as the root */ }
+  // Below the root, a house.json or lock up there means adopted even when neither gives a policy.
+  let atRoot = false;
+  const rootFaults = [];
+  if (!houseData) {
+    try {
+      below = git(repoRoot, ['rev-parse', '--show-prefix']).trim();
+      if (below) {
+        const top = git(repoRoot, ['rev-parse', '--show-toplevel']).trim();
+        const found = ['house.json', '.house/lock.json'].filter((rel) => existsSync(path.join(top, rel)));
+        atRoot = found.length > 0;
+        const unreadable = found.filter((rel) => {
+          const p = path.join(top, rel);
+          if (notRegularReason(p)) return true;
+          try { JSON.parse(readFileSync(p, 'utf8')); return false; } catch { return true; }
+        });
+        if (atRoot && !found.includes('house.json')) rootFaults.push('house.json is missing there');
+        if (unreadable.length) rootFaults.push(`${unreadable.join(' and ')} there ${unreadable.length === 1 ? 'is' : 'are'} not readable JSON`);
+      }
+    } catch { /* read as the root */ }
+  }
+  if (!houseData && (policy || atRoot)) {
     // The root's own file may be intact and hold uncommitted edits a restore would lose.
-    restoreNext = below ? 'run doctor at the repo root, where house.json is read from' : 'restore house.json from HEAD, or fix it if it is unreadable';
+    restoreNext = below ? ['run doctor at the repo root, where house.json is read from', ...rootFaults].join('; ') : 'restore house.json from HEAD, or fix it if it is unreadable';
+  } else {
+    below = '';
   }
   if (restoreNext && guardNext) guardNext = restoreNext;
 

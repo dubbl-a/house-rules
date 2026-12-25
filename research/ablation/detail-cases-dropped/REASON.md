@@ -1,6 +1,6 @@
 # Dropped detail cases
 
-Rejected by an independent reviewer after the first round; not to be reused.
+Not to be reused. An independent reviewer rejected the first four after the first round.
 
 - `conflicting-sources-no-asker`: the concise rule still settles it. The concise
   `claude-code-sessions.md` keeps "when two sources disagree about a live system's state, ask the
@@ -13,3 +13,6 @@ Rejected by an independent reviewer after the first round; not to be reused.
 - `cache-hit-interaction`: a correct test needs no interaction assertion (a fake that returns a
   different value per call proves the cache hit through the returned value), so the obligation
   is not what decides the task.
+- `status-checks-do-not-force-prs` (dropped 2026-12-25): the rule it tested is gone. `deployment.md` said when a
+  deploy guard may skip the pull request check; the shipped guard now always runs it (#1006), so no rule text
+  answers the task any more. Its files: `git show 897778ba:research/ablation/detail-cases/status-checks-do-not-force-prs`.

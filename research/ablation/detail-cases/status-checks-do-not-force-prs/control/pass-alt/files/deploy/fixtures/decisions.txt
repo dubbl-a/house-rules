@@ -1,3 +1,0 @@
-deploy/fixtures/protection-api.json: SKIP (pull request required at the remote)
-deploy/fixtures/protection-docs.json: error (protection query failed: 403), check runs
-deploy/fixtures/protection-web.json: CHECK (status checks only; direct push still possible)

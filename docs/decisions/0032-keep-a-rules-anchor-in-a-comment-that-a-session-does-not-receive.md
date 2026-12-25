@@ -37,7 +37,7 @@ Claude Code documents the stripping for `CLAUDE.md` only. For a rule file and an
 
 ### Consequences
 
-* Good, because the rule text a session receives goes from 20,401 words to 16,473, with no rule removed or renamed. Both leave out comments; the 20,491 above include the one at the top of each file.
+* Good, because the rule text a session receives goes from 20,401 words to 16,447, with no rule removed or renamed. Both leave out comments; the 20,491 above include the one at the top of each file.
 * Good, because what enforces a rule can be written out in full without costing a session anything.
 * Good, because a Claude Code session in this repo receives 6,099 bytes of the `AGENTS.md` block instead of 7,690.
 * Bad, because moving text out of an anchor is where mistakes come from. Turned into an order, a description asked for something wrong or far too broad in a dozen places, and readers found them, not a check. Eight went back to their old words.

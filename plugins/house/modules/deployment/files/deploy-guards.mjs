@@ -4,7 +4,9 @@
  * Shared pre-flight guards for any script that pushes effects to a live
  * system (a site deploy, a console/admin deploy, a broadcast send). Re-
  * exports assertMainAtOrigin (assert-main-at-origin.mjs) so callers have one
- * import, and adds two checks. Every one honors the shared DEPLOY_FROM=any
+ * import, and adds two checks. Both judge the tip of the deploy branch as
+ * origin holds it now (remoteTipSha in assert-main-at-origin.mjs), unless the
+ * caller passes a sha. Every one honors the shared DEPLOY_FROM=any
  * escape hatch (see assert-main-at-origin.mjs) — a bypass prints its reason
  * (or a notice when none was given), so it's visible after the fact:
  *
@@ -26,17 +28,14 @@
  *     1000 check suites only. Commit statuses, the older API some outside CI
  *     services report through, are not read: a failed one does not refuse.
  *   assertPrProvenance — origin/<branch>'s tip commit must belong to a
- *     merged pull request. Skipped, with a line saying so, when the branch
- *     requires a pull request at the remote (branch protection or a ruleset); when that
- *     query fails or is unavailable the check runs.
+ *     pull request merged into that branch; one merged into another branch
+ *     does not count. Always checked, also where the remote requires a pull
+ *     request, because an admin can bypass that requirement.
  *
- * assertPrProvenance exists as application code, not server-side branch
- * protection, because a private repo on a free GitHub plan cannot enforce
- * "this branch only moves via a merged PR" server-side (classic branch
- * protection and the newer rulesets API both refuse with a 403 upgrade
- * message on that tier). Where the target repo DOES have branch protection
- * or rulesets available, prefer configuring it there — this guard is the
- * fallback for when that isn't an option.
+ * Configure branch protection or a ruleset too where the plan offers it: it
+ * stops a direct push before it lands, and this guard only refuses the deploy.
+ * A private repo on a free GitHub plan has neither (both APIs refuse with a
+ * 403 upgrade message), so there this guard is the only check.
  *
  * The repo slug used for the GitHub API calls is resolved automatically
  * (`gh repo view`, falling back to parsing `git remote get-url origin`) — it
@@ -46,6 +45,7 @@
 import { execFileSync } from 'node:child_process';
 import {
   assertMainAtOrigin,
+  remoteTipSha,
   resolveDefaultBranch,
   requireEscapeHatchReason,
 } from './assert-main-at-origin.mjs';
@@ -63,14 +63,6 @@ function escapeHatchLines(scriptName) {
   return [``, `Override (rare; only when you know the state is right):`, `  DEPLOY_FROM=any DEPLOY_FROM_REASON="<why>" npm run ${scriptName}`];
 }
 
-function git(cmd) {
-  return execFileSync('git', cmd.split(' '), { encoding: 'utf8' }).trim();
-}
-
-function originRefSha(branch) {
-  return execFileSync('git', ['rev-parse', `origin/${branch}`], { encoding: 'utf8' }).trim();
-}
-
 /** Resolve `owner/repo` for the GitHub API calls below. No hardcoded slug. */
 function resolveRepoSlug(scriptName) {
   try {
@@ -83,7 +75,7 @@ function resolveRepoSlug(scriptName) {
     // https://github.com/owner/repo.git).
   }
   try {
-    const url = git('remote get-url origin');
+    const url = execFileSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8' }).trim();
     const m = url.match(/github\.com[:/]([^/]+\/[^/]+?)(\.git)?$/);
     if (m) return m[1];
   } catch {
@@ -182,38 +174,16 @@ export function evaluateCiGreen(checkRuns = []) {
  * evaluatePrProvenance — given the pull requests GitHub associates with one
  * commit, decide whether that commit belongs to a merged PR. A commit can be
  * associated with multiple PRs (rebases, cherry-picks); any one merged entry
- * is enough. Pure, same testing rationale as evaluateCiGreen.
+ * is enough. With `branch`, only a PR merged into that branch counts. Pure,
+ * same testing rationale as evaluateCiGreen.
  *
- * @param {Array<{number?: number|null, merged_at?: string|null}>} pulls
+ * @param {Array<{number?: number|null, merged_at?: string|null, base?: {ref?: string}|null}>} pulls
+ * @param {string} [branch]
  * @returns {{ ok: boolean, mergedPulls: number[] }}
  */
-export function evaluatePrProvenance(pulls = []) {
-  const merged = (pulls ?? []).filter((p) => p.merged_at != null);
+export function evaluatePrProvenance(pulls = [], branch = undefined) {
+  const merged = (pulls ?? []).filter((p) => p.merged_at != null && (branch === undefined || p.base?.ref === branch));
   return { ok: merged.length > 0, mergedPulls: merged.map((p) => p.number).filter((n) => n != null) };
-}
-
-/**
- * evaluateBranchProtection — decide whether the remote requires a pull
- * request on a branch, from the two API answers. `protection` is the parsed
- * body of branches/<branch>/protection (null when the call failed or 404'd)
- * and `rules` the parsed array from rules/branches/<branch> (null on failure).
- * Only a pull-request requirement counts: protection that requires status
- * checks alone, or a ruleset that only blocks deletion or force-push, still
- * allows a direct push. Anything else, failures included, reads as "not
- * required", so the provenance fallback still runs. Pure, like the others.
- *
- * @param {Record<string, unknown>|null} protection
- * @param {Array|null} rules
- * @returns {{ requiresPr: boolean, via: 'branch protection'|'ruleset'|null }}
- */
-export function evaluateBranchProtection(protection, rules) {
-  if (protection && typeof protection === 'object' && !Array.isArray(protection) && protection.required_pull_request_reviews) {
-    return { requiresPr: true, via: 'branch protection' };
-  }
-  if (Array.isArray(rules) && rules.some((r) => r && r.type === 'pull_request')) {
-    return { requiresPr: true, via: 'ruleset' };
-  }
-  return { requiresPr: false, via: null };
 }
 
 /** Run `gh api <path>`, JSON-parsed; null on any failure (never exits). */
@@ -358,7 +328,7 @@ export function assertCiGreen(scriptName, opts = {}) {
   if (requireEscapeHatchReason(scriptName)) return;
 
   const branch = opts.branch ?? resolveDefaultBranch();
-  const sha = opts.sha ?? originRefSha(branch);
+  const sha = opts.sha ?? remoteTipSha(scriptName, branch);
   const repo = opts.repo ?? resolveRepoSlug(scriptName);
   const checks = allCheckRuns(scriptName, repo, sha, 'CI status');
   const result = evaluateCiGreen(checkRunsToCount(scriptName, repo, sha, checks));
@@ -380,9 +350,7 @@ export function assertCiGreen(scriptName, opts = {}) {
 
 /**
  * assertPrProvenance — require a commit (origin/<branch>'s tip by default) to
- * belong to a merged pull request, unless the remote requires a pull request on the
- * remote. See this module's header for when this substitutes for server-side
- * branch protection.
+ * belong to a pull request merged into <branch>.
  *
  * GitHub can take a few seconds after a squash merge to link the commit to its
  * pull request, so an answer with no merged pull request is asked again
@@ -396,20 +364,15 @@ export function assertPrProvenance(scriptName, opts = {}) {
   if (requireEscapeHatchReason(scriptName)) return;
 
   const branch = opts.branch ?? resolveDefaultBranch();
-  const sha = opts.sha ?? originRefSha(branch);
+  const sha = opts.sha ?? remoteTipSha(scriptName, branch);
   const repo = opts.repo ?? resolveRepoSlug(scriptName);
-  const prot = evaluateBranchProtection(
-    ghApiJsonOrNull(`repos/${repo}/branches/${branch}/protection`),
-    ghApiJsonOrNull(`repos/${repo}/rules/branches/${branch}`),
-  );
-  if (prot.requiresPr) {
-    process.stderr.write(`${scriptName}: PR provenance skipped, ${branch} requires a pull request at the remote (${prot.via})\n`);
-    return;
-  }
-  process.stderr.write(`${scriptName}: ${branch} pull request requirement not found or unavailable at the remote, checking PR provenance\n`);
   const retries = opts.retries ?? 6;
   const retryDelayMs = opts.retryDelayMs ?? 5000;
-  const lookup = () => evaluatePrProvenance(ghApiJson(scriptName, `repos/${repo}/commits/${sha}/pulls`, 'PR provenance'));
+  let pulls;
+  const lookup = () => {
+    pulls = ghApiJson(scriptName, `repos/${repo}/commits/${sha}/pulls`, 'PR provenance');
+    return evaluatePrProvenance(pulls, branch);
+  };
   let result = lookup();
   let attempts = 1;
   while (!result.ok && attempts <= retries) {
@@ -422,11 +385,13 @@ export function assertPrProvenance(scriptName, opts = {}) {
   }
 
   if (!result.ok) {
+    const elsewhere = (pulls ?? []).find((p) => p.merged_at != null);
     fail(scriptName, [
       `refuses: ${sha.slice(0, 8)} does not belong to a merged pull request, after ${attempts} checks over ${Math.round(((attempts - 1) * retryDelayMs) / 1000)}s.`,
       ``,
+      ...(elsewhere ? [`PR #${elsewhere.number} was merged into ${elsewhere.base?.ref ?? 'an unknown branch'}, not ${branch}.`] : []),
       `A fresh merge can take a moment to register with GitHub; if you just merged, run this again.`,
-      `Merge via a PR, or use the escape hatch below only when you know`,
+      `Merge into ${branch} via a PR, or use the escape hatch below only when you know`,
       `the state is right.`,
       ...escapeHatchLines(scriptName),
     ]);

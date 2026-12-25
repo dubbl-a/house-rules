@@ -8,6 +8,5 @@
   "retired-value-gated-absent": {"rule": "engineering.md", "trigger": "src/data/plans.json", "sentence": "gate a retired value as absent from all of them"},
   "sandbox-fails-closed": {"rule": "security.md", "trigger": ".github/workflows/dependency-triage.yml", "sentence": "Make a missing sandbox fail the start"},
   "scheduled-agent-issue-grant": {"rule": "github.md", "trigger": ".github/workflows/weekly-audit.yml", "sentence": "its `--allowedTools` names the issue command"},
-  "spend-cap-headroom": {"rule": "security.md", "trigger": ".github/workflows/release-notes.yml", "sentence": "the print-mode budget cap, with headroom because a run can pass it"},
-  "status-checks-do-not-force-prs": {"rule": "deployment.md", "trigger": "deploy/guard.mjs", "sentence": "Protection that only requires status checks, or a ruleset that only blocks deletion or force-push, still allows a direct push"}
+  "spend-cap-headroom": {"rule": "security.md", "trigger": ".github/workflows/release-notes.yml", "sentence": "the print-mode budget cap, with headroom because a run can pass it"}
 }

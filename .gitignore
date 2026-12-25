@@ -5,3 +5,5 @@ plugins/house/evals/results/
 .superpowers/
 # research/launch: raw workflow run output, kept local
 research/launch/
+# research/ablation/results: raw trial run output, kept local
+research/ablation/results/

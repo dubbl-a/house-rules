@@ -1,7 +1,7 @@
 <!-- docs-drift-ignore-file: a point-in-time trial result, kept as written on 2026-12-25 -->
 # Rule text with its anchors in comments against the text before it: result, 2026-12-25
 
-Plan: `2026-12-25-comment-anchors-plan.md`, committed before the runs. 20 sessions on `claude-sonnet-5-6` with Claude Code 2.1.358, all completed, against the 20 recorded passes of `2026-12-25-trimmed-rules.md`. Passes of five:
+Plan: `2026-12-25-comment-anchors-plan.md`, committed before the runs. The text tested is that of commit `3566fd54`; `deployment.md` and `github.md` each changed by a sentence or two after it (#1005, #1006, #1004), and no task here tests either. 20 sessions on `claude-sonnet-5-6` with Claude Code 2.1.358, all completed, against the 20 recorded passes of `2026-12-25-trimmed-rules.md`. Passes of five:
 
 | Task | before | after |
 |---|---|---|

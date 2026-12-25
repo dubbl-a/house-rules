@@ -46,13 +46,13 @@
       "path": ".claude/rules/house/github.md",
       "module": "github",
       "source": "modules/github/rules/github.md",
-      "bodySha256": "a93bdc7142393b1132ce1cbef0a118f45ee4c1e294d5d169ff85f40c79e6deb4"
+      "bodySha256": "3a1d3880cd45f5bcb95a35e8cadffed190dea8c317c517cd88cb8ed9c3d0808e"
     },
     {
       "path": "scripts/house/scan-dist-secrets.mjs",
       "module": "github",
       "source": "modules/github/files/scan-dist-secrets.mjs",
-      "bodySha256": "97fa633877b1389a59f469b8128d428a068b9bb148d33cb8242de709496ef27a"
+      "bodySha256": "b94435ebfbb97706f3179d7f839c456d5bb1ebd429ce35a9a3061b3399abf53e"
     },
     {
       "path": "scripts/house/cleanup-worktree.sh",
@@ -142,7 +142,7 @@
       "path": ".house/check.mjs",
       "module": "_payload",
       "source": "payload/check.mjs",
-      "bodySha256": "065f25eda13c6a374de62cc9c43585f308c9bded560481faa20ddf6198160c69"
+      "bodySha256": "4c9651cd87a2b582c2cab02770c2621197855c4a9cb6556ddfb21bf6cb8211b2"
     },
     {
       "path": ".claude/rules/house/all-rules.md",
