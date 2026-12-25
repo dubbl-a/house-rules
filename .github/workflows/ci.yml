@@ -45,9 +45,8 @@ jobs:
         with: { node-version-file: .nvmrc }
       - run: bash tests/hooks/run.sh
       - run: bash tests/hooks/cloud-arming.sh
-      # Wall time, so it runs alone: the cases above bound CPU time and pass
-      # under load, which lets a sleep or a lock wait in the guard through.
-      # Its own job's runner is idle once the step above finishes.
+      # Wall time, so it runs alone, once the steps above have finished: they
+      # check what the guard decides, and this one how long it takes.
       - run: npm run test:hooks:wall
   # The guard and the git hooks run on every Bash call and commit of a Mac, where
   # bash is 3.2, sed and awk are BSD's and the disk ignores case. A sed program

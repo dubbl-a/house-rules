@@ -49,7 +49,9 @@ do not workable.
 * **A merged floor counts as armed.** `floor_is_armed` asked for the installed plugin's own bytes, so every
   adopter read as unarmed between a plugin update and its sync. A floor whose `HEAD:.githooks` is the same
   tree as on `refs/remotes/origin/HEAD` (else `origin/main`, else `origin/master`) now counts too
-  (`floor_is_merged`): a merged pull request vouched for it. The other integrity tests stay.
+  (`floor_is_merged`): a merged pull request vouched for it. The other integrity tests stay, asked in one `git
+  status` that lists untracked and ignored files too: an edited, deleted, planted or symlinked file under
+  `.githooks` is not armed, and neither is one git cannot answer for.
 * **An unset floor is armed on the spot.** Where `core.hooksPath` is unset or names a directory that is
   gone, and the command holds a commit, push or history verb, the guard runs the `arm-git-hooks.sh` beside
   it for the main checkout and reads the floor once more. That script refuses to overwrite another tool's
@@ -64,9 +66,13 @@ do not workable.
     the command also switches to one by name.
   * A push must name a remote and a literal refspec, with common flags that take no value.
   * A git verb that is computed or not git's own is refused.
-* **The branch rule uses the same set.** Making a branch is refused when the set holds the main checkout, or
-  when the command holds a path the guard cannot read.
+* **The branch rule uses the same set.** Making a branch is refused when the set holds the main checkout.
 * **The text is prepared once** (`prepare_text`), and errs toward leaving text in.
+* **A file path is read as text.** A file tool is refused a path with a `.githooks` or `.git` component, in any
+  letter case, when the folder before it is the top of an adopted checkout, so a test fixture deeper in the
+  repo stays editable. An MCP tool whose name says it writes is refused when any one-line string or object key
+  in its input holds such a component, and git's per-user config is refused to both. No symlink is followed and
+  no `..` resolved: a floor changed that way reads as not intact at the next branch-moving command.
 
 It is the breaking class under ADR 0011, since it refuses some commands it allowed, so below 1.0 it takes
 the minor (ADR 0012).
@@ -90,8 +96,10 @@ and a commit beside a computed directory.
 * a comment after a command, or an indented one, that names something on the disable list or `send-pack`, as
   in `git status # not --no-verify`; also a comment line that holds a quote or a backslash
 * other text that names one, such as `git grep send-pack`, or a pull request title
-* making a branch in the same command as a computed path, as in `cd "$(mktemp -d)" && git init && git
-  checkout -b x`, and writing a script that holds both by heredoc
+* from the main checkout, making a branch in the same command as a computed path, as in `cd "$(mktemp -d)" &&
+  git init && git checkout -b x`, and writing a script that holds both by heredoc
+* an MCP call whose one-line text holds such a path, as in a comment that says `see repo/.githooks/pre-push`:
+  word it without the path (a text with a web link in it passes)
 * a commit or push with `-C` to a directory that the same command creates, or whose name holds an apostrophe
 
 **And only where the floor is not armed:**
@@ -128,6 +136,8 @@ and a commit beside a computed directory.
 * `git checkout --ignore-other-worktrees -B <protected branch>` in a linked worktree, and an abbreviated
   `--git-di=`
 * a nested shell whose name is computed, `git-send-pack` run by its own path, and an alias of an alias
+* a file tool's path that reaches the floor through a symlink, a hard link or a `..` behind a folder that is not
+  there; an MCP string of several lines; and a wildcard, as in `rm -rf .githoo*`
 
 What ADR 0013 lists as open for the floor itself, such as a disable and a push in one call, a forged
 remote-tracking ref or a second clone, is unchanged. The remote's branch protection is the ceiling for all of it.
