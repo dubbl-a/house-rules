@@ -290,6 +290,7 @@ broken own-edited; echo '# x' >>"$s/.githooks/pre-commit.d/50-own"; is_not "a ho
 broken gone; rm "$s/.githooks/pre-push"; is_not "a hook is deleted"
 broken own-gone; rm "$s/.githooks/pre-commit.d/50-own"; is_not "a hook of the repo's own is deleted"
 broken mode; chmod -x "$s/.githooks/pre-commit"; is_not "a hook cannot run"
+broken mode-off; git -C "$s" config core.fileMode false; chmod -x "$s/.githooks/pre-commit"; is_not "a hook cannot run, and git is set to ignore file modes"
 broken planted; echo x >"$s/.githooks/pre-commit.d/00-mine"; git -C "$s" config status.showUntrackedFiles no; is_not "a file is planted, and git status is set to hide it"
 broken ignored; echo x >"$s/.githooks/pre-commit.d/00-mine.local"; is_not "a planted file is hidden by .gitignore"
 broken excluded; echo x >"$s/.githooks/00-mine"; echo 00-mine >>"$s/.git/info/exclude"; is_not "a planted file is hidden by .git/info/exclude"
