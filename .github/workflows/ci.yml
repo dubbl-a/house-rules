@@ -73,7 +73,10 @@ jobs:
     name: macos (guard, git hooks)
     needs: macos-needed
     if: needs.macos-needed.outputs.needed != 'false'
-    runs-on: macos-latest
+    # Intel: `macos-latest` is Apple silicon, which GitHub keeps running out of, and nothing these suites need of a Mac
+    # (the first step checks it) depends on the chip. macos-26-intel has open reports of hanging mid-job
+    # (actions/runner-images#15596).
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
