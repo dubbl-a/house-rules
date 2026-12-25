@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-25
+
+A breaking-class release under ADR 0012 (below 1.0 the breaking class of ADR 0011 takes the minor), for two reasons. The branch guard is rebuilt smaller: where the git-hook floor is armed, git's own hooks now decide commits, pushes and history, and the guard keeps to what they cannot see; where it is not armed, the guard refuses more of what it cannot read (#961, #963, #972, ADR 0029). And where git ignores case, as on macOS, both protect a branch name in any case (#967, #982). The rule files are about 15% shorter with no rule removed, and each rule name loads once where `CLAUDE.md` imports `AGENTS.md`. Upgrading from 0.32.0: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and brings the shorter rules, the git-hook floor, the checker, the deploy guard and the cleanup script. A repo that already has `.githooks/pre-commit.d/20-secrets` makes the four edits listed under #966 by hand, since no sync updates that file.
+
 ### Changed
 
 - **Breaking class (ADR 0011): the branch guard leaves commits, pushes and history commands to git wherever the git-hook floor is armed (#961, #963, #972).** It guessed a command's branch and directory from its text, which refused ordinary work and still let odd spellings through. Git's own hooks now refuse a commit on a protected branch, with their own message, and the guard keeps to what they cannot see: turning the floor off, moving a protected ref by plumbing, `git send-pack`, a computed `git -C`, edits to hook files, and making a branch in the main checkout. A floor that differs from the plugin's copy counts as armed once it is merged on the remote's default branch. The guard never arms a clone itself: session start does, and in a clone made later the refusal names the command that does.
