@@ -44,6 +44,8 @@ A plugin agent with WebSearch, WebFetch, Read and Grep and `omitClaudeMd: true` 
 
 A small live run of the fork followed on 2026-12-25, in a throwaway repo and held to four sources and four claims. It started 19 agents of that type and all of them answered. Their first request had a median of 6,052 tokens, and an agent cost $0.055 at list price, against a mean of $0.12 for all workflow agents on this account. A code word in the repo's `CLAUDE.md` and one in the chat reached none of them. From its second request on, every agent also carried the instructions of all 14 connected servers, 17 kB, though it could not use their tools. That text names the connected accounts.
 
+A run at standard depth followed the same day, on a real question, from an empty folder and with no connected server. All 79 agents answered, their first request had a median of 7,413 tokens, an agent cost $0.078, and all 54 votes had checked a source. The report was scored against 27 facts written down beforehand: 17 right, 3 partly right, none wrong, 7 missing. Four of the missing ones had been found and left unchecked (#1010). This is one question, scored by the session that asked it, so it shows that the lean agents work at full size and not that they do better than the default type.
+
 ## What Claude Code does with a comment
 
 Tested on 2.1.358, on a rule file with `paths:` and on an `AGENTS.md` that `CLAUDE.md` imports. Both behave the same.
