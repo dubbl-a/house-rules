@@ -4,7 +4,7 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.33.0 module=engineering source=modules/engineering/rules/engineering.md body-sha256=4d8397d26d3bb2836330aea755d379b1d9b86af2d590026555a08f94d4f188ad DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.33.1 module=engineering source=modules/engineering/rules/engineering.md body-sha256=4d8397d26d3bb2836330aea755d379b1d9b86af2d590026555a08f94d4f188ad DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Engineering
 
