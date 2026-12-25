@@ -139,26 +139,26 @@ timed() {
   fi
 }
 
-# exec_counted <label> <max> <payload>: the guard is allowed at most <max>
+# exec_counted <label> <min> <max> <want> <payload>: the guard is allowed at most <max>
 # process starts (counted by PATH shims for the tools it runs) on this payload.
 # Wall time cannot show the cost of a process start that only an endpoint
 # security agent makes expensive: on 2026-10-22 (#460) a machine at load 140,
 # with such an agent scanning every exec, spent the whole 5 s on short git
 # commands. Each start there cost tens of milliseconds, so the count is the
-# measurable thing. The limits sit a little above the counts after #460's cut
-# (21 and 24; they were 37 and 62), so a few more processes on the common path
-# fail here, not as a timeout on somebody's busy machine.
+# measurable thing. The limits sit a little above today's counts, so a few more
+# processes on the common path fail here, not as a timeout on somebody's busy
+# machine. A command that moves no branch does not read the floor (ADR 0029).
 SHIM_DIR="$TMP_ROOT/shims"; mkdir -p "$SHIM_DIR"
 for _tool in git jq sed tr cat cmp head readlink dirname basename grep awk find uname; do
   _real=$(command -v "$_tool") || continue
   printf '#!/bin/sh\necho %s >> "$EXEC_LOG"\nexec %s "$@"\n' "$_tool" "$_real" >"$SHIM_DIR/$_tool"
   chmod +x "$SHIM_DIR/$_tool"
 done
-# <want> is "allow" or "deny": the hook must exit 0 and decide that way, and
-# an allow must also have run the common path (at least 10 starts), so a hook
-# that exits early on a payload it should have read cannot pass on a low count.
+# <want> is "allow" or "deny": the hook must exit 0 and decide that way, and it
+# must have started at least <min>, so a hook that exits early on a payload it
+# should have read cannot pass on a low count.
 exec_counted() {
-  local label="$1" max="$2" want="$3" payload="$4" n out code decision
+  local label="$1" min="$2" max="$3" want="$4" payload="$5" n out code decision
   EXEC_LOG="$TMP_ROOT/exec.log"; : >"$EXEC_LOG"; export EXEC_LOG
   out=$(printf '%s' "$payload" | PATH="$SHIM_DIR:$PATH" bash "$HOOK" 2>/dev/null)
   code=$?
@@ -171,9 +171,9 @@ exec_counted() {
   elif [[ "$n" -gt "$max" ]]; then
     FAILED=$((FAILED + 1))
     printf '  FAIL  %s -- started %s processes, limit %s\n' "$label" "$n" "$max"
-  elif [[ "$want" == allow && "$n" -lt 10 ]]; then
+  elif [[ "$n" -lt "$min" ]]; then
     FAILED=$((FAILED + 1))
-    printf '  FAIL  %s -- started only %s processes: the hook did not run the common path\n' "$label" "$n"
+    printf '  FAIL  %s -- started only %s processes, at least %s expected: the hook did not run the path this row is for\n' "$label" "$n" "$min"
   else
     printf '  ok    %s started %s processes (limit %s), %s\n' "$label" "$n" "$max" "$want"
   fi
@@ -183,16 +183,24 @@ echo "=== guard wall-clock: decides inside ${_timeout_s} s less ${MARGIN_MS} ms 
 
 ex="$TMP_ROOT/execs"; new_repo "$ex"; adopt "$ex"; git -C "$ex" checkout -q -b feat/ex
 git -C "$ex" config core.hooksPath "$ex/.githooks"
-exec_counted "git status on a feature branch, floor armed: process starts" 26 allow \
+exec_counted "git status on a feature branch, floor armed: process starts" 5 14 allow \
   "$(mk_payload "git status" "$ex")"
-exec_counted "git -C <cwd> worktree remove, two candidates: process starts" 28 allow \
+exec_counted "git -C <cwd> worktree remove: process starts" 5 14 allow \
   "$(mk_payload "git -C $ex worktree remove $TMP_ROOT/nosuch" "$ex")"
-git -C "$ex" checkout -q master
-exec_counted "git commit on master, floor armed: process starts" 30 deny \
+exec_counted "git commit on a feature branch, floor armed: process starts" 15 30 allow \
   "$(mk_payload "git commit -m x" "$ex")"
+git -C "$ex" checkout -q master
+exec_counted "git commit on master, floor armed, git's to refuse: process starts" 15 30 allow \
+  "$(mk_payload "git commit -m x" "$ex")"
+git -C "$ex" config core.hooksPath .husky; mkdir -p "$ex/.husky"
+exec_counted "git commit on master, floor not armed: process starts" 6 18 deny \
+  "$(mk_payload "git commit -m x" "$ex")"
+git -C "$ex" config core.hooksPath "$ex/.githooks"
 git -C "$ex" checkout -q feat/ex
 
+# Another tool's hooks keep this one unarmed, so the strict reader runs too.
 sc="$TMP_ROOT/split"; new_repo "$sc"; adopt "$sc"; git -C "$sc" checkout -q -b feat/sc
+mkdir -p "$sc/.husky"; git -C "$sc" config core.hooksPath .husky
 pg="$TMP_ROOT/pathgaps"; new_repo "$pg"; adopt "$pg"
 n="$TMP_ROOT/unadopted"; new_repo "$n"
 
@@ -211,25 +219,23 @@ _blob=$(head -c 72000 /dev/zero | tr '\0' 'Q' | sed 's/\(.\{70\}\)/\1 /g')
 timed "72 KB one-line clause ahead of a hooks-path write" deny \
   "$(mk_payload "echo $_blob > /dev/null; $_g config core.$_hp /dev/null" "$sc")"
 
-# A quoted `#`, an empty option value and a nested shell each make the guard
-# read the text again, three readings in all.
+# A long line ahead of a commit, so every scan and the strict reader walk it.
 _again="echo \"#1\"; $_g -C \"\" status; bash -c 'ls'; "
 git -C "$sc" checkout -q master
-timed "72 KB one-line clause read three times, then a commit on master" deny \
-  "$(mk_payload "${_again}echo $_blob; $_g -C \"\" com""mit -m x" "$sc")"
-timed "5000 short words read three times, then a commit on master" deny \
-  "$(mk_payload "${_again}$_g log $(printf '%05000d' 0 | sed 's/0/ab /g'); $_g -C \"\" com""mit -m x" "$sc")"
+timed "72 KB one-line clause, then a commit on master" deny \
+  "$(mk_payload "${_again}echo $_blob; $_g com""mit -m x" "$sc")"
+timed "5000 short words, then a commit on master" deny \
+  "$(mk_payload "${_again}$_g log $(printf '%05000d' 0 | sed 's/0/ab /g'); $_g com""mit -m x" "$sc")"
 git -C "$sc" checkout -q feat/sc
-# The longest way to a refusal: only the last reading of the second round sees
-# past both the comment and the option value (#961), with a `cd` in a subshell in
-# front (#963).
+# A comment that ends in a backslash, behind a heredoc (#961), with a `cd` in a
+# subshell in front (#963).
 _script=$(for ((i = 0; i < 100; i++)); do printf '%s\n' "x$i=(\$(basename \"\$f\" .md)) # step $i, it's \$(date)"; done)
-timed "100-line heredoc the shell expands, read in every way, then a replace ref" deny \
-  "$(mk_payload "(cd docs && ls); cat > f <<EOF"$'\n'"$_script"$'\nEOF\n# then \\\n'"$_g -C \"a log\" replace a b" "$sc")"
+timed "100-line heredoc the shell expands, then a replace ref" deny \
+  "$(mk_payload "(cd docs && ls); cat > f <<EOF"$'\n'"$_script"$'\nEOF\n# then \\\n'"$_g replace a b" "$sc")"
 
-# An ordinary file written by heredoc, with a `cd` in a subshell behind it. The
-# first reading allows it, so every reading runs, and a scan that walks every
-# clause every time took 5 to 8 s (#961, #963).
+# An ordinary file written by heredoc, with a `cd` in a subshell behind it. It is
+# allowed, so every scan runs, and one that walked every clause every time took 5
+# to 8 s (#961, #963).
 _file=$(for ((i = 0; i < 40; i++)); do
   printf '%s\n' "// step $i: \`readAll\` keeps what the run left; it's read once, and a stash counts for nothing (see #$i)" \
     "import { readFile$i, writeFile$i } from 'node:fs/promises';" \

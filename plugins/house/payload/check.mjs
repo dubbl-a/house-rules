@@ -4508,7 +4508,8 @@ function checkTargets(ctx, d) {
 // `git config` through child_process, so no command text is involved. It
 // reports and exits 0 on every machine: a CI runner is never armed, so CI must
 // not fail on it. Byte-identity is checked against the LOCK's hashes, not the
-// installed plugin's copy; the guard's own armed test compares the plugin copy.
+// installed plugin's copy; the guard's own armed test takes that copy, or the
+// one merged on the remote's default branch (ADR 0029).
 function floorStatus(repoRoot) {
   if (!repoRoot) {
     return { armed: false, basis: 'lock', reason: 'not inside a git work tree', hooksPath: null, hooksPathResolves: false, filesMatchLock: false, mismatched: [], missing: [], unlocked: [], hooksDirMatchesHead: false, dirExtra: [], dirAbsent: [], gitVersionOk: false };
