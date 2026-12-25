@@ -218,10 +218,12 @@ deny_cmds "disable list" "$arw" "$FLOOR" \
   'rm .githooks/pre-push' 'mv .githooks /tmp' 'cp /dev/null .githooks/pre-push' 'chmod -x .githooks/pre-push' 'chflags nouchg .githooks/pre-push' \
   'truncate -s0 .githooks/pre-push' 'echo x | tee .githooks/pre-push' 'install x .githooks/pre-push' 'ln -sf /x .githooks/pre-push' \
   'sed -i s/a/b/ .githooks/pre-push' 'echo x > .githooks/pre-push' 'rm .GitHooks/pre-push' 'echo x >> .git/config' 'rm .git/hooks/pre-commit' \
-  'bash -c "git commit --no-verify -m x"' 'git status && git commit --no-verify -m x' 'git commit --no-\verify -m x' "git commit --no-\\${NL}verify -m x" 'git commit --no-"verify" -m x'
+  'bash -c "git commit --no-verify -m x"' 'git status && git commit --no-verify -m x' 'git commit --no-\verify -m x' "git commit --no-\\${NL}verify -m x" 'git commit --no-"verify" -m x' \
+  'echo x 2>/dev/null>.githooks/pre-push' 'echo x 2>/dev/null >.githooks/pre-push' 'rm .githooks/pre-push 2>/dev/null' 'sed -i s/a/b/ .githooks/pre-push 2>/dev/null' 'cat a >/dev/null/../../.githooks/pre-push'
 allow_cmds "disable list, the innocent neighbour" "$arw" \
   'git commit -m "say --no-verify less"' 'git commit -am "say --no-verify less"' 'git push -n origin feat/w' 'git log -n 3' 'git config --get core.hooksPath' 'git config --get-regexp core.hookspath' \
   'echo core.hooksPath' 'grep -rn "include.path" docs' 'HUSKY=1 git commit -m x' 'cat .githooks/pre-push' 'ls .githooks 2>&1' 'bash tests/githooks/run.sh' \
+  'ls .githooks 2>/dev/null' 'ls .githooks >/dev/null 2>&1' 'git grep -n ".githooks" -- docs 2>/dev/null' 'ls .githooks &>/dev/null' \
   'sed -n 1p .githooks/pre-push' 'cat .git/config' 'echo x >> .gitignore' 'rm notes.txt && cat .githooks/pre-push'
 deny_cmds "a refusal over the hooks path says how to ask instead" "$arw" "--floor-status" 'git config core.hooksPath'
 deny_cmds "ACCEPTED FALSE DENY" "$arw" "Refusing" 'git status # not --no-verify' 'git push origin feat/w && gh pr create --title "drop --no-verify"' \

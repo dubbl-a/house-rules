@@ -9,6 +9,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 ### Fixed
 
 - **`/house-rules:run-deep-research` says what to do when a run stops with `not found. Available agents:`.** A session opened before the plugin was updated does not have the fork's agent; `/reload-plugins` or a new session gets it. It comes with the plugin update.
+- **The branch guard lets a command that names `.githooks`, `.git/hooks` or `.git/config` send its output to the null device (#1021).** A read such as `ls .githooks 2>/dev/null` was refused as a change to the git-hook floor. The whole words `2>/dev/null`, `>/dev/null` and `&>/dev/null` now pass, as `2>&1` does. Every other redirection in such a command is refused as before, with a space after the `>` or with anything glued on. It comes with the plugin update.
 
 ## [0.34.0] - 2026-12-25
 
