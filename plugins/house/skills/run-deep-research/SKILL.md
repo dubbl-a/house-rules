@@ -6,10 +6,9 @@ background: false
 
 # Run deep research
 
-Claude Code's bundled `/deep-research` names no model, so every agent runs on the session's model, and
-its fan-out is the same size whatever is asked. The house fork sets a model and an effort per stage
-and scales to a depth. Run the fork, never `Workflow({name: "deep-research"})`, unless the checker
-below says SUNSET.
+Claude Code's bundled `/deep-research` names no model and has one fan-out size. Run the house fork,
+which sets a model and an effort per stage and scales to a depth, never
+`Workflow({name: "deep-research"})`, unless the checker below says SUNSET.
 
 ## 1. Make sure the fork is current
 
@@ -25,12 +24,11 @@ each Claude Code upgrade too. Read the verdict by name, because two of the outco
 | bad argument, or rebuild refused | 3 | Fix the call. If the message names an anchor that no longer matches, keep the installed fork and report it. |
 | SUNSET | 2 | The bundled workflow now sets its own models: delete the fork and run the bundled one. |
 
-The checker reads only Claude Code's bundled script, so "unchanged" says nothing about the installed
-fork. Before launch, also confirm the fork you will copy is current: the `deep-research fork:` line of
-`node ${CLAUDE_PLUGIN_ROOT}/scripts/house doctor` must not say STALE, and the fork's text must contain
-`confirmedMaxAgents`, the check that refuses an above-line run. If either fails, run the install
-command on the `next:` line under doctor's `deep-research fork:` line. After it, the fork's text must contain
-`confirmedMaxAgents`; if it still does not, stop and tell the user rather than launch.
+The checker reads only Claude Code's bundled script, so also confirm the fork you will copy is current:
+the `deep-research fork:` line of `node ${CLAUDE_PLUGIN_ROOT}/scripts/house doctor` must not say STALE,
+and the fork's text must contain `confirmedMaxAgents`, the check that refuses an above-line run. If
+either fails, run the command on that line's `next:` line. If the text still lacks `confirmedMaxAgents`,
+stop and tell the user rather than launch.
 
 `--install` writes the fork to `~/.claude/workflows/deep-research-tiered.js`, or under
 `CLAUDE_CONFIG_DIR` when that is set. If the permission layer refuses it, give the user the command.
@@ -87,8 +85,28 @@ Workflow({scriptPath: <that copy>, args: {question, depth, budget, confirmedMaxA
 the per-stage effort, and the comment at the top of the script lists every field. Keep the machine awake through an unattended run: an agent in flight when it
 sleeps fails, and its claims return unverified.
 
+**From an empty folder** (see Hazards), launch a headless session. Put the script copy inside the
+folder, because the Workflow tool refuses one outside it. Write the request (call the Workflow tool with
+that `scriptPath` and these args) to a file, and start this in the folder as a background command, since
+a Bash call has its own time limit:
+
+```bash
+CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=5400000 claude -p --output-format json --strict-mcp-config --mcp-config '{"mcpServers":{}}' --allowedTools Workflow WebSearch WebFetch < <request file> > <result file>
+```
+
+Without that variable a headless session stops a workflow 10 minutes after Claude's last turn; this
+allows 90. The MCP flags keep connected servers' instructions from the run's agents.
+
 ## 4. Check the result
 
+- After a headless launch, neither exit code 0 nor `success` shows the run finished: a cut run returned
+  both, and said `stopping them` on stderr. Read the run record, `<session_id>/workflows/<run id>.json`
+  in the launch folder's directory under `~/.claude/projects`. The run finished when the record says
+  `"status": "completed"` with the report in `result`, and no agent in
+  `<session_id>/subagents/workflows/<run id>/journal.jsonl` has a `started` line without a `result`
+  line. A cut run's record said `"status": "killed"`. To recover it, run step 3's command in the same
+  folder with `--resume <session_id>` added, asking for the same script and args plus `resumeFromRunId`.
+  Finished agents are not run again.
 - With all claims chosen, `unverified` is empty and `stats.claimsExtracted` equals
   `stats.claimsVerified`. On an early return with `stats.claims` above 0, `stats.claims` equals
   `stats.verified`. Zero claims has nothing to verify.
@@ -123,16 +141,12 @@ above the line needs the confirmation above, and `confirmedMaxAgents` in its arg
 
 - **Launching without asking.** A run costs real money, and the verify setting decides how much of the
   report was checked. An ask that shows no tokens, hides an all-claims upper bound, or prices each run
-  of a batch alone lets a user approve what they have not seen: one run read 290 agents and 15.4M tokens
-  against an ask of about 310 agents, and a batch of three more was launched on one tap.
-- **Trusting a capped report as fully checked.** One run verified 8 of 42 claims and read as finished.
+  of a batch alone lets a user approve what they have not seen.
 - **Taking the question for all the agents see.** Each also gets the launching folder's path and, in a
   git repo, the git user name, the branch, the changed file names and recent commit subjects. From its
   second request on it holds the instructions of the session's connected servers, which name the
   connected accounts. It gets no instruction file and no memory index. A real run's agents held chat
   messages, though a test name in chat reached none. These agents write the web searches, so a name
-  left out of the question can still reach one. When a question has to stay private or neutral, say so before launch, launch from an empty
-  folder, search the agents' queries for the names after, and never promise that a name stays out.
-- **Running the bundled name.** It looks the same and puts every agent on the session's model.
-
-An edit to this skill reaches a repo with the next plugin release, and a session started after it.
+  left out of the question can still reach one. When a question has to stay private or neutral, say so
+  before launch, launch from an empty folder (step 3), search the agents' queries for the names after,
+  and never promise that a name stays out.
