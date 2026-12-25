@@ -5345,7 +5345,8 @@ currentForkGroup.test('#375 doctor: a binary with no recognisable native body le
 // (when there is no entry) and known_marketplaces.json otherwise; `plugin
 // update` moves installed_plugins.json to the version that known_marketplaces
 // now names. Its argv log is the proof of what ran, and in what order.
-// STUB_FAIL_ADD fails the add before it writes anything ('late': after), and
+// STUB_FAIL_ADD fails the add before it writes anything ('late': after; 'SIGINT':
+// by a Ctrl-C, which reaches the CLI and its child alike), and
 // STUB_EDIT_SETTINGS has someone else change the settings file during it.
 const UPGRADE_REPO = 'dubbl-a/house-rules';
 const STUB_CLAUDE = `#!${process.execPath}
@@ -5364,6 +5365,7 @@ if (argv[0] === 'plugin' && argv[1] === 'marketplace' && argv[2] === 'add') {
   const s = readJson(settingsFile, {});
   if (process.env.STUB_EDIT_SETTINGS) writeFileSync(settingsFile, JSON.stringify({ ...s, theme: 'light' }, null, 2) + '\\n');
   if (process.env.STUB_FAIL_ADD === '1') { console.error('stub: add failed'); process.exit(1); }
+  if (process.env.STUB_FAIL_ADD === 'SIGINT') { process.kill(process.ppid, 'SIGINT'); process.kill(process.pid, 'SIGINT'); await new Promise((r) => setTimeout(r, 5000)); }
   const entry = Object.values(s.extraKnownMarketplaces || {}).find((e) => e.source && e.source.repo === repo);
   if (entry && entry.source.ref !== ref) {
     console.error("its source doesn't match its extraKnownMarketplaces entry in user or managed settings");
@@ -5816,6 +5818,26 @@ test('#1023 upgrade: a failed add puts the settings file back byte for byte and 
   // The edit was undone, so it is listed again with the two commands.
   assert.ok(r.err.includes(`remaining:\n  edit ${f.file} (set the ref to "v9.9.10")\n  ${SPARSE_TEXT}\n  claude plugin update house-rules@house-rules -s user\n`), r.err);
   assert.deepEqual(f.calls(), [ADD_SPARSE]);
+});
+
+test('#1023 upgrade: Ctrl-C during the add puts the settings file back too', () => {
+  const f = upgradeFixture({ settings: pinnedEntry('v9.9.8'), knownRef: 'v9.9.8' });
+  const before = readFileSync(f.file, 'utf8');
+  const r = exits(1, f.run(['--apply'], { STUB_FAIL_ADD: 'SIGINT' }));
+  assert.equal(readFileSync(f.file, 'utf8'), before);
+  assert.match(r.err, /step 2 failed: .* \(stopped by SIGINT\)/);
+  assert.deepEqual(f.calls(), [ADD_V10]);
+});
+
+test('#1023 upgrade: a failed add over settings and a record that already disagreed prints the rollback', () => {
+  for (const ref of ['v9.9.10', 'v9.9.9']) {
+    const f = upgradeFixture({ settings: pinnedEntry(ref), knownRef: 'v9.9.8' });
+    const r = exits(1, f.run(['--apply'], { STUB_FAIL_ADD: '1' }));
+    assert.equal(f.settingsRef(), ref);
+    assert.ok(r.err.includes(`restored ${f.file} from the backup; before this run its ref was already ${ref}, and known_marketplaces.json shows v9.9.8\n`), r.err);
+    assert.match(r.err, /rollback:\n  node \S+\/scripts\/house upgrade v9\.9\.8 --apply --allow-downgrade/);
+    assert.doesNotMatch(r.err, /nothing to undo/);
+  }
 });
 
 test('#1023 upgrade: a failed add leaves a settings file that changed since the edit, or a record on the new tag, and prints the rollback', () => {

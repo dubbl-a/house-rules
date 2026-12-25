@@ -4303,6 +4303,8 @@ async function cmdUpgrade(rest) {
       "restore the backup and re-add the marketplace by hand; see README 'To move a pin'",
     ];
   };
+  // Ctrl-C or a closed terminal reaches the child too: stay alive to put the settings back.
+  for (const sig of ['SIGINT', 'SIGHUP']) process.on(sig, () => {});
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
     let problem = null;
@@ -4315,7 +4317,7 @@ async function cmdUpgrade(rest) {
       }
       // Project and local scope run from the repo root.
       const r = problem ? { status: 0 } : spawnSync('claude', s.argv, { stdio: 'inherit', ...(scope !== 'user' && repoRoot ? { cwd: repoRoot } : {}) });
-      if (r.error) problem = r.error.message; else if (r.status !== 0) problem = `exit ${r.status}`;
+      if (r.error) problem = r.error.message; else if (r.signal) problem = `stopped by ${r.signal}`; else if (r.status !== 0) problem = `exit ${r.status}`;
     }
     if (problem) {
       const lines = [`house upgrade: step ${i + 1} failed: ${s.edit ? 'settings edit' : s.text} (${problem})`];
@@ -4329,7 +4331,11 @@ async function cmdUpgrade(rest) {
         done.forEach((d) => lines.push(`  ${d}`));
       }
       lines.push('remaining:', ...steps.slice(restored ? 0 : i).map((r) => `  ${r.edit ? `edit ${m.file} (set the ref to "${tag}")` : r.text}`));
-      lines.push(...(restored ? [`restored ${m.file} from the backup, so there is nothing to undo`] : rollbackLines()));
+      // The two can have differed before this run: a failed upgrade by 0.34.0 or earlier leaves that.
+      const [was, recorded] = [origRef ?? 'none', knownRefNow() ?? 'none'];
+      const agree = was === recorded;
+      if (restored) lines.push(`restored ${m.file} from the backup${agree ? ', so there is nothing to undo' : `; before this run its ref was already ${was}, and known_marketplaces.json shows ${recorded}`}`);
+      if (!restored || !agree) lines.push(...rollbackLines());
       console.error(lines.join('\n'));
       process.exit(1);
     }
