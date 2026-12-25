@@ -446,7 +446,7 @@ if [ "$LINKED" = "1" ]; then
 fi
 
 if [ -n "$FOREIGN" ]; then
-  printf 'house: git-hook floor NOT armed: %s/hooks already has its own executable hook(s) (%s) and core.hooksPath would silently disable them; chain them (call %s/<hook> "$@" from each) or move them into %s/<hook>.d/, then re-run%s\n' \
+  printf 'house: git-hook floor NOT armed: %s/hooks already has its own executable hook(s) (%s) and core.hooksPath would silently disable them; move a pre-commit, pre-push or reference-transaction hook into %s/<hook>.d/ and any other to %s/<hook>, then re-run%s\n' \
     "$GIT_COMMON_DIR" "$(printf '%s' "$FOREIGN" | tr ' ' ',' | sed 's/,/, /g')" "$FLOOR_DIR" "$FLOOR_DIR" "$FIXED_SUFFIX"
   exit 0
 fi

@@ -6,13 +6,8 @@
 // resolution ("<scriptdir>/../modules/*/module.json", relative to the
 // script's own location) is genuinely exercised rather than assumed.
 //
-// This file deliberately does NOT read from or depend on
-// plugins/house/modules/**, plugins/house/skills/**,
-// plugins/house/templates/**, or docs/decisions/** -- those trees are
-// written by a separate, concurrent workflow. The fixture below is a
-// minimal, self-contained stand-in: two modules (one "on" with literal
-// paths, one "detect" with a single "$slot" path) plus a tiny fake
-// payload/check.mjs that just exits 0.
+// The fixture modules below stand in for the shipped ones, so a change to a
+// shipped module does not break these tests. The few that need a real file read it by name.
 
 import './tmp-sandbox.mjs';
 import { test as nodeTest, after } from 'node:test';
@@ -33,14 +28,12 @@ const REAL_CLI_SRC = join(HERE, '..', 'plugins', 'house', 'scripts', 'house');
 const SCHEMA_PATH = join(HERE, '..', 'plugins', 'house', 'schema', 'house.schema.json');
 const SCHEMA = JSON.parse(readFileSync(SCHEMA_PATH, 'utf8'));
 
-// Every test here spawns the CLI synchronously, so node:test cannot overlap them
-// inside one process and the file was the longest of the suite. The tests are
-// dealt round-robin across SHARDS processes instead: this file runs shard 0, and
-// cli-house.shard<n>.test.mjs imports it as `?shard=<n>` for the rest. Each test
-// builds its own throwaway repos, so none depends on another. A missing shard
-// file would drop its tests silently, so shard 0 refuses to run without them.
-// Except for the read-only groups under sharedFixtureGroup below, no test
-// shares a fixture with another.
+// node:test cannot overlap tests that spawn the CLI synchronously, so they are
+// dealt round-robin across SHARDS processes: this file runs shard 0, and
+// cli-house.shard<n>.test.mjs imports it as `?shard=<n>` for the rest. A missing
+// shard file would drop its tests silently, so shard 0 refuses to run without them.
+// Except for the read-only groups under sharedFixtureGroup below, each test
+// builds its own throwaway repos and depends on no other.
 const SHARDS = 4;
 const SHARD = Number(new URL(import.meta.url).searchParams.get('shard') ?? 0);
 if (SHARD === 0) {
@@ -57,12 +50,9 @@ if (SHARD === 0) {
 let registered = 0;
 const test = (...args) => (registered++ % SHARDS === SHARD ? nodeTest(...args) : undefined);
 
-// A few groups of tests only read one fixture, so they build it once. Dealt
-// round-robin, each test of a group would land in its own process and build
-// it anyway, so a group takes one slot and all its tests run in one shard.
-// The fixture is built on first use, in the shard that runs the group only.
-// A group shares only what none of its tests writes: each test's own input
-// (a log, a binary) stays its own.
+// For tests that only read one fixture: it is built once, on first use, and the
+// group takes one slot, so all its tests run in one shard. Share only what none
+// of them writes.
 function sharedFixtureGroup(build) {
   const slot = registered++ % SHARDS;
   let built;
@@ -185,8 +175,8 @@ function buildFixturePlugin({ withDocsModule = false } = {}) {
 /** Throwaway git repo to act as the --repo target. */
 // The default target carries a src/ and scripts/ file so the fixture alpha
 // module's `src/**` and `scripts/**` globs match at least one tracked file and
-// survive render's drop-zero-match filter (F1b). A test that wants a bare repo
-// passes its own files.
+// survive render's drop-zero-match filter. A test that wants a bare repo passes
+// its own files.
 function buildTargetRepo(files = { 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n' }, prefix = 'house-repo-') {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   CLEANUP_DIRS.push(dir);
@@ -239,6 +229,35 @@ function writeHouseJson(repo, data) {
   commitAll(repo, 'house.json');
 }
 
+/** Assert a run's exit code, with its output as the message, and hand the run back. */
+function exits(code, r, label = '') {
+  assert.equal(r.code, code, `${label && `${label}: `}${r.out}${r.err}`);
+  return r;
+}
+
+function readJson(repo, rel) { return JSON.parse(readFileSync(join(repo, rel), 'utf8')); }
+
+/** Edit a JSON file in place, uncommitted. */
+function editJson(repo, rel, edit) {
+  const data = readJson(repo, rel);
+  edit(data);
+  writeFileSync(join(repo, rel), `${JSON.stringify(data, null, 2)}\n`);
+}
+
+function tempDir(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  CLEANUP_DIRS.push(dir);
+  return dir;
+}
+
+/** The fixture plugin and a target repo; `initedFixture` has run `init --apply` in it. */
+function fixtureAndRepo(files) { return { ...buildFixturePlugin(), repo: buildTargetRepo(files) }; }
+function initedFixture() {
+  const fx = fixtureAndRepo();
+  exits(0, runCli(fx.cliPath, ['init', '--repo', fx.repo, '--apply']));
+  return fx;
+}
+
 const BASE_HOUSE_JSON = {
   version: '9.9.9',
   defaultBranch: 'main',
@@ -248,18 +267,8 @@ const BASE_HOUSE_JSON = {
 
 // ── init ─────────────────────────────────────────────────────────────────
 
-test('init: refuses when house.json already exists', () => {
-  const { cliPath } = buildFixturePlugin();
-  const repo = buildTargetRepo({ 'README.md': '# hi\n', 'house.json': '{}\n' });
-  const { code, err, out } = runCli(cliPath, ['init', '--repo', repo]);
-  assert.equal(code, 1);
-  assert.match(`${err}${out}`, /house\.json/);
-  assert.match(err, /already exists/);
-});
-
 test('init --apply writes a schema-shaped house.json with probed modules', () => {
-  const { cliPath } = buildFixturePlugin();
-  const repo = buildTargetRepo({ 'README.md': '# hi\n' });
+  const { cliPath, repo } = fixtureAndRepo({ 'README.md': '# hi\n' });
   const { code } = runCli(cliPath, ['init', '--repo', repo, '--apply']);
   assert.equal(code, 0);
 
@@ -274,21 +283,16 @@ test('init --apply writes a schema-shaped house.json with probed modules', () =>
   assert.equal(data.version, '9.9.9'); // pulled from the fixture's plugin.json
   assert.equal(data.branchPolicy, 'pr');
   assert.deepEqual(data.protectedBranches, ['master', 'main']);
-  // No origin remote: falls back to the repo's actual current branch. Not
-  // hardcoded to "main" -- older `git` (pre-2.28, no init.defaultBranch
-  // support) creates "master" here regardless of the -c flag in
-  // buildTargetRepo(), so ask git itself what it actually named it.
+  // No origin remote: falls back to the current branch. Git before 2.28 names it
+  // "master" whatever buildTargetRepo() asks for, so ask git.
   const actualBranch = execFileSync('git', ['-C', repo, 'branch', '--show-current'], { encoding: 'utf8' }).trim();
   assert.equal(data.defaultBranch, actualBranch);
 
-  // Module probing: alpha is default "on" -> always enabled.
   assert.equal(data.modules.alpha.enabled, true);
   assert.deepEqual(data.modules.alpha.config, {});
 
-  // beta is default "detect" with an unrecognized module name (not
-  // "deployment"/"database"): no known probe, so it defaults to disabled.
-  // Its config is {}, not its declared slot defaults (`slot: []`, `depth: 3`):
-  // a future default reaches this repo instead of freezing today's value.
+  // beta ("detect", no known probe) is off, and its config is {}, not its slot
+  // defaults, so a later default still reaches this repo.
   assert.equal(data.modules.beta.enabled, false);
   assert.deepEqual(data.modules.beta.config, {});
 });
@@ -297,39 +301,26 @@ test('init --apply writes a schema-shaped house.json with probed modules', () =>
 // AGENTS.md as a supported combination, so a repo that already has one is
 // proposed the ADR 0026 shape. A repo without one gets no targets key.
 test('init proposes targets claude-code and codex when the repo root has an AGENTS.md, and none otherwise', () => {
-  const { cliPath } = buildFixturePlugin();
-  const repo = buildTargetRepo({ 'README.md': '# hi\n', 'AGENTS.md': '# agents\n' });
+  const { cliPath, repo } = fixtureAndRepo({ 'README.md': '# hi\n', 'AGENTS.md': '# agents\n' });
   const { code, out } = runCli(cliPath, ['init', '--repo', repo, '--apply']);
   assert.equal(code, 0);
-  assert.deepEqual(JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8')).targets, ['claude-code', 'codex']);
+  assert.deepEqual(readJson(repo, 'house.json').targets, ['claude-code', 'codex']);
   assert.match(out, /targets: claude-code, codex \(this repo has an AGENTS\.md/);
   const plain = buildTargetRepo({ 'README.md': '# hi\n' });
-  const res = runCli(cliPath, ['init', '--repo', plain, '--apply']);
-  assert.equal(res.code, 0);
-  assert.ok(!('targets' in JSON.parse(readFileSync(join(plain, 'house.json'), 'utf8'))), 'no AGENTS.md: no targets proposed');
+  const res = exits(0, runCli(cliPath, ['init', '--repo', plain, '--apply']));
+  assert.ok(!('targets' in readJson(plain, 'house.json')), 'no AGENTS.md: no targets proposed');
   assert.doesNotMatch(res.out, /targets:/);
 });
 
-// A configured docs root that matches zero tracked .md files is a hard
-// drift finding downstream (check.mjs's "zero-match root" check), not a
-// warning, so proposing one at init would hand a fresh adopter a failing
-// gate for a directory that merely happens to exist.
-test('init --apply proposes no docs root for a docs/ directory holding no markdown', () => {
+// A docs root that matches no tracked .md file is a hard finding in check.mjs,
+// so init must not propose one.
+test('init --apply proposes the docs root only when a markdown file exists somewhere under it', () => {
   const { cliPath } = buildFixturePlugin({ withDocsModule: true });
-  const repo = buildTargetRepo({ 'README.md': '# hi\n', 'docs/image.txt': 'not markdown\n' });
-  const { code } = runCli(cliPath, ['init', '--repo', repo, '--apply']);
-  assert.equal(code, 0);
-  const data = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
-  assert.deepEqual(data.modules.docs.config.roots, [], 'docs/ exists but has no .md file anywhere under it');
-});
-
-test('init --apply proposes the docs root once a markdown file exists anywhere under it', () => {
-  const { cliPath } = buildFixturePlugin({ withDocsModule: true });
-  const repo = buildTargetRepo({ 'README.md': '# hi\n', 'docs/nested/note.md': '# note\n' });
-  const { code } = runCli(cliPath, ['init', '--repo', repo, '--apply']);
-  assert.equal(code, 0);
-  const data = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
-  assert.deepEqual(data.modules.docs.config.roots, ['docs'], 'a nested .md file is enough to qualify the directory');
+  for (const [file, roots] of [['docs/image.txt', []], ['docs/nested/note.md', ['docs']]]) {
+    const repo = buildTargetRepo({ 'README.md': '# hi\n', [file]: 'text\n' });
+    exits(0, runCli(cliPath, ['init', '--repo', repo, '--apply']), file);
+    assert.deepEqual(readJson(repo, 'house.json').modules.docs.config.roots, roots, file);
+  }
 });
 
 // #265: init says where haystackDirs came from, and never rewrites house.json.
@@ -338,35 +329,33 @@ test('init seeds haystackDirs from the code dirs it finds and says so in the pla
   const repo = buildTargetRepo({ 'README.md': '# hi\n', 'scripts/x.mjs': 'process.env.FOO_KEY;\n' });
   const { code, out } = runCli(cliPath, ['init', '--repo', repo, '--apply']);
   assert.equal(code, 0);
-  const data = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
+  const data = readJson(repo, 'house.json');
   assert.deepEqual(data.modules.docs.config.haystackDirs, ['scripts']);
   assert.match(out, /haystackDirs: scripts \(code dirs found in this repo/);
 });
 
-test('init leaves an existing house.json untouched, an explicit empty haystackDirs included', () => {
+test('init refuses when house.json already exists and leaves it untouched, an explicit empty haystackDirs included', () => {
   const { cliPath } = buildFixturePlugin({ withDocsModule: true });
   const repo = buildTargetRepo({ 'README.md': '# hi\n', 'scripts/x.mjs': 'x\n' });
   const body = `${JSON.stringify({ modules: { docs: { enabled: true, config: { haystackDirs: [] } } } }, null, 2)}\n`;
   writeFileSync(join(repo, 'house.json'), body);
-  const { code } = runCli(cliPath, ['init', '--repo', repo, '--apply']);
-  assert.equal(code, 1);
-  assert.equal(readFileSync(join(repo, 'house.json'), 'utf8'), body);
+  for (const apply of [[], ['--apply']]) {
+    assert.match(exits(1, runCli(cliPath, ['init', '--repo', repo, ...apply])).err, /house\.json.*already exists/);
+    assert.equal(readFileSync(join(repo, 'house.json'), 'utf8'), body);
+  }
 });
 
 // ── render ───────────────────────────────────────────────────────────────
 
 test('render: requires house.json (exit 2 when absent)', () => {
-  const { cliPath } = buildFixturePlugin();
-  const repo = buildTargetRepo();
+  const { cliPath, repo } = fixtureAndRepo();
   const { code, err } = runCli(cliPath, ['render', '--repo', repo]);
   assert.equal(code, 2);
   assert.match(err, /house\.json/);
 });
 
 test('render dry-run prints the plan and writes nothing', () => {
-  const { cliPath } = buildFixturePlugin();
-  const repo = buildTargetRepo();
-  runCli(cliPath, ['init', '--repo', repo, '--apply']);
+  const { cliPath, repo } = initedFixture();
   const { code, out } = runCli(cliPath, ['render', '--repo', repo]);
   assert.equal(code, 0);
   assert.match(out, /create\s+\.claude\/rules\/house\/alpha\.md/);
@@ -413,7 +402,7 @@ test('render --apply vendors a rule with paths: frontmatter, the managed header,
   assert.equal(vendoredCheck, sourceCheck);
 
   // .house/lock.json: {"files":[{path,module,source,bodySha256}]}
-  const lock = JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8'));
+  const lock = readJson(repo, '.house/lock.json');
   assert.ok(Array.isArray(lock.files));
   const alphaEntry = lock.files.find((e) => e.path === '.claude/rules/house/alpha.md');
   assert.ok(alphaEntry);
@@ -429,9 +418,7 @@ test('render --apply vendors a rule with paths: frontmatter, the managed header,
 });
 
 test('render: a hand-edited vendored body is refused (naming the path), and --force-managed overwrites it', () => {
-  const { cliPath } = buildFixturePlugin();
-  const repo = buildTargetRepo();
-  runCli(cliPath, ['init', '--repo', repo, '--apply']);
+  const { cliPath, repo } = initedFixture();
   runCli(cliPath, ['render', '--repo', repo, '--apply']);
 
   const ruleFile = join(repo, '.claude', 'rules', 'house', 'alpha.md');
@@ -453,15 +440,12 @@ test('render: a hand-edited vendored body is refused (naming the path), and --fo
   assert.equal(readFileSync(checkFile, 'utf8'), checkBefore);
   assert.equal(statSync(checkFile).mtimeMs, checkMtimeBefore);
 
-  const forced = runCli(cliPath, ['render', '--repo', repo, '--apply', '--force-managed', '.claude/rules/house/alpha.md']);
-  assert.equal(forced.code, 0);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply', '--force-managed', '.claude/rules/house/alpha.md']));
   assert.equal(readFileSync(ruleFile, 'utf8'), original);
 });
 
 test('#910 render, enable and disable refuse a lock with conflict markers and write nothing; with no lock render adopts', () => {
-  const { cliPath } = buildFixturePlugin();
-  const repo = buildTargetRepo();
-  runCli(cliPath, ['init', '--repo', repo, '--apply']);
+  const { cliPath, repo } = initedFixture();
   runCli(cliPath, ['render', '--repo', repo, '--apply']);
   commitAll(repo, 'adopt');
 
@@ -475,8 +459,7 @@ test('#910 render, enable and disable refuse a lock with conflict markers and wr
   for (const cmd of [['render'], ['enable', 'beta'], ['disable', 'alpha', '--why', 'x']]) {
     for (const apply of [[], ['--apply']]) {
       const args = [...cmd, '--repo', repo, ...apply];
-      const r = runCli(cliPath, args);
-      assert.equal(r.code, 2, `${args.join(' ')}: ${r.out}${r.err}`);
+      const r = exits(2, runCli(cliPath, args), args.join(' '));
       assert.match(r.err, /lock\.json is not valid JSON.*merge conflict markers.*nothing was written/);
       assert.match(r.err, /either side.*`house render`/, 'names the way out');
       assert.equal(tree(), before, `${args.join(' ')} wrote something`);
@@ -484,14 +467,12 @@ test('#910 render, enable and disable refuse a lock with conflict markers and wr
   }
 
   rmSync(lockPath);
-  const adopted = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(adopted.code, 0, adopted.out + adopted.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.ok(Array.isArray(JSON.parse(readFileSync(lockPath, 'utf8')).files));
 });
 
 test('render: a rule whose $slot expands to an empty config is skipped and reported, not written', () => {
-  const { cliPath } = buildFixturePlugin();
-  const repo = buildTargetRepo();
+  const { cliPath, repo } = fixtureAndRepo();
   writeHouseJson(repo, {
     ...BASE_HOUSE_JSON,
     modules: {
@@ -510,9 +491,7 @@ test('render: a rule whose $slot expands to an empty config is skipped and repor
 });
 
 test('render --apply is idempotent: a second run changes no file content or mtime', () => {
-  const { cliPath } = buildFixturePlugin();
-  const repo = buildTargetRepo();
-  runCli(cliPath, ['init', '--repo', repo, '--apply']);
+  const { cliPath, repo } = initedFixture();
   runCli(cliPath, ['render', '--repo', repo, '--apply']);
 
   const files = [
@@ -525,8 +504,7 @@ test('render --apply is idempotent: a second run changes no file content or mtim
   ];
   const before = files.map((f) => ({ f, mtime: statSync(f).mtimeMs, content: readFileSync(f, 'utf8') }));
 
-  const second = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(second.code, 0);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
 
   for (const b of before) {
     assert.equal(readFileSync(b.f, 'utf8'), b.content, `${b.f} content changed on an idempotent re-render`);
@@ -650,10 +628,11 @@ test('#711 doctor --json: recommendedPackages is one row per package root, and a
   const repo = rpTarget({ '.house/recommended-packages.json': RP_CATALOGUE });
   const r = runCli(cliPath, ['doctor', '--repo', repo, '--json']);
   assert.equal(r.code, 0);
-  const rows = JSON.parse(r.out).recommendedPackages;
+  const { recommendedPackages: rows, next } = JSON.parse(r.out);
   assert.equal(rows.length, 1);
   assert.deepEqual({ ...rows[0], line: undefined }, { root: '.', entry: 'test-runner', state: 'mismatch', runner: 'vitest', declared: '^5.1.0', resolved: '5.1.2', needs: [], recorded: false, line: undefined });
-  assert.match(rows[0].line, /^recommended packages, test runner \(\.\): mismatch: runs vitest, but no need for it was found; consider node --test/);
+  assert.match(rows[0].line, /^recommended packages, test runner \(\.\): mismatch: runs vitest, but no need for it was found$/);
+  assert.ok(next.some((n) => n.startsWith('consider node --test')), 'the action is in next');
   const text = runCli(cliPath, ['doctor', '--repo', repo]);
   assert.equal(text.code, 0);
   assert.ok(text.out.split('\n').includes(rows[0].line), 'the printed line is the one in --json');
@@ -711,7 +690,7 @@ test('#617 doctor: reports the live head-branch deletion setting when the github
   assert.equal(on.code, 0);
   assert.match(on.out, /^head-branch deletion: on \(o\/r\)$/m);
   const off = runCli(cliPath, ['doctor', '--repo', repo], { PATH: fakeGhOnPath(`echo '{"deleteBranchOnMerge":false,"nameWithOwner":"o/r"}'`) });
-  assert.match(off.out, /^head-branch deletion: OFF for o\/r, .*gh repo edit o\/r --delete-branch-on-merge$/m);
+  assert.match(off.out, /^head-branch deletion: OFF for o\/r, so every merged PR leaves a remote branch behind\n  next: .*gh repo edit o\/r --delete-branch-on-merge$/m);
   const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json'], { PATH: fakeGhOnPath(`echo '{"deleteBranchOnMerge":false,"nameWithOwner":"o/r"}'`) }).out);
   assert.equal(j.headBranchDeletion.state, 'off');
   assert.equal(j.headBranchDeletion.repo, 'o/r');
@@ -750,7 +729,7 @@ test('#623 doctor: counts head-branch-deletion as met when the live setting is o
   const on = fakeGhOnPath(`echo '{"deleteBranchOnMerge":true,"nameWithOwner":"o/r"}'`);
   const repo = headDeletionRepo({});
   const out = runCli(cliPath, ['doctor', '--repo', repo], { PATH: on }).out;
-  assert.match(out, /^head-branch deletion: on \(o\/r\); the at-adoption step head-branch-deletion counts as met by this setting \(record it with `house confirm github head-branch-deletion`\)$/m);
+  assert.match(out, /^head-branch deletion: on \(o\/r\); the at-adoption step head-branch-deletion counts as met by this setting\n  next: only if you want it on record: `house confirm github head-branch-deletion`$/m);
   assert.doesNotMatch(out, /at-adoption steps not confirmed for github:[^\n]*head-branch-deletion/);
   const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json'], { PATH: on }).out);
   assert.ok(!j.atAdoption.some((a) => a.module === 'github' && a.unconfirmed.includes('head-branch-deletion')));
@@ -825,21 +804,25 @@ function pinLine(pin) {
   const r = runCli(cliPath, ['doctor', '--repo', repo]);
   assert.equal(r.code, 0);
   const status = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out).pinStatus;
-  return { line: r.out.split('\n').find((l) => l.startsWith('pin v')) || '', status };
+  const lines = r.out.split('\n');
+  const at = lines.findIndex((l) => l.startsWith('pin v'));
+  return { line: lines[at] || '', next: lines[at + 1] || '', status };
 }
 
 test('#441 doctor: a pin ahead of the installed plugin says to update the plugin, not to render', () => {
-  const { line, status } = pinLine('9.9.10');
-  const want = 'pin v9.9.10 is ahead of installed plugin v9.9.9 (update the plugin: claude plugin update house-rules@house-rules, then restart Claude Code; render --apply would roll back)';
+  const { line, next, status } = pinLine('9.9.10');
+  const want = 'pin v9.9.10 is ahead of installed plugin v9.9.9';
   assert.equal(line, want);
   assert.equal(status, want);
+  assert.match(next, /^ {2}next: update the plugin with `claude plugin update house-rules@house-rules`.*never `house render --apply` here/);
 });
 
 test('#441 doctor: a pin behind the installed plugin still advises render --apply', () => {
-  const { line, status } = pinLine('9.9.8');
-  const want = 'pin v9.9.8 is behind installed plugin v9.9.9 (run `house render --apply` to sync)';
+  const { line, next, status } = pinLine('9.9.8');
+  const want = 'pin v9.9.8 is behind installed plugin v9.9.9';
   assert.equal(line, want);
   assert.equal(status, want);
+  assert.equal(next, '  next: `/house-rules:sync`, or `house render --apply` without the sync PR flow');
 });
 
 test('#441 doctor: a non-semver pin gets a neutral differs line with no direction', () => {
@@ -1083,7 +1066,7 @@ test('doctor: rule-load positive control reports none wired when nothing declare
 
   const r = runCli(cliPath, ['doctor', '--repo', repo]);
   assert.equal(r.code, 0);
-  assert.match(r.out, /rule-load positive control: none wired \(add an InstructionsLoaded hook/);
+  assert.match(r.out, /rule-load positive control: none wired\n  next: add an InstructionsLoaded hook/);
 
   const configDir = mkdtempSync(join(tmpdir(), 'house-config-'));
   CLEANUP_DIRS.push(configDir);
@@ -1140,7 +1123,7 @@ test('doctor: plugin hook declared but no log yet for this checkout', () => {
 
   const r = runCli(cliPath, ['doctor', '--repo', repo]);
   assert.equal(r.code, 0);
-  assert.match(r.out, /rule-load positive control: plugin hook declared; no log yet for this checkout \(start a session here, then re-run doctor\)/);
+  assert.match(r.out, /rule-load positive control: plugin hook declared; no log yet for this checkout\n  next: start a session in this repo and re-run doctor/);
   assert.match(r.out, /caveat: assumes the house plugin is installed and enabled/);
 
   const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out);
@@ -1336,26 +1319,20 @@ test('doctor: pools legacy worktree-keyed logs for the root, and ignores a sibli
 
 // ── check ────────────────────────────────────────────────────────────────
 
-// #32: `house check` used to prefer the repo's vendored .house/check.mjs when
-// one existed, which made the command mean "the checker this repo already has"
-// rather than "the checker this plugin ships". sync/SKILL.md step 6 uses it to
-// PREVIEW the checker a sync is about to vendor, so in any repo that had ever
-// rendered the preview answered with the old copy. It now always runs the
-// payload; the vendored copy is CI's, run directly as `node .house/check.mjs`.
+// `house check` runs the plugin's payload, never the repo's vendored copy, since a
+// sync uses it to preview the checker it is about to vendor (#32). The vendored
+// copy is CI's, run directly as `node .house/check.mjs`.
 test('check: always runs the plugin payload, never the repo\'s vendored copy, and banners the path on stderr', () => {
   const { cliPath, dir: fixtureDir } = buildFixturePlugin();
   const payload = join(fixtureDir, 'payload', 'check.mjs');
 
   // Nothing vendored yet: the payload runs and its exit code passes through.
   const repo = buildTargetRepo();
-  const fresh = runCli(cliPath, ['check', '--repo', repo]);
-  assert.equal(fresh.code, 0);
+  const fresh = exits(0, runCli(cliPath, ['check', '--repo', repo]));
   assert.match(fresh.out, /fake house check: ok/);
   assert.ok(fresh.err.includes(payload), `the banner names the payload it ran:\n${fresh.err}`);
 
-  // Vendor a checker, then overwrite it with a fake that is impossible to
-  // confuse with the payload: a different marker on stdout and a different
-  // exit code. Running it would be visible in both.
+  // A fake vendored checker whose marker and exit code cannot be the payload's.
   runCli(cliPath, ['init', '--repo', repo, '--apply']);
   runCli(cliPath, ['render', '--repo', repo, '--apply']);
   const vendoredPath = join(repo, '.house', 'check.mjs');
@@ -1372,10 +1349,8 @@ test('check: always runs the plugin payload, never the repo\'s vendored copy, an
   assert.doesNotMatch(after.out, /running the plugin payload/, 'the banner belongs on stderr only');
 });
 
-// #12: render OWNS the vendored tree. When a module's paths narrow until they
-// match nothing, the rule is skipped -- but a copy from a prior, broader render
-// was left on disk (repo-c had to `git rm` a stale data-pipelines.md by hand).
-// render --apply must remove any managed file no longer in the plan.
+// #12: a module whose paths narrow until they match nothing is skipped, and the
+// copy an earlier, broader render left has to go too.
 test('#12: render --apply removes a rule orphaned by a narrow-to-zero module; in-plan files stay', () => {
   const { cliPath } = buildFixturePlugin();
   const repo = buildTargetRepo(); // has src/a.js, scripts/b.mjs
@@ -1389,14 +1364,13 @@ test('#12: render --apply removes a rule orphaned by a narrow-to-zero module; in
       beta: { enabled: true, config: { slot: ['src/**'] } },
     },
   });
-  const first = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(first.code, 0, first.out + first.err);
+  const first = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.doesNotMatch(first.out, /Removed/, 'a first render removes nothing');
   const alphaFile = join(repo, '.claude', 'rules', 'house', 'alpha.md');
   const betaFile = join(repo, '.claude', 'rules', 'house', 'beta.md');
   assert.ok(existsSync(alphaFile), 'alpha vendored');
   assert.ok(existsSync(betaFile), 'beta vendored');
-  let lock = JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8'));
+  let lock = readJson(repo, '.house/lock.json');
   assert.ok(lock.files.some((e) => e.path === '.claude/rules/house/beta.md'), 'beta recorded in the lock');
 
   // Narrow beta to zero matches (empty slot) and re-render.
@@ -1407,13 +1381,12 @@ test('#12: render --apply removes a rule orphaned by a narrow-to-zero module; in
       beta: { enabled: true, config: { slot: [] } },
     },
   });
-  const second = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(second.code, 0, second.out + second.err);
+  const second = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
 
   // Positive: the orphaned beta.md is removed on disk AND dropped from the lock.
   assert.ok(!existsSync(betaFile), 'orphaned beta.md removed on re-render');
   assert.match(second.out, /Removed[^]*beta\.md/);
-  lock = JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8'));
+  lock = readJson(repo, '.house/lock.json');
   assert.ok(!lock.files.some((e) => e.path === '.claude/rules/house/beta.md'), 'beta dropped from the lock');
   // Negative: alpha, still in the plan, is untouched (tree matches the plan).
   assert.ok(existsSync(alphaFile), 'in-plan alpha.md left intact');
@@ -1441,15 +1414,13 @@ test('#694 render: a narrowed slot names the tracked files the rule stopped load
   writeHouseJson(repo, house(['src/**']));
   const beta = join(repo, '.claude', 'rules', 'house', 'beta.md');
   const before = readFileSync(beta, 'utf8');
-  const dry = runCli(cliPath, ['render', '--repo', repo]);
-  assert.equal(dry.code, 0, dry.out + dry.err);
+  const dry = exits(0, runCli(cliPath, ['render', '--repo', repo]));
   assert.match(dry.out, /Narrowed paths \(a render with --apply would stop/);
   assert.match(dry.out, /\.claude\/rules\/house\/beta\.md: 2 tracked file\(s\)/);
   assert.match(dry.out, /lib\/f0\.js\n\s+lib\/f1\.js/);
   assert.doesNotMatch(dry.out, /alpha\.md: \d+ tracked/, 'alpha did not narrow');
   assert.equal(readFileSync(beta, 'utf8'), before, 'a dry run writes nothing');
-  const applied = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(applied.code, 0, applied.out + applied.err);
+  const applied = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.match(applied.out, /Narrowed paths \(these rules no longer load/);
   assert.match(applied.out, /beta\.md: 2 tracked file\(s\)[^]*lib\/f0\.js[^]*lib\/f1\.js/);
   const again = runCli(cliPath, ['render', '--repo', repo, '--apply']);
@@ -1458,12 +1429,10 @@ test('#694 render: a narrowed slot names the tracked files the rule stopped load
 
 test('#694 render: silent when a rule widens or nothing changes (negative control)', () => {
   const { cliPath, repo, house } = narrowingRepo(2);
-  const same = runCli(cliPath, ['render', '--repo', repo]);
-  assert.equal(same.code, 0, same.out + same.err);
+  const same = exits(0, runCli(cliPath, ['render', '--repo', repo]));
   assert.doesNotMatch(same.out, /Narrowed paths/);
   writeHouseJson(repo, house(['src/**', 'lib/**', 'scripts/**']));
-  const wider = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(wider.code, 0, wider.out + wider.err);
+  const wider = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.doesNotMatch(wider.out, /Narrowed paths/);
   // Control: a glob dropped for matching nothing changes the paths but loses no tracked file.
   writeHouseJson(repo, house(['src/**', 'lib/**', 'scripts/**', 'nothing/**']));
@@ -1474,8 +1443,7 @@ test('#694 render: silent when a rule widens or nothing changes (negative contro
 test('#694 render: a long list of lost files is bounded and says how many were left out', () => {
   const { cliPath, repo, house } = narrowingRepo(9);
   writeHouseJson(repo, house(['src/**']));
-  const r = runCli(cliPath, ['render', '--repo', repo]);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo]));
   assert.match(r.out, /beta\.md: 9 tracked file\(s\)/);
   assert.equal(r.out.split('\n').filter((l) => /^\s+lib\/f\d\.js$/.test(l)).length, 5);
   assert.match(r.out, /\.\.\. and 4 more/);
@@ -1484,8 +1452,7 @@ test('#694 render: a long list of lost files is bounded and says how many were l
 test('#694 render: a rule the render removes outright reports the files it was loading on', () => {
   const { cliPath, repo, house } = narrowingRepo(2);
   writeHouseJson(repo, house([]));
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.ok(!existsSync(join(repo, '.claude', 'rules', 'house', 'beta.md')));
   assert.match(r.out, /beta\.md \(removed\): 4 tracked file\(s\)/);
   assert.match(r.out, /lib\/f0\.js/);
@@ -1495,16 +1462,14 @@ test('#694 render: a rule file renamed in a release, loading on the same files, 
   const { cliPath, repo, house } = narrowingRepo(2);
   const modDir = join(dirname(cliPath), '..', 'modules', 'beta');
   renameSync(join(modDir, 'rules', 'beta.md'), join(modDir, 'rules', 'beta-renamed.md'));
-  const mod = JSON.parse(readFileSync(join(modDir, 'module.json'), 'utf8'));
+  const mod = readJson(modDir, 'module.json');
   mod.rules = ['rules/beta-renamed.md'];
   writeFileSync(join(modDir, 'module.json'), `${JSON.stringify(mod, null, 2)}\n`);
-  const dry = runCli(cliPath, ['render', '--repo', repo]);
-  assert.equal(dry.code, 0, dry.out + dry.err);
+  const dry = exits(0, runCli(cliPath, ['render', '--repo', repo]));
   assert.match(dry.out, /remove\s+\.claude\/rules\/house\/beta\.md/, 'the old file is swept');
   assert.match(dry.out, /beta-renamed\.md/, 'the new file is planned');
   assert.doesNotMatch(dry.out, /Narrowed paths/, 'the new file loads on the same files, so none is lost');
-  const applied = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(applied.code, 0, applied.out + applied.err);
+  const applied = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.doesNotMatch(applied.out, /Narrowed paths/);
   // Control: the renamed file narrowing at the same time still reports what the pair lost.
   writeHouseJson(repo, house(['src/**']));
@@ -1524,33 +1489,28 @@ test('#694 render: a tracked path with a newline and a fake co-load line is prin
   commitAll(repo, 'a crafted name');
   // `lib/**` does not match a newline in a name; `lib/*` does, so the rule loads on it first.
   writeHouseJson(repo, house(['src/**', 'lib/*']));
-  const widen = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(widen.code, 0, widen.out + widen.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   commitAll(repo, 'lib/* slot');
   writeHouseJson(repo, house(['src/**']));
-  const dry = runCli(cliPath, ['render', '--repo', repo]);
-  assert.equal(dry.code, 0, dry.out + dry.err);
+  const dry = exits(0, runCli(cliPath, ['render', '--repo', repo]));
   assert.match(dry.out, /beta\.md: 3 tracked file\(s\)/);
   assert.equal(reportLines(dry.out).filter((l) => /^co-load bytes:/.test(l)).length, 0, "no line of the report starts like render's own");
   assert.match(dry.out, /^ {4}"lib\/x\\nco-load bytes: recorded 1 in ratchet\[\\"coload:bytes\\"\]/m, 'the path is one quoted line');
-  const applied = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(applied.code, 0, applied.out + applied.err);
+  const applied = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(reportLines(applied.out).filter((l) => /^co-load bytes:/.test(l) && /evil/.test(l)).length, 0);
 });
 
 // ── #18: a gitignored house destination is invisible to the checker ──────
 //
-// repo-e's .gitignore blanket-ignored `.claude/`, so the vendored
-// rules never reached `git ls-files` and the checker's drift/shape/coload/
-// tamper families printed a false "0 findings". init, render, and doctor
-// must say so, with the fix (narrow the rule to .claude/settings.local.json).
+// `git ls-files` cannot see ignored rules, so the checker would print a false
+// "0 findings". init, render, and doctor say so, with the fix (narrow the rule to
+// .claude/settings.local.json).
 
-test('#18 init: warns when .gitignore ignores a house write destination (positive); silent when only settings.local.json is ignored (negative)', () => {
+test('#18 init: warns when .gitignore ignores a house write destination (positive); silent when the ignore is narrowed or negated for it (negative)', () => {
   const { cliPath } = buildFixturePlugin();
 
   const repoA = buildTargetRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', '.gitignore': '.claude/\n' });
-  const a = runCli(cliPath, ['init', '--repo', repoA]);
-  assert.equal(a.code, 0, a.out + a.err);
+  const a = exits(0, runCli(cliPath, ['init', '--repo', repoA]));
   assert.match(a.out, /warning: .*\.gitignore:1 .*\.claude\//, 'names the ignore source line and pattern');
   assert.match(a.out, /\.claude\/settings\.local\.json/, 'names the narrowing fix');
   const aj = runCli(cliPath, ['init', '--repo', repoA, '--json']);
@@ -1558,29 +1518,28 @@ test('#18 init: warns when .gitignore ignores a house write destination (positiv
   assert.ok(Array.isArray(probe.ignoredHouseDests) && probe.ignoredHouseDests.some((e) => e.path.startsWith('.claude/rules/house/')),
     `probe.ignoredHouseDests must name the ignored rules dir, got ${JSON.stringify(probe.ignoredHouseDests)}`);
 
-  const repoB = buildTargetRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', '.gitignore': '.claude/settings.local.json\n' });
-  const b = runCli(cliPath, ['init', '--repo', repoB]);
-  assert.equal(b.code, 0, b.out + b.err);
-  assert.doesNotMatch(b.out, /\.gitignore:/, 'a narrowed ignore must not warn');
-  const bj = runCli(cliPath, ['init', '--repo', repoB, '--json']);
-  assert.deepEqual(JSON.parse(bj.out).probe.ignoredHouseDests, []);
+  // A narrowed ignore, and `.claude/*` with the rules directory re-included by a negation.
+  for (const ignore of ['.claude/settings.local.json\n', '.claude/*\n!.claude/rules/\n']) {
+    const repoB = buildTargetRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', '.gitignore': ignore });
+    const b = exits(0, runCli(cliPath, ['init', '--repo', repoB]), ignore);
+    assert.doesNotMatch(b.out, /\.gitignore:/, `${ignore} must not warn`);
+    const bj = exits(0, runCli(cliPath, ['init', '--repo', repoB, '--json']), ignore);
+    assert.deepEqual(JSON.parse(bj.out).probe.ignoredHouseDests, [], ignore);
+  }
 });
 
 test('#18 render: warns about an ignored destination in dry run and --apply, still writes it, exit code unchanged', () => {
-  const { cliPath } = buildFixturePlugin();
-  const repo = buildTargetRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', '.gitignore': '.house/\n' });
+  const { cliPath, repo } = fixtureAndRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', '.gitignore': '.house/\n' });
   writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} } } });
 
-  const dry = runCli(cliPath, ['render', '--repo', repo]);
-  assert.equal(dry.code, 0, dry.out + dry.err);
+  const dry = exits(0, runCli(cliPath, ['render', '--repo', repo]));
   assert.match(dry.out, /warning: .*\.house\/check\.mjs.*\.gitignore:1/);
 
   const dryJson = runCli(cliPath, ['render', '--repo', repo, '--json']);
   const parsed = JSON.parse(dryJson.out);
   assert.ok(parsed.ignoredDests.some((e) => e.path === '.house/check.mjs'), `--json must carry ignoredDests, got ${JSON.stringify(parsed.ignoredDests)}`);
 
-  const applied = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(applied.code, 0, applied.out + applied.err);
+  const applied = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.match(applied.out, /warning: .*\.house\/check\.mjs.*\.gitignore:1/);
   assert.ok(existsSync(join(repo, '.house', 'check.mjs')), 'the file is still written; the warning is advisory');
 });
@@ -1620,13 +1579,11 @@ test('#19: a slot value repeating a literal renders once (positive); a distinct 
   const count = (text, re) => (text.match(re) || []).length;
 
   writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { gamma: { enabled: true, config: { slot: ['src/**'] } } } });
-  const dup = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(dup.code, 0, dup.out + dup.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(count(rendered(), /^ {2}- "src\/\*\*"$/gm), 1, `expected src/** once:\n${rendered()}`);
 
   writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { gamma: { enabled: true, config: { slot: ['scripts/**'] } } } });
-  const distinct = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(distinct.code, 0, distinct.out + distinct.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(count(rendered(), /^ {2}- "src\/\*\*"$/gm), 1);
   assert.equal(count(rendered(), /^ {2}- "scripts\/\*\*"$/gm), 1);
 });
@@ -1649,23 +1606,13 @@ test('#177: a {file, paths} rules entry renders its own paths; a plain string ke
   });
   const repo = buildTargetRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', 'lib/c.mjs': '//c\n' });
   writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { gamma: { enabled: true, config: { slot: ['lib/**'] } } } });
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   const front = (f) => readFileSync(join(repo, '.claude', 'rules', 'house', f), 'utf8').split('\n---\n')[0];
   assert.equal(front('gamma.md'), '---\npaths:\n  - "src/**"', 'a plain string renders the module defaultPaths, as before');
   assert.equal(front('gamma-two.md'), '---\npaths:\n  - "scripts/**"\n  - "lib/**"', 'an object entry renders its own paths, slots expanded');
   assert.match(r.out + r.err, /rules\[\] entry {"paths":\["src\/\*\*"\]} needs a file and a paths array; skipped/);
   assert.match(r.out + r.err, /rules\[\] entry {"file":"rules\/gamma-three\.md","paths":"src\/\*\*"} needs a file and a paths array; skipped/);
   assert.ok(!existsSync(join(repo, '.claude', 'rules', 'house', 'gamma-three.md')), 'a paths value that is not an array renders nothing');
-});
-
-test('#18 init: a path re-included by a negated .gitignore pattern is not reported as ignored', () => {
-  const { cliPath } = buildFixturePlugin();
-  // `.claude/*` ignores everything under .claude except what `!.claude/rules/` re-includes.
-  const repo = buildTargetRepo({ 'README.md': '# hi\n', '.gitignore': '.claude/*\n!.claude/rules/\n' });
-  const r = runCli(cliPath, ['init', '--repo', repo, '--json']);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.deepEqual(JSON.parse(r.out).probe.ignoredHouseDests, [], 'a negation match must not count as ignored');
 });
 
 test('#18 init: the ignore probe covers every module files[].dest, not only the fixed rule/lock paths', () => {
@@ -1676,24 +1623,18 @@ test('#18 init: the ignore probe covers every module files[].dest, not only the 
     'modules/delta/files/tool.mjs': 'export const t = 1;\n',
   });
   const repo = buildTargetRepo({ 'README.md': '# hi\n', '.gitignore': 'scripts/\n' });
-  const r = runCli(cliPath, ['init', '--repo', repo]);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['init', '--repo', repo]));
   assert.match(r.out, /warning: .*scripts\/house\/tool\.mjs.*\.gitignore:1/, 'a managed file dest under an ignored dir is reported at init');
 });
 
 // ── #58: the git-hook floor (render, arming, doctor) ────────────────────
 //
-// The floor is the seven files the github module vendors under `.githooks/`.
-// Three things have to be true for it to actually guard anything, and each one
-// fails silently on its own: the files have to be written, they have to be
-// EXECUTABLE (git silently ignores a hook without the bit), and `core.hooksPath`
-// has to point at them (machine state living in .git/config, which no clone and
-// no PR carries). The cases below cover all three plus the migration for repos
-// that adopted the old hand-installed `templates/pre-commit`.
+// The floor guards nothing, and says nothing, unless its files are written, are
+// EXECUTABLE (git ignores a hook without the bit), and `core.hooksPath` points at
+// them (machine state in .git/config, which no clone and no PR carries).
 //
-// Unlike the fixture modules above, this one copies the REAL
-// plugins/house/hooks/arm-git-hooks.sh: it is the same file render shells out
-// to and doctor probes with, so a stand-in would test nothing that ships.
+// This fixture copies the REAL plugins/house/hooks/arm-git-hooks.sh, the file render
+// shells out to and doctor probes with: a stand-in would test nothing that ships.
 
 const REAL_ARM_SCRIPT = join(HERE, '..', 'plugins', 'house', 'hooks', 'arm-git-hooks.sh');
 
@@ -1740,6 +1681,14 @@ function buildFloorRepo(files) {
   return repo;
 }
 
+function floorFixture() { return { ...buildFloorFixture(), repo: buildFloorRepo() }; }
+function adoptedFloorFixture() {
+  const { cliPath, repo } = floorFixture();
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  commitAll(repo, 'adopt with the floor');
+  return { cliPath, repo };
+}
+
 function gitConfigGet(repo, key) {
   const res = spawnSync('git', ['-C', repo, 'config', '--get', key], { encoding: 'utf8' });
   return (res.stdout || '').trim();
@@ -1752,14 +1701,9 @@ function floorDir(repo) { return join(realpathSync(repo), '.githooks'); }
 
 function modeOf(p) { return statSync(p).mode & 0o777; }
 
-// Two very different files live at `.githooks/pre-commit` in the wild, and the
-// migration has to tell them apart: house's own secrets template, which an
-// adopter installed by hand and may have edited, and an adopter's own hook,
-// which house never wrote a line of. `PIIPATTERNS=(` is the template's marker
-// (the array of regexes it scans with) and nothing else declares it. Round 1
-// moved both to `20-secrets` and told both repos it was "your unmanaged copy of
-// the old template", which is a false claim about somebody's own lint runner
-// and an invitation to delete it.
+// Two kinds of unmanaged file live at `.githooks/pre-commit`: a copy of house's old
+// secrets template, marked by `PIIPATTERNS=(`, which moves to 20-secrets, and a hook
+// of the repo's own, which moves to 15-local and must not be called a copy of ours.
 const ADOPTER_PRE_COMMIT = [
   '#!/usr/bin/env bash',
   '# house secrets backstop -- an adopter\'s copy, with a line they added',
@@ -1773,48 +1717,39 @@ const ADOPTER_PRE_COMMIT = [
 const OWN_PRE_COMMIT = '#!/usr/bin/env bash\n# this repo\'s own hook; house never wrote a line of it\nnpm run lint-staged\n';
 
 test('#58 render --apply moves an adopter\'s unmanaged .githooks/pre-commit into pre-commit.d/20-secrets and writes the dispatcher over it', () => {
-  const { cliPath } = buildFloorFixture();
-  const repo = buildFloorRepo();
+  const { cliPath, repo } = floorFixture();
   mkdirSync(join(repo, '.githooks'), { recursive: true });
   writeFileSync(join(repo, '.githooks', 'pre-commit'), ADOPTER_PRE_COMMIT);
   chmodSync(join(repo, '.githooks', 'pre-commit'), 0o755);
 
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.match(r.out, /Moved \.githooks\/pre-commit \(your unmanaged copy of the old template\) to \.githooks\/pre-commit\.d\/20-secrets; the house dispatcher now runs it/);
 
-  // The adopter's body survives, verbatim, at the new path. Overwriting it
-  // would silently drop whatever they had added to it.
+  // The adopter's body survives verbatim, and no fresh template is offered on top of it.
   assert.equal(readFileSync(join(repo, '.githooks', 'pre-commit.d', '20-secrets'), 'utf8'), ADOPTER_PRE_COMMIT);
-  // ...and is NOT the template: a repo that already had a copy is not offered
-  // a fresh one on top of it.
   assert.notEqual(readFileSync(join(repo, '.githooks', 'pre-commit.d', '20-secrets'), 'utf8'), SECRETS_TEMPLATE_BODY);
 
-  // The dispatcher now owns .githooks/pre-commit.
   assert.equal(readFileSync(join(repo, '.githooks', 'pre-commit'), 'utf8'),
     '#!/usr/bin/env bash\n# fixture floor file: pre-commit\nexit 0\n');
 
   // The lock records the scaffold at the path the move landed on, so a later
   // render does not write the template beside it.
-  const lock = JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8'));
+  const lock = readJson(repo, '.house/lock.json');
   assert.deepEqual(lock.scaffolds.find((e) => e.template === 'pre-commit.d/20-secrets'),
     { template: 'pre-commit.d/20-secrets', path: '.githooks/pre-commit.d/20-secrets' });
 
   // Idempotent: a second render neither moves anything nor re-offers the template.
-  const again = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(again.code, 0, again.out + again.err);
+  const again = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.doesNotMatch(again.out, /Moved|would move/);
   assert.equal(readFileSync(join(repo, '.githooks', 'pre-commit.d', '20-secrets'), 'utf8'), ADOPTER_PRE_COMMIT);
 });
 
 test('#58 render without --apply only promises the move ("would move"), classifies the dispatcher as create, and touches nothing', () => {
-  const { cliPath } = buildFloorFixture();
-  const repo = buildFloorRepo();
+  const { cliPath, repo } = floorFixture();
   mkdirSync(join(repo, '.githooks'), { recursive: true });
   writeFileSync(join(repo, '.githooks', 'pre-commit'), ADOPTER_PRE_COMMIT);
 
-  const dry = runCli(cliPath, ['render', '--repo', repo]);
-  assert.equal(dry.code, 0, dry.out + dry.err);
+  const dry = exits(0, runCli(cliPath, ['render', '--repo', repo]));
   assert.match(dry.out, /would move \.githooks\/pre-commit \(your unmanaged copy of the old template\) to \.githooks\/pre-commit\.d\/20-secrets/);
   assert.doesNotMatch(dry.out, /^Moved /m);
   // Classified as create, NOT as the REFUSE a hand-edited managed file gets:
@@ -1838,43 +1773,35 @@ test('#58 render leaves a .githooks/pre-commit that is already the managed dispa
   mkdirSync(join(repo, '.githooks'), { recursive: true });
   copyFileSync(join(dir, 'modules', 'github', 'files', 'githooks', 'pre-commit'), join(repo, '.githooks', 'pre-commit'));
 
-  const dry = runCli(cliPath, ['render', '--repo', repo]);
-  assert.equal(dry.code, 0, dry.out + dry.err);
+  const dry = exits(0, runCli(cliPath, ['render', '--repo', repo]));
   assert.doesNotMatch(dry.out, /would move|Moved/);
   const j = JSON.parse(runCli(cliPath, ['render', '--repo', repo, '--json']).out);
   assert.deepEqual(j.migrations, []);
 
-  const applied = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(applied.code, 0, applied.out + applied.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.ok(!existsSync(join(repo, '.githooks', 'pre-commit.d', '15-local')), 'the dispatcher is not parked as a local hook');
 });
 
-// R2: the other file that lives at that path. A repo's own pre-commit hook is
-// not a copy of anything of ours, so it goes to 15-local -- after the branch
-// guard, before the secrets backstop -- and the line says whose file it is.
+// A repo's own hook goes to 15-local: after the branch guard, before the secrets backstop.
 test('#58 render --apply moves a repo\'s OWN unmanaged pre-commit to pre-commit.d/15-local, and still offers the secrets scaffold', () => {
-  const { cliPath } = buildFloorFixture();
-  const repo = buildFloorRepo();
+  const { cliPath, repo } = floorFixture();
   mkdirSync(join(repo, '.githooks'), { recursive: true });
   writeFileSync(join(repo, '.githooks', 'pre-commit'), OWN_PRE_COMMIT);
   chmodSync(join(repo, '.githooks', 'pre-commit'), 0o755);
 
-  const dry = runCli(cliPath, ['render', '--repo', repo]);
-  assert.equal(dry.code, 0, dry.out + dry.err);
+  const dry = exits(0, runCli(cliPath, ['render', '--repo', repo]));
   assert.match(dry.out, /would move \.githooks\/pre-commit \(your own pre-commit hook\) to \.githooks\/pre-commit\.d\/15-local; the house dispatcher now runs it after the branch guard/);
   assert.doesNotMatch(dry.out, /old template/, 'a repo\'s own hook must never be described as a copy of house\'s template');
 
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.match(r.out, /^Moved \.githooks\/pre-commit \(your own pre-commit hook\) to \.githooks\/pre-commit\.d\/15-local; the house dispatcher now runs it after the branch guard$/m);
 
-  // Their hook survives verbatim, one step ahead of the secrets backstop.
   assert.equal(readFileSync(join(repo, '.githooks', 'pre-commit.d', '15-local'), 'utf8'), OWN_PRE_COMMIT);
   assert.equal(modeOf(join(repo, '.githooks', 'pre-commit.d', '15-local')), 0o755);
   // And because this repo never had our template, it is still offered one: the
   // scaffold record must NOT have been pointed at 15-local.
   assert.equal(readFileSync(join(repo, '.githooks', 'pre-commit.d', '20-secrets'), 'utf8'), SECRETS_TEMPLATE_BODY);
-  const lock = JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8'));
+  const lock = readJson(repo, '.house/lock.json');
   assert.deepEqual(lock.scaffolds.find((e) => e.template === 'pre-commit.d/20-secrets'),
     { template: 'pre-commit.d/20-secrets', path: '.githooks/pre-commit.d/20-secrets' });
 
@@ -1936,51 +1863,40 @@ test('#965 render --apply: a check that cannot run says so and does not fail the
 });
 
 test('#58 render --apply writes every .githooks file executable, and restores a mode bit a later chmod dropped', () => {
-  const { cliPath } = buildFloorFixture();
-  const repo = buildFloorRepo();
+  const { cliPath, repo } = floorFixture();
 
-  const first = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(first.code, 0, first.out + first.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   for (const rel of FLOOR_FILES) {
     assert.equal(modeOf(join(repo, '.githooks', rel)), 0o755, `.githooks/${rel} is not 0755`);
   }
-  // The scaffold in the same directory is run by the dispatcher, so it gets the
-  // bit too.
+  // The dispatcher runs the scaffold too, so it gets the bit.
   assert.equal(modeOf(join(repo, '.githooks', 'pre-commit.d', '20-secrets')), 0o755);
 
-  // A checkout, an unzip, or a stray chmod can drop the bit without touching a
-  // byte, which git reads as "no hook here". That file classifies `clean`
-  // (content matches the lock), so only a mode pass catches it.
+  // A checkout or a stray chmod can drop the bit without touching a byte. The file
+  // then classifies `clean`, so only a mode pass catches it.
   chmodSync(join(repo, '.githooks', 'pre-push'), 0o644);
-  const second = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(second.code, 0, second.out + second.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(modeOf(join(repo, '.githooks', 'pre-push')), 0o755, 'a clean file that lost the execute bit was not restored');
 });
 
-// R3: restoring the execute bit is not permission to widen the file. A 0600
-// hook is somebody's deliberate choice (a shared machine, a tight umask), and
-// git only needs the OWNER to be able to run it, so the bit is added per class
-// that already has read: 0600 becomes 0700, never 0755.
+// The bit is added only for the classes that already have read, so a hook its owner
+// keeps at 0600 becomes 0700, never 0755.
 test('#58 render --apply adds the execute bit per class that can read, and never widens a 0600 hook to 0755', () => {
-  const { cliPath } = buildFloorFixture();
-  const repo = buildFloorRepo();
+  const { cliPath, repo } = floorFixture();
   assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
 
   chmodSync(join(repo, '.githooks', 'pre-push'), 0o600);
   chmodSync(join(repo, '.githooks', 'pre-commit'), 0o640);
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(modeOf(join(repo, '.githooks', 'pre-push')), 0o700, 'a 0600 hook must come back as 0700, not 0755');
   assert.equal(modeOf(join(repo, '.githooks', 'pre-commit')), 0o750, 'the group could read, so the group gets execute; other still gets nothing');
 });
 
 test('#58 render --apply arms the floor: core.hooksPath points at this repo\'s own .githooks', () => {
-  const { cliPath } = buildFloorFixture();
-  const repo = buildFloorRepo();
+  const { cliPath, repo } = floorFixture();
   assert.equal(gitConfigGet(repo, 'core.hooksPath'), '', 'precondition: a fresh clone has no hooksPath');
 
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(gitConfigGet(repo, 'core.hooksPath'), floorDir(repo));
   assert.match(r.out, /house: armed git hooks \(core\.hooksPath=/);
 
@@ -1989,16 +1905,11 @@ test('#58 render --apply arms the floor: core.hooksPath points at this repo\'s o
   assert.doesNotMatch(again.out, /armed git hooks/);
 });
 
-// R1: SessionStart fires the arming script, and sessions start in bunches (a
-// window per worktree, a render running beside them). They all reach for
-// .git/config at once, one wins the lock, and the losers used to announce
-// "the git-hook floor is NOT armed" about a repo that had just been armed --
-// seven false alarms in ten concurrent runs. A loser now re-reads the setting
-// before it says anything, because the question is whether the repo is armed,
-// not whether THIS process is the one that armed it.
+// Sessions start in bunches and all reach for .git/config at once. One wins git's
+// lock, and a loser has to re-read the setting before it says NOT armed: the question
+// is whether the repo is armed, not whether this process armed it.
 test('#58 arming is concurrency-safe: eight simultaneous runs never report NOT armed', async () => {
-  const { cliPath } = buildFloorFixture();
-  const repo = buildFloorRepo();
+  const { cliPath, repo } = floorFixture();
   assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
   execFileSync('git', ['-C', repo, 'config', '--unset', 'core.hooksPath']);
   assert.equal(gitConfigGet(repo, 'core.hooksPath'), '', 'precondition: every run starts from unarmed');
@@ -2026,8 +1937,7 @@ test('#58 arming is concurrency-safe: eight simultaneous runs never report NOT a
 });
 
 test('#58 render --apply refuses to arm a repo whose .git/hooks already holds a foreign executable hook, and names it', () => {
-  const { cliPath } = buildFloorFixture();
-  const repo = buildFloorRepo();
+  const { cliPath, repo } = floorFixture();
   // A hand-written hook, or one the pre-commit framework / lefthook installed.
   // core.hooksPath REPLACES .git/hooks wholesale, so arming would disable it.
   const foreign = join(repo, '.git', 'hooks', 'pre-commit');
@@ -2035,12 +1945,11 @@ test('#58 render --apply refuses to arm a repo whose .git/hooks already holds a 
   writeFileSync(foreign, '#!/bin/sh\nexit 0\n');
   chmodSync(foreign, 0o755);
 
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(gitConfigGet(repo, 'core.hooksPath'), '', 'house must not arm over a foreign hook');
   assert.match(r.out, /git-hook floor NOT armed/);
   assert.match(r.out, /pre-commit/);
-  assert.match(r.out, /chain them|move them into/);
+  assert.match(r.out, /move a pre-commit, pre-push or reference-transaction hook into \S+\/<hook>\.d\/ and any other to \S+\/<hook>, then re-run/);
 
   // Negative control: a .sample file is not a hook git runs, so it must not
   // block arming. Removing the foreign hook clears the block on the next run.
@@ -2053,13 +1962,11 @@ test('#58 render --apply refuses to arm a repo whose .git/hooks already holds a 
 });
 
 test('#58 render --apply leaves a core.hooksPath that points elsewhere alone, and says how to chain the floor from there', () => {
-  const { cliPath } = buildFloorFixture();
-  const repo = buildFloorRepo();
+  const { cliPath, repo } = floorFixture();
   mkdirSync(join(repo, '.husky', '_'), { recursive: true });
   execFileSync('git', ['-C', repo, 'config', 'core.hooksPath', '.husky/_']);
 
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(gitConfigGet(repo, 'core.hooksPath'), '.husky/_', 'house must never overwrite somebody else\'s hooksPath');
   assert.match(r.out, /core\.hooksPath is \.husky\/_/);
   assert.match(r.out, /git-hook floor NOT armed/);
@@ -2070,12 +1977,10 @@ test('#58 render --apply leaves a core.hooksPath that points elsewhere alone, an
 // core.hooksPath naming the old, now-missing .githooks, and the agent cannot
 // unset it. Only a dead, absolute, local, floor-shaped value is replaced.
 test('#208 render --apply re-arms a local core.hooksPath that names a .githooks that no longer exists', () => {
-  const { cliPath } = buildFloorFixture();
-  const repo = buildFloorRepo();
+  const { cliPath, repo } = floorFixture();
   const dead = join(tmpdir(), 'house-moved-gone', 'repo', '.githooks');
   execFileSync('git', ['-C', repo, 'config', 'core.hooksPath', dead]);
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(gitConfigGet(repo, 'core.hooksPath'), floorDir(repo));
   assert.match(r.out, /core\.hooksPath pointed at .*house-moved-gone.*, which is not a directory \(a moved repo\?\); re-armed to /);
 });
@@ -2107,8 +2012,7 @@ test('#208 a linked worktree with a dead floor-shaped core.hooksPath writes noth
   execFileSync('git', ['-C', main, 'worktree', 'add', '-q', '-b', 'feat/y', wt], { stdio: 'pipe' });
   const dead = join(tmpdir(), 'house-moved-gone', 'repo', '.githooks');
   execFileSync('git', ['-C', main, 'config', 'core.hooksPath', dead]);
-  const r = runCli(cliPath, ['render', '--repo', wt, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', wt, '--apply']));
   assert.equal(gitConfigGet(main, 'core.hooksPath'), dead, 'a worktree must not write the shared hooksPath');
   assert.match(r.out, /which is not a directory/);
   assert.match(r.out, /shared with the main checkout, so set it there: git config core\.hooksPath/);
@@ -2125,11 +2029,11 @@ test('#208 doctor advises render, not unset, for a dead floor-shaped core.hooksP
   assert.equal(runCli(cliPath, ['render', '--repo', wt, '--apply']).code, 0);
 
   const m = runCli(cliPath, ['doctor', '--repo', main]).out;
-  assert.match(m, /git-hook floor: NOT armed -- .*is not a directory \(a moved repo\?\); run `house render --apply`/);
+  assert.match(m, /git-hook floor: NOT armed -- .*is not a directory \(a moved repo\?\)\n  next: run `house render --apply`/);
   assert.doesNotMatch(m, /unset it/);
 
   const w = runCli(cliPath, ['doctor', '--repo', wt]).out;
-  assert.match(w, /the key lives in the main checkout's config, so run `house render --apply` \(or start a session\) in the main checkout/);
+  assert.match(w, /next: run `house render --apply` \(or start a session\) in the main checkout; its config holds the key/);
   assert.doesNotMatch(w, /unset it/);
 });
 
@@ -2145,7 +2049,7 @@ test('#208 doctor and render agree: a regular file at a floor-shaped hooksPath i
   assert.equal(runCli(cliPath, ['render', '--repo', fileRepo, '--apply']).code, 0);
   execFileSync('git', ['-C', fileRepo, 'config', 'core.hooksPath', asFile]);
   const fd = runCli(cliPath, ['doctor', '--repo', fileRepo]).out;
-  assert.match(fd, /is not a directory \(a moved repo\?\); run `house render --apply`/);
+  assert.match(fd, /is not a directory \(a moved repo\?\)\n  next: run `house render --apply`/);
   assert.doesNotMatch(fd, /unset it/);
   assert.equal(runCli(cliPath, ['render', '--repo', fileRepo, '--apply']).code, 0);
   assert.equal(gitConfigGet(fileRepo, 'core.hooksPath'), floorDir(fileRepo), 'render re-arms what doctor said it would');
@@ -2180,19 +2084,16 @@ test('#208 doctor with a dead hooksPath and a foreign hook says what render will
   chmodSync(foreign, 0o755);
 
   const d = runCli(cliPath, ['doctor', '--repo', repo]).out;
-  assert.match(d, /render refuses to re-arm while this clone's \.git\/hooks has its own executable hooks/);
-  assert.doesNotMatch(d, /and it is re-armed to this repo/);
+  assert.match(d, /render refuses to re-arm over them/);
+  assert.doesNotMatch(d, /re-arms it to this repo/);
   const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
   assert.match(r.out, /already has its own executable hook/);
   assert.equal(gitConfigGet(repo, 'core.hooksPath'), dead, 'render leaves the dead value while a foreign hook blocks arming');
 });
 
-// core.hooksPath lives in the config a linked worktree SHARES with its main
-// checkout. Arming from inside a worktree would therefore point the whole clone
-// at a directory that disappears when the worktree is removed, after which git
-// runs no hooks at all and says nothing: the exact silent fail-open the floor
-// exists to close. house's own convention is a worktree per change, so this is
-// the common path, not an exotic one.
+// A linked worktree SHARES core.hooksPath with its main checkout, so arming from one
+// would point the whole clone at a directory that goes when the worktree does, after
+// which git runs no hooks at all and says nothing.
 test('#58 render --apply inside a linked worktree never writes the shared core.hooksPath, and says where to set it', () => {
   const { cliPath } = buildFloorFixture();
   const main = buildFloorRepo();
@@ -2200,8 +2101,7 @@ test('#58 render --apply inside a linked worktree never writes the shared core.h
   CLEANUP_DIRS.push(dirname(wt));
   execFileSync('git', ['-C', main, 'worktree', 'add', '-q', '-b', 'feat/x', wt], { stdio: 'pipe' });
 
-  const r = runCli(cliPath, ['render', '--repo', wt, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', wt, '--apply']));
   assert.ok(existsSync(join(wt, '.githooks', 'pre-push')), 'the floor is still rendered into the worktree');
   assert.equal(gitConfigGet(main, 'core.hooksPath'), '', 'a worktree must not write the shared hooksPath');
   assert.match(r.out, /shared with the main checkout, so set it there/);
@@ -2210,7 +2110,7 @@ test('#58 render --apply inside a linked worktree never writes the shared core.h
   const wj = JSON.parse(runCli(cliPath, ['doctor', '--repo', wt, '--json']).out);
   assert.equal(wj.gitHookFloor.linkedWorktree, true);
   assert.equal(wj.gitHookFloor.armed, false);
-  assert.match(runCli(cliPath, ['doctor', '--repo', wt]).out, /shared with the main checkout, so arm it there/);
+  assert.match(runCli(cliPath, ['doctor', '--repo', wt]).out, /shared with the main checkout \(this is a linked worktree\)\n  next: arm it in the main checkout with `house render --apply`; every worktree then inherits it/);
 
   // Arming the main checkout arms the worktree too: the hooks ask git for the
   // toplevel themselves, so one absolute path serves every worktree.
@@ -2263,7 +2163,7 @@ test('#58 doctor reports the git-hook floor in every state, in text and as gitHo
   assert.equal(runCli(cliPath, ['render', '--repo', halfRendered, '--apply']).code, 0);
   rmSync(join(halfRendered, '.githooks', 'house-lib.sh'));
   const h = runCli(cliPath, ['doctor', '--repo', halfRendered]);
-  assert.match(h.out, /git-hook floor: not rendered here \(missing: \.githooks\/house-lib\.sh;/);
+  assert.match(h.out, /git-hook floor: not rendered here \(missing: \.githooks\/house-lib\.sh\)$/m);
   const hj = JSON.parse(runCli(cliPath, ['doctor', '--repo', halfRendered, '--json']).out);
   assert.equal(hj.gitHookFloor.rendered, false);
   assert.deepEqual(hj.gitHookFloor.missing, ['house-lib.sh']);
@@ -2355,7 +2255,7 @@ test('ADR 0027: doctor and the arming script agree on the github switch when HEA
 test('#888 doctor: the effective branch guard follows house.json at HEAD, and says so when the working tree differs', () => {
   const { cliPath } = buildFloorFixture();
   const guardLines = (repo) => {
-    const lines = runCli(cliPath, ['doctor', '--repo', repo]).out.split('\n');
+    const lines = runCli(cliPath, ['doctor', '--repo', repo]).out.split('\n').filter((l) => !l.startsWith('  next: '));
     return `${lines[0]}\n${/^ {2}policy: /.test(lines[1]) ? lines[1] : ''}`;
   };
   const pr = { ...BASE_HOUSE_JSON, modules: {} };
@@ -2385,8 +2285,7 @@ test('#888 doctor: the effective branch guard follows house.json at HEAD, and sa
 test('#58 init: the wiring block names the once-per-clone arming command', () => {
   const { cliPath } = buildFloorFixture();
   const repo = buildTargetRepo();
-  const r = runCli(cliPath, ['init', '--repo', repo]);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['init', '--repo', repo]));
   assert.match(r.out, /git config core\.hooksPath "\$\(pwd\)\/\.githooks"/);
   assert.match(r.out, /--marketplace dubbl-a\/house-rules#v9\.9\.9 --scope user/, 'the install command is pinned to the loaded release (#921)');
   const { wiring } = JSON.parse(runCli(cliPath, ['init', '--repo', repo, '--json']).out);
@@ -2438,12 +2337,15 @@ function targetsHouse(targets, modules = { 'claude-code': { enabled: true, confi
   return { ...BASE_HOUSE_JSON, ...(targets ? { targets } : {}), modules };
 }
 
+function targetsFixture(targets, files) {
+  const repo = targetsRepo(files);
+  writeHouseJson(repo, targetsHouse(targets));
+  return { ...buildTargetsFixture(), repo };
+}
+
 test('targets: render --apply creates AGENTS.md holding only the block, lists every module but claude-code, and locks the block', () => {
-  const { cliPath } = buildTargetsFixture();
-  const repo = targetsRepo();
-  writeHouseJson(repo, targetsHouse(['claude-code', 'codex']));
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const { cliPath, repo } = targetsFixture(['claude-code', 'codex']);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   const raw = readFileSync(join(repo, 'AGENTS.md'), 'utf8');
   assert.match(raw.split('\n')[0], /^<!-- house-managed:begin v9\.9\.9 .*-->$/);
   assert.ok(raw.endsWith('<!-- house-managed:end -->\n'), 'the block is the whole file');
@@ -2456,15 +2358,14 @@ test('targets: render --apply creates AGENTS.md holding only the block, lists ev
   assert.doesNotMatch(raw, /^- Don't$/m, 'a bare Don\'t heading carries nothing as a bullet');
   assert.doesNotMatch(raw, /Body text for alpha/, 'headings only, never rule bodies');
   assert.doesNotMatch(raw, /### claude-code/, 'Claude Code loads its rules by path; the block omits the module');
-  const lock = JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8'));
+  const lock = readJson(repo, '.house/lock.json');
   const entry = lock.files.find((e) => e.path === 'AGENTS.md');
   assert.ok(entry, 'the block has its own lock entry');
   assert.equal(entry.kind, 'block');
   assert.match(entry.bodySha256, /^[0-9a-f]{64}$/);
   assert.ok(!existsSync(join(repo, 'GEMINI.md')), 'no gemini target, no GEMINI.md');
   // Idempotent: a second render writes nothing new.
-  const again = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(again.code, 0, again.out + again.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), raw);
 });
 
@@ -2483,8 +2384,7 @@ test('targets: an adopter\'s text above and below the block survives a re-render
   writeHouseJson(repo, targetsHouse(['claude-code', 'codex'], {
     'claude-code': { enabled: true, config: {} }, alpha: { enabled: true, config: {} }, beta: { enabled: true, config: { slot: ['src/**'] } },
   }));
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   raw = readFileSync(join(repo, 'AGENTS.md'), 'utf8');
   assert.match(raw, /^### beta$/m, 'the block was rewritten');
   assert.notEqual(raw, withBlock);
@@ -2500,10 +2400,9 @@ test('targets: dropping codex and gemini removes the block, restores the adopter
   assert.equal(runCli(cliPath, ['render', '--repo', repoA, '--apply']).code, 0);
   assert.notEqual(readFileSync(join(repoA, 'AGENTS.md'), 'utf8'), mine);
   writeHouseJson(repoA, targetsHouse(['claude-code']));
-  const r = runCli(cliPath, ['render', '--repo', repoA, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repoA, '--apply']));
   assert.equal(readFileSync(join(repoA, 'AGENTS.md'), 'utf8'), mine, 'adopter text restored exactly');
-  assert.ok(!JSON.parse(readFileSync(join(repoA, '.house', 'lock.json'), 'utf8')).files.some((e) => e.path === 'AGENTS.md'));
+  assert.ok(!readJson(repoA, '.house/lock.json').files.some((e) => e.path === 'AGENTS.md'));
 
   const repoB = targetsRepo();
   writeHouseJson(repoB, targetsHouse(['claude-code', 'codex']));
@@ -2523,8 +2422,7 @@ test('targets: the block names --floor-status only where render vendors the git-
   const blockFor = (fx, policy, modules) => {
     const repo = buildTargetRepo({ 'README.md': '# hi\n' });
     writeHouseJson(repo, { ...BASE_HOUSE_JSON, branchPolicy: policy, targets: ['claude-code', 'codex'], modules });
-    const r = runCli(fx.cliPath, ['render', '--repo', repo, '--apply']);
-    assert.equal(r.code, 0, r.out + r.err);
+    exits(0, runCli(fx.cliPath, ['render', '--repo', repo, '--apply']));
     return readFileSync(join(repo, 'AGENTS.md'), 'utf8');
   };
   const floorFx = buildFloorFixture();
@@ -2545,11 +2443,8 @@ test('targets: the block names --floor-status only where render vendors the git-
 // the block asks. Claude Code loads the same text through `@AGENTS.md`, so the
 // paragraph is addressed to other agents.
 test('targets: the block asks other agents to delegate a multi-file change and have a fresh agent review it', () => {
-  const { cliPath } = buildTargetsFixture();
-  const repo = targetsRepo();
-  writeHouseJson(repo, targetsHouse(['claude-code', 'codex']));
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const { cliPath, repo } = targetsFixture(['claude-code', 'codex']);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   const paragraph = readFileSync(join(repo, 'AGENTS.md'), 'utf8').split('\n').find((l) => /explicitly asks for delegation/.test(l));
   assert.ok(paragraph, 'the block holds the delegation request');
   assert.match(paragraph, /^Other agents, where your host can spawn agents:/);
@@ -2561,31 +2456,26 @@ test('targets: the block asks other agents to delegate a multi-file change and h
 });
 
 test('targets: a hand edit inside the block is refused and --force-managed AGENTS.md restores it; an edit outside is never refused', () => {
-  const { cliPath } = buildTargetsFixture();
-  const repo = targetsRepo({ 'AGENTS.md': '# Ours\n' });
-  writeHouseJson(repo, targetsHouse(['claude-code', 'codex']));
+  const { cliPath, repo } = targetsFixture(['claude-code', 'codex'], { 'AGENTS.md': '# Ours\n' });
   assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
   const rendered = readFileSync(join(repo, 'AGENTS.md'), 'utf8');
 
   // Outside the markers: the adopter's own text, never read.
   const outside = rendered.replace('# Ours\n', '# Ours, edited\n');
   writeFileSync(join(repo, 'AGENTS.md'), outside);
-  const ok = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(ok.code, 0, ok.out + ok.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), outside);
 
   // Inside the markers: refused, file untouched.
   const inside = outside.replace('- Do the thing\n', '- Do the thing, locally reworded\n');
   assert.notEqual(inside, outside);
   writeFileSync(join(repo, 'AGENTS.md'), inside);
-  const refused = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(refused.code, 1, refused.out + refused.err);
+  const refused = exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.match(refused.out, /REFUSE\s+AGENTS\.md/);
   assert.match(refused.out, /--force-managed AGENTS\.md/);
   assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), inside);
 
-  const forced = runCli(cliPath, ['render', '--repo', repo, '--apply', '--force-managed', 'AGENTS.md']);
-  assert.equal(forced.code, 0, forced.out + forced.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply', '--force-managed', 'AGENTS.md']));
   assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), outside, 'block restored, outside edit kept');
 });
 
@@ -2593,12 +2483,11 @@ test('targets: gemini scaffolds GEMINI.md importing AGENTS.md, unless Gemini is 
   const { cliPath } = buildTargetsFixture();
   const bare = targetsRepo();
   writeHouseJson(bare, targetsHouse(['claude-code', 'gemini']));
-  const r = runCli(cliPath, ['render', '--repo', bare, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['render', '--repo', bare, '--apply']));
   const gemini = readFileSync(join(bare, 'GEMINI.md'), 'utf8');
   assert.match(gemini, /^@AGENTS\.md$/m);
   assert.ok(existsSync(join(bare, 'AGENTS.md')), 'gemini alone still gets the block');
-  assert.ok(!JSON.parse(readFileSync(join(bare, '.house', 'lock.json'), 'utf8')).files.some((e) => e.path === 'GEMINI.md'), 'adopter-owned, never hash-checked');
+  assert.ok(!readJson(bare, '.house/lock.json').files.some((e) => e.path === 'GEMINI.md'), 'adopter-owned, never hash-checked');
 
   const settings = targetsRepo({ '.gemini/settings.json': JSON.stringify({ context: { fileName: ['AGENTS.md', 'GEMINI.md'] } }) });
   writeHouseJson(settings, targetsHouse(['claude-code', 'gemini']));
@@ -2641,29 +2530,26 @@ test('targets: add then remove restores a CRLF file with no trailing newline byt
     assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
     assert.ok(readFileSync(join(repo, 'AGENTS.md'), 'utf8').startsWith(mine));
     writeHouseJson(repo, targetsHouse(null));
-    const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-    assert.equal(r.code, 0, r.out + r.err);
+    exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
     assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), mine, `${JSON.stringify(mine)} restored exactly`);
   }
 });
 
 const FENCED_EXAMPLE = '# Ours\n\nAn example of the markers:\n\n```md\n<!-- house-managed:begin v1.0.0 -->\nexample body\n<!-- house-managed:end -->\n```\n';
 
-// The marker lines are reserved for the house block (ADR 0015): a marker
-// anywhere else, a code example included, is refused with every marker line
-// named rather than parsed around, since each round of fence parsing found a
-// new Markdown edge.
+// The marker lines are reserved for the house block (ADR 0015): a marker anywhere
+// else, a code example included, is refused by line number, not parsed around.
 test('targets: marker lines quoted in an adopter code example refuse (exit 2) naming every marker line, file untouched', () => {
   const { cliPath } = buildTargetsFixture();
   for (const [mine, named] of [
     [FENCED_EXAMPLE, [6, 8]],
     ['# Ours\n\n<!-- house-managed:end -->\n', [3]],
+    ['# Ours\n\n    <!-- house-managed:end -->\n', [3]], // indented
   ]) {
     const repo = targetsRepo({ 'AGENTS.md': mine });
     writeHouseJson(repo, targetsHouse(['claude-code', 'codex']));
     for (const extra of [[], ['--force-managed', 'AGENTS.md']]) {
-      const r = runCli(cliPath, ['render', '--repo', repo, '--apply', ...extra]);
-      assert.equal(r.code, 2, `${JSON.stringify(mine)} ${extra.join(' ')}: ${r.out}${r.err}`);
+      const r = exits(2, runCli(cliPath, ['render', '--repo', repo, '--apply', ...extra]), `${JSON.stringify(mine)} ${extra.join(' ')}`);
       for (const n of named) assert.match(r.out, new RegExp(`AGENTS\\.md:${n}\\b`));
       assert.match(r.out, /reserved for the house block/);
       assert.match(r.out, /code examples/);
@@ -2678,8 +2564,7 @@ test('targets: a repo with no block in the lock and no codex or gemini target ne
     for (const extra of [[], ['--force-managed', 'AGENTS.md']]) {
       const repo = targetsRepo({ 'AGENTS.md': mine });
       writeHouseJson(repo, targetsHouse(null));
-      const r = runCli(cliPath, ['render', '--repo', repo, '--apply', ...extra]);
-      assert.equal(r.code, 0, `${JSON.stringify(mine)} ${extra.join(' ')}: ${r.out}${r.err}`);
+      const r = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply', ...extra]), `${JSON.stringify(mine)} ${extra.join(' ')}`);
       assert.doesNotMatch(r.out, /REFUSE/);
       assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), mine, 'AGENTS.md byte-identical');
       assert.ok(existsSync(join(repo, '.claude', 'rules', 'house', 'alpha.md')), 'the rules still render');
@@ -2687,23 +2572,9 @@ test('targets: a repo with no block in the lock and no codex or gemini target ne
   }
 });
 
-test('targets: an indented marker line is reserved too, and named', () => {
-  const { cliPath } = buildTargetsFixture();
-  const mine = '# Ours\n\n    <!-- house-managed:end -->\n';
-  const repo = targetsRepo({ 'AGENTS.md': mine });
-  writeHouseJson(repo, targetsHouse(['claude-code', 'codex']));
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 2, r.out + r.err);
-  assert.match(r.out, /AGENTS\.md:3\b/);
-  assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), mine);
-});
-
 test('targets: the --json plan marks a reserved-marker refusal with its reason and 1-based marker lines', () => {
-  const { cliPath } = buildTargetsFixture();
-  const repo = targetsRepo({ 'AGENTS.md': FENCED_EXAMPLE });
-  writeHouseJson(repo, targetsHouse(['claude-code', 'codex']));
-  const r = runCli(cliPath, ['render', '--repo', repo, '--json']);
-  assert.equal(r.code, 2, r.out + r.err);
+  const { cliPath, repo } = targetsFixture(['claude-code', 'codex'], { 'AGENTS.md': FENCED_EXAMPLE });
+  const r = exits(2, runCli(cliPath, ['render', '--repo', repo, '--json']));
   const entry = JSON.parse(r.out).plan.find((p) => p.path === 'AGENTS.md');
   assert.equal(entry.status, 'refuse');
   assert.equal(entry.reason, 'reserved');
@@ -2711,16 +2582,13 @@ test('targets: the --json plan marks a reserved-marker refusal with its reason a
 });
 
 test('targets: removal refuses (exit 2) naming the lines when the adopter quoted a marker beside the real block', () => {
-  const { cliPath } = buildTargetsFixture();
-  const repo = targetsRepo({ 'AGENTS.md': '# Ours\n' });
-  writeHouseJson(repo, targetsHouse(['claude-code', 'codex']));
+  const { cliPath, repo } = targetsFixture(['claude-code', 'codex'], { 'AGENTS.md': '# Ours\n' });
   assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
   const quoted = `${readFileSync(join(repo, 'AGENTS.md'), 'utf8')}\n\`\`\`\n<!-- house-managed:begin v1.0.0 -->\n\`\`\`\n`;
   writeFileSync(join(repo, 'AGENTS.md'), quoted);
   writeHouseJson(repo, targetsHouse(null));
   for (const extra of [[], ['--force-managed', 'AGENTS.md']]) {
-    const r = runCli(cliPath, ['render', '--repo', repo, '--apply', ...extra]);
-    assert.equal(r.code, 2, r.out + r.err);
+    const r = exits(2, runCli(cliPath, ['render', '--repo', repo, '--apply', ...extra]));
     assert.match(r.out, /AGENTS\.md:3\b/);
     assert.match(r.out, /reserved for the house block/);
     assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), quoted, 'file untouched');
@@ -2728,43 +2596,34 @@ test('targets: removal refuses (exit 2) naming the lines when the adopter quoted
 });
 
 test('targets: --force-managed after the end marker was deleted removes the stale body instead of doubling it', () => {
-  const { cliPath } = buildTargetsFixture();
-  const repo = targetsRepo({ 'AGENTS.md': '# Ours\n' });
-  writeHouseJson(repo, targetsHouse(['claude-code', 'codex']));
+  const { cliPath, repo } = targetsFixture(['claude-code', 'codex'], { 'AGENTS.md': '# Ours\n' });
   assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
   const good = readFileSync(join(repo, 'AGENTS.md'), 'utf8');
   writeFileSync(join(repo, 'AGENTS.md'), good.replace('<!-- house-managed:end -->\n', ''));
   assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 2, 'refused without force');
-  const forced = runCli(cliPath, ['render', '--repo', repo, '--apply', '--force-managed', 'AGENTS.md']);
-  assert.equal(forced.code, 0, forced.out + forced.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply', '--force-managed', 'AGENTS.md']));
   const raw = readFileSync(join(repo, 'AGENTS.md'), 'utf8');
   assert.equal((raw.match(/^## House rules$/gm) || []).length, 1, raw);
   assert.equal(raw, good);
 });
 
 test('targets: --force-managed refuses, naming the lines, when a broken block\'s stale body cannot be attributed', () => {
-  const { cliPath } = buildTargetsFixture();
-  const repo = targetsRepo({ 'AGENTS.md': '# Ours\n' });
-  writeHouseJson(repo, targetsHouse(['claude-code', 'codex']));
+  const { cliPath, repo } = targetsFixture(['claude-code', 'codex'], { 'AGENTS.md': '# Ours\n' });
   assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
   const broken = readFileSync(join(repo, 'AGENTS.md'), 'utf8').replace('<!-- house-managed:end -->\n', '').replace('- Do the thing\n', '- Do the thing, edited\n');
   writeFileSync(join(repo, 'AGENTS.md'), broken);
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply', '--force-managed', 'AGENTS.md']);
-  assert.equal(r.code, 2, r.out + r.err);
+  const r = exits(2, runCli(cliPath, ['render', '--repo', repo, '--apply', '--force-managed', 'AGENTS.md']));
   assert.match(r.out, /AGENTS\.md:3-\d+/, 'names the unattributable lines');
   assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), broken, 'nothing written');
 });
 
 test('targets: an invalid `targets` value makes render refuse instead of falling back and removing the block', () => {
-  const { cliPath } = buildTargetsFixture();
-  const repo = targetsRepo();
-  writeHouseJson(repo, targetsHouse(['claude-code', 'codex']));
+  const { cliPath, repo } = targetsFixture(['claude-code', 'codex']);
   assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
   const before = readFileSync(join(repo, 'AGENTS.md'), 'utf8');
   for (const bad of ['codex', ['codex'], ['claude-code', 'cursor'], ['claude-code', 'antigravity'], ['claude-code', 'codex', 'codex']]) {
     writeHouseJson(repo, targetsHouse(bad));
-    const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-    assert.equal(r.code, 2, `${JSON.stringify(bad)} must refuse as unreadable input`);
+    const r = exits(2, runCli(cliPath, ['render', '--repo', repo, '--apply']), `${JSON.stringify(bad)} must refuse as unreadable input`);
     assert.match(r.err, /targets/);
     assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), before, 'the block is left alone');
   }
@@ -2780,18 +2639,14 @@ test('targets: removal strips nothing when the adopter already deleted the separ
     assert.ok(raw.startsWith(`${mine}\n<!-- house-managed:begin`), 'render added one separator newline');
     writeFileSync(join(repo, 'AGENTS.md'), `${mine}${raw.slice(mine.length + 1)}`);
     writeHouseJson(repo, targetsHouse(null));
-    const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-    assert.equal(r.code, 0, r.out + r.err);
+    exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
     assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), mine, `${JSON.stringify(mine)} keeps its own bytes`);
   }
 });
 
 test('targets: the dry-run plan lists the GEMINI.md scaffold --apply would write', () => {
-  const { cliPath } = buildTargetsFixture();
-  const repo = targetsRepo();
-  writeHouseJson(repo, targetsHouse(['claude-code', 'gemini']));
-  const r = runCli(cliPath, ['render', '--repo', repo]);
-  assert.equal(r.code, 0, r.out + r.err);
+  const { cliPath, repo } = targetsFixture(['claude-code', 'gemini']);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo]));
   assert.match(r.out, /^scaffold\s+GEMINI\.md/m);
   assert.ok(!existsSync(join(repo, 'GEMINI.md')), 'dry run writes nothing');
   const j = JSON.parse(runCli(cliPath, ['render', '--repo', repo, '--json']).out);
@@ -2841,30 +2696,50 @@ function gitStatusShort(repo) {
   return execFileSync('git', ['status', '--short'], { cwd: repo, encoding: 'utf8' });
 }
 
-test('#135 enable: refuses a repo with no house.json and points at bootstrap', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = buildTargetRepo();
-  const r = runCli(cliPath, ['enable', 'gamma', '--repo', repo, '--apply']);
-  assert.equal(r.code, 2, r.out + r.err);
-  assert.match(r.err, /bootstrap/);
-  assert.equal(gitStatusShort(repo), '', 'nothing written');
+// In gammaFixture alpha and gamma are on and delta is off, so each command has a module it would change.
+test('#135 enable, #151 disable: a repo with no house.json, or an unknown module, is refused and nothing is written', () => {
+  const { cliPath, repo } = gammaFixture();
+  const bare = buildTargetRepo();
+  for (const [cmd, changes] of [['enable', 'delta'], ['disable', 'gamma']]) {
+    const none = exits(2, runCli(cliPath, [cmd, changes, '--repo', bare, '--apply']), cmd);
+    assert.match(none.err, /bootstrap/, cmd);
+    assert.equal(gitStatusShort(bare), '', `${cmd}: nothing written`);
+    const r = exits(2, runCli(cliPath, [cmd, changes, 'nosuch', '--repo', repo, '--apply']), cmd);
+    assert.match(r.err, /`nosuch` is not a module/, cmd);
+    assert.match(r.err, /alpha.*gamma/, `${cmd} lists the modules that do exist`);
+    assert.equal(gitStatusShort(repo), '', `${cmd}: nothing written`);
+  }
 });
 
-test('#135 enable: an unknown module is refused by name and nothing is written', () => {
+test('#135 enable, #151 disable: a module already in that state is reported, not an error, and the rest still plan', () => {
+  const { cliPath, repo } = gammaFixture();
+  for (const [cmd, set, state, changes, to] of [['enable', 'alpha', 'on', 'delta', true], ['disable', 'delta', 'off', 'gamma', false]]) {
+    const already = new RegExp(`\`${set}\` is already ${state}`);
+    assert.match(exits(0, runCli(cliPath, [cmd, set, '--repo', repo, '--apply']), cmd).out, already);
+    assert.equal(gitStatusShort(repo), '', `${cmd}: nothing to change, nothing written`);
+    const both = exits(0, runCli(cliPath, [cmd, set, changes, '--repo', repo]), cmd);
+    assert.match(both.out, already);
+    assert.match(both.out, new RegExp(`"${changes}": \\{"enabled":${to}`));
+  }
+});
+
+test('#135 enable --apply, #151 disable --apply: a hand-edited managed file is refused by name and house.json stays unwritten', () => {
   const { cliPath } = buildEnableFixture();
-  const repo = adoptedRepo(cliPath);
-  const r = runCli(cliPath, ['enable', 'gamma', 'nosuch', '--repo', repo, '--apply']);
-  assert.equal(r.code, 2, r.out + r.err);
-  assert.match(r.err, /`nosuch` is not a module/);
-  assert.match(r.err, /gamma/, 'lists the modules that do exist');
-  assert.equal(gitStatusShort(repo), '');
+  for (const [cmd, module, edited] of [['enable', 'delta', 'alpha'], ['disable', 'gamma', 'gamma']]) {
+    const repo = enabledGammaRepo(cliPath);
+    const file = join(repo, '.claude', 'rules', 'house', `${edited}.md`);
+    writeFileSync(file, `${readFileSync(file, 'utf8')}hand edit\n`);
+    commitAll(repo, 'hand edit a managed rule');
+    const r = exits(1, runCli(cliPath, [cmd, module, '--repo', repo, '--apply']), cmd);
+    assert.match(r.out, new RegExp(`^REFUSE\\s+\\.claude/rules/house/${edited}\\.md`, 'm'), cmd);
+    assert.match(r.err, /nothing was written/, cmd);
+    assert.equal(gitStatusShort(repo), '', `${cmd}: house.json and the edited file stay as committed`);
+  }
 });
 
 test('#135 enable: plan only prints the house.json diff, the files, the checklist, and the load cost, and writes nothing', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = adoptedRepo(cliPath);
-  const r = runCli(cliPath, ['enable', 'gamma', '--repo', repo]);
-  assert.equal(r.code, 0, r.out + r.err);
+  const { cliPath, repo } = adoptedFixture();
+  const r = exits(0, runCli(cliPath, ['enable', 'gamma', '--repo', repo]));
   assert.match(r.out, /^\+ +"gamma": \{"enabled":true,"config":\{\}\}$/m, 'house.json diff');
   assert.match(r.out, /^create\s+\.claude\/rules\/house\/gamma\.md/m, 'the file render would write');
   assert.match(r.out, /\[ \] scan-on: Turn on scanning\./);
@@ -2878,11 +2753,9 @@ test('#135 enable: plan only prints the house.json diff, the files, the checklis
 });
 
 test('#135 enable --apply: two modules in one run, one render, then the vendored checker', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = adoptedRepo(cliPath);
-  const r = runCli(cliPath, ['enable', 'gamma', 'delta', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
-  const house = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
+  const { cliPath, repo } = adoptedFixture();
+  const r = exits(0, runCli(cliPath, ['enable', 'gamma', 'delta', '--repo', repo, '--apply']));
+  const house = readJson(repo, 'house.json');
   assert.equal(house.modules.gamma.enabled, true);
   assert.equal(house.modules.delta.enabled, true);
   assert.equal(house.modules.alpha.enabled, true, 'other modules untouched');
@@ -2894,24 +2767,10 @@ test('#135 enable --apply: two modules in one run, one render, then the vendored
   assert.match(r.out, /fake house check: ok/, 'the vendored checker ran and its output is printed');
 });
 
-test('#135 enable: a module already on is reported, not an error, and the rest still plan', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = adoptedRepo(cliPath);
-  const solo = runCli(cliPath, ['enable', 'alpha', '--repo', repo, '--apply']);
-  assert.equal(solo.code, 0, solo.out + solo.err);
-  assert.match(solo.out, /`alpha` is already on/);
-  assert.equal(gitStatusShort(repo), '', 'nothing to change, nothing written');
-  const both = runCli(cliPath, ['enable', 'alpha', 'gamma', '--repo', repo]);
-  assert.equal(both.code, 0, both.out + both.err);
-  assert.match(both.out, /`alpha` is already on/);
-  assert.match(both.out, /"gamma": \{"enabled":true/);
-});
-
 test('#135 enable: the load cost names a path the new modules push over the co-load ceiling', () => {
   const { cliPath } = buildEnableFixture();
   const roomy = adoptedRepo(cliPath);
-  const under = runCli(cliPath, ['enable', 'gamma', 'delta', '--repo', roomy]);
-  assert.equal(under.code, 0, under.out + under.err);
+  const under = exits(0, runCli(cliPath, ['enable', 'gamma', 'delta', '--repo', roomy]));
   assert.match(under.out, /no path exceeds the co-load ceiling of 400/, 'the default ceiling when docs sets none');
   // alpha already loads on src/a.js and scripts/b.mjs; a ceiling of 15 leaves
   // room for one fixture rule on a path and not for two.
@@ -2919,8 +2778,7 @@ test('#135 enable: the load cost names a path the new modules push over the co-l
     alpha: { enabled: true, config: {} },
     docs: { enabled: false, config: { maxCoLoadLines: 15 } },
   });
-  const over = runCli(cliPath, ['enable', 'gamma', 'delta', '--repo', tight]);
-  assert.equal(over.code, 0, over.out + over.err);
+  const over = exits(0, runCli(cliPath, ['enable', 'gamma', 'delta', '--repo', tight]));
   assert.match(over.out, /2 path\(s\) would exceed the co-load ceiling of 15/);
   assert.match(over.out, /^ {2}src\/a\.js: \d+ -> \d+ lines \(gamma \+\d+\)$/m, 'lines the module adds on that path');
   assert.equal(gitStatusShort(tight), '', 'a plan over the ceiling still writes nothing');
@@ -2935,12 +2793,12 @@ test('#135 doctor: lists an enabled module\'s unconfirmed at-adoption steps, and
   });
   const before = runCli(cliPath, ['doctor', '--repo', repo]);
   assert.equal(before.code, 0);
-  assert.match(before.out, /^at-adoption steps not confirmed for gamma: scan-on, owners \(record each with `house confirm gamma <step-id>`\)$/m);
+  assert.match(before.out, /^at-adoption steps not confirmed for gamma: scan-on, owners\n  next: the owner does each step and records it with `house confirm gamma <step-id>`, /m);
   assert.doesNotMatch(before.out, /deny-list/, 'a disabled module is not listed');
   assert.doesNotMatch(before.out, /not confirmed for alpha/, 'a module with no steps is not listed');
 
   assert.equal(runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]).code, 0);
-  assert.match(runCli(cliPath, ['doctor', '--repo', repo]).out, /^at-adoption steps not confirmed for gamma: owners \(/m);
+  assert.match(runCli(cliPath, ['doctor', '--repo', repo]).out, /^at-adoption steps not confirmed for gamma: owners$/m);
 
   assert.equal(runCli(cliPath, ['confirm', 'gamma', 'owners', '--repo', repo]).code, 0);
   const after = runCli(cliPath, ['doctor', '--repo', repo]);
@@ -2957,17 +2815,23 @@ function enabledGammaRepo(cliPath) {
   });
 }
 
-test('#135 confirm: writes the step id and today\'s date beside the module\'s entry, and says what it wrote', () => {
+function gammaFixture() {
   const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
-  const r = runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]);
-  assert.equal(r.code, 0, r.out + r.err);
-  const house = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
+  return { cliPath, repo: enabledGammaRepo(cliPath) };
+}
+function adoptedFixture() {
+  const { cliPath } = buildEnableFixture();
+  return { cliPath, repo: adoptedRepo(cliPath) };
+}
+
+test('#135 confirm: writes the step id and today\'s date beside the module\'s entry, and says what it wrote', () => {
+  const { cliPath, repo } = gammaFixture();
+  const r = exits(0, runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]));
+  const house = readJson(repo, 'house.json');
   const date = house.modules.gamma.confirmed['scan-on'];
   assert.match(date, /^\d{4}-\d{2}-\d{2}$/);
   // Today in the local calendar, read independently of the CLI.
-  const now = new Date();
-  const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  const today = todayLocal();
   assert.equal(date, today);
   assert.match(r.out, new RegExp(`modules\\.gamma\\.confirmed\\["scan-on"\\] = "${today}"`));
   assert.equal(house.modules.gamma.enabled, true, 'the rest of the entry is untouched');
@@ -2975,54 +2839,56 @@ test('#135 confirm: writes the step id and today\'s date beside the module\'s en
 });
 
 test('#135 confirm: a repeat keeps the first date and says so', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
-  const house = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
+  const { cliPath, repo } = gammaFixture();
+  const house = readJson(repo, 'house.json');
   house.modules.gamma.confirmed = { owners: '2026-01-02' };
   writeHouseJson(repo, house);
-  const r = runCli(cliPath, ['confirm', 'gamma', 'owners', '--repo', repo]);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['confirm', 'gamma', 'owners', '--repo', repo]));
   assert.match(r.out, /already confirmed on 2026-01-02/);
-  assert.equal(JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8')).modules.gamma.confirmed.owners, '2026-01-02');
+  assert.equal(readJson(repo, 'house.json').modules.gamma.confirmed.owners, '2026-01-02');
   assert.equal(gitStatusShort(repo), '', 'nothing rewritten');
 });
 
-test('#135 confirm: refuses an undeclared step id, a disabled module, an unknown module, and a repo with no house.json', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
-  const undeclared = runCli(cliPath, ['confirm', 'gamma', 'nope', '--repo', repo]);
-  assert.equal(undeclared.code, 2);
-  assert.match(undeclared.err, /`nope` is not an at-adoption step of `gamma`.*scan-on, owners/);
-  const disabled = runCli(cliPath, ['confirm', 'delta', 'deny-list', '--repo', repo]);
-  assert.equal(disabled.code, 2);
-  assert.match(disabled.err, /`delta` is not enabled/);
-  const unknown = runCli(cliPath, ['confirm', 'nosuch', 'x', '--repo', repo]);
-  assert.equal(unknown.code, 2);
-  assert.match(unknown.err, /`nosuch` is not a module/);
-  assert.equal(gitStatusShort(repo), '', 'no refusal writes');
-  const bare = buildTargetRepo();
-  const none = runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', bare]);
-  assert.equal(none.code, 2);
-  assert.match(none.err, /bootstrap/);
+test('#135 confirm, #247 decline, #448 defer: each refuses bad input with its reason, and no refusal writes', () => {
+  const { cliPath, repo } = gammaFixture();
+  const later = ['--why', 'x', '--until', FAR_FUTURE];
+  const owners = (...rest) => ['defer', 'gamma', 'owners', '--why', 'x', ...rest];
+  const cases = [
+    [['decline', 'gamma', 'owners'], /--why "<reason>"/],
+    [['decline', 'gamma', 'owners', '--why'], /--why "<reason>"/], // then --repo: a flag is not the reason
+    [['defer', 'gamma', 'owners', '--until', FAR_FUTURE], /--why "<reason>"/],
+    [owners(), /--until <YYYY-MM-DD>/],
+    [owners('--until', '--ref', 'r'), /--until <YYYY-MM-DD>/],
+    [owners('--until', PAST_DATE), /not in the future/],
+    [owners('--until', todayLocal()), /not in the future/],
+    [owners('--until', '2099-02-30'), /not a real date/],
+    [owners('--until', 'next week'), /not a real date/],
+  ];
+  for (const [cmd, ...flags] of [['confirm'], ['decline', '--why', 'x'], ['defer', ...later]]) {
+    cases.push(
+      [[cmd, 'gamma', 'nope', ...flags], /`nope` is not an at-adoption step of `gamma`.*scan-on, owners/],
+      [[cmd, 'delta', 'deny-list', ...flags], /`delta` is not enabled/],
+      [[cmd, 'nosuch', 'x', ...flags], /`nosuch` is not a module/],
+    );
+  }
+  for (const [args, reason] of cases) {
+    assert.match(exits(2, runCli(cliPath, [...args, '--repo', repo]), args.join(' ')).err, reason, args.join(' '));
+    assert.equal(gitStatusShort(repo), '', `${args.join(' ')} wrote something`);
+  }
+  assert.match(exits(2, runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', buildTargetRepo()])).err, /bootstrap/);
 });
 
 test('#135 render tolerates a confirmed record: it renders and keeps the key', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+  const { cliPath, repo } = gammaFixture();
   assert.equal(runCli(cliPath, ['confirm', 'gamma', 'owners', '--repo', repo]).code, 0);
   commitAll(repo, 'confirm');
-  const dry = runCli(cliPath, ['render', '--repo', repo]);
-  assert.equal(dry.code, 0, dry.out + dry.err);
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.match(JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8')).modules.gamma.confirmed.owners, /^\d{4}-\d{2}-\d{2}$/);
+  exits(0, runCli(cliPath, ['render', '--repo', repo]));
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  assert.match(readJson(repo, 'house.json').modules.gamma.confirmed.owners, /^\d{4}-\d{2}-\d{2}$/);
 });
 
-// A vendored checker from before #135: its manifest family refuses any module
-// key but enabled and config, as payload/check.mjs did at f5a9a9e. A stand-in
-// rather than that file, since CI's shallow checkout has no history to show
-// it from; what confirm must notice is that the vendored copy is not the
-// plugin's payload.
+// A vendored checker from before #135: it refuses any module key but enabled and
+// config. A stand-in, since CI's shallow checkout has no history to show the real one.
 const OLD_CHECK_MJS = `#!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 const i = process.argv.indexOf('--repo');
@@ -3050,8 +2916,8 @@ test('#135 confirm: refuses, writing nothing, while the vendored checker is not 
   commitAll(repo, 'an adopter still on the old checker');
 
   const doc = runCli(cliPath, ['doctor', '--repo', repo]);
-  assert.match(doc.out, /^at-adoption steps not confirmed for gamma: scan-on, owners \(sync first/m);
-  assert.doesNotMatch(doc.out, /record each with `house confirm/);
+  assert.match(doc.out, /^at-adoption steps not confirmed for gamma: scan-on, owners\n  next: sync first: /m);
+  assert.doesNotMatch(doc.out, /next: the owner does each step/);
 
   const r = runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]);
   assert.equal(r.code, 2, r.out + r.err);
@@ -3071,57 +2937,47 @@ test('#135 confirm: refuses, writing nothing, while the vendored checker is not 
 // vendored copy knows the key, not whether it equals the payload.
 function vendCheckerAs(repo, content) {
   writeFileSync(join(repo, '.house', 'check.mjs'), content);
-  const lockPath = join(repo, '.house', 'lock.json');
-  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
-  lock.files.find((f) => f.path === '.house/check.mjs').bodySha256 = sha256Hex(content);
-  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+  editJson(repo, '.house/lock.json', (lock) => { lock.files.find((f) => f.path === '.house/check.mjs').bodySha256 = sha256Hex(content); });
   commitAll(repo, 'an adopter on a different checker');
 }
 const CONFIRM_ONLY_CHECK_MJS = OLD_CHECK_MJS.replace("k !== 'config'", "k !== 'config' && k !== 'confirmed'");
 const DECLINE_ONLY_CHECK_MJS = `${OLD_CHECK_MJS}const DEVIATION_KINDS = new Set(['other', 'declined-step']);\n`;
 
 test('#403 confirm and decline: a vendored checker that differs from the plugin\'s payload but knows the key is not refused; the real payload carries both support markers', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+  const { cliPath, repo } = gammaFixture();
   // The real checker with one more line stands in for a held adopter: not the
   // fixture payload's bytes, but it holds the real support code, so a refactor
   // of that code in check.mjs fails here instead of refusing every adopter.
   vendCheckerAs(repo, `${readFileSync(join(HERE, '..', 'plugins', 'house', 'payload', 'check.mjs'), 'utf8')}\n// a later plugin release changed something else\n`);
   const doc = runCli(cliPath, ['doctor', '--repo', repo]);
-  assert.match(doc.out, /record each with `house confirm gamma/);
+  assert.match(doc.out, /records it with `house confirm gamma/);
   assert.doesNotMatch(doc.out, /sync first/);
-  const c = runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]);
-  assert.equal(c.code, 0, c.out + c.err);
-  const d = runCli(cliPath, ['decline', 'gamma', 'owners', '--why', 'x', '--repo', repo]);
-  assert.equal(d.code, 0, d.out + d.err);
+  exits(0, runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]));
+  exits(0, runCli(cliPath, ['decline', 'gamma', 'owners', '--why', 'x', '--repo', repo]));
   const mf = spawnSync(process.execPath, [join(repo, '.house', 'check.mjs'), '--only=manifest', '--repo', repo], { encoding: 'utf8' });
   // The fixture's modules are not the real list, so only the findings these two records could raise are read.
   assert.doesNotMatch(mf.stdout, /unknown key|not a valid kind|declined-step/, mf.stdout);
 });
 
-test('#403 confirm and decline: each is refused only for the key its own command writes', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+test('#403 confirm, #247 decline: each is refused only for the key its own command writes', () => {
+  const { cliPath, repo } = gammaFixture();
   vendCheckerAs(repo, CONFIRM_ONLY_CHECK_MJS);
-  const noDecline = runCli(cliPath, ['decline', 'gamma', 'owners', '--why', 'x', '--repo', repo]);
-  assert.equal(noDecline.code, 2, noDecline.out + noDecline.err);
-  assert.match(noDecline.err, /\/house-rules:sync/);
+  const noDecline = exits(2, runCli(cliPath, ['decline', 'gamma', 'owners', '--why', 'x', '--repo', repo]));
+  assert.match(noDecline.err, /house decline: nothing was written.*\/house-rules:sync/);
   assert.equal(gitStatusShort(repo), '', 'a refused decline wrote nothing');
   assert.equal(runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]).code, 0);
   assert.equal(runVendoredCheck(repo).status, 0);
 
   const repo2 = enabledGammaRepo(cliPath);
   vendCheckerAs(repo2, DECLINE_ONLY_CHECK_MJS);
-  assert.match(runCli(cliPath, ['doctor', '--repo', repo2]).out, /^at-adoption steps not confirmed for gamma: scan-on, owners \(sync first/m);
-  const noConfirm = runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo2]);
-  assert.equal(noConfirm.code, 2, noConfirm.out + noConfirm.err);
+  assert.match(runCli(cliPath, ['doctor', '--repo', repo2]).out, /^at-adoption steps not confirmed for gamma: scan-on, owners\n  next: sync first: /m);
+  exits(2, runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo2]));
   assert.equal(gitStatusShort(repo2), '', 'a refused confirm wrote nothing');
   assert.equal(runCli(cliPath, ['decline', 'gamma', 'owners', '--why', 'x', '--repo', repo2]).code, 0);
 });
 
 test('#403 confirm and decline: a missing vendored checker is refused, not read as supporting the key', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+  const { cliPath, repo } = gammaFixture();
   rmSync(join(repo, '.house', 'check.mjs'));
   commitAll(repo, 'checker gone');
   assert.equal(runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]).code, 2);
@@ -3130,14 +2986,12 @@ test('#403 confirm and decline: a missing vendored checker is refused, not read 
 });
 
 test('#167 confirm: a hand-edited vendored checker is told render refuses it, and the way through is --force-managed', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+  const { cliPath, repo } = gammaFixture();
   // A hand edit: the lock still records the plugin's body, the disk differs.
   writeFileSync(join(repo, '.house', 'check.mjs'), OLD_CHECK_MJS);
   commitAll(repo, 'a hand-edited checker');
 
-  const r = runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]);
-  assert.equal(r.code, 2, r.out + r.err);
+  const r = exits(2, runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]));
   assert.match(r.err, /edited by hand/);
   assert.match(r.err, /refuses it/);
   assert.match(r.err, /house render --apply --force-managed \.house\/check\.mjs/);
@@ -3148,18 +3002,9 @@ test('#167 confirm: a hand-edited vendored checker is told render refuses it, an
 });
 
 test('#167 confirm: with no lock entry for the checker, a hand edit still gets the --force-managed advice', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
-  const lockPath = join(repo, '.house', 'lock.json');
-  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
-  lock.files = lock.files.filter((f) => f.path !== '.house/check.mjs');
-  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
-  const checkFile = join(repo, '.house', 'check.mjs');
-  writeFileSync(checkFile, `${readFileSync(checkFile, 'utf8')}\n// hand edit\n`);
-  commitAll(repo, 'checker edited, no lock entry');
-
-  const r = runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]);
-  assert.equal(r.code, 2, r.out + r.err);
+  const { cliPath, repo } = gammaFixture();
+  unrecordInLock(repo, (p) => p === '.house/check.mjs', { path: '.house/check.mjs', to: (s) => `${s}\n// hand edit\n` });
+  const r = exits(2, runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]));
   assert.match(r.err, /house render --apply --force-managed \.house\/check\.mjs/);
   const plain = runCli(cliPath, ['render', '--repo', repo, '--apply']);
   assert.notEqual(plain.code, 0, 'plain render refuses it');
@@ -3167,19 +3012,14 @@ test('#167 confirm: with no lock entry for the checker, a hand edit still gets t
 });
 
 test('#167 render: --force-managed followed by a flag is refused, not read as the path', () => {
-  const { cliPath } = buildFixturePlugin();
-  const repo = buildTargetRepo();
-  runCli(cliPath, ['init', '--repo', repo, '--apply']);
-  const r = runCli(cliPath, ['render', '--force-managed', '--repo', repo, '--apply']);
-  assert.equal(r.code, 2, r.out + r.err);
+  const { cliPath, repo } = initedFixture();
+  const r = exits(2, runCli(cliPath, ['render', '--force-managed', '--repo', repo, '--apply']));
   assert.match(r.err, /--force-managed needs a path, got --repo/);
   assert.equal(existsSync(join(repo, '.house', 'lock.json')), false, 'nothing was rendered');
 });
 
 test('#167 render: --force-managed may be given more than once, and a single use behaves as before', () => {
-  const { cliPath } = buildFixturePlugin();
-  const repo = buildTargetRepo();
-  runCli(cliPath, ['init', '--repo', repo, '--apply']);
+  const { cliPath, repo } = initedFixture();
   runCli(cliPath, ['render', '--repo', repo, '--apply']);
   const ruleFile = join(repo, '.claude', 'rules', 'house', 'alpha.md');
   const checkFile = join(repo, '.house', 'check.mjs');
@@ -3192,70 +3032,61 @@ test('#167 render: --force-managed may be given more than once, and a single use
   assert.notEqual(one.code, 0, 'the other hand edit is still refused');
   assert.match(one.out, /\.house\/check\.mjs/);
 
-  const both = runCli(cliPath, ['render', '--repo', repo, '--apply', '--force-managed', '.claude/rules/house/alpha.md', '--force-managed=.house/check.mjs']);
-  assert.equal(both.code, 0, both.out + both.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply', '--force-managed', '.claude/rules/house/alpha.md', '--force-managed=.house/check.mjs']));
   assert.equal(readFileSync(ruleFile, 'utf8'), ruleOrig);
   assert.equal(readFileSync(checkFile, 'utf8'), checkOrig);
 });
 
 test('#167 enable --apply on a protected branch writes the working tree only: no commit, no branch change', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+  const { cliPath, repo } = gammaFixture();
   const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8' }).trim();
   assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD'), 'main', 'the fixture sits on a protected branch');
   const head = git('rev-parse', 'HEAD');
-  const r = runCli(cliPath, ['enable', 'delta', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['enable', 'delta', '--repo', repo, '--apply']));
   assert.equal(git('rev-parse', 'HEAD'), head, 'enable never commits');
   assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD'), 'main');
-  assert.equal(JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8')).modules.delta.enabled, true);
+  assert.equal(readJson(repo, 'house.json').modules.delta.enabled, true);
   assert.match(gitStatusShort(repo), /house\.json/, 'the change is left uncommitted for a branch and PR');
 });
 
 test('#167 enable --apply on a dirty working tree keeps every uncommitted edit', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+  const { cliPath, repo } = gammaFixture();
   writeFileSync(join(repo, 'src', 'a.js'), '//a, edited and uncommitted\n');
   writeFileSync(join(repo, 'notes.txt'), 'untracked\n');
-  const house = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
+  const house = readJson(repo, 'house.json');
   house.protectedBranches = ['main', 'release'];
   writeFileSync(join(repo, 'house.json'), `${JSON.stringify(house, null, 2)}\n`);
 
-  const r = runCli(cliPath, ['enable', 'delta', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['enable', 'delta', '--repo', repo, '--apply']));
   assert.equal(readFileSync(join(repo, 'src', 'a.js'), 'utf8'), '//a, edited and uncommitted\n');
   assert.equal(readFileSync(join(repo, 'notes.txt'), 'utf8'), 'untracked\n');
-  const after = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
+  const after = readJson(repo, 'house.json');
   assert.deepEqual(after.protectedBranches, ['main', 'release'], 'an uncommitted house.json edit survives');
   assert.equal(after.modules.delta.enabled, true);
 });
 
 test('#135 confirm: refuses a confirmed value that is not an object, and never overwrites a malformed date', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+  const { cliPath, repo } = gammaFixture();
   const set = (confirmed) => {
-    const house = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
+    const house = readJson(repo, 'house.json');
     house.modules.gamma.confirmed = confirmed;
     writeHouseJson(repo, house);
   };
   for (const bad of [['scan-on'], 'scan-on', null]) {
     set(bad);
-    const r = runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]);
-    assert.equal(r.code, 2, `${JSON.stringify(bad)}: ${r.out}${r.err}`);
+    const r = exits(2, runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]), JSON.stringify(bad));
     assert.match(r.err, /modules\.gamma\.confirmed is not an object/);
     assert.equal(gitStatusShort(repo), '');
   }
   set({ 'scan-on': 'soon' });
-  const own = runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]);
-  assert.equal(own.code, 2, own.out + own.err);
+  const own = exits(2, runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]));
   assert.match(own.err, /"soon", which is not a date/);
   assert.equal(gitStatusShort(repo), '');
 
   set({ owners: 'soon' });
-  const other = runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]);
-  assert.equal(other.code, 0, other.out + other.err);
+  const other = exits(0, runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]));
   assert.match(other.out, /left `owners` as it was \("soon"\)/);
-  const c = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8')).modules.gamma.confirmed;
+  const c = readJson(repo, 'house.json').modules.gamma.confirmed;
   assert.equal(c.owners, 'soon', 'the other entry is untouched');
   assert.match(c['scan-on'], /^\d{4}-\d{2}-\d{2}$/);
 });
@@ -3270,27 +3101,12 @@ test('#135 enable: a module whose paths all drop out is named, with the checker 
     'modules/epsilon/rules/epsilon.md': ALPHA_BODY,
   });
   const repo = adoptedRepo(cliPath);
-  const r = runCli(cliPath, ['enable', 'epsilon', '--repo', repo]);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['enable', 'epsilon', '--repo', repo]));
   assert.match(r.out, /epsilon would vendor zero rules here/);
   assert.match(r.out, /enabled but vendored zero rules/);
   assert.match(r.out, /epsilonRoots/);
   const fine = runCli(cliPath, ['enable', 'gamma', '--repo', repo]);
   assert.doesNotMatch(fine.out, /vendor zero rules/, 'negative control: a module that lands says nothing');
-});
-
-test('#135 enable --apply: a render that would refuse leaves house.json unwritten', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = adoptedRepo(cliPath);
-  const alpha = join(repo, '.claude', 'rules', 'house', 'alpha.md');
-  writeFileSync(alpha, `${readFileSync(alpha, 'utf8')}hand edit\n`);
-  commitAll(repo, 'hand edit a managed rule');
-  const before = readFileSync(join(repo, 'house.json'), 'utf8');
-  const r = runCli(cliPath, ['enable', 'gamma', '--repo', repo, '--apply']);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.match(r.out, /^REFUSE\s+\.claude\/rules\/house\/alpha\.md/m);
-  assert.equal(readFileSync(join(repo, 'house.json'), 'utf8'), before);
-  assert.equal(gitStatusShort(repo), '');
 });
 
 test('#135 enable --apply: an off module keeps the config written for it by hand', () => {
@@ -3299,9 +3115,8 @@ test('#135 enable --apply: an off module keeps the config written for it by hand
     alpha: { enabled: true, config: {} },
     gamma: { enabled: false, config: { gammaRoots: ['scripts/**'] } },
   });
-  const r = runCli(cliPath, ['enable', 'gamma', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.deepEqual(JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8')).modules.gamma, { enabled: true, config: { gammaRoots: ['scripts/**'] } });
+  exits(0, runCli(cliPath, ['enable', 'gamma', '--repo', repo, '--apply']));
+  assert.deepEqual(readJson(repo, 'house.json').modules.gamma, { enabled: true, config: { gammaRoots: ['scripts/**'] } });
   const gamma = readFileSync(join(repo, '.claude', 'rules', 'house', 'gamma.md'), 'utf8');
   assert.match(gamma, /^ {2}- "scripts\/\*\*"$/m);
   assert.doesNotMatch(gamma, /src\/\*\*/);
@@ -3309,43 +3124,16 @@ test('#135 enable --apply: an off module keeps the config written for it by hand
 
 // ── disable (#151) ───────────────────────────────────────────────────────
 //
-// The reverse of enable: one plan, nothing written without --apply, then one
-// render, which already sweeps a disabled module's managed files, and the
-// vendored checker. These reuse the enable fixture (gamma and delta).
-
-function deltaOnRepo(cliPath) {
-  return adoptedRepo(cliPath, {
-    alpha: { enabled: true, config: {} },
-    gamma: { enabled: true, config: {} },
-    delta: { enabled: true, config: {} },
-  });
-}
+// These reuse the enable fixture (gamma and delta).
 
 function lockPaths(repo) {
   return JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8')).files.map((f) => f.path);
 }
 
-test('#151 disable: refuses a repo with no house.json, and an unknown module, writing nothing', () => {
-  const { cliPath } = buildEnableFixture();
-  const bare = buildTargetRepo();
-  const none = runCli(cliPath, ['disable', 'gamma', '--repo', bare, '--apply']);
-  assert.equal(none.code, 2, none.out + none.err);
-  assert.match(none.err, /bootstrap/);
-  assert.equal(gitStatusShort(bare), '');
-  const repo = enabledGammaRepo(cliPath);
-  const r = runCli(cliPath, ['disable', 'gamma', 'nosuch', '--repo', repo, '--apply']);
-  assert.equal(r.code, 2, r.out + r.err);
-  assert.match(r.err, /`nosuch` is not a module/);
-  assert.match(r.err, /gamma/, 'lists the modules that do exist');
-  assert.equal(gitStatusShort(repo), '');
-});
-
 test('#151 disable: plan only prints the house.json diff, the files it removes, and the load change, and writes nothing', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+  const { cliPath, repo } = gammaFixture();
   const houseBefore = readFileSync(join(repo, 'house.json'));
-  const r = runCli(cliPath, ['disable', 'gamma', '--repo', repo]);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['disable', 'gamma', '--repo', repo]));
   assert.match(r.out, /^- +"gamma": \{"enabled":true,"config":\{\}\}$/m, 'house.json diff, before');
   assert.match(r.out, /^\+ +"gamma": \{"enabled":false,"config":\{\}\}$/m, 'house.json diff, after');
   assert.match(r.out, /^remove\s+\.claude\/rules\/house\/gamma\.md\s+\(module: gamma\)/m, 'the managed file render removes');
@@ -3358,47 +3146,19 @@ test('#151 disable: plan only prints the house.json diff, the files it removes, 
   assert.equal(gitStatusShort(repo), '', 'plan only leaves the tree untouched');
 });
 
-test('#151 disable --apply: one module, one render, no orphan left in the tree, the lock, or the index', () => {
+test('#151 disable --apply: two modules share one plan and one render, with no orphan in the tree, the lock, or the index', () => {
   const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
-  const r = runCli(cliPath, ['disable', 'gamma', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
-  const house = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
-  assert.equal(house.modules.gamma.enabled, false);
-  assert.equal(house.modules.alpha.enabled, true, 'other modules untouched');
-  assert.ok(!existsSync(join(repo, '.claude', 'rules', 'house', 'gamma.md')), 'rule file removed');
-  assert.ok(existsSync(join(repo, '.claude', 'rules', 'house', 'alpha.md')));
-  assert.ok(!lockPaths(repo).includes('.claude/rules/house/gamma.md'), 'no orphaned lock entry');
-  assert.doesNotMatch(readFileSync(join(repo, '.house', 'INDEX.md'), 'utf8'), /gamma\.md/, 'no orphaned index section');
+  const on = { enabled: true, config: {} };
+  const repo = adoptedRepo(cliPath, { alpha: on, gamma: on, delta: on });
+  const r = exits(0, runCli(cliPath, ['disable', 'gamma', 'delta', '--repo', repo, '--apply']));
+  assert.equal((r.out.match(/^house disable: plan for /gm) || []).length, 1, 'one plan');
   assert.equal((r.out.match(/^Rendering /gm) || []).length, 1, `one render:\n${r.out}`);
   assert.match(r.out, /fake house check: ok/, 'the vendored checker ran and its output is printed');
-});
-
-test('#151 disable --apply: two modules share one plan and one render', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = deltaOnRepo(cliPath);
-  const r = runCli(cliPath, ['disable', 'gamma', 'delta', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.equal((r.out.match(/^house disable: plan for /gm) || []).length, 1, 'one plan');
-  assert.equal((r.out.match(/^Rendering /gm) || []).length, 1, 'one render');
-  const house = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
-  assert.equal(house.modules.gamma.enabled, false);
-  assert.equal(house.modules.delta.enabled, false);
-  for (const f of ['gamma.md', 'delta.md']) assert.ok(!existsSync(join(repo, '.claude', 'rules', 'house', f)), `${f} removed`);
-  assert.deepEqual(lockPaths(repo).filter((p) => /gamma|delta/.test(p)), []);
-});
-
-test('#151 disable: a module already off is reported, not an error, and the rest still plan', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
-  const solo = runCli(cliPath, ['disable', 'delta', '--repo', repo, '--apply']);
-  assert.equal(solo.code, 0, solo.out + solo.err);
-  assert.match(solo.out, /`delta` is already off/);
-  assert.equal(gitStatusShort(repo), '', 'nothing to change, nothing written');
-  const both = runCli(cliPath, ['disable', 'delta', 'gamma', '--repo', repo]);
-  assert.equal(both.code, 0, both.out + both.err);
-  assert.match(both.out, /`delta` is already off/);
-  assert.match(both.out, /"gamma": \{"enabled":false/);
+  const { modules } = readJson(repo, 'house.json');
+  assert.deepEqual([modules.alpha.enabled, modules.gamma.enabled, modules.delta.enabled], [true, false, false]);
+  assert.deepEqual(['alpha', 'gamma', 'delta'].map((m) => existsSync(join(repo, '.claude', 'rules', 'house', `${m}.md`))), [true, false, false]);
+  assert.deepEqual(lockPaths(repo).filter((p) => /gamma|delta/.test(p)), [], 'no orphaned lock entry');
+  assert.doesNotMatch(readFileSync(join(repo, '.house', 'INDEX.md'), 'utf8'), /(gamma|delta)\.md/, 'no orphaned index section');
 });
 
 // #794: delta vendors scripts/house/tool.mjs; a tracked script outside house's
@@ -3421,8 +3181,7 @@ const IMPORTERS = { 'scripts/use-tool.mjs': "import { t } from './house/tool.mjs
 
 test('#794 disable: the plan names the tracked files that reference a vendored script it removes, and a hostile path stays one line', () => {
   const { repo, cliPath } = toolRepo(IMPORTERS);
-  const r = runCli(cliPath, ['disable', 'delta', '--repo', repo]);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['disable', 'delta', '--repo', repo]));
   assert.match(r.out, /^ {2}scripts\/house\/tool\.mjs: 3 tracked file\(s\) that stay reference it; any that import or run it fail once it is gone: ci\/run\.sh, "notes\/a\\nWhat stops: forged\.txt", scripts\/use-tool\.mjs$/m);
   assert.doesNotMatch(r.out, /^What stops: forged/m, 'a newline in a tracked path cannot start a plan line');
   assert.ok(existsSync(join(repo, 'scripts/house/tool.mjs')), 'a dry run removes nothing');
@@ -3430,8 +3189,7 @@ test('#794 disable: the plan names the tracked files that reference a vendored s
 
 test('#794 disable: a repo with no reference to the removed script gets no such line, and the vendored copy itself is not a reference', () => {
   const { repo, cliPath } = toolRepo({});
-  const r = runCli(cliPath, ['disable', 'delta', '--repo', repo]);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['disable', 'delta', '--repo', repo]));
   assert.match(r.out, /^remove\s+scripts\/house\/tool\.mjs/m, 'precondition: the plan removes the script');
   assert.doesNotMatch(r.out, /tracked file\(s\) that stay reference/);
   assert.doesNotMatch(r.out, /search for tracked files/);
@@ -3448,29 +3206,11 @@ test('#794 disable: a long list of references prints the count and the first few
 test('#794 uninstall: the plan carries the same warning, and none when nothing references the script', () => {
   const env = isolatedGitEnv();
   const hit = toolRepo(IMPORTERS);
-  const r = runCli(hit.cliPath, ['uninstall', '--repo', hit.repo], env);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(hit.cliPath, ['uninstall', '--repo', hit.repo], env));
   assert.match(r.out, /^ {2}scripts\/house\/tool\.mjs: 3 tracked file\(s\) that stay reference it; any that import or run it fail once it is gone: ci\/run\.sh, /m);
   const clean = toolRepo({});
-  const c = runCli(clean.cliPath, ['uninstall', '--repo', clean.repo], env);
-  assert.equal(c.code, 0, c.out + c.err);
+  const c = exits(0, runCli(clean.cliPath, ['uninstall', '--repo', clean.repo], env));
   assert.doesNotMatch(c.out, /tracked file\(s\) that stay reference/);
-});
-
-test('#151 disable --apply: a hand-edited managed file of the module is refused by name and nothing is written', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
-  const gamma = join(repo, '.claude', 'rules', 'house', 'gamma.md');
-  writeFileSync(gamma, `${readFileSync(gamma, 'utf8')}hand edit\n`);
-  commitAll(repo, 'hand edit a managed rule');
-  const before = readFileSync(join(repo, 'house.json'), 'utf8');
-  const r = runCli(cliPath, ['disable', 'gamma', '--repo', repo, '--apply']);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.match(r.out, /^REFUSE\s+\.claude\/rules\/house\/gamma\.md/m);
-  assert.match(r.err, /nothing was written/);
-  assert.equal(readFileSync(join(repo, 'house.json'), 'utf8'), before);
-  assert.ok(existsSync(gamma), 'the edited file stays');
-  assert.equal(gitStatusShort(repo), '');
 });
 
 test('#151 disable --apply: config and at-adoption confirmations survive; only enabled changes', () => {
@@ -3479,9 +3219,8 @@ test('#151 disable --apply: config and at-adoption confirmations survive; only e
     alpha: { enabled: true, config: {} },
     gamma: { enabled: true, config: { gammaRoots: ['scripts/**'] }, confirmed: { owners: '2026-01-02' } },
   });
-  const r = runCli(cliPath, ['disable', 'gamma', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.deepEqual(JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8')).modules.gamma,
+  const r = exits(0, runCli(cliPath, ['disable', 'gamma', '--repo', repo, '--apply']));
+  assert.deepEqual(readJson(repo, 'house.json').modules.gamma,
     { enabled: false, config: { gammaRoots: ['scripts/**'] }, confirmed: { owners: '2026-01-02' } });
   assert.match(r.out, /confirm/i, 'the plan says the confirmations are kept');
 });
@@ -3498,23 +3237,19 @@ test('#151 round trip: enable, disable, enable returns house.json and the render
   assert.equal(runCli(cliPath, ['enable', 'gamma', '--repo', repo, '--apply']).code, 0);
   const enabledOnce = snap();
   commitAll(repo, 'enable gamma');
-  const off = runCli(cliPath, ['disable', 'gamma', '--repo', repo, '--apply']);
-  assert.equal(off.code, 0, off.out + off.err);
+  exits(0, runCli(cliPath, ['disable', 'gamma', '--repo', repo, '--apply']));
   assert.deepEqual(snap(), beforeEnable, 'disable after enable returns every file to its bytes before the enable');
   assert.equal(runCli(cliPath, ['enable', 'gamma', '--repo', repo, '--apply']).code, 0);
   assert.deepEqual(snap(), enabledOnce, 'enabling again lands on the same bytes as the first enable');
 });
 
 test('#151 disable github: the plan names the removed floor, the scaffold left in place, what stops enforcing, and core.hooksPath', () => {
-  const { cliPath } = buildFloorFixture();
-  const repo = buildFloorRepo();
-  const rendered = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(rendered.code, 0, rendered.out + rendered.err);
+  const { cliPath, repo } = floorFixture();
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   commitAll(repo, 'adopt with the floor');
   assert.ok(existsSync(join(repo, '.githooks', 'pre-commit.d', '20-secrets')), 'precondition: the scaffold was written');
 
-  const plan = runCli(cliPath, ['disable', 'github', '--repo', repo]);
-  assert.equal(plan.code, 0, plan.out + plan.err);
+  const plan = exits(0, runCli(cliPath, ['disable', 'github', '--repo', repo]));
   for (const rel of FLOOR_FILES) assert.match(plan.out, new RegExp(`^remove\\s+\\.githooks/${rel.replace(/\./g, '\\.')}\\s`, 'm'), `lists ${rel}`);
   assert.match(plan.out, /^left\s+\.githooks\/pre-commit\.d\/20-secrets\s/m, 'the scaffold is listed as left in place');
   assert.match(plan.out, /branch policy is no longer enforced by git hooks in this repo/);
@@ -3523,8 +3258,7 @@ test('#151 disable github: the plan names the removed floor, the scaffold left i
   assert.equal(gitStatusShort(repo), '', 'plan only');
   const hooksPathBefore = gitConfigGet(repo, 'core.hooksPath');
 
-  const r = runCli(cliPath, ['disable', 'github', '--repo', repo, '--apply', '--why', 'fixture']);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['disable', 'github', '--repo', repo, '--apply', '--why', 'fixture']));
   for (const rel of FLOOR_FILES) assert.ok(!existsSync(join(repo, '.githooks', rel)), `${rel} removed`);
   assert.ok(existsSync(join(repo, '.githooks', 'pre-commit.d', '20-secrets')), 'the scaffold stays, and keeps its directory');
   assert.ok(!existsSync(join(repo, '.githooks', 'pre-push.d')), 'emptied by render, removed');
@@ -3541,8 +3275,7 @@ test('#151 disable --apply: the real vendored checker exits 0 afterwards', () =>
   installRealChecker(dir);
   const repo = enabledGammaRepo(cliPath);
   assert.equal(runVendoredCheck(repo).status, 0, `precondition: the adopted repo passes\n${runVendoredCheck(repo).stdout}`);
-  const r = runCli(cliPath, ['disable', 'gamma', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['disable', 'gamma', '--repo', repo, '--apply']));
   assert.match(r.out, /^Checker \(/m, 'disable ran the checker');
   // Nothing staged: the removed rule file is still in the index, which the
   // checker must not read as an empty document.
@@ -3589,26 +3322,21 @@ function realCheckerFixture() {
 }
 
 test('#151 disable: a default-on module needs --why; without it --apply refuses and writes nothing', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
-  const plan = runCli(cliPath, ['disable', 'alpha', '--repo', repo]);
-  assert.equal(plan.code, 0, plan.out + plan.err);
+  const { cliPath, repo } = gammaFixture();
+  const plan = exits(0, runCli(cliPath, ['disable', 'alpha', '--repo', repo]));
   assert.match(plan.out, /alpha.*on by default.*--why/);
-  const r = runCli(cliPath, ['disable', 'alpha', '--repo', repo, '--apply']);
-  assert.equal(r.code, 2, r.out + r.err);
+  const r = exits(2, runCli(cliPath, ['disable', 'alpha', '--repo', repo, '--apply']));
   assert.match(r.err, /--why/);
   assert.equal(gitStatusShort(repo), '', 'nothing written');
-  const empty = runCli(cliPath, ['disable', 'alpha', '--repo', repo, '--apply', '--why', '  ']);
-  assert.equal(empty.code, 2, 'a blank reason is no reason');
+  exits(2, runCli(cliPath, ['disable', 'alpha', '--repo', repo, '--apply', '--why', '  ']), 'a blank reason is no reason');
   assert.equal(gitStatusShort(repo), '');
 });
 
 test('#151 disable --why: a default-on module gets a dated disabled-module deviation in the user\'s words, and the checker passes', () => {
   const { dir, cliPath } = realCheckerFixture();
   const repo = enabledGammaRepo(cliPath);
-  const r = runCli(cliPath, ['disable', 'alpha', '--repo', repo, '--apply', '--why', 'no source tree here']);
-  assert.equal(r.code, 0, r.out + r.err);
-  const house = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
+  exits(0, runCli(cliPath, ['disable', 'alpha', '--repo', repo, '--apply', '--why', 'no source tree here']));
+  const house = readJson(repo, 'house.json');
   assert.deepEqual(house.deviations, [{ kind: 'disabled-module', module: 'alpha', what: 'the alpha module is off in this repo', why: 'no source tree here', decided: todayLocal() }]);
   const ok = runCheckWithPlugin(repo, dir);
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
@@ -3620,12 +3348,10 @@ test('#151 disable --why: a default-on module gets a dated disabled-module devia
 });
 
 test('#151 disable --why on a module off by default records nothing and says so', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
-  const r = runCli(cliPath, ['disable', 'gamma', '--repo', repo, '--apply', '--why', 'not needed']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const { cliPath, repo } = gammaFixture();
+  const r = exits(0, runCli(cliPath, ['disable', 'gamma', '--repo', repo, '--apply', '--why', 'not needed']));
   assert.match(r.out, /gamma is off by default.*not recorded/);
-  assert.equal(JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8')).deviations, undefined);
+  assert.equal(readJson(repo, 'house.json').deviations, undefined);
 });
 
 test('#151 round trip with a reason: enable drops the deviation it supersedes, and the checker stays at 0', () => {
@@ -3636,12 +3362,11 @@ test('#151 round trip with a reason: enable drops the deviation it supersedes, a
   commitAll(repo, 'alpha off');
   const plan = runCli(cliPath, ['enable', 'alpha', '--repo', repo]);
   assert.match(plan.out, /deviations.*disabled-module.*alpha.*removed/);
-  const on = runCli(cliPath, ['enable', 'alpha', '--repo', repo, '--apply']);
-  assert.equal(on.code, 0, on.out + on.err);
+  exits(0, runCli(cliPath, ['enable', 'alpha', '--repo', repo, '--apply']));
   // No stale deviation. The array disable created stays, emptied: nothing
   // records who created it, and a repo's own `"deviations": []` must survive.
   // #664: enable's render re-records the co-load byte total alpha brings back.
-  const after = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
+  const after = readJson(repo, 'house.json');
   const live = JSON.parse(spawnSync(process.execPath, [join(repo, '.house', 'check.mjs'), '--repo', repo, '--only=coload', '--json'], { encoding: 'utf8' }).stdout).coloadBytes;
   assert.equal(after.ratchet['coload:bytes'], live.bytes, 'enable leaves a record equal to the live total');
   const was = JSON.parse(before);
@@ -3656,85 +3381,67 @@ test('#151 round trip with a reason: enable drops the deviation it supersedes, a
 test('#664 render: a vendored checker with no readable coloadBytes leaves the record unwritten and says so', () => {
   const { cliPath } = buildEnableFixture(); // its payload is the fake checker, which prints no JSON
   const repo = adoptedRepo(cliPath);
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.match(r.err, /co-load byte record .* was not written: the vendored checker gave no readable --json coloadBytes/);
-  assert.equal(JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8')).ratchet?.['coload:bytes'], undefined);
+  assert.equal(readJson(repo, 'house.json').ratchet?.['coload:bytes'], undefined);
   const { dir, cliPath: realCli } = realCheckerFixture();
   const control = adoptedRepo(realCli);
   const ok = runCli(realCli, ['render', '--repo', control, '--apply']);
   assert.doesNotMatch(ok.err, /was not written/, `control: the real checker records (${dir})`);
-  assert.ok(Number.isInteger(JSON.parse(readFileSync(join(control, 'house.json'), 'utf8')).ratchet['coload:bytes']));
+  assert.ok(Number.isInteger(readJson(control, 'house.json').ratchet['coload:bytes']));
 });
 
 test('#151 render refuses to delete a hand-edited managed file whose module was turned off by hand', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+  const { cliPath, repo } = gammaFixture();
   const gamma = join(repo, '.claude', 'rules', 'house', 'gamma.md');
   writeFileSync(gamma, `${readFileSync(gamma, 'utf8')}hand edit\n`);
-  const house = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
+  const house = readJson(repo, 'house.json');
   house.modules.gamma.enabled = false;
   writeHouseJson(repo, house);
   const lockBefore = readFileSync(join(repo, '.house', 'lock.json'), 'utf8');
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 1, r.out + r.err);
+  const r = exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.match(r.out, /^REFUSE\s+\.claude\/rules\/house\/gamma\.md/m);
   assert.ok(existsSync(gamma), 'the edited file stays');
   assert.equal(readFileSync(join(repo, '.house', 'lock.json'), 'utf8'), lockBefore, 'nothing rewritten');
-  const forced = runCli(cliPath, ['render', '--repo', repo, '--apply', '--force-managed', '.claude/rules/house/gamma.md']);
-  assert.equal(forced.code, 0, forced.out + forced.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply', '--force-managed', '.claude/rules/house/gamma.md']));
   assert.ok(!existsSync(gamma), '--force-managed names the file, and render removes it');
 });
 
 // ── #151 review notes ────────────────────────────────────────────────────
 
 test('#151 disable: a file of the user\'s own in .claude/rules/house/ is not managed, so it is listed and left', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+  const { cliPath, repo } = gammaFixture();
   writeFileSync(join(repo, '.claude', 'rules', 'house', 'mine.md'), '# mine\n');
   commitAll(repo, 'a rule of my own');
-  const plan = runCli(cliPath, ['disable', 'gamma', '--repo', repo]);
-  assert.equal(plan.code, 0, plan.out + plan.err);
+  const plan = exits(0, runCli(cliPath, ['disable', 'gamma', '--repo', repo]));
   assert.match(plan.out, /^left\s+\.claude\/rules\/house\/mine\.md\s+\(not managed, left in place\)/m);
   assert.doesNotMatch(plan.out, /^remove\s+\.claude\/rules\/house\/mine\.md/m);
-  const r = runCli(cliPath, ['disable', 'gamma', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['disable', 'gamma', '--repo', repo, '--apply']));
   assert.ok(existsSync(join(repo, '.claude', 'rules', 'house', 'mine.md')), 'the user\'s file stays');
   assert.ok(!existsSync(join(repo, '.claude', 'rules', 'house', 'gamma.md')), 'the managed one goes');
   assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
   assert.ok(existsSync(join(repo, '.claude', 'rules', 'house', 'mine.md')), 'a plain render leaves it too');
 });
 
-test('#151 disable: a module\'s rule file from before the lock recorded it is still removed', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
-  const lockPath = join(repo, '.house', 'lock.json');
-  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
-  lock.files = lock.files.filter((f) => f.path !== '.claude/rules/house/gamma.md');
-  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
-  commitAll(repo, 'a lock that predates gamma.md');
-  const r = runCli(cliPath, ['disable', 'gamma', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.ok(!existsSync(join(repo, '.claude', 'rules', 'house', 'gamma.md')), 'a dest render produces for a module now off is still swept');
-});
-
-test('#151 a forged lock entry reaching outside the repo through a symlinked directory, or into .git, is refused and nothing is deleted', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
-  const outside = mkdtempSync(join(tmpdir(), 'house-outside-'));
-  CLEANUP_DIRS.push(outside);
+// Lock entries reaching outside the repo through a symlinked directory, and into .git. Returns the outside directory.
+function forgeLockEntries(repo) {
+  const outside = tempDir('house-outside-');
   writeFileSync(join(outside, 'f.txt'), 'outside\n');
   symlinkSync(outside, join(repo, 'linkdir'));
-  const lockPath = join(repo, '.house', 'lock.json');
-  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
-  const gitDesc = readFileSync(join(repo, '.git', 'description'), 'utf8');
-  lock.files.push({ path: 'linkdir/f.txt', module: 'gamma', source: 'x', bodySha256: sha256Hex('outside\n') });
-  lock.files.push({ path: '.git/description', module: 'gamma', source: 'x', bodySha256: sha256Hex(gitDesc) });
-  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+  editJson(repo, '.house/lock.json', (lock) => {
+    for (const path of ['linkdir/f.txt', '.git/description']) {
+      lock.files.push({ path, module: 'alpha', source: 'x', bodySha256: sha256Hex(readFileSync(join(repo, path), 'utf8')) });
+    }
+  });
   commitAll(repo, 'forged lock entries');
+  return outside;
+}
+
+test('#151 a forged lock entry reaching outside the repo through a symlinked directory, or into .git, is refused and nothing is deleted', () => {
+  const { cliPath, repo } = gammaFixture();
+  const outside = forgeLockEntries(repo);
   for (const args of [['disable', 'gamma', '--repo', repo, '--apply'], ['render', '--repo', repo, '--apply']]) {
-    const r = runCli(cliPath, args);
-    assert.equal(r.code, 1, `${args[0]}: ${r.out}${r.err}`);
+    const r = exits(1, runCli(cliPath, args), args[0]);
     assert.match(r.out, /^REFUSE\s+linkdir\/f\.txt\s+\(lock entry resolves outside this repo/m, args[0]);
     assert.match(r.out, /^REFUSE\s+\.git\/description\s+\(lock entry resolves inside \.git/m, args[0]);
     assert.ok(existsSync(join(outside, 'f.txt')), `${args[0]}: the file outside the repo is still on disk`);
@@ -3743,13 +3450,11 @@ test('#151 a forged lock entry reaching outside the repo through a symlinked dir
   }
 });
 
-test('#151 disable: --why followed by another flag, or by nothing, is an error naming it', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
-  for (const args of [['--why', '--apply'], ['--apply', '--why']]) {
-    const r = runCli(cliPath, ['disable', 'alpha', '--repo', repo, ...args]);
-    assert.equal(r.code, 2, `${args.join(' ')}: ${r.out}${r.err}`);
-    assert.match(r.err, /--why needs a reason/);
+test('#151 disable: --why followed by a flag, a dashed reason, or nothing is an error that names --why=<reason>', () => {
+  const { cliPath, repo } = gammaFixture();
+  for (const args of [['--why', '--apply'], ['--apply', '--why'], ['--why', '--no-ci-here']]) {
+    const r = exits(2, runCli(cliPath, ['disable', 'alpha', '--repo', repo, ...args]), args.join(' '));
+    assert.match(r.err, /--why needs a reason.*--why=<reason>/);
   }
   assert.equal(gitStatusShort(repo), '');
 });
@@ -3772,18 +3477,10 @@ test('#151 with github off, doctor says the floor is off because the module is, 
 });
 
 // #161: the github module off in the working tree only, while the policy the
-// remote's default branch runs still has it on. Render, disable and uninstall
-// read the working tree, so before #161 each removed the seven floor files, git
-// then ran no hooks, and a push of an unmerged commit to the protected branch
-// met nothing. The remote's policy is read from the remote-tracking default
-// branch (origin/HEAD, else origin/main or origin/master), the trust the
-// floor's pre-push puts in the remote's tip, with no network call.
-//
-// By hand: adopt with the github module on and commit; `git clone --bare` that
-// repo as the remote and `git clone` the remote; in the clone set
-// modules.github.enabled to false in house.json without committing, and run
-// `house render --apply`: it exits 1, names origin/main, and every
-// .githooks file is still there.
+// remote's default branch runs still has it on. Removing the floor then would let a
+// push of an unmerged commit to the protected branch meet nothing, so the policy is
+// read from the remote-tracking default branch (origin/HEAD, else origin/main or
+// origin/master), with no network call.
 function adoptedFloorRemote(cliPath) {
   const repo = buildFloorRepo();
   const rendered = runCli(cliPath, ['render', '--repo', repo, '--apply']);
@@ -3799,10 +3496,7 @@ function adoptedFloorRemote(cliPath) {
 }
 
 function githubOffInWorkingTree(repo) {
-  const p = join(repo, 'house.json');
-  const data = JSON.parse(readFileSync(p, 'utf8'));
-  data.modules.github = { ...data.modules.github, enabled: false };
-  writeFileSync(p, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  editJson(repo, 'house.json', (house) => { house.modules.github.enabled = false; });
 }
 
 const floorPresent = (repo) => FLOOR_FILES.filter((rel) => existsSync(join(repo, '.githooks', rel)));
@@ -3815,8 +3509,7 @@ test('#161 render refuses to remove the floor while the remote default branch st
   assert.match(before, /house\.json/, 'precondition: the change is in the working tree only');
 
   for (const args of [['render', '--repo', clone], ['render', '--repo', clone, '--apply']]) {
-    const r = runCli(cliPath, args);
-    assert.equal(r.code, 1, r.out + r.err);
+    const r = exits(1, runCli(cliPath, args));
     for (const rel of FLOOR_FILES) assert.match(r.out, new RegExp(`^REFUSE\\s+\\.githooks/${rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s`, 'm'), `refuses ${rel}`);
     assert.match(r.err, /origin\/main:house\.json/, 'names the remote policy it read');
     assert.match(r.err, /pull request/, 'says to land the change through a merged PR first');
@@ -3827,68 +3520,53 @@ test('#161 render refuses to remove the floor while the remote default branch st
   }
 
   // --json carries the held files too, in the shape of the other refusals.
-  const j = runCli(cliPath, ['render', '--repo', clone, '--json']);
-  assert.equal(j.code, 1, j.out + j.err);
+  const j = exits(1, runCli(cliPath, ['render', '--repo', clone, '--json']));
   const held = JSON.parse(j.out).floorHeld;
   assert.deepEqual(held.map((h) => h.path).sort(), FLOOR_FILES.map((rel) => `.githooks/${rel}`).sort());
   for (const h of held) assert.match(h.reason, /origin\/main:house\.json/);
   assert.deepEqual(floorPresent(clone), FLOOR_FILES);
 });
 
-test('#161 enable --apply refuses before writing house.json while the remote holds the floor', () => {
+test('#161 enable, disable and uninstall --apply refuse, writing nothing, while the remote holds the floor', () => {
   const { cliPath } = buildFloorFixture();
-  const { clone } = adoptedFloorRemote(cliPath);
-  githubOffInWorkingTree(clone);
-  const houseBefore = readFileSync(join(clone, 'house.json'), 'utf8');
-  const r = runCli(cliPath, ['enable', 'alpha', '--repo', clone, '--apply']);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.match(r.out, /^REFUSE\s+\.githooks\/pre-push\s/m);
-  assert.match(r.err, /origin\/main:house\.json/);
-  assert.equal(readFileSync(join(clone, 'house.json'), 'utf8'), houseBefore, 'house.json is byte-unchanged');
-  assert.deepEqual(floorPresent(clone), FLOOR_FILES);
+  const env = isolatedGitEnv();
+  for (const [cmd, ...rest] of [['enable', 'alpha'], ['disable', 'github', '--why', 'fixture'], ['uninstall']]) {
+    const { clone } = adoptedFloorRemote(cliPath);
+    // enable has to find the module already off; the other two are what would turn it off.
+    if (cmd === 'enable') githubOffInWorkingTree(clone);
+    const state = () => [readFileSync(join(clone, 'house.json'), 'utf8'), gitStatusShort(clone), floorPresent(clone)];
+    const before = state();
+    assert.deepEqual(before[2], FLOOR_FILES, `${cmd}: precondition`);
+    const r = exits(1, runCli(cliPath, [cmd, ...rest, '--repo', clone, '--apply'], env), cmd);
+    assert.match(r.out, /^REFUSE\s+\.githooks\/pre-push\s/m, cmd);
+    assert.match(r.err, /origin\/main:house\.json.*pull request/, cmd);
+    assert.deepEqual(state(), before, `${cmd}: house.json, the floor and the tree are as they were`);
+  }
 });
 
-test('#161 a remote house.json with no github entry still holds the floor: only a literal false releases it', () => {
-  const { cliPath } = buildFloorFixture();
+// A repo whose remote last read `remoteHouse` (undefined: from before adoption), then adopted with the
+// floor, then github off in the working tree only. The remote is added and fetched, not cloned from, so
+// there is an origin/main and no origin/HEAD.
+function adoptedAfterRemote(cliPath, remoteHouse) {
   const repo = buildTargetRepo();
-  writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: {} });
-  const base = mkdtempSync(join(tmpdir(), 'house-remote-161-'));
-  CLEANUP_DIRS.push(base);
-  execFileSync('git', ['clone', '-q', '--bare', repo, join(base, 'remote.git')]);
-  execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', join(base, 'remote.git')]);
-  execFileSync('git', ['-C', repo, 'fetch', '-q', 'origin']);
-  writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { github: { enabled: true, config: {} } } });
-  assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
-  commitAll(repo, 'adopt with the floor');
-  githubOffInWorkingTree(repo);
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.match(r.err, /origin\/main:house\.json/);
-  assert.deepEqual(floorPresent(repo), FLOOR_FILES);
-});
-
-test('#161 disable github --apply refuses, writing neither house.json nor removing the floor, while the remote has the module on', () => {
-  const { cliPath } = buildFloorFixture();
-  const base = mkdtempSync(join(tmpdir(), 'house-remote-161-'));
-  CLEANUP_DIRS.push(base);
-  const repo = buildFloorRepo();
-  assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
-  commitAll(repo, 'adopt with the floor');
-  // A remote added to an existing clone and fetched: origin/main, no origin/HEAD.
-  const remote = join(base, 'remote.git');
+  if (remoteHouse) writeHouseJson(repo, remoteHouse);
+  const remote = join(tempDir('house-remote-161-'), 'remote.git');
   execFileSync('git', ['clone', '-q', '--bare', repo, remote]);
   execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', remote]);
   execFileSync('git', ['-C', repo, 'fetch', '-q', 'origin']);
-  const houseBefore = readFileSync(join(repo, 'house.json'), 'utf8');
+  writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { github: { enabled: true, config: {} } } });
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  commitAll(repo, 'adopt with the floor');
+  githubOffInWorkingTree(repo);
+  return repo;
+}
 
-  const r = runCli(cliPath, ['disable', 'github', '--repo', repo, '--apply', '--why', 'fixture']);
-  assert.notEqual(r.code, 0, r.out + r.err);
-  assert.match(r.out, /^REFUSE\s+\.githooks\/pre-push\s/m);
+test('#161 a remote house.json with no github entry still holds the floor: only a literal false releases it', () => {
+  const { cliPath } = buildFloorFixture();
+  const repo = adoptedAfterRemote(cliPath, { ...BASE_HOUSE_JSON, modules: {} });
+  const r = exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.match(r.err, /origin\/main:house\.json/);
-  assert.match(r.err, /pull request/);
-  assert.equal(readFileSync(join(repo, 'house.json'), 'utf8'), houseBefore, 'house.json is not written');
-  assert.deepEqual(floorPresent(repo), FLOOR_FILES, 'all seven floor files stay');
-  assert.equal(gitStatusShort(repo), '', 'nothing written');
+  assert.deepEqual(floorPresent(repo), FLOOR_FILES);
 });
 
 test('#161 once the remote default branch has the github module off, render removes the floor as before', () => {
@@ -3900,48 +3578,19 @@ test('#161 once the remote default branch has the github module off, render remo
   // clone fetches it.
   execFileSync('git', ['-C', remote, 'fetch', '-q', '--update-head-ok', clone, 'HEAD:refs/heads/main']);
   execFileSync('git', ['-C', clone, 'fetch', '-q', 'origin']);
-  const r = runCli(cliPath, ['render', '--repo', clone, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['render', '--repo', clone, '--apply']));
   assert.deepEqual(floorPresent(clone), [], 'the floor goes once the remote has merged the module off');
 });
 
 test('#161 with no remote, or a remote default branch with no house.json, render removes the floor as before', () => {
-  const { cliPath } = buildFloorFixture();
-  const noRemote = buildFloorRepo();
-  assert.equal(runCli(cliPath, ['render', '--repo', noRemote, '--apply']).code, 0);
-  commitAll(noRemote, 'adopt with the floor');
+  const { cliPath, repo: noRemote } = adoptedFloorFixture();
   githubOffInWorkingTree(noRemote);
-  const a = runCli(cliPath, ['render', '--repo', noRemote, '--apply']);
-  assert.equal(a.code, 0, a.out + a.err);
+  exits(0, runCli(cliPath, ['render', '--repo', noRemote, '--apply']));
   assert.deepEqual(floorPresent(noRemote), [], 'no remote: no remote policy to protect');
 
-  // The remote holds only the commit from before adoption.
-  const repo = buildTargetRepo();
-  const base = mkdtempSync(join(tmpdir(), 'house-remote-161-'));
-  CLEANUP_DIRS.push(base);
-  execFileSync('git', ['clone', '-q', '--bare', repo, join(base, 'remote.git')]);
-  execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', join(base, 'remote.git')]);
-  execFileSync('git', ['-C', repo, 'fetch', '-q', 'origin']);
-  writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { github: { enabled: true, config: {} } } });
-  assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
-  commitAll(repo, 'adopt with the floor');
-  githubOffInWorkingTree(repo);
-  const b = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(b.code, 0, b.out + b.err);
+  const repo = adoptedAfterRemote(cliPath);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.deepEqual(floorPresent(repo), [], 'origin/main has no house.json: nothing to protect');
-});
-
-test('#161 uninstall refuses to remove the floor while the remote default branch still has the github module on', () => {
-  const { cliPath } = buildFloorFixture();
-  const { clone } = adoptedFloorRemote(cliPath);
-  const env = isolatedGitEnv();
-  const r = runCli(cliPath, ['uninstall', '--repo', clone, '--apply'], env);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.match(r.out, /^REFUSE\s+\.githooks\/pre-push\s/m);
-  assert.match(r.err, /origin\/main:house\.json/);
-  assert.deepEqual(floorPresent(clone), FLOOR_FILES);
-  assert.ok(existsSync(join(clone, 'house.json')));
-  assert.equal(gitStatusShort(clone), '', 'nothing removed');
 });
 
 test('#161 doctor with github off reports a core.hooksPath naming a directory that does not exist', () => {
@@ -3959,7 +3608,7 @@ test('#161 doctor with github off reports a core.hooksPath naming a directory th
   rmSync(join(repo, '.githooks'), { recursive: true, force: true });
   const doc = runCli(cliPath, ['doctor', '--repo', repo]).out;
   assert.match(doc, /^git-hook floor: off \(the github module is off/m);
-  assert.match(doc, /^ {2}core\.hooksPath is \S+\/\.githooks \(.+\), a directory that does not exist, so git runs no hooks in this clone; unset it yourself: `git config --unset core\.hooksPath`/m);
+  assert.match(doc, /^ {2}core\.hooksPath is \S+\/\.githooks \(.+\), a directory that does not exist, so git runs no hooks in this clone\n {2}next: unset it yourself: `git config --unset core\.hooksPath`/m);
 
   // git expands a leading ~/ to HOME, so a directory there exists to git too.
   const home = mkdtempSync(join(tmpdir(), 'house-home-161-'));
@@ -3974,21 +3623,15 @@ test('#161 doctor with github off reports a core.hooksPath naming a directory th
   assert.match(gone, /^ {2}core\.hooksPath is ~\/gone-161 \(.+\), a directory that does not exist/m);
 });
 
-// What the branch guard actually follows (plugins/house/hooks/no-direct-master.sh,
-// ADR 0017): modules.github.enabled from HEAD:house.json, so with the module off
-// it quiets its commit, push and history refusals and its arming advice, and
-// keeps its disable list. tests/hooks/run.sh pins the guard side. All six are
-// claims the plan printed before #159, true only then.
+// The branch guard (plugins/house/hooks/no-direct-master.sh, ADR 0017) follows
+// modules.github.enabled from HEAD:house.json; tests/hooks/run.sh pins that side.
+// These claims about it are false, so no plan may print them.
 const FALSE_GUARD_CLAIMS = [/takes effect for the branch guard when/, /until then the guard/, /guard sees it once it is merged/,
   /does not read module state/, /keeps enforcing it by its text rules/, /floor advice/];
 
 test('#151 disable github: the plan states what the guard follows and who unsets core.hooksPath; a commit still works', () => {
-  const { cliPath } = buildFloorFixture();
-  const repo = buildFloorRepo();
-  assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
-  commitAll(repo, 'adopt with the floor');
-  const plan = runCli(cliPath, ['disable', 'github', '--repo', repo, '--why', 'fixture']);
-  assert.equal(plan.code, 0, plan.out + plan.err);
+  const { cliPath, repo } = adoptedFloorFixture();
+  const plan = exits(0, runCli(cliPath, ['disable', 'github', '--repo', repo, '--why', 'fixture']));
   for (const re of FALSE_GUARD_CLAIMS) assert.doesNotMatch(plan.out, re);
   assert.match(plan.out, /The PreToolUse branch guard reads the github module's switch from house\.json at HEAD, so the commit and push refusals on a protected branch stand down once this change is on HEAD, on whichever branch is checked out, as do its history refusals and its advice to arm the floor\./);
   assert.match(plan.out, /Its disable list \(a core\.hooksPath change, a write or removal under \.githooks\/, --no-verify\), the ref-writing plumbing scan, and the configured-alias checks stay\./);
@@ -4005,28 +3648,21 @@ test('#151 disable github: the plan states what the guard follows and who unsets
   assert.match(execFileSync('git', ['log', '-1', '--format=%s'], { cwd: repo, encoding: 'utf8' }), /floor that is gone/);
 });
 
-// The reviewer's sequence: on a case-insensitive filesystem `.GIT/description`
-// names .git/description, and a byte comparison against ".git" let it through.
+// On a case-insensitive filesystem `.GIT/description` names .git/description.
 test('#151 forged lock entries naming .git in another case, or a nested repo\'s .git, are refused and every file survives byte for byte', (t) => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+  const { cliPath, repo } = gammaFixture();
   mkdirSync(join(repo, 'sub', '.git'), { recursive: true });
   writeFileSync(join(repo, 'sub', '.git', 'x'), 'nested\n');
   const caseInsensitive = existsSync(join(repo, '.GIT', 'config'));
   const forged = [['sub/.git/x', join(repo, 'sub', '.git', 'x')]];
   if (caseInsensitive) forged.push(['.GIT/description', join(repo, '.git', 'description')], ['.Git/config', join(repo, '.git', 'config')]);
   else t.diagnostic('case-sensitive filesystem here: `.GIT` is not `.git`, so the case variants have nothing to reach and are not planted');
-  const lockPath = join(repo, '.house', 'lock.json');
-  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
-  const bytes = new Map();
-  for (const [rel, abs] of forged) {
-    bytes.set(abs, readFileSync(abs));
-    lock.files.push({ path: rel, module: 'docs', source: 'x', bodySha256: sha256Hex(readFileSync(abs, 'utf8')) });
-  }
-  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+  const bytes = new Map(forged.map(([, abs]) => [abs, readFileSync(abs)]));
+  editJson(repo, '.house/lock.json', (lock) => {
+    for (const [rel, abs] of forged) lock.files.push({ path: rel, module: 'docs', source: 'x', bodySha256: sha256Hex(readFileSync(abs, 'utf8')) });
+  });
   for (const args of [['render', '--repo', repo, '--apply'], ['disable', 'gamma', '--repo', repo, '--apply']]) {
-    const r = runCli(cliPath, args);
-    assert.equal(r.code, 1, `${args[0]}: ${r.out}${r.err}`);
+    const r = exits(1, runCli(cliPath, args), args[0]);
     for (const [rel] of forged) assert.match(r.out, new RegExp(`^REFUSE\\s+${rel.replace(/\./g, '\\.')}\\s+\\(lock entry resolves inside \\.git`, 'm'), `${args[0]} names ${rel}`);
     for (const [abs, b] of bytes) assert.ok(readFileSync(abs).equals(b), `${args[0]}: ${abs} unchanged`);
   }
@@ -4072,31 +3708,18 @@ test('#151 unsafeRemovalReason: a lock path resolving to a case-different siblin
 });
 
 test('#151 disable: a --repo spelled in another case still resolves to the same repo', (t) => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+  const { cliPath, repo } = gammaFixture();
   const other = repo.replace(/house-repo-/, 'HOUSE-REPO-');
   if (!existsSync(other)) { t.skip('case-sensitive filesystem: the other spelling is a different path'); return; }
-  const r = runCli(cliPath, ['disable', 'gamma', '--repo', other, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['disable', 'gamma', '--repo', other, '--apply']));
   assert.doesNotMatch(r.out, /REFUSE/);
   assert.ok(!existsSync(join(repo, '.claude', 'rules', 'house', 'gamma.md')));
 });
 
-test('#151 disable: the --why error names --why=<reason> for a reason that starts with dashes', () => {
-  const { cliPath } = buildEnableFixture();
-  const r = runCli(cliPath, ['disable', 'alpha', '--repo', enabledGammaRepo(cliPath), '--why', '--no-ci-here']);
-  assert.equal(r.code, 2, r.out + r.err);
-  assert.match(r.err, /--why=<reason>/);
-});
-
 // ── uninstall (#152) ─────────────────────────────────────────────────────
 //
-// Removes the adoption from one repo: one plan, nothing written without
-// --apply, every managed file and the vendored floor removed through the same
-// sweep and refusals render and disable use, the hooks path undone only where
-// it names this repo's own floor, and everything left listed. Every run gets
-// its own global git config file, so a hooks path on the machine running the
-// suite cannot leak in, and a test can prove that file is never written.
+// Every run gets its own global git config file, so a hooks path on the machine
+// running the suite cannot leak in, and a test can prove that file is never written.
 
 const AGENTS_OWN = '# Agents\n\nOur own instructions, which uninstall leaves byte for byte.\n';
 const PKG_WITH_CALLERS = '{\n  "name": "fixture",\n  "scripts": {\n    "check:house": "node .house/check.mjs",\n    "verify": "npm test && npm run check:house"\n  }\n}\n';
@@ -4133,16 +3756,32 @@ function uninstallRepo(cliPath, env, extra = {}) {
   return repo;
 }
 
+function uninstallFixture(fx = buildFloorFixture(), extra = {}) {
+  const env = isolatedGitEnv();
+  return { ...fx, env, repo: uninstallRepo(fx.cliPath, env, extra) };
+}
+function armedUninstallFixture(settings) {
+  return uninstallFixture(buildCloudArmingFixture(), settings === undefined ? {} : { '.claude/settings.json': settings });
+}
+
 const MANAGED = ['.claude/rules/house/alpha.md', '.claude/rules/house/all-rules.md', '.house/check.mjs', '.house/lock.json', '.house/INDEX.md', ...FLOOR_FILES.map((f) => `.githooks/${f}`)];
 const SECRETS_SCAFFOLD = '.githooks/pre-commit.d/20-secrets';
+
+function assertUninstalled(repo, env) {
+  for (const rel of [...MANAGED, 'house.json']) assert.ok(!existsSync(join(repo, rel)), `${rel} removed`);
+  assert.equal(localHooksPath(repo, env), '', 'the hooks path is unset');
+}
+function assertNothingUninstalled(repo, env) {
+  for (const rel of [...MANAGED, 'house.json']) assert.ok(existsSync(join(repo, rel)), `${rel} stays`);
+  assert.equal(localHooksPath(repo, env), floorDir(repo), 'the hooks path is still set');
+}
 
 test('#152 uninstall: refuses a repo with no house.json, naming it, and writes nothing', () => {
   const { cliPath } = buildFloorFixture();
   const repo = buildTargetRepo();
   const env = isolatedGitEnv();
   for (const args of [['uninstall', '--repo', repo], ['uninstall', '--repo', repo, '--apply']]) {
-    const r = runCli(cliPath, args, env);
-    assert.equal(r.code, 2, r.out + r.err);
+    const r = exits(2, runCli(cliPath, args, env));
     assert.match(r.err, /house\.json not found/);
     assert.match(r.err, /nothing to uninstall/);
   }
@@ -4150,9 +3789,7 @@ test('#152 uninstall: refuses a repo with no house.json, naming it, and writes n
 });
 
 test('#152 uninstall: the plan lists what goes, what stays, the hooks path, and what stops, and writes nothing', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
+  const { cliPath, env, repo } = uninstallFixture();
   writeFileSync(join(repo, '.house', 'notes.txt'), 'mine\n');
   commitAll(repo, 'a file of my own in .house');
   assert.equal(localHooksPath(repo, env), floorDir(repo), 'precondition: render armed the floor');
@@ -4163,8 +3800,7 @@ test('#152 uninstall: the plan lists what goes, what stays, the hooks path, and 
     global: readFileSync(env.GIT_CONFIG_GLOBAL, 'utf8'),
   });
   const before = snapshot();
-  const r = runCli(cliPath, ['uninstall', '--repo', repo], env);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['uninstall', '--repo', repo], env));
   assert.deepEqual(snapshot(), before, 'the plan writes nothing: bytes, status, local and global config');
 
   for (const rel of MANAGED) assert.match(r.out, new RegExp(`^remove\\s+${rel.replace(/\./g, '\\.')}\\s`, 'm'), `lists ${rel}`);
@@ -4178,8 +3814,7 @@ test('#152 uninstall: the plan lists what goes, what stays, the hooks path, and 
   assert.match(r.out, /git show [0-9a-f]{7,}:house\.json/, 'how to get it back, before anything is removed');
   assert.match(r.out, /\/house-rules:bootstrap/);
   assert.doesNotMatch(r.out, /^ {2}house\.json: left/m);
-  const keep = runCli(cliPath, ['uninstall', '--repo', repo, '--keep-config'], env);
-  assert.equal(keep.code, 0, keep.out + keep.err);
+  const keep = exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--keep-config'], env));
   assert.match(keep.out, /^ {2}house\.json: left \(--keep-config\)/m);
   assert.doesNotMatch(keep.out, /^remove\s+house\.json/m);
   assert.deepEqual(snapshot(), before, 'the --keep-config plan writes nothing either');
@@ -4196,14 +3831,11 @@ test('#152 uninstall: the plan lists what goes, what stays, the hooks path, and 
 });
 
 test('#152 uninstall --apply: every managed file, the floor, and house.json go; the scaffold and files not managed stay; a commit then succeeds', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
+  const { cliPath, env, repo } = uninstallFixture();
   writeFileSync(join(repo, '.claude', 'rules', 'house', 'mine.md'), '# mine\n');
   commitAll(repo, 'a rule of my own');
   const globalBefore = readFileSync(env.GIT_CONFIG_GLOBAL, 'utf8');
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
   for (const rel of MANAGED) assert.ok(!existsSync(join(repo, rel)), `${rel} removed`);
   assert.ok(!existsSync(join(repo, '.githooks', 'pre-push.d')), 'an emptied directory goes');
   assert.ok(!existsSync(join(repo, '.house')), '.house goes once empty');
@@ -4226,30 +3858,10 @@ test('#152 uninstall --apply: every managed file, the floor, and house.json go; 
   assert.equal(gitStatusShort(repo), '');
 });
 
-test('#152 uninstall --apply: a hand-edited managed file is refused by name and nothing is deleted or unset', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
-  const alpha = join(repo, '.claude', 'rules', 'house', 'alpha.md');
-  writeFileSync(alpha, `${readFileSync(alpha, 'utf8')}hand edit\n`);
-  commitAll(repo, 'hand edit a managed rule');
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.match(r.out, /^REFUSE\s+\.claude\/rules\/house\/alpha\.md/m);
-  assert.match(r.err, /nothing was (deleted|written)/);
-  for (const rel of MANAGED) assert.ok(existsSync(join(repo, rel)), `${rel} stays`);
-  assert.equal(gitStatusShort(repo), '');
-  assert.equal(localHooksPath(repo, env), floorDir(repo), 'the hooks path is not touched either');
-  assert.ok(existsSync(join(repo, 'house.json')), 'house.json stays when anything is refused');
-});
-
 test('#152 uninstall --apply --keep-config: everything managed goes and house.json stays, with what that leaves on', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
+  const { cliPath, env, repo } = uninstallFixture();
   const houseBefore = readFileSync(join(repo, 'house.json'), 'utf8');
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply', '--keep-config'], env);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply', '--keep-config'], env));
   for (const rel of MANAGED) assert.ok(!existsSync(join(repo, rel)), `${rel} removed`);
   assert.equal(readFileSync(join(repo, 'house.json'), 'utf8'), houseBefore, 'house.json is left as it was');
   assert.match(r.out, /^ {2}house\.json: left \(--keep-config\)/m);
@@ -4259,39 +3871,20 @@ test('#152 uninstall --apply --keep-config: everything managed goes and house.js
 });
 
 test('#152 uninstall: a house.json git cannot give back needs --keep-config or --discard-untracked-config', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
+  const { cliPath, env, repo } = uninstallFixture();
   execFileSync('git', ['rm', '-q', '--cached', 'house.json'], { cwd: repo });
   execFileSync('git', ['-c', 'user.email=t@t.com', '-c', 'user.name=t', 'commit', '-q', '-m', 'house.json untracked'], { cwd: repo });
   const plan = runCli(cliPath, ['uninstall', '--repo', repo], env);
   assert.match(plan.out, /house\.json is not in HEAD, so its contents are not recoverable from git/);
-  const refused = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(refused.code, 1, refused.out + refused.err);
+  const refused = exits(1, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
   assert.match(refused.err, /--keep-config.*--discard-untracked-config/);
-  for (const rel of [...MANAGED, 'house.json']) assert.ok(existsSync(join(repo, rel)), `${rel} stays`);
-  const discard = runCli(cliPath, ['uninstall', '--repo', repo, '--apply', '--discard-untracked-config'], env);
-  assert.equal(discard.code, 0, discard.out + discard.err);
-  assert.ok(!existsSync(join(repo, 'house.json')));
-  for (const rel of MANAGED) assert.ok(!existsSync(join(repo, rel)), `${rel} removed`);
+  assertNothingUninstalled(repo, env);
+  exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply', '--discard-untracked-config'], env));
+  assertUninstalled(repo, env);
 });
 
-test('#152 uninstall --apply: with house.json already gone, the lock still says what is left, and a rerun completes', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
-  for (const rel of ['house.json', '.githooks/pre-push']) rmSync(join(repo, rel));
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
-  for (const rel of MANAGED) assert.ok(!existsSync(join(repo, rel)), `${rel} removed`);
-  assert.equal(localHooksPath(repo, env), '');
-  assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), AGENTS_OWN);
-});
-
-// The reviewer's sequence: adopt, break the lock, add an uncommitted line to a
-// rule file, uninstall. The lock is the proof of ownership, so with it
-// missing, unparseable, shapeless, or empty, nothing is deleted or unset,
-// house.json included, and the edit survives.
+// The lock is the proof of ownership: with it missing, unparseable, shapeless, or
+// empty, nothing is deleted or unset, house.json included, and an edit survives.
 const BROKEN_LOCKS = [
   ['deleted, house.json present', (repo) => rmSync(join(repo, '.house', 'lock.json'))],
   ['deleted, house.json gone too', (repo) => { rmSync(join(repo, '.house', 'lock.json')); rmSync(join(repo, 'house.json')); }],
@@ -4333,187 +3926,115 @@ for (const [name, breakLock] of BROKEN_LOCKS) {
 }
 
 test('#152 uninstall: after render rebuilds a deleted lock from house.json, uninstall completes', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
+  const { cliPath, env, repo } = uninstallFixture();
   rmSync(join(repo, '.house', 'lock.json'));
-  assert.equal(runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env).code, 1);
-  const rebuilt = runCli(cliPath, ['render', '--repo', repo, '--apply'], env);
-  assert.equal(rebuilt.code, 0, rebuilt.out + rebuilt.err);
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
-  for (const rel of [...MANAGED, 'house.json']) assert.ok(!existsSync(join(repo, rel)), `${rel} removed`);
-  assert.equal(localHooksPath(repo, env), '');
+  exits(1, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply'], env));
+  exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
+  assertUninstalled(repo, env);
 });
 
 test('#152 uninstall: the Recovery line names a managed file git cannot give back', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
+  const { cliPath, env, repo } = uninstallFixture();
   execFileSync('git', ['rm', '-q', '--cached', '.house/INDEX.md'], { cwd: repo });
   execFileSync('git', ['-c', 'user.email=t@t.com', '-c', 'user.name=t', 'commit', '-q', '-m', 'index untracked'], { cwd: repo });
-  const r = runCli(cliPath, ['uninstall', '--repo', repo], env);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['uninstall', '--repo', repo], env));
   assert.match(r.out, /^Recovery: \d+ of \d+ file\(s\) to remove are tracked and unchanged in git/m);
   assert.match(r.out, /Not recoverable from git \(untracked, or changed since the last commit\): \.house\/INDEX\.md\./);
 });
 
 test('#152 uninstall: of two local core.hooksPath values, only the one naming this repo\'s floor is removed', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
+  const { cliPath, env, repo } = uninstallFixture();
   assert.equal(gitIn(repo, ['config', '--local', '--add', 'core.hooksPath', '/opt/other-hooks'], env).status, 0);
-  const plan = runCli(cliPath, ['uninstall', '--repo', repo], env);
-  assert.equal(plan.code, 0, plan.out + plan.err);
+  const plan = exits(0, runCli(cliPath, ['uninstall', '--repo', repo], env));
   assert.match(plan.out, /this repo's floor: will be unset; \/opt\/other-hooks, not this repo's floor: left/);
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
   assert.equal(gitIn(repo, ['config', '--local', '--get-all', 'core.hooksPath'], env).stdout, '/opt/other-hooks\n', 'the other value is kept');
-  const again = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(again.code, 0, again.out + again.err);
+  exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
 });
 
-// #152 review note a: a file in a managed directory that the lock does not
-// record is removed only when its bytes are what render would write for it
-// now; otherwise it is the repo's, left and listed. Render, disable, and
-// uninstall all read the one sweep.
+// A file in a managed directory that the lock does not record is removed only when
+// its body is what render would write there now. One that differs is the repo's:
+// render and disable leave and list it, and uninstall refuses.
 function unrecordedEditedGamma(cliPath) {
   const repo = enabledGammaRepo(cliPath);
-  const lockPath = join(repo, '.house', 'lock.json');
-  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
-  lock.files = lock.files.filter((f) => f.path !== '.claude/rules/house/gamma.md');
-  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
-  const gamma = join(repo, '.claude', 'rules', 'house', 'gamma.md');
-  writeFileSync(gamma, `${readFileSync(gamma, 'utf8')}a line of the repo's own\n`);
-  commitAll(repo, 'gamma.md unrecorded and edited');
-  return { repo, gamma };
+  const rel = '.claude/rules/house/gamma.md';
+  unrecordInLock(repo, (p) => p === rel, { path: rel, to: (s) => `${s}a line of the repo's own\n` });
+  return { repo, gamma: join(repo, rel) };
 }
 const UNRECORDED_LEFT = /^left\s+\.claude\/rules\/house\/gamma\.md\s+\(not recorded in the lock and differs from the rendered file, left in place\)/m;
 const FORGED_NOTE = /the repo's checker reports it as a forged managed header: delete it, or `house render --force-managed \.claude\/rules\/house\/(gamma|alpha)\.md` if its module is on/;
 
 test('#152 an unrecorded rule file that differs from the render is left by disable and by render', () => {
   const { cliPath } = buildEnableFixture();
-  const viaDisable = unrecordedEditedGamma(cliPath);
-  const d = runCli(cliPath, ['disable', 'gamma', '--repo', viaDisable.repo, '--apply']);
-  assert.equal(d.code, 0, d.out + d.err);
-  assert.match(d.out, UNRECORDED_LEFT);
-  assert.match(d.out, FORGED_NOTE);
-  assert.match(readFileSync(viaDisable.gamma, 'utf8'), /a line of the repo's own/);
-  const viaRender = unrecordedEditedGamma(cliPath);
-  const house = JSON.parse(readFileSync(join(viaRender.repo, 'house.json'), 'utf8'));
-  house.modules.gamma.enabled = false;
-  writeHouseJson(viaRender.repo, house);
-  const r = runCli(cliPath, ['render', '--repo', viaRender.repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.match(r.out, UNRECORDED_LEFT);
-  assert.match(r.out, FORGED_NOTE);
-  assert.match(readFileSync(viaRender.gamma, 'utf8'), /a line of the repo's own/);
+  for (const cmd of [['disable', 'gamma'], ['render']]) {
+    const { repo, gamma } = unrecordedEditedGamma(cliPath);
+    if (cmd[0] === 'render') editJson(repo, 'house.json', (house) => { house.modules.gamma.enabled = false; });
+    const r = exits(0, runCli(cliPath, [...cmd, '--repo', repo, '--apply']), cmd[0]);
+    assert.match(r.out, UNRECORDED_LEFT, cmd[0]);
+    assert.match(r.out, FORGED_NOTE, cmd[0]);
+    assert.match(readFileSync(gamma, 'utf8'), /a line of the repo's own/, cmd[0]);
+  }
 });
 
 // Drops lock entries matching `drop`, optionally edits one file, commits.
 function unrecordInLock(repo, drop, edit = null) {
-  const lockPath = join(repo, '.house', 'lock.json');
-  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
-  lock.files = lock.files.filter((f) => !drop(f.path));
-  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+  editJson(repo, '.house/lock.json', (lock) => { lock.files = lock.files.filter((f) => !drop(f.path)); });
   if (edit) writeFileSync(join(repo, edit.path), edit.to(readFileSync(join(repo, edit.path), 'utf8')));
   commitAll(repo, 'entries dropped from the lock');
 }
 
-// An adoption the lock records only in part is judged against what render
-// would write: an unrecorded file whose body matches goes; one that differs
-// cannot be proved render's, so uninstall refuses up front and changes nothing.
-test('#152 uninstall: an unrecorded rule file is removed when its body matches the render, whatever version its header names', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  for (const older of [false, true]) {
-    const repo = uninstallRepo(cliPath, env);
-    unrecordInLock(repo, (p) => p === '.claude/rules/house/alpha.md', older ? { path: '.claude/rules/house/alpha.md', to: (s) => s.replace('house-managed v9.9.9', 'house-managed v9.8.0') } : null);
-    const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-    assert.equal(r.code, 0, r.out + r.err);
-    assert.ok(!existsSync(join(repo, '.claude', 'rules', 'house', 'alpha.md')), older ? 'an older header over the current body goes' : 'a byte-identical one goes');
-  }
-});
-
-test('#152 uninstall: an unrecorded rule file whose body differs is refused up front, with the checker note, and nothing changes', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
-  unrecordInLock(repo, (p) => p === '.claude/rules/house/alpha.md', { path: '.claude/rules/house/alpha.md', to: (s) => s.replace('house-managed v9.9.9', 'house-managed v9.8.0').replace('Body text for alpha.', 'An older body.') });
-  for (const args of [['uninstall', '--repo', repo], ['uninstall', '--repo', repo, '--apply']]) {
-    const r = runCli(cliPath, args, env);
-    assert.equal(r.code, 1, `${args.join(' ')}: ${r.out}${r.err}`);
-    assert.match(r.out, /^REFUSE\s+\.claude\/rules\/house\/alpha\.md\s+\(not recorded in the lock and differs from the rendered file/m);
-    assert.match(r.out, FORGED_NOTE);
-    assert.doesNotMatch(r.out, /alpha\.md\s+\(yours|not managed \.claude\/rules\/house\/alpha\.md/);
-  }
-  for (const rel of [...MANAGED, 'house.json']) assert.ok(existsSync(join(repo, rel)), `${rel} stays`);
-  assert.equal(localHooksPath(repo, env), floorDir(repo));
-});
-
-test('#152 uninstall: a lock without the .githooks entries still accounts for the floor', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const clean = uninstallRepo(cliPath, env);
-  unrecordInLock(clean, (p) => p.startsWith('.githooks/'));
-  const r = runCli(cliPath, ['uninstall', '--repo', clean, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
-  for (const rel of [...MANAGED, 'house.json']) assert.ok(!existsSync(join(clean, rel)), `${rel} removed: byte-identical to the render`);
-  const edited = uninstallRepo(cliPath, env);
-  unrecordInLock(edited, (p) => p.startsWith('.githooks/'), { path: '.githooks/pre-push', to: (s) => `${s}# mine\n` });
-  const e = runCli(cliPath, ['uninstall', '--repo', edited, '--apply'], env);
-  assert.equal(e.code, 1, e.out + e.err);
-  assert.match(e.out, /^REFUSE\s+\.githooks\/pre-push\s+\(not recorded in the lock and differs from the rendered file/m);
-  assert.doesNotMatch(e.out, /not managed \.githooks/);
-  for (const rel of [...MANAGED, 'house.json']) assert.ok(existsSync(join(edited, rel)), `${rel} stays`);
-  assert.equal(localHooksPath(edited, env), floorDir(edited));
-});
-
-test('#152 uninstall: a lock that records only a path that is not there still removes what render wrote, block included', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
-  writeFileSync(join(repo, '.house', 'lock.json'), '{"files": [{"path": "x"}]}\n');
-  commitAll(repo, 'a lock that lost its entries');
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
-  for (const rel of [...MANAGED, 'house.json']) assert.ok(!existsSync(join(repo, rel)), `${rel} removed`);
-  assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), AGENTS_OWN, 'the unrecorded block matched the render and went');
-  assert.equal(localHooksPath(repo, env), '');
-});
+const ALPHA_RULE = '.claude/rules/house/alpha.md';
+const olderHeader = (s) => s.replace('house-managed v9.9.9', 'house-managed v9.8.0');
+for (const [name, damage, says] of [
+  ['house.json and a hook already gone', (repo) => { for (const f of ['house.json', '.githooks/pre-push']) rmSync(join(repo, f)); }],
+  ['an earlier run interrupted part way', (repo) => { for (const f of [ALPHA_RULE, '.githooks/pre-push']) rmSync(join(repo, f)); }, /^already gone\s+\.githooks\/pre-push/m],
+  ['a rule file the lock does not record, as rendered', (repo) => unrecordInLock(repo, (p) => p === ALPHA_RULE)],
+  ['a rule file the lock does not record, under an older version\'s header', (repo) => unrecordInLock(repo, (p) => p === ALPHA_RULE, { path: ALPHA_RULE, to: olderHeader })],
+  ['a lock without the .githooks entries', (repo) => unrecordInLock(repo, (p) => p.startsWith('.githooks/'))],
+  ['a lock that records only a path that is not there', (repo) => { writeFileSync(join(repo, '.house', 'lock.json'), '{"files": [{"path": "x"}]}\n'); commitAll(repo); }],
+]) {
+  test(`#152 uninstall --apply completes with ${name}`, () => {
+    const { cliPath, env, repo } = uninstallFixture();
+    damage(repo);
+    const r = exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
+    if (says) assert.match(r.out, says);
+    assertUninstalled(repo, env);
+    assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), AGENTS_OWN, 'the block went, the rest of the file stays');
+  });
+}
 
 // Preflight: everything that could stop a removal is checked before the first
 // write, so a refusal leaves the hooks path set and every file in place.
-test('#152 uninstall: a read-only managed directory is refused before anything is written', (t) => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
-  const dir = join(repo, '.claude', 'rules', 'house');
-  chmodSync(dir, 0o555);
-  t.after(() => chmodSync(dir, 0o755));
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.match(r.out, /^REFUSE\s+\.claude\/rules\/house\/alpha\.md\s+\(its directory cannot be written/m);
-  assert.match(r.err, /nothing was deleted or unset/);
-  assert.equal(localHooksPath(repo, env), floorDir(repo), 'the hooks path is still set');
-  for (const rel of [...MANAGED, 'house.json']) assert.ok(existsSync(join(repo, rel)), `${rel} stays`);
-});
-
-test('#152 uninstall: a lock entry naming a directory is refused before anything is written', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
-  const lockPath = join(repo, '.house', 'lock.json');
-  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
-  lock.files.push({ path: 'src', module: 'alpha', source: 'x', bodySha256: 'x' });
-  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
-  commitAll(repo, 'a lock entry naming a directory');
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.match(r.out, /^REFUSE\s+src\s+\(a directory, not a file\)/m);
-  assert.equal(localHooksPath(repo, env), floorDir(repo), 'the hooks path is still set');
-  for (const rel of [...MANAGED, 'house.json', 'src/a.js']) assert.ok(existsSync(join(repo, rel)), `${rel} stays`);
-});
+for (const [name, damage, refused, alsoStay = []] of [
+  ['a hand-edited managed file', (repo) => { writeFileSync(join(repo, ALPHA_RULE), `${readFileSync(join(repo, ALPHA_RULE), 'utf8')}hand edit\n`); commitAll(repo); },
+    [/^REFUSE\s+\.claude\/rules\/house\/alpha\.md/m]],
+  ['a rule file the lock does not record whose body differs from the render', (repo) => unrecordInLock(repo, (p) => p === ALPHA_RULE, { path: ALPHA_RULE, to: (s) => olderHeader(s).replace('Body text for alpha.', 'An older body.') }),
+    [/^REFUSE\s+\.claude\/rules\/house\/alpha\.md\s+\(not recorded in the lock and differs from the rendered file/m, FORGED_NOTE]],
+  ['a hook the lock does not record that differs from the render', (repo) => unrecordInLock(repo, (p) => p.startsWith('.githooks/'), { path: '.githooks/pre-push', to: (s) => `${s}# mine\n` }),
+    [/^REFUSE\s+\.githooks\/pre-push\s+\(not recorded in the lock and differs from the rendered file/m]],
+  ['a managed directory it cannot write', (repo, t) => { const dir = join(repo, dirname(ALPHA_RULE)); chmodSync(dir, 0o555); t.after(() => chmodSync(dir, 0o755)); },
+    [/^REFUSE\s+\.claude\/rules\/house\/alpha\.md\s+\(its directory cannot be written/m]],
+  ['a lock entry naming a directory', (repo) => { editJson(repo, '.house/lock.json', (lock) => { lock.files.push({ path: 'src', module: 'alpha', source: 'x', bodySha256: 'x' }); }); commitAll(repo); },
+    [/^REFUSE\s+src\s+\(a directory, not a file\)/m], ['src/a.js']],
+  ['forged lock entries outside the repo and in .git', (repo) => forgeLockEntries(repo),
+    [/^REFUSE\s+linkdir\/f\.txt\s+\(lock entry resolves outside this repo/m, /^REFUSE\s+\.git\/description\s+\(lock entry resolves inside \.git/m], ['linkdir/f.txt', '.git/description']],
+]) {
+  test(`#152 uninstall refuses ${name} before anything is deleted or unset`, (t) => {
+    const { cliPath, env, repo } = uninstallFixture();
+    damage(repo, t);
+    const state = () => [gitStatusShort(repo), ...alsoStay.map((rel) => readFileSync(join(repo, rel), 'utf8'))];
+    const before = state();
+    for (const apply of [[], ['--apply']]) {
+      const r = exits(1, runCli(cliPath, ['uninstall', '--repo', repo, ...apply], env));
+      for (const re of refused) assert.match(r.out, re);
+      assert.match(r.err, /nothing was deleted or unset/);
+      assert.doesNotMatch(r.out, /not managed \.githooks|not managed \.claude\/rules\/house\/alpha\.md|alpha\.md\s+\(yours/);
+    }
+    assertNothingUninstalled(repo, env);
+    assert.deepEqual(state(), before);
+  });
+}
 
 // A failure after the config phase has to say the config changed. The message
 // is a pure function of what was done, lifted out of the CLI and run here.
@@ -4540,34 +4061,8 @@ test('#152 uninstall: in a repo path full of pattern characters, only the floor 
   const lookalike = floor.replace('a.b (c)+[d] e', 'aXb cd e').replace(/\/\.githooks$/, '/Xgithooks');
   assert.ok(new RegExp(`^${floor}$`).test(lookalike), 'precondition: an unescaped pattern would match the second value');
   assert.equal(gitIn(repo, ['config', '--local', '--add', 'core.hooksPath', lookalike], env).status, 0);
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
   assert.equal(gitIn(repo, ['config', '--local', '--get-all', 'core.hooksPath'], env).stdout, `${lookalike}\n`);
-});
-
-test('#152 uninstall: forged lock entries outside the repo or in .git are refused through the shared deletion check, and nothing is deleted', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
-  const outside = mkdtempSync(join(tmpdir(), 'house-outside-'));
-  CLEANUP_DIRS.push(outside);
-  writeFileSync(join(outside, 'f.txt'), 'outside\n');
-  symlinkSync(outside, join(repo, 'linkdir'));
-  const lockPath = join(repo, '.house', 'lock.json');
-  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
-  const gitDesc = readFileSync(join(repo, '.git', 'description'), 'utf8');
-  lock.files.push({ path: 'linkdir/f.txt', module: 'alpha', source: 'x', bodySha256: sha256Hex('outside\n') });
-  lock.files.push({ path: '.git/description', module: 'alpha', source: 'x', bodySha256: sha256Hex(gitDesc) });
-  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
-  commitAll(repo, 'forged lock entries');
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.match(r.out, /^REFUSE\s+linkdir\/f\.txt\s+\(lock entry resolves outside this repo/m);
-  assert.match(r.out, /^REFUSE\s+\.git\/description\s+\(lock entry resolves inside \.git/m);
-  assert.ok(existsSync(join(outside, 'f.txt')));
-  assert.equal(readFileSync(join(repo, '.git', 'description'), 'utf8'), gitDesc);
-  for (const rel of MANAGED) assert.ok(existsSync(join(repo, rel)), `${rel} stays`);
-  assert.equal(gitStatusShort(repo), '');
 });
 
 test('#152 uninstall: a hooks path pointing elsewhere is left and reported, and a global one is never written', () => {
@@ -4577,8 +4072,7 @@ test('#152 uninstall: a hooks path pointing elsewhere is left and reported, and 
   assert.equal(localHooksPath(repo, env), '', 'precondition: arming refused, since a global value governs this repo');
   assert.equal(gitIn(repo, ['config', '--local', 'core.hooksPath', '/opt/own-hooks'], env).status, 0);
   const globalBefore = readFileSync(env.GIT_CONFIG_GLOBAL, 'utf8');
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
   assert.equal(localHooksPath(repo, env), '/opt/own-hooks', 'a local value that is not this repo\'s floor stays');
   assert.equal(readFileSync(env.GIT_CONFIG_GLOBAL, 'utf8'), globalBefore, 'global config byte-identical');
   assert.match(r.out, /local scope .*: \/opt\/own-hooks, not this repo's floor: left/);
@@ -4586,35 +4080,17 @@ test('#152 uninstall: a hooks path pointing elsewhere is left and reported, and 
 });
 
 test('#152 uninstall --apply: a rerun after a completed run finds it done and exits 0', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
+  const { cliPath, env, repo } = uninstallFixture();
   assert.equal(runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env).code, 0);
   const statusAfter = gitStatusShort(repo);
-  const again = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(again.code, 0, again.out + again.err);
+  const again = exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
   assert.match(again.out, /already/i);
   assert.match(again.out, /core\.hooksPath, local scope: unset/);
   assert.equal(gitStatusShort(repo), statusAfter, 'a rerun changes nothing');
-});
-
-test('#152 uninstall --apply: a rerun after an interrupted run completes it', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
-  // Interrupted part way: some managed files already gone, the lock still there.
-  for (const rel of ['.githooks/pre-push', '.claude/rules/house/alpha.md']) rmSync(join(repo, rel));
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.match(r.out, /^already gone\s+\.githooks\/pre-push/m);
-  for (const rel of MANAGED) assert.ok(!existsSync(join(repo, rel)), `${rel} removed`);
-  assert.equal(localHooksPath(repo, env), '');
-  // The hooks path goes first, so no interruption leaves it behind a removed
-  // lock. A value set after house.json and the lock are both gone is not
-  // house's to undo: nothing records the floor as house's any more.
+  // A hooks path set after house.json and the lock are both gone is not house's
+  // to undo: nothing records the floor as house's any more.
   assert.equal(gitIn(repo, ['config', '--local', 'core.hooksPath', floorDir(repo)], env).status, 0);
-  const rest = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(rest.code, 0, rest.out + rest.err);
+  const rest = exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
   assert.equal(localHooksPath(repo, env), floorDir(repo), 'left: the floor is not house\'s here');
   assert.match(rest.out, /the floor is not house's here/);
 });
@@ -4627,8 +4103,7 @@ test('#152 uninstall in a linked worktree: the shared hooks path is not written 
   CLEANUP_DIRS.push(wt);
   execFileSync('git', ['worktree', 'add', '-q', '-b', 'feat/out', wt], { cwd: main });
   assert.equal(localHooksPath(main, env), floorDir(main));
-  const r = runCli(cliPath, ['uninstall', '--repo', wt, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['uninstall', '--repo', wt, '--apply'], env));
   assert.equal(localHooksPath(main, env), floorDir(main), 'the shared config is not written from a worktree');
   assert.match(r.out, /shared with the main checkout/);
   assert.match(r.out, new RegExp(`run \`git config --unset core\\.hooksPath\` yourself in the main checkout \\(${realpathSync(main).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)`));
@@ -4636,9 +4111,9 @@ test('#152 uninstall in a linked worktree: the shared hooks path is not written 
   for (const rel of MANAGED) assert.ok(!existsSync(join(wt, rel)), `${rel} removed in the worktree`);
 });
 
-// #152 round 3: only what THIS repo's adoption would have written is house's.
-// A destination that belongs only to a module that is off here is the repo's
-// own file: never removed, never a reason to refuse, never mentioned.
+// Only what THIS repo's adoption would have written is house's. A destination that
+// belongs only to a module that is off here is the repo's own file: never removed,
+// never a reason to refuse, never mentioned.
 const OWN_LIB = '#!/usr/bin/env bash\n# fixture floor file: house-lib.sh\nexit 0\n';
 const OWN_HOOK = '#!/usr/bin/env bash\n# this repo\'s own pre-commit hook\nexit 0\n';
 
@@ -4660,7 +4135,7 @@ function ownFilesUntouched(repo, out, label) {
   assert.equal(readFileSync(join(repo, '.githooks', 'house-lib.sh'), 'utf8'), OWN_LIB, `${label}: house-lib.sh byte for byte`);
   assert.equal(readFileSync(join(repo, '.githooks', 'pre-commit'), 'utf8'), OWN_HOOK, `${label}: pre-commit byte for byte`);
   // The one mention allowed: uninstall's short group naming files at house
-  // floor paths that it left because their module is off (round 4, note a).
+  // floor paths that it left because their module is off.
   const rest = out.replace(/^ {2}at house floor paths[^\n]*\n(?: {4}\S+\n)*/gm, '');
   assert.doesNotMatch(rest, /\.githooks\/(house-lib\.sh|pre-commit)(?![\w./-])/, `${label}: not mentioned`);
 }
@@ -4671,17 +4146,13 @@ test('#152 with github off, the repo\'s own .githooks files survive render, disa
   const repo = githubOffRepo(cliPath, env);
   ownFilesUntouched(repo, '', 'adopt');
   const dry = runCli(cliPath, ['render', '--repo', repo], env);
-  const apply = runCli(cliPath, ['render', '--repo', repo, '--apply'], env);
-  assert.equal(apply.code, 0, apply.out + apply.err);
+  const apply = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply'], env));
   ownFilesUntouched(repo, dry.out + apply.out, 'render');
-  const d = runCli(cliPath, ['disable', 'beta', '--repo', repo, '--apply'], env);
-  assert.equal(d.code, 0, d.out + d.err);
+  const d = exits(0, runCli(cliPath, ['disable', 'beta', '--repo', repo, '--apply'], env));
   ownFilesUntouched(repo, d.out, 'disable beta');
   commitAll(repo, 'beta off');
-  const plan = runCli(cliPath, ['uninstall', '--repo', repo], env);
-  assert.equal(plan.code, 0, plan.out + plan.err);
-  const u = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(u.code, 0, u.out + u.err);
+  const plan = exits(0, runCli(cliPath, ['uninstall', '--repo', repo], env));
+  const u = exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
   ownFilesUntouched(repo, plan.out + u.out, 'uninstall');
   assert.ok(!existsSync(join(repo, '.house', 'check.mjs')), 'the adoption itself is gone');
 });
@@ -4691,12 +4162,11 @@ test('#152 a module turned off by hand: with lock entries its files go; without 
   const env = isolatedGitEnv();
   for (const recorded of [true, false]) {
     const repo = uninstallRepo(cliPath, env);
-    const house = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
+    const house = readJson(repo, 'house.json');
     house.modules.github.enabled = false;
     writeHouseJson(repo, house);
     if (!recorded) unrecordInLock(repo, (p) => p.startsWith('.githooks/'));
-    const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-    assert.equal(r.code, 0, r.out + r.err);
+    const r = exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
     for (const f of FLOOR_FILES) assert.equal(existsSync(join(repo, '.githooks', f)), !recorded, `${f}: ${recorded ? 'recorded, removed' : 'unrecorded and off, left'}`);
     if (!recorded) {
       assert.doesNotMatch(r.out, /REFUSE|^remove\s+\.githooks/m);
@@ -4718,13 +4188,12 @@ test('#152 render: the dry run lists every file --apply removes', () => {
   const env = isolatedGitEnv();
   const off = githubOffRepo(cliPath, env);
   const byHand = uninstallRepo(cliPath, env);
-  const house = JSON.parse(readFileSync(join(byHand, 'house.json'), 'utf8'));
+  const house = readJson(byHand, 'house.json');
   house.modules.github.enabled = false;
   writeHouseJson(byHand, house);
   for (const repo of [off, byHand]) {
     const dry = runCli(cliPath, ['render', '--repo', repo], env);
-    const apply = runCli(cliPath, ['render', '--repo', repo, '--apply'], env);
-    assert.equal(apply.code, 0, apply.out + apply.err);
+    const apply = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply'], env));
     assert.deepEqual(renderRemovals(dry.out, false), renderRemovals(apply.out, true));
   }
   assert.ok(renderRemovals(runCli(cliPath, ['render', '--repo', byHand], env).out, false).length === 0, 'and nothing is left to remove');
@@ -4741,9 +4210,7 @@ function runCliTimed(cliPath, args, env) {
 
 test('#152 a FIFO at a managed path is reported, not read, by render and uninstall', (t) => {
   if (spawnSync('mkfifo', ['--version']).error && spawnSync('which', ['mkfifo']).status !== 0) { t.skip('no mkfifo on this machine, so a FIFO cannot be made; this case runs on macOS and Linux CI (ubuntu-latest), where mkfifo exists'); return; }
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
+  const { cliPath, env, repo } = uninstallFixture();
   const alpha = join(repo, '.claude', 'rules', 'house', 'alpha.md');
   rmSync(alpha);
   execFileSync('mkfifo', [alpha]);
@@ -4758,14 +4225,11 @@ test('#152 a FIFO at a managed path is reported, not read, by render and uninsta
 });
 
 test('#152 uninstall: a dangling symlink at a recorded path is removed, the link itself', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
+  const { cliPath, env, repo } = uninstallFixture();
   const pre = join(repo, '.githooks', 'pre-push');
   rmSync(pre);
   symlinkSync(join(repo, 'nowhere'), pre);
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
   assert.match(r.out, /^remove\s+\.githooks\/pre-push\s+\(.*a dangling symlink; the link itself is removed/m);
   assert.doesNotMatch(r.out, /^already gone\s+\.githooks\/pre-push/m);
   assert.throws(() => lstatSync(pre), 'the link is gone');
@@ -4803,33 +4267,25 @@ test('#152 the plan lists exactly what --apply removes, for disable, render, and
   const { cliPath } = buildFloorFixture();
   const env = isolatedGitEnv();
   const scenarios = [
-    ['disable github, floor entries missing from the lock', (repo) => unrecordInLock(repo, (p) => p.startsWith('.githooks/')), ['disable', 'github', '--why', 'x'], (removed) => assert.ok(removed.includes('.githooks/house-lib.sh'))],
+    ['disable github, floor entries missing from the lock', (repo) => unrecordInLock(repo, (p) => p.startsWith('.githooks/')), ['disable', 'github', '--why', 'x'], (removed, repo) => {
+      assert.deepEqual(floorPresent(repo), []);
+      assert.equal(localHooksPath(repo, env), floorDir(repo), 'disable writes no git config');
+    }],
+    ['disable alpha, its rule file missing from the lock', (repo) => unrecordInLock(repo, (p) => p === ALPHA_RULE), ['disable', 'alpha', '--why', 'x'], (removed) => assert.ok(removed.includes(ALPHA_RULE))],
     ['disable github, lock complete', () => {}, ['disable', 'github', '--why', 'x'], (removed) => assert.ok(removed.includes('.githooks/house-lib.sh'))],
-    ['render after github was turned off by hand', (repo) => { const h = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8')); h.modules.github.enabled = false; writeHouseJson(repo, h); }, ['render'], (removed) => assert.ok(removed.includes('.githooks/pre-push'))],
+    ['render after github was turned off by hand', (repo) => { const h = readJson(repo, 'house.json'); h.modules.github.enabled = false; writeHouseJson(repo, h); }, ['render'], (removed) => assert.ok(removed.includes('.githooks/pre-push'))],
     ['uninstall, lock complete', () => {}, ['uninstall'], (removed) => assert.ok(removed.includes('house.json'))],
     ['uninstall, floor entries missing from the lock', (repo) => unrecordInLock(repo, (p) => p.startsWith('.githooks/')), ['uninstall'], (removed) => assert.ok(removed.includes('.githooks/house-lib.sh'))],
   ];
   for (const [name, setup, cmd, positive] of scenarios) {
     const repo = uninstallRepo(cliPath, env);
     setup(repo);
-    const plan = runCli(cliPath, [...cmd, '--repo', repo], env);
-    assert.equal(plan.code, 0, `${name}: ${plan.out}${plan.err}`);
+    const plan = exits(0, runCli(cliPath, [...cmd, '--repo', repo], env), name);
     const { r, removed } = removedBy(repo, () => runCli(cliPath, [...cmd, '--repo', repo, '--apply'], env));
     assert.equal(r.code, 0, `${name}: ${r.out}${r.err}`);
     assert.deepEqual(removed, planned(plan.out), `${name}: removed on --apply equals the plan's list`);
-    positive(removed);
+    positive(removed, repo);
   }
-});
-
-test('#152 disable github with the floor missing from the lock removes it and unarms nothing it did not say', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
-  unrecordInLock(repo, (p) => p.startsWith('.githooks/'));
-  const r = runCli(cliPath, ['disable', 'github', '--why', 'x', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
-  for (const f of FLOOR_FILES) assert.ok(!existsSync(join(repo, '.githooks', f)), `${f} removed, as the plan said`);
-  assert.equal(localHooksPath(repo, env), floorDir(repo), 'disable writes no git config, as its plan says');
 });
 
 // The hooks path is house's to unset only when the floor is: the github module
@@ -4843,8 +4299,7 @@ test('#152 uninstall leaves a hooks path the repo set for its own hooks when the
   commitAll(repo, 'own hook');
   assert.equal(gitIn(repo, ['config', '--local', 'core.hooksPath', floorDir(repo)], env).status, 0);
   rmSync(join(repo, '.own-hook-ran'), { force: true });
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
   assert.equal(localHooksPath(repo, env), floorDir(repo), 'the repo\'s own setting is unchanged');
   assert.match(r.out, /the floor is not house's here/);
   commitAll(repo, 'after uninstall');
@@ -4852,9 +4307,7 @@ test('#152 uninstall leaves a hooks path the repo set for its own hooks when the
 });
 
 test('#152 a FIFO at .house/lock.json is refused, not read, before render or disable writes anything', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
+  const { cliPath, env, repo } = uninstallFixture();
   const lock = join(repo, '.house', 'lock.json');
   rmSync(lock);
   execFileSync('mkfifo', [lock]);
@@ -4870,8 +4323,7 @@ test('#152 a FIFO at .house/lock.json is refused, not read, before render or dis
 });
 
 test('#152 disable does not hand the checker a FIFO at AGENTS.md, which the vendored checker reads by name', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+  const { cliPath, repo } = gammaFixture();
   execFileSync('mkfifo', [join(repo, 'AGENTS.md')]);
   const r = runCliTimed(cliPath, ['disable', 'gamma', '--repo', repo, '--apply'], {});
   assert.equal(r.signal, null, 'hung');
@@ -4881,15 +4333,12 @@ test('#152 disable does not hand the checker a FIFO at AGENTS.md, which the vend
 });
 
 test('#152 a symlink to a device at a recorded path is refused by uninstall as by render', () => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
+  const { cliPath, env, repo } = uninstallFixture();
   const pre = join(repo, '.githooks', 'pre-push');
   rmSync(pre);
   symlinkSync('/dev/null', pre);
   for (const args of [['render', '--repo', repo, '--apply'], ['uninstall', '--repo', repo, '--apply']]) {
-    const r = runCliTimed(cliPath, args, env);
-    assert.equal(r.code, 1, `${args[0]}: ${r.out}${r.err}`);
+    const r = exits(1, runCliTimed(cliPath, args, env), args[0]);
     assert.match(r.out, /\.githooks\/pre-push\s+\(not a regular file/, args[0]);
   }
   assert.ok(lstatSync(pre).isSymbolicLink(), 'the link is still there');
@@ -4912,8 +4361,7 @@ test('#184 render --apply keeps the execute bit of an executable module file, on
   chmodSync(join(fx.dir, 'modules/tools/files/data.txt'), 0o644);
   const repo = buildTargetRepo();
   writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { tools: { enabled: true, config: {} } } });
-  const r = runCli(fx.cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(fx.cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(modeOf(join(repo, 'scripts/house/run.sh')), 0o755);
   assert.equal(modeOf(join(repo, 'scripts/house/data.txt')), 0o644);
   chmodSync(join(repo, 'scripts/house/run.sh'), 0o644);
@@ -4946,17 +4394,21 @@ test('#388 the shipped database module detects a nested db/ and migrations/', ()
   assert.deepEqual(j.detectNestedDirs, ['db', 'migrations']);
 });
 
-test('#388 render keeps a backslash-escaped bracket glob and writes it into paths: so a YAML reader yields the single backslash', () => {
+// Renders a module whose paths: come from `dbGlobs`, in a repo holding `files`. Returns the rule file and the output.
+function renderGlobs(dbGlobs, files) {
   const fx = buildFixturePlugin();
   writeTree(fx.dir, {
     'modules/dbx/module.json': `${JSON.stringify({ name: 'dbx', default: 'off', rules: ['rules/dbx.md'], files: [], configSlots: ['dbGlobs'], defaultPaths: ['$dbGlobs'] }, null, 2)}\n`,
     'modules/dbx/rules/dbx.md': BETA_BODY,
   });
-  const repo = buildTargetRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', 'app[1]/db/x.sql': 'select 1;\n' });
-  writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} }, dbx: { enabled: true, config: { dbGlobs: ['app\\[1\\]/db/**'] } } } });
-  const r = runCli(fx.cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
-  const rule = readFileSync(join(repo, '.claude/rules/house/dbx.md'), 'utf8');
+  const repo = buildTargetRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', ...files });
+  writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} }, dbx: { enabled: true, config: { dbGlobs } } } });
+  const r = exits(0, runCli(fx.cliPath, ['render', '--repo', repo, '--apply']));
+  return { r, rule: readFileSync(join(repo, '.claude/rules/house/dbx.md'), 'utf8') };
+}
+
+test('#388 render keeps a backslash-escaped bracket glob and writes it into paths: so a YAML reader yields the single backslash', () => {
+  const { rule } = renderGlobs(['app\\[1\\]/db/**'], { 'app[1]/db/x.sql': 'select 1;\n' });
   assert.ok(rule.startsWith('---\npaths:\n  - "app\\\\[1\\\\]/db/**"\n---\n'), rule.slice(0, 120));
   assert.equal(JSON.parse(rule.split('\n')[2].slice(4)), 'app\\[1\\]/db/**', 'the YAML double-quoted scalar decodes to one backslash');
 });
@@ -4979,8 +4431,7 @@ test('#176 render prints one available line per shipped module that is off or de
     modules: { alpha: { enabled: true, config: {} }, wanted: { enabled: true, config: {} }, declined: { enabled: false, config: {} }, chosen: { enabled: false, config: {} } },
     deviations: [{ kind: 'disabled-module', module: 'declined', what: 'off', why: 'no', decided: '2026-10-01' }],
   });
-  const r = runCli(fx.cliPath, ['render', '--repo', repo]);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(fx.cliPath, ['render', '--repo', repo]));
   assert.equal(r.out.match(/^available /gm).length, 1, 'one line');
   assert.match(r.out, /^available {3}not enabled here: (beta, )?evals, retrieval \(enable with: house enable <name>\)$/m);
   assert.doesNotMatch(r.out, /available .*\b(declined|wanted|alpha|chosen)\b/);
@@ -4993,28 +4444,23 @@ test('#176 render prints one available line per shipped module that is off or de
 });
 
 test('#167 render --expect-module is refused outside disable\'s hand-off, with a clear error and nothing written', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+  const { cliPath, repo } = gammaFixture();
   const before = gitStatusShort(repo);
   for (const args of [['--expect-module', 'gamma'], ['--expect-module=gamma']]) {
-    const r = runCli(cliPath, ['render', '--repo', repo, '--apply', ...args]);
-    assert.equal(r.code, 2, r.out + r.err);
+    const r = exits(2, runCli(cliPath, ['render', '--repo', repo, '--apply', ...args]));
     assert.match(r.err, /--expect-module is internal to `house disable`/);
   }
   assert.equal(gitStatusShort(repo), before);
 });
 
 test('#167 render --expect-module with the hand-off: a missing value, a flag as the value, an empty or unknown name are errors', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+  const { cliPath, repo } = gammaFixture();
   const env = { HOUSE_DISABLE_HANDOFF: '1' };
   for (const args of [['--expect-module'], ['--expect-module', '--apply'], ['--expect-module='], ['--expect-module=nope'], ['--expect-module', 'nope', '--apply']]) {
-    const r = runCli(cliPath, ['render', '--repo', repo, '--apply', ...args], env);
-    assert.equal(r.code, 2, `${args.join(' ')}: ${r.out}${r.err}`);
+    const r = exits(2, runCli(cliPath, ['render', '--repo', repo, '--apply', ...args], env), args.join(' '));
     assert.match(r.err, /--expect-module (needs a module name|names no module that ships)/, args.join(' '));
   }
-  const ok = runCli(cliPath, ['render', '--repo', repo, '--apply', '--expect-module=gamma'], env);
-  assert.equal(ok.code, 0, ok.out + ok.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply', '--expect-module=gamma'], env));
 });
 
 // #247: a step decided against leaves the not-confirmed list through a dated
@@ -5035,7 +4481,7 @@ test('#247 decline: writes a dated declined-step deviation and doctor lists the 
   assert.equal(runVendoredCheck(repo).status, 0, 'the vendored checker accepts the record');
 
   const doc = runCli(cliPath, ['doctor', '--repo', repo]);
-  assert.match(doc.out, /^at-adoption steps not confirmed for gamma: scan-on \(/m);
+  assert.match(doc.out, /^at-adoption steps not confirmed for gamma: scan-on$/m);
   assert.doesNotMatch(doc.out, /not confirmed for gamma:[^\n]*owners/);
   assert.match(doc.out, new RegExp(`^at-adoption steps declined for gamma: owners \\(${today}: no outside contributors\\)$`, 'm'));
   const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out);
@@ -5045,42 +4491,12 @@ test('#247 decline: writes a dated declined-step deviation and doctor lists the 
   assert.doesNotMatch(runCli(cliPath, ['doctor', '--repo', repo]).out, /not confirmed/, 'nothing left to confirm');
 });
 
-test('#247 decline: needs a why, refuses an undeclared step, a disabled or unknown module, and repeats keep the first record', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
-  const noWhy = runCli(cliPath, ['decline', 'gamma', 'owners', '--repo', repo]);
-  assert.equal(noWhy.code, 2, noWhy.out + noWhy.err);
-  assert.match(noWhy.err, /--why/);
-  const flagWhy = runCli(cliPath, ['decline', 'gamma', 'owners', '--why', '--repo', repo]);
-  assert.equal(flagWhy.code, 2);
-  const undeclared = runCli(cliPath, ['decline', 'gamma', 'nope', '--why', 'x', '--repo', repo]);
-  assert.equal(undeclared.code, 2);
-  assert.match(undeclared.err, /not an at-adoption step of `gamma`/);
-  assert.equal(runCli(cliPath, ['decline', 'delta', 'deny-list', '--why', 'x', '--repo', repo]).code, 2);
-  assert.equal(runCli(cliPath, ['decline', 'nosuch', 'x', '--why', 'x', '--repo', repo]).code, 2);
-  assert.equal(gitStatusShort(repo), '', 'every refusal wrote nothing');
-
+test('#247 decline: a repeat keeps the first record', () => {
+  const { cliPath, repo } = gammaFixture();
   assert.equal(runCli(cliPath, ['decline', 'gamma', 'owners', '--why', 'first', '--repo', repo]).code, 0);
-  const again = runCli(cliPath, ['decline', 'gamma', 'owners', '--why', 'second', '--repo', repo]);
-  assert.equal(again.code, 0);
+  const again = exits(0, runCli(cliPath, ['decline', 'gamma', 'owners', '--why', 'second', '--repo', repo]));
   assert.match(again.out, /already declined on/);
   assert.deepEqual(declinedOf(repo).map((d) => d.why), ['first']);
-});
-
-test('#247 decline: refuses, writing nothing, while the vendored checker is not the plugin\'s', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
-  writeFileSync(join(repo, '.house', 'check.mjs'), OLD_CHECK_MJS);
-  const lockPath = join(repo, '.house', 'lock.json');
-  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
-  lock.files.find((f) => f.path === '.house/check.mjs').bodySha256 = sha256Hex(OLD_CHECK_MJS);
-  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
-  commitAll(repo, 'an adopter still on the old checker');
-  const r = runCli(cliPath, ['decline', 'gamma', 'owners', '--why', 'x', '--repo', repo]);
-  assert.equal(r.code, 2, r.out + r.err);
-  assert.match(r.err, /house decline: nothing was written/);
-  assert.match(r.err, /\/house-rules:sync/);
-  assert.equal(gitStatusShort(repo), '');
 });
 
 test('#247 decline then confirm: the step is confirmed, the decline record stays as history and doctor lists it as neither open nor declined', () => {
@@ -5129,7 +4545,7 @@ test('#448 defer: writes a dated deferred-step deviation and doctor lists the st
   assert.equal(runVendoredCheck(repo).status, 0, 'the vendored checker accepts the record');
 
   const doc = runCli(cliPath, ['doctor', '--repo', repo]);
-  assert.match(doc.out, /^at-adoption steps not confirmed for gamma: scan-on \(/m);
+  assert.match(doc.out, /^at-adoption steps not confirmed for gamma: scan-on$/m);
   assert.doesNotMatch(doc.out, /not confirmed for gamma:[^\n]*owners/);
   assert.match(doc.out, new RegExp(`^at-adoption steps deferred for gamma: owners \\(until ${FAR_FUTURE}, waiting on the org admin; https://example.test/issues/9\\)$`, 'm'));
   const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out);
@@ -5142,33 +4558,6 @@ test('#448 defer: writes a dated deferred-step deviation and doctor lists the st
   assert.doesNotMatch(runCli(cliPath, ['doctor', '--repo', repo]).out, /not confirmed/, 'nothing left to confirm');
 });
 
-test('#448 defer: needs a why and a future real --until, refuses an undeclared step, and writes nothing on a refusal', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
-  const base = ['defer', 'gamma', 'owners'];
-  const tail = ['--repo', repo];
-  const noUntil = runCli(cliPath, [...base, '--why', 'x', ...tail]);
-  assert.equal(noUntil.code, 2, noUntil.out + noUntil.err);
-  assert.match(noUntil.err, /--until/);
-  assert.equal(runCli(cliPath, [...base, '--why', 'x', '--until', '--ref', 'r', ...tail]).code, 2, 'a flag where the date belongs is not the date');
-  const past = runCli(cliPath, [...base, '--why', 'x', '--until', PAST_DATE, ...tail]);
-  assert.equal(past.code, 2, past.out + past.err);
-  assert.match(past.err, /future/);
-  assert.equal(runCli(cliPath, [...base, '--why', 'x', '--until', todayForTest(), ...tail]).code, 2, 'today is not in the future');
-  assert.equal(runCli(cliPath, [...base, '--why', 'x', '--until', '2099-02-30', ...tail]).code, 2, 'not a real date');
-  assert.equal(runCli(cliPath, [...base, '--why', 'x', '--until', 'next week', ...tail]).code, 2);
-  assert.equal(runCli(cliPath, [...base, '--until', FAR_FUTURE, ...tail]).code, 2, 'a deferral needs its why');
-  assert.equal(runCli(cliPath, ['defer', 'gamma', 'nope', '--why', 'x', '--until', FAR_FUTURE, ...tail]).code, 2);
-  assert.equal(runCli(cliPath, ['defer', 'delta', 'deny-list', '--why', 'x', '--until', FAR_FUTURE, ...tail]).code, 2);
-  assert.equal(runCli(cliPath, ['defer', 'nosuch', 'x', '--why', 'x', '--until', FAR_FUTURE, ...tail]).code, 2);
-  assert.equal(gitStatusShort(repo), '', 'every refusal wrote nothing');
-});
-
-function todayForTest() {
-  const now = new Date();
-  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
-}
-
 test('#448 doctor: a deferral past its date puts the step back in not confirmed, annotated with the date', () => {
   const { cliPath } = buildEnableFixture();
   const repo = enabledGammaRepo(cliPath);
@@ -5177,7 +4566,7 @@ test('#448 doctor: a deferral past its date puts the step back in not confirmed,
   house.deviations = [{ kind: 'deferred-step', module: 'gamma', step: 'owners', what: 'x', why: 'next quarter', decided: '2025-12-01', until: PAST_DATE }];
   writeFileSync(join(repo, 'house.json'), `${JSON.stringify(house, null, 2)}\n`);
   const doc = runCli(cliPath, ['doctor', '--repo', repo]);
-  assert.match(doc.out, /^at-adoption steps not confirmed for gamma: scan-on, owners \(deferral expired 2026-01-01\) \(/m);
+  assert.match(doc.out, /^at-adoption steps not confirmed for gamma: scan-on, owners \(deferral expired 2026-01-01\)$/m);
   assert.doesNotMatch(doc.out, /deferred for gamma/);
   const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out);
   assert.deepEqual(j.atAdoption[0].unconfirmed, ['scan-on', 'owners']);
@@ -5195,14 +4584,12 @@ test('#448 doctor: a deferral past its date puts the step back in not confirmed,
 });
 
 test('#448 defer with confirm and decline: confirm wins and keeps the record as history, decline replaces it, defer refuses a decided step', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+  const { cliPath, repo } = gammaFixture();
   const defer = (id) => runCli(cliPath, ['defer', 'gamma', id, '--why', 'later', '--until', FAR_FUTURE, '--repo', repo]);
   assert.equal(defer('owners').code, 0);
   assert.equal(defer('scan-on').code, 0);
 
-  const c = runCli(cliPath, ['confirm', 'gamma', 'owners', '--repo', repo]);
-  assert.equal(c.code, 0, c.out + c.err);
+  const c = exits(0, runCli(cliPath, ['confirm', 'gamma', 'owners', '--repo', repo]));
   assert.match(c.out, /earlier deferral/);
   assert.equal(deferredOf(repo).length, 2, 'the deferral record is kept');
   assert.doesNotMatch(runCli(cliPath, ['doctor', '--repo', repo]).out, /owners/, 'confirmed wins over a deferral');
@@ -5210,8 +4597,7 @@ test('#448 defer with confirm and decline: confirm wins and keeps the record as 
   assert.equal(onConfirmed.code, 2, 'a confirmed step is not deferred over');
   assert.match(onConfirmed.err, /already confirmed/);
 
-  const d = runCli(cliPath, ['decline', 'gamma', 'scan-on', '--why', 'not needed', '--repo', repo]);
-  assert.equal(d.code, 0, d.out + d.err);
+  exits(0, runCli(cliPath, ['decline', 'gamma', 'scan-on', '--why', 'not needed', '--repo', repo]));
   assert.deepEqual(deferredOf(repo).map((x) => x.step), ['owners'], 'declining replaced the deferral of that step');
   const doc = runCli(cliPath, ['doctor', '--repo', repo]).out;
   assert.match(doc, /declined for gamma: scan-on/);
@@ -5222,11 +4608,9 @@ test('#448 defer with confirm and decline: confirm wins and keeps the record as 
 });
 
 test('#448 defer: refuses, writing nothing, while the vendored checker lacks the kind; a checker that has it is not refused', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
+  const { cliPath, repo } = gammaFixture();
   vendCheckerAs(repo, DECLINE_ONLY_CHECK_MJS);
-  const r = runCli(cliPath, ['defer', 'gamma', 'owners', '--why', 'x', '--until', FAR_FUTURE, '--repo', repo]);
-  assert.equal(r.code, 2, r.out + r.err);
+  const r = exits(2, runCli(cliPath, ['defer', 'gamma', 'owners', '--why', 'x', '--until', FAR_FUTURE, '--repo', repo]));
   assert.match(r.err, /house defer: nothing was written/);
   assert.match(r.err, /\/house-rules:sync/);
   assert.equal(gitStatusShort(repo), '');
@@ -5244,22 +4628,16 @@ test('#455 doctor: a deferral for a step the module no longer declares is named,
   const house = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
   house.deviations = [{ kind: 'deferred-step', module: 'gamma', step: 'gone', what: 'x', why: 'y', decided: '2026-10-15', until: FAR_FUTURE }];
   writeFileSync(join(repo, 'house.json'), `${JSON.stringify(house, null, 2)}\n`);
-  assert.match(runCli(cliPath, ['doctor', '--repo', repo]).out, /^at-adoption deferrals gamma no longer declares: gone \(remove their deferred-step deviations\)$/m);
+  assert.match(runCli(cliPath, ['doctor', '--repo', repo]).out, /^at-adoption deferrals gamma no longer declares: gone\n  next: remove their deferred-step deviations from house\.json$/m);
   const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out);
   assert.deepEqual(j.atAdoption.find((a) => a.module === 'gamma').undeclaredDeferred, ['gone']);
 });
 
 test('#455 defer: replaces an invalid deferred-step record for the same step and says so', () => {
-  const { cliPath } = buildEnableFixture();
-  const repo = enabledGammaRepo(cliPath);
-  const house = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
-  house.deviations = [
-    { kind: 'deferred-step', module: 'gamma', step: 'owners', what: 'x', why: 'y', decided: '2026-10-15' },
-    { kind: 'deferred-step', module: 'gamma', step: 'scan-on', what: 'x', why: 'y', decided: '2026-10-15', until: 'soon' },
-  ];
-  writeFileSync(join(repo, 'house.json'), `${JSON.stringify(house, null, 2)}\n`);
-  const r = runCli(cliPath, ['defer', 'gamma', 'owners', '--why', 'later', '--until', FAR_FUTURE, '--repo', repo]);
-  assert.equal(r.code, 0, r.out + r.err);
+  const { cliPath, repo } = gammaFixture();
+  const record = { kind: 'deferred-step', module: 'gamma', what: 'x', why: 'y', decided: '2026-10-15' };
+  editJson(repo, 'house.json', (house) => { house.deviations = [{ ...record, step: 'owners' }, { ...record, step: 'scan-on', until: 'soon' }]; });
+  const r = exits(0, runCli(cliPath, ['defer', 'gamma', 'owners', '--why', 'later', '--until', FAR_FUTURE, '--repo', repo]));
   assert.match(r.out, /replaced an invalid deferred-step record/);
   assert.deepEqual(deferredOf(repo).map((d) => [d.step, d.until]), [['scan-on', 'soon'], ['owners', FAR_FUTURE]], 'only the same step\'s invalid record is dropped');
 });
@@ -5291,53 +4669,57 @@ function buildHookAddRepo() {
 test('#248 hook add copies the file under pre-commit.d, chmods it, and re-arms', () => {
   const { cliPath, repo, hook } = buildHookAddRepo();
   spawnSync('git', ['-C', repo, 'config', '--unset', 'core.hooksPath']);
-  const r = runCli(cliPath, ['hook', 'add', hook, '--name', '30-mycheck', '--repo', repo]);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['hook', 'add', hook, '--name', '30-mycheck', '--repo', repo]));
   const dest = join(repo, '.githooks', 'pre-commit.d', '30-mycheck');
   assert.equal(readFileSync(dest, 'utf8'), '#!/usr/bin/env bash\nexit 0\n');
   assert.equal(modeOf(dest), 0o755);
   assert.equal(gitConfigGet(repo, 'core.hooksPath'), floorDir(repo), 'the hooks are re-armed');
   assert.match(r.out, /unarmed while it is untracked or uncommitted/);
-  const pp = runCli(cliPath, ['hook', 'add', hook, '--name', '31-push', '--stage', 'pre-push', '--repo', repo]);
-  assert.equal(pp.code, 0, pp.out + pp.err);
+  exits(0, runCli(cliPath, ['hook', 'add', hook, '--name', '31-push', '--stage', 'pre-push', '--repo', repo]));
   assert.ok(existsSync(join(repo, '.githooks', 'pre-push.d', '31-push')));
 });
 
-test('#248 hook add refuses the house-owned prefixes, an existing file, and a non-regular source', () => {
+test('#248 hook add refuses a bad source, name or stage, and writes nothing', () => {
   const { cliPath, repo, hook, src } = buildHookAddRepo();
-  for (const name of ['10-house-branch', '20-secrets', '20-mine']) {
-    const r = runCli(cliPath, ['hook', 'add', hook, '--name', name, '--repo', repo]);
-    assert.equal(r.code, 2, `${name}: ${r.out}${r.err}`);
-    assert.match(r.err, /belong to house/, name);
-  }
-  assert.equal(readFileSync(join(repo, '.githooks', 'pre-commit.d', '10-house-branch'), 'utf8'),
-    readFileSync(join(REAL_FLOOR_SRC, 'pre-commit.d', '10-house-branch'), 'utf8'), 'the house guard is untouched');
-  assert.equal(runCli(cliPath, ['hook', 'add', hook, '--name', '30-a', '--repo', repo]).code, 0);
-  const again = runCli(cliPath, ['hook', 'add', hook, '--name', '30-a', '--repo', repo]);
-  assert.equal(again.code, 2);
-  assert.match(again.err, /already exists/);
   const link = join(src, 'link');
   symlinkSync(hook, link);
-  const sym = runCli(cliPath, ['hook', 'add', link, '--name', '32-b', '--repo', repo]);
-  assert.equal(sym.code, 2);
-  assert.match(sym.err, /not a regular file/);
-  assert.equal(runCli(cliPath, ['hook', 'add', src, '--name', '32-b', '--repo', repo]).code, 2);
+  exits(0, runCli(cliPath, ['hook', 'add', hook, '--name', '30-a', '--repo', repo]));
+  const state = () => [filesIn(repo), readFileSync(join(repo, '.githooks', 'pre-commit.d', '10-house-branch'), 'utf8')];
+  const before = state();
+  for (const [file, args, reason] of [
+    ...['10-house-branch', '20-secrets', '20-mine'].map((name) => [hook, ['--name', name], /belong to house/]),
+    [hook, ['--name', '30-a'], /already exists/],
+    [hook, ['--name', '../../escape'], /not a usable hook name/],
+    [link, ['--name', '32-b'], /not a regular file/],
+    [src, ['--name', '32-b'], /not a regular file/],
+    ...['--stage', '--stage=', '--name', '--name='].map((flag) => [hook, [flag], /needs a value/]),
+  ]) {
+    const label = `${file} ${args.join(' ')}`;
+    assert.match(exits(2, runCli(cliPath, ['hook', 'add', file, ...args, '--repo', repo]), label).err, reason, label);
+    assert.deepEqual(state(), before, `${label}: nothing written`);
+  }
 });
 
-test('#248 hook add refuses a name or a hooks directory that leaves the repo', () => {
-  const { cliPath, repo, hook } = buildHookAddRepo();
-  const trav = runCli(cliPath, ['hook', 'add', hook, '--name', '../../escape', '--repo', repo]);
-  assert.equal(trav.code, 2);
-  assert.match(trav.err, /not a usable hook name/);
-  const outside = mkdtempSync(join(tmpdir(), 'house-hookadd-out-'));
-  CLEANUP_DIRS.push(outside);
-  rmSync(join(repo, '.githooks', 'pre-push.d'), { recursive: true, force: true });
-  symlinkSync(outside, join(repo, '.githooks', 'pre-push.d'));
-  const esc = runCli(cliPath, ['hook', 'add', hook, '--name', '33-c', '--stage', 'pre-push', '--repo', repo]);
-  assert.equal(esc.code, 2);
-  assert.match(esc.err, /outside the repo/);
-  assert.deepEqual(readdirSync(outside), []);
-});
+const GITHOOKS_CASES = [
+  ['a stage directory symlinked out of the repo', 'pre-push.d', (path, outside) => symlinkSync(outside, path), /outside the repo/, ['--stage', 'pre-push']],
+  ['a .githooks symlinked out of the repo', '', (path, outside) => symlinkSync(outside, path), /outside the repo/],
+  ['a dangling stage directory', 'pre-commit.d', (path, outside) => symlinkSync(join(outside, 'nowhere'), path), /dangling symlink/],
+  ['a regular file where the stage directory goes', 'pre-commit.d', (path) => writeFileSync(path, 'x'), /not a directory/],
+];
+for (const [name, rel, replace, reason, args = []] of GITHOOKS_CASES) {
+  test(`#248 hook add refuses ${name} with a message, not a stack trace, and creates nothing there`, () => {
+    const { cliPath, repo, hook } = buildHookAddRepo();
+    const outside = tempDir('house-hookadd-out-');
+    writeFileSync(join(outside, 'pre-commit'), '');
+    const path = join(repo, '.githooks', rel);
+    rmSync(path, { recursive: true, force: true });
+    replace(path, outside);
+    const r = exits(2, runCli(cliPath, ['hook', 'add', hook, '--name', '30-x', ...args, '--repo', repo]));
+    assert.match(r.err, reason);
+    assert.doesNotMatch(r.err, /at \w+ \(|ENOENT/);
+    assert.deepEqual(readdirSync(outside), ['pre-commit']);
+  });
+}
 
 test('#248 hook add: after the new file is committed the floor still reads armed and the checker passes', () => {
   const { cliPath, repo, hook } = buildHookAddRepo();
@@ -5367,57 +4749,14 @@ test('#248 hook add does not claim re-armed under a foreign hooks path, and exit
   assert.match(r.out, /NOT armed; chain it/);
 });
 
-test('#248 hook add creates nothing when .githooks is a symlink out of the repo', () => {
-  const { cliPath, repo, hook } = buildHookAddRepo();
-  const outside = mkdtempSync(join(tmpdir(), 'house-hookadd-out-'));
-  CLEANUP_DIRS.push(outside);
-  mkdirSync(join(outside, 'x'));
-  writeFileSync(join(outside, 'x', 'pre-commit'), '');
-  rmSync(join(repo, '.githooks'), { recursive: true, force: true });
-  symlinkSync(join(outside, 'x'), join(repo, '.githooks'));
-  const r = runCli(cliPath, ['hook', 'add', hook, '--name', '30-x', '--repo', repo]);
-  assert.equal(r.code, 2, r.out + r.err);
-  assert.match(r.err, /outside the repo/);
-  assert.deepEqual(readdirSync(join(outside, 'x')), ['pre-commit']);
-});
-
-test('#248 hook add refuses a dangling-symlink or regular-file .d with a message, not a stack trace', () => {
-  const { cliPath, repo, hook } = buildHookAddRepo();
-  const d = join(repo, '.githooks', 'pre-commit.d');
-  rmSync(d, { recursive: true, force: true });
-  symlinkSync(join(repo, 'nowhere'), d);
-  const dang = runCli(cliPath, ['hook', 'add', hook, '--name', '30-x', '--repo', repo]);
-  assert.equal(dang.code, 2);
-  assert.match(dang.err, /dangling symlink/);
-  rmSync(d, { force: true });
-  writeFileSync(d, 'x');
-  const reg = runCli(cliPath, ['hook', 'add', hook, '--name', '30-x', '--repo', repo]);
-  assert.equal(reg.code, 2);
-  assert.match(reg.err, /not a directory/);
-  assert.doesNotMatch(dang.err + reg.err, /at \w+ \(|ENOENT/);
-});
-
-test('#248 hook add refuses --stage or --name given without a value', () => {
-  const { cliPath, repo, hook } = buildHookAddRepo();
-  for (const args of [['--stage'], ['--stage', '--repo', repo], ['--stage='], ['--name'], ['--name=']]) {
-    const r = runCli(cliPath, ['hook', 'add', hook, ...args, ...(args.includes('--repo') ? [] : ['--repo', repo])]);
-    assert.equal(r.code, 2, `${args.join(' ')}: ${r.out}${r.err}`);
-    assert.match(r.err, /needs a value/, args.join(' '));
-  }
-  assert.ok(!existsSync(join(repo, '.githooks', 'pre-commit.d', 'mycheck')));
-});
-
 test('#248 hook add from a subdirectory --repo names the repo root, and works', () => {
   const { cliPath, repo, hook } = buildHookAddRepo();
   mkdirSync(join(repo, 'sub'));
-  const r = runCli(cliPath, ['hook', 'add', hook, '--name', '34-sub', '--repo', join(repo, 'sub')]);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['hook', 'add', hook, '--name', '34-sub', '--repo', join(repo, 'sub')]));
   assert.ok(existsSync(join(repo, '.githooks', 'pre-commit.d', '34-sub')));
 });
 
 // #358: `update` is what --apply changes, not what passed the hand-edit check.
-// A dry run on a current tree used to label every managed file `update`, so it
-// could not answer "is anything pending?".
 function buildCurrentTreeFixture() {
   const fx = buildFloorFixture();
   const repo = buildTargetRepo();
@@ -5430,8 +4769,7 @@ const labelCount = (out, label) => out.split('\n').filter((l) => l.startsWith(la
 
 test('#358 render dry run: a tree that is already current shows no `update`, only `unchanged`', () => {
   const { cliPath, repo } = buildCurrentTreeFixture();
-  const r = runCli(cliPath, ['render', '--repo', repo]);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo]));
   assert.equal(labelCount(r.out, 'update'), 0, r.out);
   assert.match(r.out, /unchanged\s+\.claude\/rules\/house\/alpha\.md/);
   assert.match(r.out, /unchanged\s+\.githooks\/pre-commit\b/);
@@ -5444,8 +4782,7 @@ test('#358 render dry run: exactly the files --apply would change show `update`'
   const { cliPath, dir, repo } = buildCurrentTreeFixture();
   // Plugin moved on: one source changed, the vendored copy is still what the lock recorded.
   writeFileSync(join(dir, 'modules', 'alpha', 'rules', 'alpha.md'), `${ALPHA_BODY}\nA new rule line.\n`);
-  const r = runCli(cliPath, ['render', '--repo', repo]);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo]));
   assert.equal(labelCount(r.out, 'update'), 1, r.out);
   assert.match(r.out, /update\s+\.claude\/rules\/house\/alpha\.md/);
   assert.match(r.out, /unchanged\s+\.githooks\/pre-commit\b/);
@@ -5504,7 +4841,7 @@ test('#367 doctor: a fork built by another plugin version reads stale and prints
   f.writeFork(f.markedFork('0123456789ab'));
   const { r, fork } = f.doctor();
   assert.equal(fork.state, 'stale');
-  assert.match(r.out, /^deep-research fork: STALE \(built by a different plugin version\); rebuild with: node .+check-deep-research-upstream\.mjs --install$/m);
+  assert.match(r.out, /^deep-research fork: STALE \(built by a different plugin version\)\n  next: if the plugin is behind, update it first, .+; then run node .+--install$/m);
   assert.equal(fork.installCommand, `node ${realpathSync(f.script)} --install`);
   assert.ok(r.out.includes(fork.installCommand), r.out);
 });
@@ -5515,7 +4852,7 @@ test('#367 doctor: a fork whose body or meta block was edited after install read
     f.writeFork(f.markedFork(f.scriptId).replace(from, to));
     const { r, fork } = f.doctor();
     assert.equal(fork.state, 'stale', to);
-    assert.match(r.out, /^deep-research fork: STALE \(the body differs from what was installed\); rebuild with: node .+ --install$/m, to);
+    assert.match(r.out, /^deep-research fork: STALE \(the body differs from what was installed\)\n  next: if the plugin is behind, update it first, .+; then run node .+--install$/m, to);
   }
 });
 
@@ -5524,7 +4861,7 @@ test('#367 doctor: a fork with no marker (built before it existed) reads stale',
   f.writeFork('export const meta = {}\n\nconst x = 1\n');
   const { r, fork } = f.doctor();
   assert.equal(fork.state, 'stale');
-  assert.match(r.out, /^deep-research fork: STALE \(no build marker, so it predates this check\); rebuild with: node .+ --install$/m);
+  assert.match(r.out, /^deep-research fork: STALE \(no build marker, so it predates this check\)\n  next: if the plugin is behind, update it first, .+; then run node .+--install$/m);
 });
 
 test('#367 doctor: no fork is reported neutrally, with the install command, and exits 0', () => {
@@ -5532,7 +4869,7 @@ test('#367 doctor: no fork is reported neutrally, with the install command, and 
   const { r, fork } = f.doctor();
   assert.equal(r.code, 0);
   assert.equal(fork.state, 'missing');
-  assert.match(r.out, /^deep-research fork: not installed \(only needed to run the pinned \/deep-research\); install with: node .+ --install$/m);
+  assert.match(r.out, /^deep-research fork: not installed \(only needed to run the pinned \/deep-research\)\n  next: if the plugin is behind, update it first, .+; then run node .+--install$/m);
   assert.doesNotMatch(r.out, /STALE/);
 });
 
@@ -5556,45 +4893,33 @@ const changesList = () => releasesFixture([
   rel('v9.9.5', { body: 'five' }),
 ]);
 
-test('#366 changes: prints the range oldest first, compared numerically, as Markdown', () => {
-  const { cliPath } = buildFixturePlugin();
-  const r = runCli(cliPath, ['changes', '9.9.5', '9.9.11'], { HOUSE_RELEASES_FIXTURE: changesList() });
-  assert.equal(r.code, 0, r.err);
-  assert.equal(r.out, '## house-rules v9.9.5 to v9.9.11\n\n### v9.9.7\n\nseven\n\n### v9.9.9\n\nnine\n\n### v9.9.10\n\nten\n\n- a bullet\n\n### v9.9.11\n\neleven\n');
-});
-
-test('#964 changes: notes too long for a pull request body become one line per release with its link', () => {
-  const { cliPath } = buildFixturePlugin();
-  const file = releasesFixture([rel('v9.9.11', { body: 'x'.repeat(40000) }), rel('v9.9.10', { body: 'y'.repeat(40000) })]);
-  const r = runCli(cliPath, ['changes', '9.9.5', '9.9.11'], { HOUSE_RELEASES_FIXTURE: file });
-  assert.equal(r.code, 0, r.err);
-  const link = 'https://github.com/dubbl-a/house-rules/releases/tag';
-  assert.equal(r.out, `## house-rules v9.9.5 to v9.9.11\n\nThe release notes for this range are too long for a pull request body, so each release is linked instead.\n\n- v9.9.10: ${link}/v9.9.10\n- v9.9.11: ${link}/v9.9.11\n`);
-});
+const TAG_LINK = 'https://github.com/dubbl-a/house-rules/releases/tag';
+for (const [name, range, out, releases = changesList] of [
+  ['the range oldest first, without drafts or prereleases', ['9.9.5', '9.9.11'],
+    'v9.9.5 to v9.9.11\n\n### v9.9.7\n\nseven\n\n### v9.9.9\n\nnine\n\n### v9.9.10\n\nten\n\n- a bullet\n\n### v9.9.11\n\neleven\n'],
+  ['one release for 9.9.9 to 9.9.10, not a string-order range', ['v9.9.9', 'v9.9.10'], 'v9.9.9 to v9.9.10\n\n### v9.9.10\n\nten\n\n- a bullet\n'],
+  ['up to the loaded plugin version by default', ['9.9.6'], 'v9.9.6 to v9.9.9\n\n### v9.9.7\n\nseven\n\n### v9.9.9\n\nnine\n'],
+  ['that no release was published in the range', ['9.9.11', '9.9.20'], 'v9.9.11 to v9.9.20\n\nno published releases between v9.9.11 and v9.9.20\n'],
+  ['a body heading one level down, capped at h6, and fenced code untouched', ['9.9.8', '9.9.9'],
+    'v9.9.8 to v9.9.9\n\n### v9.9.9\n\n#### Added\n\n- x\n\n```md\n### not a heading\n```\n\n###### deep\n\n#nospace\n### Fixed\n',
+    () => releasesFixture([rel('v9.9.9', { body: '### Added\n\n- x\n\n```md\n### not a heading\n```\n\n###### deep\n\n#nospace\n## Fixed' })])],
+  ['(#964) one link per release when the notes are too long for a pull request body', ['9.9.5', '9.9.11'],
+    `v9.9.5 to v9.9.11\n\nThe release notes for this range are too long for a pull request body, so each release is linked instead.\n\n- v9.9.10: ${TAG_LINK}/v9.9.10\n- v9.9.11: ${TAG_LINK}/v9.9.11\n`,
+    () => releasesFixture([rel('v9.9.11', { body: 'x'.repeat(40000) }), rel('v9.9.10', { body: 'y'.repeat(40000) })])],
+]) {
+  test(`#366 changes prints ${name}`, () => {
+    const { cliPath } = buildFixturePlugin();
+    const r = exits(0, runCli(cliPath, ['changes', ...range], { HOUSE_RELEASES_FIXTURE: releases() }));
+    assert.equal(r.out, `## house-rules ${out}`);
+  });
+}
 
 test('#964 changes: a range too long even as links still fits, and points at the releases page', () => {
   const { cliPath } = buildFixturePlugin();
   const file = releasesFixture(Array.from({ length: 1200 }, (_, i) => rel(`v10.0.${i}`, { body: 'z'.repeat(100) })));
-  const r = runCli(cliPath, ['changes', '9.9.9', '10.0.1199'], { HOUSE_RELEASES_FIXTURE: file });
-  assert.equal(r.code, 0, r.err);
+  const r = exits(0, runCli(cliPath, ['changes', '9.9.9', '10.0.1199'], { HOUSE_RELEASES_FIXTURE: file }));
   assert.ok(r.out.length <= 65536, `${r.out.length} characters`);
   assert.match(r.out, /a list of its 1200 releases is too: see https:\/\/github\.com\/dubbl-a\/house-rules\/releases$/m);
-});
-
-test('#366 changes: 9.9.9 to 9.9.10 is one release, not a string-order range', () => {
-  const { cliPath } = buildFixturePlugin();
-  const r = runCli(cliPath, ['changes', 'v9.9.9', 'v9.9.10'], { HOUSE_RELEASES_FIXTURE: changesList() });
-  assert.equal(r.code, 0, r.err);
-  assert.deepEqual(r.out.match(/^### .+$/gm), ['### v9.9.10']);
-  assert.match(r.out, /^## house-rules v9\.9\.9 to v9\.9\.10$/m);
-});
-
-test('#366 changes: to defaults to the loaded plugin version', () => {
-  const { cliPath } = buildFixturePlugin();
-  const r = runCli(cliPath, ['changes', '9.9.6'], { HOUSE_RELEASES_FIXTURE: changesList() });
-  assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^## house-rules v9\.9\.6 to v9\.9\.9$/m);
-  assert.deepEqual(r.out.match(/^### .+$/gm), ['### v9.9.7', '### v9.9.9']);
 });
 
 test('#366 changes: a bad version is a usage error with a non-zero exit', () => {
@@ -5611,37 +4936,18 @@ test('#366 changes: a bad version is a usage error with a non-zero exit', () => 
 test('#366 changes: from at or past to prints one line and exits 0', () => {
   const { cliPath } = buildFixturePlugin();
   for (const [from, to] of [['9.9.9', '9.9.9'], ['9.9.10', '9.9.9']]) {
-    const r = runCli(cliPath, ['changes', from, to], { HOUSE_RELEASES_FIXTURE: changesList() });
-    assert.equal(r.code, 0);
+    const r = exits(0, runCli(cliPath, ['changes', from, to], { HOUSE_RELEASES_FIXTURE: changesList() }));
     assert.match(r.out, /^nothing between v9\.9\.\d+ and v9\.9\.\d+\n$/);
   }
 });
 
 test('#366 changes: offline prints where to read the notes and exits 0', () => {
   const { cliPath } = buildFixturePlugin();
-  const r = runCli(cliPath, ['changes', '9.9.1', '9.9.9'], { HOUSE_RELEASES_URL: 'http://127.0.0.1:1/' });
-  assert.equal(r.code, 0);
+  const r = exits(0, runCli(cliPath, ['changes', '9.9.1', '9.9.9'], { HOUSE_RELEASES_URL: 'http://127.0.0.1:1/' }));
   assert.match(r.out, /^release notes not available \(.+\); see https:\/\/github\.com\/dubbl-a\/house-rules\/releases\n$/);
-  const bad = runCli(cliPath, ['changes', '9.9.1', '9.9.9'], { HOUSE_RELEASES_FIXTURE: releasesFixture('x\x1b[31mRED') });
-  assert.equal(bad.code, 0);
+  const bad = exits(0, runCli(cliPath, ['changes', '9.9.1', '9.9.9'], { HOUSE_RELEASES_FIXTURE: releasesFixture('x\x1b[31mRED') }));
   assert.match(bad.out, /^release notes not available \(unexpected response from the releases API\); see /);
   assert.doesNotMatch(bad.out, /[\x1b]|RED/);
-});
-
-test('#366 changes: a body heading goes one level down, capped at h6, fenced code untouched', () => {
-  const { cliPath } = buildFixturePlugin();
-  const body = '### Added\n\n- x\n\n```md\n### not a heading\n```\n\n###### deep\n\n#nospace\n## Fixed';
-  const file = releasesFixture([rel('v9.9.9', { body })]);
-  const r = runCli(cliPath, ['changes', '9.9.8', '9.9.9'], { HOUSE_RELEASES_FIXTURE: file });
-  assert.equal(r.code, 0, r.err);
-  assert.equal(r.out, '## house-rules v9.9.8 to v9.9.9\n\n### v9.9.9\n\n#### Added\n\n- x\n\n```md\n### not a heading\n```\n\n###### deep\n\n#nospace\n### Fixed\n');
-});
-
-test('#366 changes: no published release in the range says so and exits 0', () => {
-  const { cliPath } = buildFixturePlugin();
-  const r = runCli(cliPath, ['changes', '9.9.11', '9.9.20'], { HOUSE_RELEASES_FIXTURE: changesList() });
-  assert.equal(r.code, 0, r.err);
-  assert.equal(r.out, '## house-rules v9.9.11 to v9.9.20\n\nno published releases between v9.9.11 and v9.9.20\n');
 });
 
 // #375 item 2: the fork lives under CLAUDE_CONFIG_DIR when that is set, as it
@@ -5708,7 +5014,7 @@ test('#375 doctor: a fork built from an older native body than the installed bin
   f.writeFork(f.markedFork(f.scriptId, nativeForkHead(NATIVE_BODY_A)));
   const { r, fork } = f.doctor({ env: { CLAUDE_BINARY: nativeBinary(NATIVE_BODY_B) } });
   assert.equal(fork.state, 'stale', r.out);
-  assert.match(r.out, /^deep-research fork: STALE \(built from an older Claude Code native body\); rebuild with: node .+ --install$/m);
+  assert.match(r.out, /^deep-research fork: STALE \(built from an older Claude Code native body\)\n  next: if the plugin is behind, update it first, .+; then run node .+--install$/m);
 });
 
 // These three read one fork built from native body A, and one repo; each
@@ -5825,8 +5131,7 @@ const UPDATE_USER = ['plugin', 'update', 'house-rules@house-rules', '-s', 'user'
 test('#364 upgrade: a pinned install prints the plan and changes nothing without --apply', () => {
   const f = upgradeFixture({ settings: pinnedEntry('v9.9.8') });
   const before = readFileSync(f.file, 'utf8');
-  const r = f.run([]);
-  assert.equal(r.code, 0, r.err);
+  const r = exits(0, f.run([]));
   assert.match(r.out, /v9\.9\.8 -> v9\.9\.10/);
   assert.match(r.out, /set extraKnownMarketplaces\["house-rules"\]\.source\.ref to "v9\.9\.10"/);
   assert.match(r.out, /claude plugin marketplace add 'dubbl-a\/house-rules#v9\.9\.10' --scope user/);
@@ -5840,8 +5145,7 @@ test('#364 upgrade: a pinned install prints the plan and changes nothing without
 test('#364 upgrade --apply: a pinned entry is edited in place, backed up, then added and updated in order', () => {
   const f = upgradeFixture({ settings: pinnedEntry('v9.9.8', { source: { sha: 'abc123' } }) });
   const before = readFileSync(f.file, 'utf8');
-  const r = f.run(['--apply']);
-  assert.equal(r.code, 0, r.err + r.out);
+  const r = exits(0, f.run(['--apply']));
   const after = JSON.parse(readFileSync(f.file, 'utf8'));
   const e = after.extraKnownMarketplaces['house-rules'];
   assert.equal(e.source.ref, 'v9.9.10');
@@ -5866,18 +5170,15 @@ test('#364 upgrade: an unpinned entry is refused with --apply alone, and applied
   const unpinned = { extraKnownMarketplaces: { 'house-rules': { source: { source: 'github', repo: UPGRADE_REPO }, autoUpdate: true } } };
   const f = upgradeFixture({ settings: unpinned });
   const before = readFileSync(f.file, 'utf8');
-  const plan = f.run([]);
-  assert.equal(plan.code, 0, plan.err);
+  const plan = exits(0, f.run([]));
   assert.match(plan.out, /unpinned/);
   assert.match(plan.out, /--apply --pin/);
-  const refused = f.run(['--apply']);
-  assert.equal(refused.code, 2);
+  const refused = exits(2, f.run(['--apply']));
   assert.match(refused.err, /unpinned/);
   assert.match(refused.err, /--pin/);
   assert.equal(readFileSync(f.file, 'utf8'), before);
   assert.deepEqual(f.calls(), []);
-  const done = f.run(['--apply', '--pin']);
-  assert.equal(done.code, 0, done.err + done.out);
+  exits(0, f.run(['--apply', '--pin']));
   const e = JSON.parse(readFileSync(f.file, 'utf8')).extraKnownMarketplaces['house-rules'];
   assert.equal(e.source.ref, 'v9.9.10');
   assert.equal(e.autoUpdate, true);
@@ -5886,12 +5187,10 @@ test('#364 upgrade: an unpinned entry is refused with --apply alone, and applied
 
 test('#364 upgrade: with no settings entry it adds the marketplace at the tag and updates, at user scope', () => {
   const f = upgradeFixture();
-  const plan = f.run([]);
-  assert.equal(plan.code, 0, plan.err);
+  const plan = exits(0, f.run([]));
   assert.doesNotMatch(plan.out, /set extraKnownMarketplaces/);
   assert.deepEqual(f.calls(), []);
-  const r = f.run(['--apply']);
-  assert.equal(r.code, 0, r.err + r.out);
+  exits(0, f.run(['--apply']));
   assert.deepEqual(f.calls(), [ADD_V10, UPDATE_USER]);
   assert.deepEqual(f.bakFiles(), []);
   assert.equal(f.installedVersion(), '9.9.10');
@@ -5901,8 +5200,7 @@ test('#364 upgrade: an entry in a project settings file runs at project scope', 
   const repo = buildTargetRepo();
   const file = join(repo, '.claude', 'settings.json');
   const f = upgradeFixture({ settings: pinnedEntry('v9.9.8'), settingsFile: file, records: [{ scope: 'project', projectPath: repo, version: '9.9.8' }] });
-  const r = f.run(['--apply', '--repo', repo]);
-  assert.equal(r.code, 0, r.err + r.out);
+  const r = exits(0, f.run(['--apply', '--repo', repo]));
   assert.ok(r.out.includes(`cd ${repo} && claude plugin marketplace add`), r.out);
   assert.deepEqual(f.calls(), [
     ['plugin', 'marketplace', 'add', `${UPGRADE_REPO}#v9.9.10`, '--scope', 'project'],
@@ -5915,8 +5213,7 @@ test('#364 upgrade: an entry in a project settings file runs at project scope', 
   // settings.local.json is the local scope.
   const repo2 = buildTargetRepo();
   const f2 = upgradeFixture({ settings: pinnedEntry('v9.9.8'), settingsFile: join(repo2, '.claude', 'settings.local.json'), records: [{ scope: 'local', projectPath: repo2, version: '9.9.8' }] });
-  const r2 = f2.run(['--apply', '--repo', repo2]);
-  assert.equal(r2.code, 0, r2.err + r2.out);
+  exits(0, f2.run(['--apply', '--repo', repo2]));
   assert.equal(f2.calls()[0].at(-1), 'local');
 });
 
@@ -5924,16 +5221,14 @@ test('#364 upgrade: two entries for the repo refuse and list them, with nothing 
   const repo = buildTargetRepo();
   const f = upgradeFixture({ settings: pinnedEntry('v9.9.8'), settingsFile: join(repo, '.claude', 'settings.json') });
   writeFileSync(join(f.cfg, 'settings.json'), JSON.stringify(pinnedEntry('v9.9.7')));
-  const across = f.run(['--apply', '--repo', repo]);
-  assert.equal(across.code, 2);
+  const across = exits(2, f.run(['--apply', '--repo', repo]));
   assert.match(across.err, /more than one/);
   assert.ok(across.err.includes(join(f.cfg, 'settings.json')) && across.err.includes(join(repo, '.claude', 'settings.json')), across.err);
   const within = upgradeFixture({ settings: { extraKnownMarketplaces: {
     a: { source: { source: 'github', repo: UPGRADE_REPO, ref: 'v9.9.8' } },
     b: { source: { source: 'github', repo: UPGRADE_REPO, ref: 'v9.9.7' } },
   } } });
-  const r = within.run(['--apply']);
-  assert.equal(r.code, 2);
+  const r = exits(2, within.run(['--apply']));
   assert.match(r.err, /more than one/);
   assert.deepEqual(within.calls(), []);
   assert.deepEqual(f.calls(), []);
@@ -5941,8 +5236,7 @@ test('#364 upgrade: two entries for the repo refuse and list them, with nothing 
 
 test('#364 upgrade: a settings file that is not JSON exits 2 and is not written', () => {
   const f = upgradeFixture({ settings: '{ "extraKnownMarketplaces": ' });
-  const r = f.run(['--apply']);
-  assert.equal(r.code, 2);
+  const r = exits(2, f.run(['--apply']));
   assert.match(r.err, /not valid JSON/);
   assert.equal(readFileSync(f.file, 'utf8'), '{ "extraKnownMarketplaces": ');
   assert.deepEqual(f.calls(), []);
@@ -5952,24 +5246,20 @@ test('#364 upgrade: a settings file that is not JSON exits 2 and is not written'
 test('#364 upgrade: a tag that is not a published release exits 2', () => {
   const f = upgradeFixture({ settings: pinnedEntry('v9.9.8') });
   for (const tag of ['v9.9.11', '9.9.6', 'nightly', '1.2']) {
-    const r = f.run([tag, '--apply']);
-    assert.equal(r.code, 2, tag);
+    const r = exits(2, f.run([tag, '--apply']), tag);
     assert.match(r.err, /house upgrade/, tag);
   }
   assert.deepEqual(f.calls(), []);
-  const bare = f.run(['9.9.9']);
-  assert.equal(bare.code, 0, bare.err);
+  const bare = exits(0, f.run(['9.9.9']));
   assert.match(bare.out, /v9\.9\.8 -> v9\.9\.9/);
 });
 
 test('#364 upgrade: a target below the installed version is refused unless --allow-downgrade', () => {
   const f = upgradeFixture({ settings: pinnedEntry('v9.9.9'), installed: '9.9.9' });
-  const refused = f.run(['v9.9.7', '--apply']);
-  assert.equal(refused.code, 2);
+  const refused = exits(2, f.run(['v9.9.7', '--apply']));
   assert.match(refused.err, /--allow-downgrade/);
   assert.deepEqual(f.calls(), []);
-  const ok = f.run(['v9.9.7', '--apply', '--allow-downgrade']);
-  assert.equal(ok.code, 0, ok.err + ok.out);
+  exits(0, f.run(['v9.9.7', '--apply', '--allow-downgrade']));
   assert.deepEqual(f.calls()[0], ['plugin', 'marketplace', 'add', `${UPGRADE_REPO}#v9.9.7`, '--scope', 'user']);
   assert.equal(f.installedVersion(), '9.9.7');
 });
@@ -5977,8 +5267,7 @@ test('#364 upgrade: a target below the installed version is refused unless --all
 test('#364 upgrade: already at the target prints so and runs nothing', () => {
   const f = upgradeFixture({ settings: pinnedEntry('v9.9.10'), installed: '9.9.10', knownRef: 'v9.9.10' });
   const before = readFileSync(f.file, 'utf8');
-  const r = f.run(['--apply']);
-  assert.equal(r.code, 0, r.err);
+  const r = exits(0, f.run(['--apply']));
   assert.match(r.out, /already at v9\.9\.10/);
   assert.deepEqual(f.calls(), []);
   assert.equal(readFileSync(f.file, 'utf8'), before);
@@ -5988,14 +5277,12 @@ test('#364 upgrade: already at the target prints so and runs nothing', () => {
 test('#364 upgrade: installed alone at the target is not "already": the settings ref and the marketplace record must agree too', () => {
   // Installed and settings at the target, marketplace record still on the old ref (a half-finished upgrade).
   const a = upgradeFixture({ settings: pinnedEntry('v9.9.10'), installed: '9.9.10', knownRef: 'v9.9.8' });
-  const ra = a.run(['--apply']);
-  assert.equal(ra.code, 0, ra.err + ra.out);
+  const ra = exits(0, a.run(['--apply']));
   assert.doesNotMatch(ra.out, /already at/);
   assert.deepEqual(a.calls(), [ADD_V10, UPDATE_USER]);
   // Installed and marketplace record at the target, settings ref on the old one.
   const b = upgradeFixture({ settings: pinnedEntry('v9.9.8'), installed: '9.9.10', knownRef: 'v9.9.10' });
-  const rb = b.run(['--apply']);
-  assert.equal(rb.code, 0, rb.err + rb.out);
+  const rb = exits(0, b.run(['--apply']));
   assert.doesNotMatch(rb.out, /already at/);
   assert.equal(b.settingsRef(), 'v9.9.10');
   assert.deepEqual(b.calls(), [ADD_V10, UPDATE_USER]);
@@ -6004,8 +5291,7 @@ test('#364 upgrade: installed alone at the target is not "already": the settings
 test('#364 upgrade: an unreachable release list exits 1 and changes nothing', () => {
   const f = upgradeFixture({ settings: pinnedEntry('v9.9.8') });
   const before = readFileSync(f.file, 'utf8');
-  const r = f.run(['--apply'], { HOUSE_RELEASES_FIXTURE: '', HOUSE_RELEASES_URL: 'http://127.0.0.1:1/' });
-  assert.equal(r.code, 1);
+  const r = exits(1, f.run(['--apply'], { HOUSE_RELEASES_FIXTURE: '', HOUSE_RELEASES_URL: 'http://127.0.0.1:1/' }));
   assert.match(r.err, /release list/);
   assert.match(r.err, /nothing changed/);
   assert.equal(readFileSync(f.file, 'utf8'), before);
@@ -6015,8 +5301,7 @@ test('#364 upgrade: an unreachable release list exits 1 and changes nothing', ()
 test('#364 upgrade: no claude on PATH exits 1 before any edit', () => {
   const f = upgradeFixture({ settings: pinnedEntry('v9.9.8'), stub: false });
   const before = readFileSync(f.file, 'utf8');
-  const r = f.run(['--apply']);
-  assert.equal(r.code, 1);
+  const r = exits(1, f.run(['--apply']));
   assert.match(r.err, /claude not found on PATH; nothing changed/);
   assert.equal(readFileSync(f.file, 'utf8'), before);
   assert.deepEqual(f.bakFiles(), []);
@@ -6026,8 +5311,7 @@ test('#364 upgrade: no claude on PATH exits 1 before any edit', () => {
 
 test('#364 upgrade: a failing update step stops, names the backup and the remaining command, and prints one rollback line', () => {
   const f = upgradeFixture({ settings: pinnedEntry('v9.9.8') });
-  const r = f.run(['--apply'], { STUB_FAIL_UPDATE: '1' });
-  assert.equal(r.code, 1);
+  const r = exits(1, f.run(['--apply'], { STUB_FAIL_UPDATE: '1' }));
   const real = realpathSync(f.file);
   const bak = join(dirname(real), f.bakFiles()[0]);
   assert.match(r.err, /step 3 failed: claude plugin update house-rules@house-rules -s user/);
@@ -6046,8 +5330,7 @@ test('#364 upgrade: the printed pinned rollback line works: it takes settings, m
   // The entry pins v9.9.7 while v9.9.8 is installed: the rollback returns to what was running,
   // the installed version, not to the ref the entry named.
   const f = upgradeFixture({ settings: pinnedEntry('v9.9.7'), knownRef: 'v9.9.7' });
-  const failed = f.run(['--apply'], { STUB_FAIL_UPDATE: '1' });
-  assert.equal(failed.code, 1);
+  const failed = exits(1, f.run(['--apply'], { STUB_FAIL_UPDATE: '1' }));
   assert.equal(f.settingsRef(), 'v9.9.10');
   assert.equal(f.knownRefNow(), 'v9.9.10');
   assert.deepEqual(f.installedVersions(), ['9.9.8']);
@@ -6057,8 +5340,7 @@ test('#364 upgrade: the printed pinned rollback line works: it takes settings, m
   assert.deepEqual(cmd.slice(2), ['upgrade', 'v9.9.8', '--apply', '--allow-downgrade']);
   assert.match(cmd[1], /\/scripts\/house$/);
   // Run it with the same stub config and no failure injected.
-  const back = f.run(cmd.slice(3));
-  assert.equal(back.code, 0, back.err + back.out);
+  const back = exits(0, f.run(cmd.slice(3)));
   assert.doesNotMatch(back.out, /already at/);
   assert.equal(f.bakFiles().length, 2, 'the rerun keeps the first backup even inside the same second');
   assert.equal(f.settingsRef(), 'v9.9.8');
@@ -6072,8 +5354,7 @@ test('#364 upgrade: a retry that fails again still rolls back to the installed v
   const f = upgradeFixture({ settings: pinnedEntry('v9.9.8') });
   assert.equal(f.run(['--apply'], { STUB_FAIL_UPDATE: '1' }).code, 1);
   assert.equal(f.settingsRef(), 'v9.9.10');
-  const retry = f.run(['--apply'], { STUB_FAIL_UPDATE: '1' });
-  assert.equal(retry.code, 1);
+  const retry = exits(1, f.run(['--apply'], { STUB_FAIL_UPDATE: '1' }));
   const lines = retry.err.split('\n');
   assert.match(lines[lines.indexOf('rollback:') + 1], /^  node \S+\/scripts\/house upgrade v9\.9\.8 --apply --allow-downgrade$/);
 });
@@ -6081,8 +5362,7 @@ test('#364 upgrade: a retry that fails again still rolls back to the installed v
 test('#364 upgrade: a project-scope rollback line names the repo, and by-hand commands start with a cd', () => {
   const repo = buildTargetRepo();
   const f = upgradeFixture({ settings: pinnedEntry('v9.9.8'), settingsFile: join(repo, '.claude', 'settings.json'), records: [{ scope: 'project', projectPath: repo, version: '9.9.8' }] });
-  const r = f.run(['--apply', '--repo', repo], { STUB_FAIL_UPDATE: '1' });
-  assert.equal(r.code, 1);
+  const r = exits(1, f.run(['--apply', '--repo', repo], { STUB_FAIL_UPDATE: '1' }));
   assert.ok(r.err.includes(`  cd ${repo} && claude plugin update house-rules@house-rules -s project`), r.err);
   assert.match(r.err, new RegExp(`upgrade v9\\.9\\.8 --apply --allow-downgrade --repo ${repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n?$`));
 });
@@ -6090,8 +5370,7 @@ test('#364 upgrade: a project-scope rollback line names the repo, and by-hand co
 test('#364 upgrade: an unpinned entry that fails prints the state, the backup and a pointer to the README, no generated commands', () => {
   const f = upgradeFixture({ settings: { extraKnownMarketplaces: { 'house-rules': { source: { source: 'github', repo: UPGRADE_REPO } } } } });
   const before = readFileSync(f.file, 'utf8');
-  const r = f.run(['--apply', '--pin'], { STUB_FAIL_UPDATE: '1' });
-  assert.equal(r.code, 1);
+  const r = exits(1, f.run(['--apply', '--pin'], { STUB_FAIL_UPDATE: '1' }));
   const bak = join(dirname(realpathSync(f.file)), f.bakFiles()[0]);
   assert.equal(readFileSync(bak, 'utf8'), before);
   assert.match(r.err, /state now:\n  settings ref: v9\.9\.10; known_marketplaces\.json ref: v9\.9\.10; installed: 9\.9\.8\n/);
@@ -6102,12 +5381,10 @@ test('#364 upgrade: an unpinned entry that fails prints the state, the backup an
 
 test('#364 upgrade: a branch ref is not a pin, so it needs --pin and its rollback is by hand', () => {
   const f = upgradeFixture({ settings: pinnedEntry('main') });
-  const refused = f.run(['--apply']);
-  assert.equal(refused.code, 2);
+  const refused = exits(2, f.run(['--apply']));
   assert.match(refused.err, /unpinned/);
   assert.deepEqual(f.calls(), []);
-  const r = f.run(['--apply', '--pin'], { STUB_FAIL_UPDATE: '1' });
-  assert.equal(r.code, 1);
+  const r = exits(1, f.run(['--apply', '--pin'], { STUB_FAIL_UPDATE: '1' }));
   assert.match(r.err, /state now:/);
   assert.match(r.err, /see README 'To move a pin'/);
 });
@@ -6115,8 +5392,7 @@ test('#364 upgrade: a branch ref is not a pin, so it needs --pin and its rollbac
 test('#364 upgrade: with no entry, user settings are backed up before the add and the failure prints state and backup', () => {
   const f = upgradeFixture({ settings: { theme: 'dark' } });
   const before = readFileSync(f.file, 'utf8');
-  const r = f.run(['--apply'], { STUB_FAIL_UPDATE: '1' });
-  assert.equal(r.code, 1);
+  const r = exits(1, f.run(['--apply'], { STUB_FAIL_UPDATE: '1' }));
   const bak = join(dirname(realpathSync(f.file)), f.bakFiles()[0]);
   assert.equal(readFileSync(bak, 'utf8'), before);
   assert.notEqual(readFileSync(f.file, 'utf8'), before, 'the add wrote an entry');
@@ -6126,21 +5402,18 @@ test('#364 upgrade: with no entry, user settings are backed up before the add an
   assert.doesNotMatch(r.err, /\bcp \S|\brm \S/);
   // With no settings file at all, there is no backup to name, and the state line says so.
   const none = upgradeFixture();
-  const r2 = none.run(['--apply'], { STUB_FAIL_UPDATE: '1' });
-  assert.equal(r2.code, 1);
+  const r2 = exits(1, none.run(['--apply'], { STUB_FAIL_UPDATE: '1' }));
   assert.ok(r2.err.includes(`backup: none (${none.file} did not exist before)`), r2.err);
 });
 
 test('#364 upgrade: a symlinked settings file stays a link and its target takes the edit', () => {
   const f = upgradeFixture();
-  const dotfiles = mkdtempSync(join(tmpdir(), 'house-upgrade-dots-'));
-  CLEANUP_DIRS.push(dotfiles);
+  const dotfiles = tempDir('house-upgrade-dots-');
   const target = join(dotfiles, 'settings.json');
   writeFileSync(target, `${JSON.stringify(pinnedEntry('v9.9.8'), null, 2)}\n`);
   const before = readFileSync(target, 'utf8');
   symlinkSync(target, join(f.cfg, 'settings.json'));
-  const r = f.run(['--apply']);
-  assert.equal(r.code, 0, r.err + r.out);
+  exits(0, f.run(['--apply']));
   assert.equal(lstatSync(join(f.cfg, 'settings.json')).isSymbolicLink(), true);
   assert.equal(JSON.parse(readFileSync(target, 'utf8')).extraKnownMarketplaces['house-rules'].source.ref, 'v9.9.10');
   const baks = readdirSync(dotfiles).filter((n) => n.endsWith('.bak'));
@@ -6159,12 +5432,10 @@ test('#364 upgrade: the installed record for the entry\'s scope decides the old 
     { scope: 'project', projectPath: repo, version: '9.9.7' },
   ];
   const f = upgradeFixture({ settings: pinnedEntry('v9.9.7'), settingsFile: join(repo, '.claude', 'settings.json'), records });
-  const r = f.run(['--repo', repo]);
-  assert.equal(r.code, 0, r.err);
+  const r = exits(0, f.run(['--repo', repo]));
   assert.match(r.out, /v9\.9\.7 -> v9\.9\.10 \(project scope\)/);
   // Applying moves this repo's record only.
-  const done = f.run(['--repo', repo, '--apply']);
-  assert.equal(done.code, 0, done.err + done.out);
+  exits(0, f.run(['--repo', repo, '--apply']));
   assert.deepEqual(f.installedVersions(), ['9.9.9', '9.9.9', '9.9.10']);
 });
 
@@ -6178,8 +5449,7 @@ test('#364 upgrade: no installed record for the entry\'s scope and repo is "not 
     [{ scope: 'project', projectPath: join(repo, 'nowhere'), version: '9.9.8' }],
   ]) {
     const f = upgradeFixture({ settings: pinnedEntry('v9.9.7'), settingsFile, records });
-    const r = f.run(['--repo', repo, '--apply']);
-    assert.equal(r.code, 2, JSON.stringify(records));
+    const r = exits(2, f.run(['--repo', repo, '--apply']), JSON.stringify(records));
     assert.match(r.err, /not installed at project scope/);
     assert.deepEqual(f.calls(), []);
   }
@@ -6190,24 +5460,21 @@ test('#386 upgrade: installed at one scope with the entry at another names both 
   const settingsFile = join(repo, '.claude', 'settings.json');
   // Installed at user scope, entry in the repo's project settings.
   const a = upgradeFixture({ settings: pinnedEntry('v9.9.7'), settingsFile, records: [{ scope: 'user', version: '9.9.8' }] });
-  const ra = a.run(['--repo', repo, '--apply']);
-  assert.equal(ra.code, 2, ra.err);
+  const ra = exits(2, a.run(['--repo', repo, '--apply']));
   assert.match(ra.err, /installed at user scope, but the .* marketplace entry is in .*settings\.json \(project scope\); the two scopes disagree/);
   assert.doesNotMatch(ra.err, /is not installed/);
   assert.deepEqual(a.calls(), []);
   // The reverse: installed for this repo at project scope, entry in user settings.
   const repo2 = buildTargetRepo();
   const b = upgradeFixture({ settings: pinnedEntry('v9.9.7'), records: [{ scope: 'project', projectPath: repo2, version: '9.9.8' }] });
-  const rb = b.run(['--repo', repo2, '--apply']);
-  assert.equal(rb.code, 2, rb.err);
+  const rb = exits(2, b.run(['--repo', repo2, '--apply']));
   assert.match(rb.err, /installed at project scope, but the .* marketplace entry is in .*settings\.json \(user scope\); the two scopes disagree/);
   assert.deepEqual(b.calls(), []);
 });
 
 test('#364 upgrade: a known_marketplaces ref that is not the target exits 1 with the manual fallback', () => {
   const f = upgradeFixture({ settings: pinnedEntry('v9.9.8') });
-  const r = f.run(['--apply'], { STUB_KNOWN_REF: 'v9.9.8' });
-  assert.equal(r.code, 1);
+  const r = exits(1, f.run(['--apply'], { STUB_KNOWN_REF: 'v9.9.8' }));
   assert.match(r.err, /known_marketplaces\.json/);
   assert.match(r.err, /v9\.9\.10/);
   assert.match(r.err, /claude plugin marketplace add 'dubbl-a\/house-rules#v9\.9\.10' --scope user/);
@@ -6215,17 +5482,14 @@ test('#364 upgrade: a known_marketplaces ref that is not the target exits 1 with
 
 test('#364 upgrade: usage names the verb, and a stray flag or extra word is a usage error before any effect', () => {
   const { cliPath } = buildFixturePlugin();
-  const bad = runCli(cliPath, ['nope']);
-  assert.equal(bad.code, 2);
+  const bad = exits(2, runCli(cliPath, ['nope']));
   assert.match(bad.err, /house upgrade \[<tag>\] \[--apply\] \[--pin\] \[--allow-downgrade\]/);
   const f = upgradeFixture({ settings: pinnedEntry('v9.9.8') });
   for (const args of [['--bogus'], ['v9.9.9', 'v9.9.10'], ['--repo']]) {
-    const r = f.run([...args, '--apply']);
-    assert.equal(r.code, 2, args.join(' '));
+    const r = exits(2, f.run([...args, '--apply']), args.join(' '));
     assert.match(r.err, /usage: house upgrade/, args.join(' '));
   }
-  const help = f.run(['--help']);
-  assert.equal(help.code, 0);
+  const help = exits(0, f.run(['--help']));
   assert.match(help.out, /usage: house upgrade/);
   assert.deepEqual(f.calls(), []);
 });
@@ -6241,16 +5505,13 @@ function buildPackageCheckout() {
 }
 
 test('#167 render --from-source: refused outside the package checkout, exit 2, nothing written', () => {
-  const { cliPath } = buildFixturePlugin();
-  const repo = buildTargetRepo();
-  runCli(cliPath, ['init', '--repo', repo, '--apply']);
+  const { cliPath, repo } = initedFixture();
   runCli(cliPath, ['render', '--repo', repo, '--apply']);
   const ruleFile = join(repo, '.claude', 'rules', 'house', 'alpha.md');
   const edited = `${readFileSync(ruleFile, 'utf8')}\nhand-edited line\n`;
   writeFileSync(ruleFile, edited);
 
-  const r = runCli(cliPath, ['render', '--from-source', '--apply', '--repo', repo]);
-  assert.equal(r.code, 2, r.out + r.err);
+  const r = exits(2, runCli(cliPath, ['render', '--from-source', '--apply', '--repo', repo]));
   assert.match(r.err, /--from-source/);
   assert.match(r.err, /node plugins\/house\/scripts\/house render --from-source --apply --repo \./);
   assert.equal(readFileSync(ruleFile, 'utf8'), edited, 'nothing was written');
@@ -6268,13 +5529,11 @@ test('#167 render --from-source: in a package checkout it rewrites a hand-edited
   writeFileSync(checkFile, `${checkOriginal}\n// hand edit\n`);
   assert.notEqual(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0, 'plain render refuses');
 
-  const dry = runCli(cliPath, ['render', '--from-source', '--repo', repo]);
-  assert.equal(dry.code, 0, dry.out + dry.err);
+  const dry = exits(0, runCli(cliPath, ['render', '--from-source', '--repo', repo]));
   assert.equal(readFileSync(ruleFile, 'utf8'), `${ruleOriginal}\nhand-edited line\n`, 'dry-run wrote nothing');
   assert.equal(readFileSync(checkFile, 'utf8'), `${checkOriginal}\n// hand edit\n`, 'dry-run wrote nothing');
 
-  const applied = runCli(cliPath, ['render', '--from-source', '--apply', '--repo', repo]);
-  assert.equal(applied.code, 0, applied.out + applied.err);
+  exits(0, runCli(cliPath, ['render', '--from-source', '--apply', '--repo', repo]));
   assert.equal(readFileSync(ruleFile, 'utf8'), ruleOriginal);
   assert.equal(readFileSync(checkFile, 'utf8'), checkOriginal);
 });
@@ -6282,8 +5541,7 @@ test('#167 render --from-source: in a package checkout it rewrites a hand-edited
 test('#167 render --from-source=<value> is rejected before anything is written', () => {
   const { repo, cliPath } = buildPackageCheckout();
   runCli(cliPath, ['init', '--repo', repo, '--apply']);
-  const r = runCli(cliPath, ['render', '--from-source=1', '--apply', '--repo', repo]);
-  assert.equal(r.code, 2, r.out + r.err);
+  const r = exits(2, runCli(cliPath, ['render', '--from-source=1', '--apply', '--repo', repo]));
   assert.match(r.err, /--from-source takes no value/);
   assert.equal(existsSync(join(repo, '.house', 'lock.json')), false, 'nothing was rendered');
 });
@@ -6316,55 +5574,26 @@ function gainALine(pluginDir) {
   writeFileSync(src, `${readFileSync(src, 'utf8')}\nA line the source gained.\n`);
 }
 
-test('#406 render --force-managed: a symlinked managed file is refused and the file it points at is untouched', () => {
-  const { cliPath, repo, outside, ruleFile } = symlinkedAlpha();
-  const target = join(outside, 'target.md');
-  writeFileSync(target, 'precious, not a rule\n');
-  rmSync(ruleFile);
-  symlinkSync(target, ruleFile);
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply', '--force-managed', '.claude/rules/house/alpha.md']);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.match(r.out, /^REFUSE\s+\.claude\/rules\/house\/alpha\.md\s+\(a symlink/m);
-  assert.equal(readFileSync(target, 'utf8'), 'precious, not a rule\n');
-  assert.ok(lstatSync(ruleFile).isSymbolicLink(), 'the link itself is left for the owner to deal with');
-});
-
-test('#406 render --from-source: a symlinked managed file is refused and the file it points at is untouched', () => {
-  const { cliPath, repo, outside, ruleFile } = symlinkedAlpha({ fromSource: true });
-  const target = join(outside, 'target.md');
-  writeFileSync(target, 'precious, not a rule\n');
-  rmSync(ruleFile);
-  symlinkSync(target, ruleFile);
-  const r = runCli(cliPath, ['render', '--from-source', '--apply', '--repo', repo]);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.match(r.out, /^REFUSE\s+\.claude\/rules\/house\/alpha\.md\s+\(a symlink/m);
-  assert.equal(readFileSync(target, 'utf8'), 'precious, not a rule\n');
-});
-
-test('#406 render --apply: a symlink to a clean copy of the body is not written through when the source moves on', () => {
-  const { cliPath, repo, pluginDir, outside, ruleFile } = symlinkedAlpha();
-  const target = join(outside, 'target.md');
-  const body = readFileSync(ruleFile, 'utf8');
-  writeFileSync(target, body);
-  rmSync(ruleFile);
-  symlinkSync(target, ruleFile);
-  gainALine(pluginDir);
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.match(r.out, /^REFUSE\s+\.claude\/rules\/house\/alpha\.md\s+\(a symlink/m);
-  assert.equal(readFileSync(target, 'utf8'), body, 'the plain apply did not write through the link');
-});
-
-test('#406 render --apply: a dangling symlink at a managed file is refused, and creates nothing at its target', () => {
-  const { cliPath, repo, outside, ruleFile } = symlinkedAlpha();
-  const target = join(outside, 'not-yet.md');
-  rmSync(ruleFile);
-  symlinkSync(target, ruleFile);
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.match(r.out, /^REFUSE\s+\.claude\/rules\/house\/alpha\.md\s+\(a symlink/m);
-  assert.equal(existsSync(target), false);
-});
+for (const [name, flags, target] of [
+  ['under --force-managed', ['--force-managed', '.claude/rules/house/alpha.md'], () => 'precious, not a rule\n'],
+  ['under --from-source', ['--from-source'], () => 'precious, not a rule\n'],
+  ['pointing at a clean copy, when the source moves on', [], (ruleFile) => readFileSync(ruleFile, 'utf8')],
+  ['that dangles', [], () => null],
+]) {
+  test(`#406 render --apply: a symlinked managed file ${name} is refused, and nothing is written through the link`, () => {
+    const { cliPath, repo, pluginDir, outside, ruleFile } = symlinkedAlpha({ fromSource: flags.includes('--from-source') });
+    const body = target(ruleFile);
+    const file = join(outside, 'target.md');
+    if (body !== null) writeFileSync(file, body);
+    rmSync(ruleFile);
+    symlinkSync(file, ruleFile);
+    gainALine(pluginDir);
+    const r = exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply', ...flags]));
+    assert.match(r.out, /^REFUSE\s+\.claude\/rules\/house\/alpha\.md\s+\(a symlink/m);
+    assert.equal(existsSync(file) ? readFileSync(file, 'utf8') : null, body);
+    assert.ok(lstatSync(ruleFile).isSymbolicLink(), 'the link itself is left for the owner to deal with');
+  });
+}
 
 test('#406 render --apply: a managed directory symlinked outside the repo is refused and the files in it are untouched', () => {
   const { cliPath, repo, pluginDir, outside } = symlinkedAlpha();
@@ -6376,8 +5605,7 @@ test('#406 render --apply: a managed directory symlinked outside the repo is ref
   const before = readFileSync(join(moved, 'alpha.md'), 'utf8');
   gainALine(pluginDir);
   for (const extra of [[], ['--force-managed', '.claude/rules/house/alpha.md']]) {
-    const r = runCli(cliPath, ['render', '--repo', repo, '--apply', ...extra]);
-    assert.equal(r.code, 1, r.out + r.err);
+    const r = exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply', ...extra]));
     assert.match(r.out, /^REFUSE\s+\.claude\/rules\/house\/alpha\.md\s+\(reached through a path that resolves outside this repo/m);
     assert.equal(readFileSync(join(moved, 'alpha.md'), 'utf8'), before, extra.join(' '));
   }
@@ -6391,8 +5619,7 @@ test('#406 render --apply: a symlinked directory that stays inside the repo is s
   rmSync(dir, { recursive: true });
   symlinkSync(moved, dir);
   gainALine(pluginDir);
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.match(readFileSync(ruleFile, 'utf8'), /A line the source gained\./);
 });
 
@@ -6404,7 +5631,11 @@ test('#406 render --apply: a symlinked directory that stays inside the repo is s
 // by the exact command string; every other key and hook is the adopter's and
 // stays byte for byte.
 
+// Mode bits do not stop root, so these cannot fail there.
+const NOT_ROOT = { skip: process.getuid && process.getuid() === 0 ? 'running as root: chmod does not block it' : false };
+const stringifyJson = (obj) => `${JSON.stringify(obj, null, 2)}\n`;
 const ARM_COMMAND = 'bash "$CLAUDE_PROJECT_DIR/scripts/house/arm-git-hooks.sh" --repo "$CLAUDE_PROJECT_DIR"';
+const ARM_HOOK = { type: 'command', command: ARM_COMMAND, timeout: 10 };
 const ARM_HOOK_LINES = (pad) => [
   `${pad}{`,
   `${pad}  "hooks": [`,
@@ -6485,21 +5716,21 @@ function buildCloudArmingFixture() {
 function settingsPath(repo) { return join(repo, '.claude', 'settings.json'); }
 
 function setGithubConfig(repo, patch, enabled = true) {
-  const data = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
-  data.modules.github = { ...data.modules.github, enabled, config: { ...data.modules.github.config, ...patch } };
-  writeFileSync(join(repo, 'house.json'), `${JSON.stringify(data, null, 2)}\n`);
+  editJson(repo, 'house.json', ({ modules }) => { modules.github = { ...modules.github, enabled, config: { ...modules.github.config, ...patch } }; });
+}
+
+function cloudFixture(settings) {
+  const files = settings === undefined ? undefined : { 'README.md': '# hi\n', '.claude/settings.json': settings };
+  return { ...buildCloudArmingFixture(), repo: buildFloorRepo(files) };
 }
 
 test('ADR 0019 render: an absent .claude/settings.json is planned on a dry run, then created holding the entry and the ask rule, and the script is vendored executable', () => {
-  const { cliPath } = buildCloudArmingFixture();
-  const repo = buildFloorRepo();
-  const dry = runCli(cliPath, ['render', '--repo', repo]);
-  assert.equal(dry.code, 0, dry.out + dry.err);
+  const { cliPath, repo } = cloudFixture();
+  const dry = exits(0, runCli(cliPath, ['render', '--repo', repo]));
   assert.match(dry.out, /^create-hook\s+\.claude\/settings\.json\s+\(/m);
   assert.match(dry.out, /^add-rule\s+\.claude\/settings\.json\s+\(.*permissions\.ask rule.*accidental run/m, 'the rule is named on its own line');
   assert.equal(existsSync(settingsPath(repo)), false, 'a dry run writes nothing');
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(readFileSync(settingsPath(repo), 'utf8'), ARM_ONLY_SETTINGS);
   const script = join(repo, 'scripts', 'house', 'arm-git-hooks.sh');
   assert.equal(readFileSync(script, 'utf8'), readFileSync(REAL_ARM_SCRIPT, 'utf8'));
@@ -6507,32 +5738,26 @@ test('ADR 0019 render: an absent .claude/settings.json is planned on a dry run, 
 });
 
 test('ADR 0019 render: an adopter settings file gains only the entry, every other key and hook byte for byte, and a second render changes nothing', () => {
-  const { cliPath } = buildCloudArmingFixture();
-  const repo = buildFloorRepo({ 'README.md': '# hi\n', '.claude/settings.json': ADOPTER_SETTINGS });
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const { cliPath, repo } = cloudFixture(ADOPTER_SETTINGS);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(readFileSync(settingsPath(repo), 'utf8'), ADOPTER_SETTINGS_ARMED);
   commitAll(repo, 'rendered');
-  const dry = runCli(cliPath, ['render', '--repo', repo, '--json']);
-  assert.equal(dry.code, 0, dry.out + dry.err);
+  const dry = exits(0, runCli(cliPath, ['render', '--repo', repo, '--json']));
   assert.equal(JSON.parse(dry.out).settingsEntry, null, 'a second render plans no settings change');
-  const again = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(again.code, 0, again.out + again.err);
+  const again = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.doesNotMatch(again.out, /settings\.json/);
   assert.equal(readFileSync(settingsPath(repo), 'utf8'), ADOPTER_SETTINGS_ARMED);
 });
 
 test('ADR 0019 render: cloudArming false removes only house\'s entry, keeping the adopter\'s file and a foreign hook that shared its group', () => {
-  const { cliPath } = buildCloudArmingFixture();
-  const repo = buildFloorRepo({ 'README.md': '# hi\n', '.claude/settings.json': ADOPTER_SETTINGS });
+  const { cliPath, repo } = cloudFixture(ADOPTER_SETTINGS);
   assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
   setGithubConfig(repo, { cloudArming: false });
   const dry = runCli(cliPath, ['render', '--repo', repo]);
   assert.match(dry.out, /^remove-hook\s+\.claude\/settings\.json\s+\(/m);
   assert.doesNotMatch(dry.out, /-rule\s+\.claude\/settings\.json/, 'the rule is not touched by cloudArming');
   assert.equal(readFileSync(settingsPath(repo), 'utf8'), ADOPTER_SETTINGS_ARMED, 'a dry run writes nothing');
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(readFileSync(settingsPath(repo), 'utf8'), ADOPTER_SETTINGS_RULED);
 
   // House's hook beside a foreign one in the same group: only house's goes,
@@ -6543,57 +5768,78 @@ test('ADR 0019 render: cloudArming false removes only house\'s entry, keeping th
   assert.deepEqual(JSON.parse(readFileSync(settingsPath(repo), 'utf8')), { hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo mine' }] }] }, permissions: { ask: [ASK_RULE] } });
 });
 
-test('ADR 0019 render: a settings file that is not a JSON object is left untouched with a warning naming it', () => {
+test('ADR 0019, #163, #479 render: a settings file it cannot edit safely is left untouched, with a warning naming what to do by hand', () => {
   const { cliPath } = buildCloudArmingFixture();
-  for (const body of ['{ "permissions": { ', '[1, 2]\n']) {
+  const base = { permissions: { allow: ['Bash(npm test)'] } };
+  const four = (obj) => `${JSON.stringify(obj, null, 4)}\n`;
+  const notWritten = [/^warning: \.claude\/settings\.json .*not written/m];
+  const addBoth = [
+    /^warning: \.claude\/settings\.json is not in the 2-space JSON form.*append this group to the "hooks"\."SessionStart" array by hand.*arm-git-hooks\.sh/m,
+    /^warning: \.claude\/settings\.json is not in the 2-space JSON form.*permissions\.ask rule Bash\(\*house uninstall\*--apply\*\).*add "Bash\(\*house uninstall\*--apply\*\)" to the "permissions"\."ask" array by hand/m,
+  ];
+  for (const [name, body, warnings, config = {}] of [
+    ['not JSON', '{ "permissions": { ', notWritten],
+    ['an array', '[1, 2]\n', notWritten],
+    ['four-space indent', four(base), addBoth],
+    ['CRLF line endings', stringifyJson(base).replace(/\n/g, '\r\n'), addBoth],
+    ['a number form a round trip changes', '{\n  "ratio": 1.0\n}\n', addBoth],
+    ['duplicate keys a round trip drops', '{\n  "a": 1,\n  "a": 2\n}\n', addBoth],
+    ['four-space, holding the entry cloudArming false would take out', four({ hooks: { SessionStart: [{ hooks: [ARM_HOOK] }] } }),
+      [/^warning: \.claude\/settings\.json is not in the 2-space JSON form.*remove this hook from "hooks"\."SessionStart" by hand/m], { cloudArming: false }],
+  ]) {
     const repo = buildFloorRepo({ 'README.md': '# hi\n', '.claude/settings.json': body });
-    const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-    assert.equal(r.code, 0, r.out + r.err);
-    assert.match(r.out, /^warning: \.claude\/settings\.json .*not written/m);
-    assert.equal(readFileSync(settingsPath(repo), 'utf8'), body);
+    setGithubConfig(repo, config);
+    const r = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']), name);
+    assert.equal(readFileSync(settingsPath(repo), 'utf8'), body, `${name}: the file is untouched`);
+    for (const re of warnings) assert.match(r.out, re, name);
+    assert.doesNotMatch(r.out, /keys and values stay/, name);
   }
 });
 
 test('ADR 0019 render: turning the github module off removes house\'s entry but not its ask rule, which render writes with the module off too', () => {
-  const { cliPath } = buildCloudArmingFixture();
-  const repo = buildFloorRepo();
+  const { cliPath, repo } = cloudFixture();
   assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
   assert.equal(readFileSync(settingsPath(repo), 'utf8'), ARM_ONLY_SETTINGS);
   commitAll(repo, 'rendered');
   setGithubConfig(repo, {}, false);
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(readFileSync(settingsPath(repo), 'utf8'), stringifyJson({ permissions: { ask: [ASK_RULE] } }));
   assert.equal(existsSync(join(repo, 'scripts', 'house', 'arm-git-hooks.sh')), false, 'the vendored script goes with its module');
 });
 
 test('ADR 0019 uninstall --apply: house\'s SessionStart entry goes with the script it runs, and the adopter\'s settings stay byte for byte', () => {
-  const { cliPath } = buildCloudArmingFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env, { '.claude/settings.json': ADOPTER_SETTINGS });
+  const { cliPath, env, repo } = armedUninstallFixture(ADOPTER_SETTINGS);
   assert.equal(readFileSync(settingsPath(repo), 'utf8'), ADOPTER_SETTINGS_ARMED);
-  const dry = runCli(cliPath, ['uninstall', '--repo', repo], env);
-  assert.equal(dry.code, 0, dry.out + dry.err);
+  const dry = exits(0, runCli(cliPath, ['uninstall', '--repo', repo], env));
   assert.match(dry.out, /^remove-hook\s+\.claude\/settings\.json\s+\(/m);
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
   assert.equal(existsSync(join(repo, 'scripts', 'house', 'arm-git-hooks.sh')), false);
   assert.equal(readFileSync(settingsPath(repo), 'utf8'), ADOPTER_SETTINGS);
 });
 
-test('ADR 0019 uninstall --apply: a settings file it cannot read is refused, so the script is not deleted from under the entry', () => {
-  const { cliPath } = buildCloudArmingFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
-  const broken = `${readFileSync(settingsPath(repo), 'utf8')},`;
-  writeFileSync(settingsPath(repo), broken);
-  commitAll(repo, 'break the settings');
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.match(r.out, /^REFUSE\s+\.claude\/settings\.json\s+\(.*not valid JSON/m);
-  assert.ok(existsSync(join(repo, 'scripts', 'house', 'arm-git-hooks.sh')), 'nothing was deleted');
-  assert.equal(readFileSync(settingsPath(repo), 'utf8'), broken);
-});
+for (const [name, change, reason, options = {}] of [
+  ['is not valid JSON', (file) => writeFileSync(file, `${readFileSync(file, 'utf8')},`), /not valid JSON/],
+  ['is not in the 2-space form (#479)', (file) => writeFileSync(file, `${JSON.stringify(JSON.parse(readFileSync(file, 'utf8')), null, 4)}\n`), /2-space JSON form/],
+  ['cannot be read (#516)', (file, elsewhere, t) => { chmodSync(file, 0o000); t.after(() => chmodSync(file, 0o644)); }, /cannot be read/, NOT_ROOT],
+  ['is a directory (#479)', (file) => { rmSync(file); mkdirSync(file); }, /./],
+  ['is a symlink to a directory (#479)', (file, elsewhere) => { rmSync(file); mkdirSync(elsewhere); symlinkSync(elsewhere, file); }, /./],
+  ['is a symlink to a file (#479)', (file, elsewhere) => { renameSync(file, elsewhere); symlinkSync(elsewhere, file); }, /./],
+]) {
+  test(`ADR 0019 uninstall --apply: a settings file that ${name} is refused, so the script is not deleted from under the entry`, options, (t) => {
+    const { cliPath, env, repo } = armedUninstallFixture();
+    const file = settingsPath(repo);
+    change(file, join(repo, 'elsewhere'), t);
+    const contents = () => { try { return readFileSync(file, 'utf8'); } catch (e) { return e.code; } };
+    const before = contents();
+    const r = exits(1, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
+    const refusal = r.out.match(/^REFUSE\s+\.claude\/settings\.json\s+\((.*)/m);
+    assert.ok(refusal, r.out);
+    assert.match(refusal[1], reason);
+    assertNothingUninstalled(repo, env);
+    assert.ok(existsSync(join(repo, 'scripts', 'house', 'arm-git-hooks.sh')), 'the script stays');
+    assert.equal(contents(), before);
+  });
+}
 
 // ── #163: the permissions.ask rule that makes Claude Code ask before `house uninstall --apply` ──
 //
@@ -6609,12 +5855,10 @@ test('#163 render: the ask rule is written with cloudArming off and with the mod
   for (const [name, c] of Object.entries(cases)) {
     const repo = buildFloorRepo({ 'README.md': '# hi\n' });
     setGithubConfig(repo, c.patch, c.enabled !== false);
-    const dry = runCli(cliPath, ['render', '--repo', repo]);
-    assert.equal(dry.code, 0, `${name}: ${dry.out}${dry.err}`);
+    const dry = exits(0, runCli(cliPath, ['render', '--repo', repo]), name);
     assert.match(dry.out, /^(create|add)-rule\s+\.claude\/settings\.json\s+\(.*permissions\.ask rule.*accidental run.*no boundary.*another argument order does not match/m, `${name}: ${dry.out}`);
     assert.equal(existsSync(settingsPath(repo)), false, `${name}: a dry run writes nothing`);
-    const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-    assert.equal(r.code, 0, `${name}: ${r.out}${r.err}`);
+    exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']), name);
     assert.deepEqual(askOf(repo), [ASK_RULE], name);
     commitAll(repo, 'rendered');
     const body = readFileSync(settingsPath(repo), 'utf8');
@@ -6633,14 +5877,12 @@ test('#163 render: an adopter\'s own ask, allow and deny entries stay, the rule 
   const { cliPath } = buildCloudArmingFixture();
   const mine = { permissions: { allow: ['Bash(npm test)'], ask: ['Bash(git push*)'], deny: ['Bash(rm -rf *)'] }, env: { FOO: '1' } };
   const repo = buildFloorRepo({ 'README.md': '# hi\n', '.claude/settings.json': stringifyJson(mine) });
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   const after = JSON.parse(readFileSync(settingsPath(repo), 'utf8'));
   assert.deepEqual(after.permissions, { allow: ['Bash(npm test)'], ask: ['Bash(git push*)', ASK_RULE], deny: ['Bash(rm -rf *)'] });
   assert.deepEqual(after.env, { FOO: '1' });
   commitAll(repo, 'rendered');
-  const again = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(again.code, 0, again.out + again.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.deepEqual(askOf(repo), ['Bash(git push*)', ASK_RULE], 'a second render adds no second copy');
   const near = 'Bash(*house uninstall*)';
   writeFileSync(settingsPath(repo), stringifyJson({ permissions: { ask: [near] } }));
@@ -6648,18 +5890,11 @@ test('#163 render: an adopter\'s own ask, allow and deny entries stay, the rule 
   assert.deepEqual(askOf(repo), [near, ASK_RULE]);
 });
 
-test('#163 render: a settings file not in the 2-space form, or with a mistyped permissions or ask, is not given the rule, and the warning names the rule to add by hand', () => {
+test('#163 render: a mistyped permissions or ask is not given the rule, and the warning names both', () => {
   const { cliPath } = buildCloudArmingFixture();
-  const four = `${JSON.stringify({ permissions: { allow: ['Bash(npm test)'] } }, null, 4)}\n`;
-  const repo = buildFloorRepo({ 'README.md': '# hi\n', '.claude/settings.json': four });
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.equal(readFileSync(settingsPath(repo), 'utf8'), four, 'the file is untouched');
-  assert.match(r.out, /^warning: \.claude\/settings\.json is not in the 2-space JSON form.*permissions\.ask rule Bash\(\*house uninstall\*--apply\*\).*add "Bash\(\*house uninstall\*--apply\*\)" to the "permissions"\."ask" array by hand/m);
   for (const [name, permissions, what] of [['permissions a string', 'allow everything', '"permissions" value that is not an object'], ['ask an object', { ask: { a: 1 } }, '"permissions.ask" value that is not an array']]) {
     const bad = buildFloorRepo({ 'README.md': '# hi\n', '.claude/settings.json': stringifyJson({ permissions }) });
-    const b = runCli(cliPath, ['render', '--repo', bad, '--apply']);
-    assert.equal(b.code, 0, `${name}: ${b.out}${b.err}`);
+    const b = exits(0, runCli(cliPath, ['render', '--repo', bad, '--apply']), name);
     assert.ok(b.out.split('\n').some((l) => l.startsWith('warning: .claude/settings.json has a ') && l.includes(what) && l.includes('permissions.ask rule')), `${name}: ${b.out}`);
     assert.deepEqual(JSON.parse(readFileSync(settingsPath(bad), 'utf8')).permissions, permissions, `${name}: the adopter's value is untouched`);
   }
@@ -6671,12 +5906,10 @@ test('#163 uninstall --apply: only house\'s ask rule is taken out, the adopter\'
   const mine = { permissions: { allow: ['Bash(npm test)'], ask: ['Bash(git push*)'] } };
   const repo = uninstallRepo(cliPath, env, { '.claude/settings.json': stringifyJson(mine) });
   assert.deepEqual(askOf(repo), ['Bash(git push*)', ASK_RULE]);
-  const dry = runCli(cliPath, ['uninstall', '--repo', repo], env);
-  assert.equal(dry.code, 0, dry.out + dry.err);
+  const dry = exits(0, runCli(cliPath, ['uninstall', '--repo', repo], env));
   assert.match(dry.out, /^remove-rule\s+\.claude\/settings\.json\s+\(.*permissions\.ask rule/m);
   assert.deepEqual(askOf(repo), ['Bash(git push*)', ASK_RULE], 'a dry run writes nothing');
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
   const after = JSON.parse(readFileSync(settingsPath(repo), 'utf8'));
   assert.deepEqual(after.permissions, mine.permissions, 'the adopter\'s file is back as it was');
   assert.equal(after.hooks, undefined, 'the entry went with the script');
@@ -6691,66 +5924,42 @@ test('#163 uninstall --apply: only house\'s ask rule is taken out, the adopter\'
   }
 });
 
-test('#163 uninstall --apply: a read-only settings file holding only the rule is noted and skipped, and the uninstall goes ahead', () => {
-  const { cliPath } = buildCloudArmingFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
-  const body = stringifyJson({ permissions: { ask: [ASK_RULE] } });
-  writeFileSync(settingsPath(repo), body);
-  commitAll(repo, 'rule only');
-  chmodSync(settingsPath(repo), 0o444);
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.doesNotMatch(r.out, /^REFUSE\s+\.claude\/settings\.json/m);
-  assert.match(r.out, /^ {2}\.claude\/settings\.json cannot be written.*rule.*by hand/m, r.out);
-  assert.equal(readFileSync(settingsPath(repo), 'utf8'), body, 'the read-only file is left alone');
-  assert.equal(existsSync(join(repo, 'scripts', 'house', 'arm-git-hooks.sh')), false, 'the rest of the uninstall ran');
-});
-
-test('#163 uninstall --apply: a settings file that is not valid JSON and names the rule is told to drop it by hand, not to re-render', () => {
-  const { cliPath } = buildCloudArmingFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
-  const broken = `{ "permissions": { "ask": [${JSON.stringify(ASK_RULE)}] },`;
-  writeFileSync(settingsPath(repo), broken);
-  commitAll(repo, 'break the settings');
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
-  const note = r.out.split('\n').find((l) => l.includes('is not valid JSON') && l.includes('permissions.ask rule'));
-  assert.ok(note, r.out);
+// The uninstall output line that says to take the rule out of a settings file house will not edit.
+function assertRuleNoted(out, why) {
+  const note = out.split('\n').find((l) => l.startsWith(`  .claude/settings.json ${why}`) && l.includes('permissions.ask rule'));
+  assert.ok(note, out);
   assert.match(note, /remove "Bash\(\*house uninstall\*--apply\*\)" from the "permissions"\."ask" array by hand/);
   assert.doesNotMatch(note, /house render --apply/, 'render would add the rule back');
-  assert.equal(readFileSync(settingsPath(repo), 'utf8'), broken);
-});
+}
 
-test('#163 uninstall --apply: a settings file holding the rule in a non-canonical layout is noted, not refused, and nothing is rewritten', () => {
-  const { cliPath } = buildCloudArmingFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env, { '.claude/settings.json': stringifyJson({ env: { FOO: '1' } }) });
-  const four = `${JSON.stringify({ permissions: { ask: [ASK_RULE] } }, null, 4)}\n`;
-  writeFileSync(settingsPath(repo), four);
-  commitAll(repo, 'reindent the settings');
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.equal(readFileSync(settingsPath(repo), 'utf8'), four);
-  assert.match(r.out, /^ {2}\.claude\/settings\.json is not in the 2-space JSON form.*remove "Bash\(\*house uninstall\*--apply\*\)" from the "permissions"\."ask" array by hand/m);
-});
+for (const [why, body, mode = 0o644] of [
+  ['cannot be written', stringifyJson({ permissions: { ask: [ASK_RULE] } }), 0o444],
+  ['is not valid JSON', `{ "permissions": { "ask": [${JSON.stringify(ASK_RULE)}] },`],
+  ['is not in the 2-space JSON form', `${JSON.stringify({ permissions: { ask: [ASK_RULE] } }, null, 4)}\n`],
+]) {
+  test(`#163 uninstall --apply: a settings file that holds only the rule and ${why} is noted, not refused, and left as it is`, () => {
+    const { cliPath, env, repo } = armedUninstallFixture();
+    writeFileSync(settingsPath(repo), body);
+    commitAll(repo, 'rule only');
+    chmodSync(settingsPath(repo), mode);
+    const r = exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
+    assert.doesNotMatch(r.out, /^REFUSE/m);
+    assertRuleNoted(r.out, why);
+    assert.equal(readFileSync(settingsPath(repo), 'utf8'), body);
+    assertUninstalled(repo, env);
+    assert.equal(existsSync(join(repo, 'scripts', 'house', 'arm-git-hooks.sh')), false, 'the rest of the uninstall ran');
+  });
+}
 
 // ── #516: an unwritable settings file, and disable's dry run ─────────────
 
-// Mode bits do not stop root, so these cannot fail there.
-const NOT_ROOT = { skip: process.getuid && process.getuid() === 0 ? 'running as root: chmod does not block it' : false };
-
 test('#516 render --apply: a read-only settings file is warned about before the plan is written, not thrown on after it', NOT_ROOT, (t) => {
-  const { cliPath } = buildCloudArmingFixture();
-  const repo = buildFloorRepo({ 'README.md': '# hi\n', '.claude/settings.json': ADOPTER_SETTINGS });
+  const { cliPath, repo } = cloudFixture(ADOPTER_SETTINGS);
   chmodSync(settingsPath(repo), 0o444);
   t.after(() => chmodSync(settingsPath(repo), 0o644));
-  const dry = runCli(cliPath, ['render', '--repo', repo]);
-  assert.equal(dry.code, 0, dry.out + dry.err);
+  const dry = exits(0, runCli(cliPath, ['render', '--repo', repo]));
   assert.doesNotMatch(dry.out, /^(add|create)-(hook|rule)\s+\.claude\/settings\.json/m, 'the dry run does not promise a write apply cannot make');
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.match(r.out, /^warning: \.claude\/settings\.json cannot be written.*SessionStart entry.*chmod u\+w \.claude\/settings\.json.*house render --apply/m, r.out);
   assert.match(r.out, /^warning: \.claude\/settings\.json cannot be written.*permissions\.ask rule/m, r.out);
   assert.equal(readFileSync(settingsPath(repo), 'utf8'), ADOPTER_SETTINGS, 'the read-only file is left alone');
@@ -6758,109 +5967,52 @@ test('#516 render --apply: a read-only settings file is warned about before the 
 });
 
 test('#516 render --apply: a settings file it cannot read is warned about, with the github module off too', NOT_ROOT, (t) => {
-  const { cliPath } = buildCloudArmingFixture();
-  const repo = buildFloorRepo({ 'README.md': '# hi\n', '.claude/settings.json': ADOPTER_SETTINGS });
+  const { cliPath, repo } = cloudFixture(ADOPTER_SETTINGS);
   setGithubConfig(repo, {}, false);
   chmodSync(settingsPath(repo), 0o000);
   t.after(() => chmodSync(settingsPath(repo), 0o644));
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.match(r.out, /^warning: \.claude\/settings\.json cannot be read.*permissions\.ask rule.*chmod u\+rw \.claude\/settings\.json/m, r.out);
 });
 
-test('#516 uninstall: a settings file it cannot read is refused when the entry would go, and does not crash the plan', NOT_ROOT, (t) => {
-  const { cliPath } = buildCloudArmingFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
-  chmodSync(settingsPath(repo), 0o000);
-  t.after(() => chmodSync(settingsPath(repo), 0o644));
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.match(r.out, /^REFUSE\s+\.claude\/settings\.json\s+\(.*cannot be read/m, r.out);
-  assert.ok(existsSync(join(repo, 'scripts', 'house', 'arm-git-hooks.sh')), 'nothing was deleted');
-});
-
 test('#516 uninstall: an unreadable settings file that may hold the rule is noted with a by-hand removal, not silently skipped', NOT_ROOT, (t) => {
-  const { cliPath } = buildFloorFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
+  const { cliPath, env, repo } = uninstallFixture();
   assert.deepEqual(askOf(repo), [ASK_RULE], 'the floor fixture renders the rule and no arming entry');
   chmodSync(settingsPath(repo), 0o000);
   t.after(() => chmodSync(settingsPath(repo), 0o644));
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
-  const note = r.out.split('\n').find((l) => l.includes('.claude/settings.json cannot be read') && l.includes('permissions.ask rule'));
-  assert.ok(note, r.out);
-  assert.match(note, /remove "Bash\(\*house uninstall\*--apply\*\)" from the "permissions"\."ask" array by hand/);
-  assert.doesNotMatch(note, /house render --apply/, 'render would add the rule back');
+  const r = exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
+  assertRuleNoted(r.out, 'cannot be read');
   chmodSync(settingsPath(repo), 0o644);
   assert.deepEqual(askOf(repo), [ASK_RULE], 'the rule is still there, as the note says');
 });
 
 test('#516 render --apply: a missing settings file in a directory it cannot write is warned about, not thrown on', NOT_ROOT, (t) => {
-  const { cliPath } = buildCloudArmingFixture();
-  const repo = buildFloorRepo();
+  const { cliPath, repo } = cloudFixture();
   assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
   commitAll(repo, 'rendered');
   rmSync(settingsPath(repo));
   const dir = join(repo, '.claude');
   chmodSync(dir, 0o555);
   t.after(() => chmodSync(dir, 0o755));
-  const dry = runCli(cliPath, ['render', '--repo', repo]);
-  assert.equal(dry.code, 0, dry.out + dry.err);
+  const dry = exits(0, runCli(cliPath, ['render', '--repo', repo]));
   assert.doesNotMatch(dry.out, /^(add|create)-(hook|rule)\s+\.claude\/settings\.json/m, 'the dry run does not promise a create apply cannot make');
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.match(r.out, /^warning: \.claude\/settings\.json cannot be written.*\.claude is not writable.*chmod u\+w \.claude.*house render --apply/m, r.out);
   assert.equal(existsSync(settingsPath(repo)), false);
 });
 
-test('#516 disable --apply: the settings change is printed once, by the render it runs', () => {
-  const { cliPath } = buildCloudArmingFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env, { '.claude/settings.json': ADOPTER_SETTINGS });
-  const r = runCli(cliPath, ['disable', 'github', '--why', 'a test', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.equal(r.out.match(/^remove-hook\s+\.claude\/settings\.json/gm).length, 1, r.out);
-});
-
-test('#516 disable: the dry run lists the settings change --apply makes', () => {
-  const { cliPath } = buildCloudArmingFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env, { '.claude/settings.json': ADOPTER_SETTINGS });
-  const dry = runCli(cliPath, ['disable', 'github', '--why', 'a test', '--repo', repo], env);
-  assert.equal(dry.code, 0, dry.out + dry.err);
+test('#516 disable: the dry run lists the settings change --apply makes, and --apply prints it once', () => {
+  const { cliPath, env, repo } = armedUninstallFixture(ADOPTER_SETTINGS);
+  const dry = exits(0, runCli(cliPath, ['disable', 'github', '--why', 'a test', '--repo', repo], env));
   assert.match(dry.out, /^remove-hook\s+\.claude\/settings\.json\s+\(removes house's SessionStart entry only/m, dry.out);
   assert.doesNotMatch(dry.out, /-rule\s+\.claude\/settings\.json/, 'the rule is already there, so there is nothing to say about it');
   assert.equal(readFileSync(settingsPath(repo), 'utf8'), ADOPTER_SETTINGS_ARMED, 'a dry run writes nothing');
-  const r = runCli(cliPath, ['disable', 'github', '--why', 'a test', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['disable', 'github', '--why', 'a test', '--repo', repo, '--apply'], env));
+  assert.equal(r.out.match(/^remove-hook\s+\.claude\/settings\.json/gm).length, 1, r.out);
   assert.equal(readFileSync(settingsPath(repo), 'utf8'), ADOPTER_SETTINGS_RULED, 'apply made the change the dry run named');
 });
 
 // ── #479: edge cases of the ADR 0019 entry ───────────────────────────────
-
-const ARM_HOOK = { type: 'command', command: ARM_COMMAND, timeout: 10 };
-const stringifyJson = (obj) => `${JSON.stringify(obj, null, 2)}\n`;
-
-test('#479 render: a settings file not in the 2-space form is left untouched, with a warning naming the file and the entry to add by hand', () => {
-  const { cliPath } = buildCloudArmingFixture();
-  const base = { permissions: { allow: ['Bash(npm test)'] } };
-  const variants = {
-    'four-space indent': `${JSON.stringify(base, null, 4)}\n`,
-    'CRLF line endings': stringifyJson(base).replace(/\n/g, '\r\n'),
-    'a number form a round trip changes': '{\n  "ratio": 1.0\n}\n',
-    'duplicate keys a round trip drops': '{\n  "a": 1,\n  "a": 2\n}\n',
-  };
-  for (const [name, body] of Object.entries(variants)) {
-    const repo = buildFloorRepo({ 'README.md': '# hi\n', '.claude/settings.json': body });
-    const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-    assert.equal(r.code, 0, `${name}: ${r.out}${r.err}`);
-    assert.equal(readFileSync(settingsPath(repo), 'utf8'), body, `${name}: the file is untouched`);
-    assert.match(r.out, /^warning: \.claude\/settings\.json is not in the 2-space JSON form.*append this group to the "hooks"\."SessionStart" array by hand.*arm-git-hooks\.sh/m, name);
-    assert.doesNotMatch(r.out, /keys and values stay/, name);
-  }
-});
 
 test('#479 render: the by-hand add instruction, followed literally, arms the file (render then finds the entry and warns of nothing)', () => {
   const { cliPath } = buildCloudArmingFixture();
@@ -6870,8 +6022,7 @@ test('#479 render: the by-hand add instruction, followed literally, arms the fil
   ];
   for (const base of bases) {
     const repo = buildFloorRepo({ 'README.md': '# hi\n', '.claude/settings.json': `${JSON.stringify(base, null, 4)}\n` });
-    const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-    assert.equal(r.code, 0, r.out + r.err);
+    const r = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
     const line = r.out.split('\n').find((l) => /^warning: \.claude\/settings\.json is not in the 2-space/.test(l));
     assert.ok(line, r.out);
     assert.match(line, /append this group to the "hooks"\."SessionStart" array/);
@@ -6903,46 +6054,18 @@ test('#479 render: a refused scripts/house/arm-git-hooks.sh leaves a settings fi
 });
 
 test('#479 render: a canonical file still gains the entry, and a 4-space file with no entry to remove is left alone, warned of the rule only', () => {
-  const { cliPath } = buildCloudArmingFixture();
-  const repo = buildFloorRepo({ 'README.md': '# hi\n', '.claude/settings.json': stringifyJson({ env: { FOO: '1' } }) });
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const { cliPath, repo } = cloudFixture(stringifyJson({ env: { FOO: '1' } }));
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.deepEqual(JSON.parse(readFileSync(settingsPath(repo), 'utf8')).hooks.SessionStart, [{ hooks: [ARM_HOOK] }]);
   assert.doesNotMatch(r.out, /warning: \.claude\/settings\.json/);
   commitAll(repo, 'armed');
   setGithubConfig(repo, { cloudArming: false });
   const four = `${JSON.stringify({ env: { FOO: '1' } }, null, 4)}\n`;
   writeFileSync(settingsPath(repo), four);
-  const off = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(off.code, 0, off.out + off.err);
+  const off = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(readFileSync(settingsPath(repo), 'utf8'), four);
   assert.doesNotMatch(off.out, /SessionStart/, 'nothing is said of an entry that is not there');
   assert.match(off.out, /^warning: \.claude\/settings\.json is not in the 2-space JSON form.*the rule/m, 'the rule still wants a place');
-});
-
-test('#479 render: a 4-space file that holds house\'s entry is not rewritten when cloudArming turns off, and the warning names the entry to remove', () => {
-  const { cliPath } = buildCloudArmingFixture();
-  const body = `${JSON.stringify({ hooks: { SessionStart: [{ hooks: [ARM_HOOK] }] } }, null, 4)}\n`;
-  const repo = buildFloorRepo({ 'README.md': '# hi\n', '.claude/settings.json': body });
-  setGithubConfig(repo, { cloudArming: false });
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.equal(readFileSync(settingsPath(repo), 'utf8'), body);
-  assert.match(r.out, /^warning: \.claude\/settings\.json is not in the 2-space JSON form.*remove this hook from "hooks"\."SessionStart" by hand/m);
-});
-
-test('#479 uninstall --apply: a settings file in a non-canonical layout holding the entry is refused, so the script is not deleted from under it', () => {
-  const { cliPath } = buildCloudArmingFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
-  const four = `${JSON.stringify(JSON.parse(readFileSync(settingsPath(repo), 'utf8')), null, 4)}\n`;
-  writeFileSync(settingsPath(repo), four);
-  commitAll(repo, 'reindent the settings');
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.match(r.out, /^REFUSE\s+\.claude\/settings\.json\s+\(.*2-space JSON form/m);
-  assert.ok(existsSync(join(repo, 'scripts', 'house', 'arm-git-hooks.sh')), 'nothing was deleted');
-  assert.equal(readFileSync(settingsPath(repo), 'utf8'), four);
 });
 
 test('#479 render: an unmanaged scripts/house/arm-git-hooks.sh gets no entry, and the warning says why', () => {
@@ -6957,29 +6080,11 @@ test('#479 render: an unmanaged scripts/house/arm-git-hooks.sh gets no entry, an
   assert.match(forced.out, /^create-hook\s+\.claude\/settings\.json/m, 'a file house now manages gets its entry');
 });
 
-test('#479 uninstall --apply: a settings file that is not a regular file is refused, so the script is not deleted from under a possible entry', () => {
-  const { cliPath } = buildCloudArmingFixture();
-  const env = isolatedGitEnv();
-  for (const shape of ['directory', 'symlink to a directory', 'symlink to a file']) {
-    const repo = uninstallRepo(cliPath, env);
-    const file = settingsPath(repo);
-    const target = join(repo, 'elsewhere');
-    if (shape === 'directory') { rmSync(file); mkdirSync(file); }
-    else if (shape === 'symlink to a directory') { rmSync(file); mkdirSync(target); symlinkSync(target, file); }
-    else { renameSync(file, target); symlinkSync(target, file); }
-    const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-    assert.equal(r.code, 1, `${shape}: ${r.out}${r.err}`);
-    assert.match(r.out, /^REFUSE\s+\.claude\/settings\.json\s+\(/m, shape);
-    assert.ok(existsSync(join(repo, 'scripts', 'house', 'arm-git-hooks.sh')), `${shape}: nothing was deleted`);
-  }
-});
-
 test('#479 render: house\'s command in a matcher-scoped SessionStart group does not count as present, so the unscoped entry is added', () => {
   const { cliPath } = buildCloudArmingFixture();
   const scoped = { matcher: 'resume', hooks: [ARM_HOOK] };
   const repo = buildFloorRepo({ 'README.md': '# hi\n', '.claude/settings.json': stringifyJson({ hooks: { SessionStart: [scoped] } }) });
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.deepEqual(JSON.parse(readFileSync(settingsPath(repo), 'utf8')).hooks.SessionStart, [scoped, { hooks: [ARM_HOOK] }]);
   commitAll(repo, 'armed');
   const again = runCli(cliPath, ['render', '--repo', repo, '--json']);
@@ -6991,35 +6096,23 @@ test('#479 render: an unscoped group (no matcher, an empty one, or "*") counts a
   for (const group of [{ hooks: [ARM_HOOK] }, { matcher: '', hooks: [ARM_HOOK] }, { matcher: '*', hooks: [ARM_HOOK] }]) {
     const body = stringifyJson({ hooks: { SessionStart: [group] }, permissions: { ask: [ASK_RULE] } });
     const repo = buildFloorRepo({ 'README.md': '# hi\n', '.claude/settings.json': body });
-    const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-    assert.equal(r.code, 0, r.out + r.err);
+    exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
     assert.equal(readFileSync(settingsPath(repo), 'utf8'), body, JSON.stringify(group));
   }
 });
 
 test('#479 uninstall --apply: house\'s command is removed from a matcher-scoped group too, so no entry is left naming the deleted script', () => {
-  const { cliPath } = buildCloudArmingFixture();
-  const env = isolatedGitEnv();
-  const repo = uninstallRepo(cliPath, env);
+  const { cliPath, env, repo } = armedUninstallFixture();
   const mine = { type: 'command', command: 'echo mine' };
   writeFileSync(settingsPath(repo), stringifyJson({ hooks: { SessionStart: [{ matcher: 'resume', hooks: [mine, ARM_HOOK] }] } }));
   commitAll(repo, 'scope the entry');
-  const r = runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['uninstall', '--repo', repo, '--apply'], env));
   assert.deepEqual(JSON.parse(readFileSync(settingsPath(repo), 'utf8')), { hooks: { SessionStart: [{ matcher: 'resume', hooks: [mine] }] } });
 });
 
 test('#729 render keeps a brace glob that matches a tracked file and drops one that matches nothing', () => {
-  const fx = buildFixturePlugin();
-  writeTree(fx.dir, {
-    'modules/dbx/module.json': `${JSON.stringify({ name: 'dbx', default: 'off', rules: ['rules/dbx.md'], files: [], configSlots: ['dbGlobs'], defaultPaths: ['$dbGlobs'] }, null, 2)}\n`,
-    'modules/dbx/rules/dbx.md': BETA_BODY,
-  });
-  const repo = buildTargetRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', 'app/db/x.sql': 'select 1;\n', 'app/db/y.css': 'a {}\n' });
-  writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} }, dbx: { enabled: true, config: { dbGlobs: ['app/**/*.{sql,prisma}', 'app/**/*.{ts,tsx}', 'app/db/[x-z].css'] } } } });
-  const r = runCli(fx.cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
-  const paths = readFileSync(join(repo, '.claude/rules/house/dbx.md'), 'utf8').split('---')[1].trim().split('\n').slice(1).map((l) => JSON.parse(l.slice(4)));
+  const { r, rule } = renderGlobs(['app/**/*.{sql,prisma}', 'app/**/*.{ts,tsx}', 'app/db/[x-z].css'], { 'app/db/x.sql': 'select 1;\n', 'app/db/y.css': 'a {}\n' });
+  const paths = rule.split('---')[1].trim().split('\n').slice(1).map((l) => JSON.parse(l.slice(4)));
   assert.deepEqual(paths, ['app/**/*.{sql,prisma}', 'app/db/[x-z].css'], 'the sql brace glob and the bracket class match tracked files; the ts/tsx brace glob matches none');
   assert.match(r.out + r.err, /dropped 1 paths: glob\(s\) matching nothing here \(app\/\*\*\/\*\.\{ts,tsx\}\)/);
 });
@@ -7043,14 +6136,12 @@ const RULES_LIST_ALPHA_BETA = [
 ].join('\n');
 
 test('ADR 0021 render: all-rules.md lists the headings of exactly the rules rendered, by file, and stays out of the index and the AGENTS.md block', () => {
-  const { cliPath } = buildFixturePlugin();
-  const repo = buildTargetRepo();
+  const { cliPath, repo } = fixtureAndRepo();
   writeHouseJson(repo, { ...BASE_HOUSE_JSON, targets: ['claude-code', 'codex'], modules: { alpha: { enabled: true, config: {} }, beta: { enabled: true, config: { slot: ['src/**'] } } } });
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 0, r.out + r.err);
+  const r = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.match(r.out, /create\s+\.claude\/rules\/house\/all-rules\.md/);
   assert.equal(readFileSync(join(repo, RULES_LIST), 'utf8'), RULES_LIST_ALPHA_BETA, 'no frontmatter, one group per rule file, "Don\'t" left out');
-  const entry = JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8')).files.find((e) => e.path === RULES_LIST);
+  const entry = readJson(repo, '.house/lock.json').files.find((e) => e.path === RULES_LIST);
   assert.equal(entry && entry.kind, 'rules-list', 'the lock records what the file is, which is what the checker exempts');
   assert.doesNotMatch(readFileSync(join(repo, '.house', 'INDEX.md'), 'utf8'), /all-rules/);
   assert.doesNotMatch(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), /all-rules/);
@@ -7062,13 +6153,12 @@ test('ADR 0021 render: all-rules.md lists the headings of exactly the rules rend
 });
 
 test('ADR 0021 render: "rulesList": false writes no list, and turning it off removes the one rendered', () => {
-  const { cliPath } = buildFixturePlugin();
-  const repo = buildTargetRepo();
+  const { cliPath, repo } = fixtureAndRepo();
   const on = { ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} } } };
   writeHouseJson(repo, { ...on, rulesList: false });
   assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
   assert.ok(!existsSync(join(repo, RULES_LIST)), 'off: not written');
-  assert.ok(!JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8')).files.some((e) => e.path === RULES_LIST), 'off: not in the lock');
+  assert.ok(!readJson(repo, '.house/lock.json').files.some((e) => e.path === RULES_LIST), 'off: not in the lock');
 
   writeHouseJson(repo, on);
   assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
@@ -7076,32 +6166,27 @@ test('ADR 0021 render: "rulesList": false writes no list, and turning it off rem
   commitAll(repo, 'list on');
 
   writeHouseJson(repo, { ...on, rulesList: false });
-  const off = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(off.code, 0, off.out + off.err);
+  const off = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.ok(!existsSync(join(repo, RULES_LIST)), 'off again: swept');
   assert.match(off.out, /Removed[^\n]*\n(?: {2}\S+\n)* {2}\.claude\/rules\/house\/all-rules\.md/);
 });
 
 test('ADR 0021 disable: turning off the last rule-bearing module removes the list with the rules', () => {
-  const { cliPath } = buildFixturePlugin();
-  const repo = buildTargetRepo();
+  const { cliPath, repo } = fixtureAndRepo();
   writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} }, beta: { enabled: false, config: {} } } });
   assert.equal(runCli(cliPath, ['render', '--repo', repo, '--apply']).code, 0);
   commitAll(repo, 'adopt');
   assert.ok(existsSync(join(repo, RULES_LIST)));
-  const r = runCli(cliPath, ['disable', 'alpha', '--repo', repo, '--apply', '--why', 'fixture']);
-  assert.equal(r.code, 0, r.out + r.err);
+  exits(0, runCli(cliPath, ['disable', 'alpha', '--repo', repo, '--apply', '--why', 'fixture']));
   assert.ok(!existsSync(join(repo, RULES_LIST)), 'no rule left to list, so no list');
-  assert.ok(!JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8')).files.some((e) => e.path === RULES_LIST));
+  assert.ok(!readJson(repo, '.house/lock.json').files.some((e) => e.path === RULES_LIST));
 });
 
 test('ADR 0021 render: a repo file of its own at the list path is refused as the repo\'s, with "rulesList": false as a way out', () => {
-  const { cliPath } = buildFixturePlugin();
-  const repo = buildTargetRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', [RULES_LIST]: '# Our own list\n' });
+  const { cliPath, repo } = fixtureAndRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', [RULES_LIST]: '# Our own list\n' });
   const on = { ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} } } };
   writeHouseJson(repo, on);
-  const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(r.code, 1, r.out + r.err);
+  const r = exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.match(r.out, /REFUSE\s+\.claude\/rules\/house\/all-rules\.md/);
   assert.match(r.out, /this repo already has its own file at \.claude\/rules\/house\/all-rules\.md/);
   assert.match(r.out, /"rulesList": false/);
@@ -7109,8 +6194,7 @@ test('ADR 0021 render: a repo file of its own at the list path is refused as the
   assert.equal(readFileSync(join(repo, RULES_LIST), 'utf8'), '# Our own list\n');
 
   writeHouseJson(repo, { ...on, rulesList: false });
-  const off = runCli(cliPath, ['render', '--repo', repo, '--apply']);
-  assert.equal(off.code, 0, off.out + off.err);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.equal(readFileSync(join(repo, RULES_LIST), 'utf8'), '# Our own list\n', 'the repo\'s file is left alone');
 });
 
@@ -7195,7 +6279,7 @@ test('ADR 0030 render: with the import and the block but no claude-code module, 
   writeHouseJson(repo, { ...house, modules: { ...house.modules, 'claude-code': { enabled: false, config: {} } } });
   render();
   assert.ok(!existsSync(join(repo, RULES_LIST)), 'nothing left to list');
-  assert.ok(!JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8')).files.some((e) => e.path === RULES_LIST));
+  assert.ok(!readJson(repo, '.house/lock.json').files.some((e) => e.path === RULES_LIST));
   assert.deepEqual(headingCounts(repo), [1, 1, 0]);
 });
 

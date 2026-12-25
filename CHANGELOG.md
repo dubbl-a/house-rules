@@ -6,6 +6,17 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **`house doctor` says what to do under each line that needs it, and `/house-rules:doctor` is a tenth of its length.** The skill spent 3,607 words on what each line means; it now has 327. A line that needs something done is followed by `  next: <action>`, with the command, and `--json` gains `next`, the same actions in order. An action that used to end a line moved to its `next:` line, so a script that matches the tail of a doctor line, or of a `--json` value that repeats one (`pinStatus`, `effectiveBranchGuard`, each `line`), can stop matching. The start of each line is unchanged.
+- **The comments in `.house/check.mjs` and the `house` CLI are cut to those that prevent a mistake.** The checker's go from 14,887 words to 6,110 and the CLI's from 15,351 to 5,860, about 1,500 fewer lines in the plugin. The code of the checker is the same token for token. It reaches adopters as a changed `.house/check.mjs` at the next sync.
+
+### Fixed
+
+- **`house doctor` and its skill no longer send anyone to a wrong step in three states.** With the pin ahead of the installed plugin they warned against a render and could still suggest a render or a sync on another line, which would roll the vendored files back. For foreign hooks, doctor and the arming script named a `.d` folder that only `pre-commit`, `pre-push` and `reference-transaction` use, so any other hook moved there would stop running. With `house.json` deleted but still committed, they suggested `/house-rules:bootstrap`, which would write a new one over the old. Pointed at a subdirectory with `--repo`, doctor now says to run it at the root, which it learns from one new `git rev-parse --show-prefix` call.
+- **`house doctor` cleans control characters out of the text it prints from a repo,** so a deviation's `why` cannot start a line of its own.
+- **The checker's header said `"paths": []` turns the em dash scan off.** It does so only under mode `"public"`.
+
 ## [0.33.0] - 2026-12-25
 
 A breaking-class release under ADR 0012 (below 1.0 the breaking class of ADR 0011 takes the minor), for two reasons. The branch guard is rebuilt smaller: where the git-hook floor is armed, git's own hooks now decide commits, pushes and history, and the guard keeps to what they cannot see; where it is not armed, the guard refuses more of what it cannot read (#961, #963, #972, ADR 0029). And where git ignores case, as on macOS, both protect a branch name in any case (#967, #982). The rule files are about 15% shorter with no rule removed, and each rule name loads once where `CLAUDE.md` imports `AGENTS.md`. Upgrading from 0.32.0: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and brings the shorter rules, the git-hook floor, the checker, the deploy guard and the cleanup script. A repo that already has `.githooks/pre-commit.d/20-secrets` makes the four edits listed under #966 by hand, since no sync updates that file.

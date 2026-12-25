@@ -1,32 +1,21 @@
-// #462, #465: the doctor skill explains every line `house doctor` prints.
+// Every line `house doctor` prints either needs an action, printed on the
+// `next:` line under it, or needs none.
 //
-// Two checks hold the output to plugins/house/skills/doctor/SKILL.md.
+// The real CLI runs `doctor` over throwaway repos that drive each branch of the
+// output. Every line it prints, stdout and stderr both, must match an entry in
+// CATALOGUE below, and the entry says whether a `next:` line follows it. An
+// entry matches from the start of the line through the fixed wording that names
+// its state (some also pin the end); the variable tail after that wording is not
+// checked. A new line, or a new state of an existing line, matches nothing.
+// Where two entries match one line, they must agree.
 //
-// 1. Fixtures (#465). The real CLI runs `doctor` over throwaway repos that drive
-//    each branch of the output, and every line it prints, stdout and stderr
-//    both, must match an entry in CATALOGUE below. An entry names the SKILL.md
-//    bullet it is documented under, and the bullet must carry that text inside a
-//    code span of its heading or its nested bullets: a word that only appears in
-//    a bullet's prose, or in a paragraph, never documents a line. An entry
-//    matches from the start of the line through the fixed wording that names its
-//    state (some also pin the end); the variable tail after that wording is not
-//    checked. A new line, or a new state of an existing line, matches nothing.
-// 2. A static read of cmdDoctor's output sites. It covers both branches of a
-//    ternary and every writer in cmdDoctor (console.log, .error,
-//    process.stdout.write...), the literal states it assigns to `guard` and
-//    `pinStatus`, and the floor helper's literals. Each literal lead must be how
-//    some fixture-printed line continues, which is how a state no fixture drives
-//    is found. The only sites that are static alone are listed in CATALOGUE as
-//    `lead` entries with no `re`: they cannot be driven here (git older than
-//    2.28).
+// A state no fixture drives is not checked. A static check holds cmdDoctor to
+// its one print function, which takes the line and its action together, and its
+// helpers to printing nothing.
 //
-// Limits. The producer functions (latestReleaseStatus, targetLines,
-// deepResearchForkStatus, unseenVendoredSuffix, formatIgnoredDests) are guarded
-// only by the fixtures: a new state in one of them is caught only when a fixture
-// drives it. So is a new state that shares an existing lead up to its first
-// interpolation. The one fork reason no fixture drives is "built from an older
-// Claude Code native body" (it needs a Claude Code binary to compare against); it
-// shares the STALE entry.
+// The one fork reason no fixture drives is "built from an older Claude Code
+// native body" (it needs a Claude Code binary to compare against); it shares the
+// STALE entry.
 
 import './tmp-sandbox.mjs';
 import { test, after } from 'node:test';
@@ -44,142 +33,105 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PLUGIN = join(ROOT, 'plugins/house');
 const CLI = join(PLUGIN, 'scripts/house');
 const SCRIPT = readFileSync(CLI, 'utf8');
-const SKILL = readFileSync(join(PLUGIN, 'skills/doctor/SKILL.md'), 'utf8');
 const PLUGIN_VERSION = JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin/plugin.json'), 'utf8')).version;
 
-// ── the SKILL.md bullets ─────────────────────────────────────────────────
+// ── what doctor may print, and whether each line needs an action ─────────
 
-// Sections by top-level bullet: the code spans of its bold heading, and the code
-// spans anywhere on its nested bullets. Prose outside a bullet is not read.
-function skillSections(text) {
-  const sections = [];
-  let current = null;
-  for (const line of text.split('\n')) {
-    if (/^#{1,6} /.test(line)) { current = null; continue; }
-    const top = line.match(/^- \*\*(.+?)\*\*/);
-    if (top) {
-      current = { heading: top[1], spans: [...top[1].matchAll(/`([^`]+)`/g)].map((m) => m[1]) };
-      sections.push(current);
-    } else if (current && /^\s+- /.test(line)) {
-      current.spans.push(...[...line.matchAll(/`([^`]+)`/g)].map((m) => m[1]));
-    }
-  }
-  return sections;
-}
-const SECTIONS = skillSections(SKILL);
-const documented = (under, doc) => SECTIONS.some((s) => s.heading.includes(under) && s.spans.some((sp) => sp.includes(doc)));
-
-// ── what doctor may print, and where SKILL.md documents each line ────────
-
-const GUARD = 'effective branch guard: plugin | repo | NONE';
-const FLOOR = 'git-hook floor';
-const RELEASE = 'latest release';
-const CLAUDE_FLOOR = 'claude-code floor';
-const AUTO_COMPACT = 'auto-compact';
-const FORK = 'deep-research fork';
-const HEAD_DELETION = 'head-branch deletion';
-const RULE_LOAD = 'rule-load positive control';
-const ADOPT = 'at-adoption steps';
-const ADOPT_DOC = 'at-adoption steps not confirmed | declined | deferred for <module>: ...';
-const RECOMMENDED = 'recommended packages, test runner';
 const RP_LINE = (tail) => new RegExp(`^recommended packages, test runner \\(\\S+\\): ${tail}`);
 const TARGET_LINE =/^target (claude-code|codex|gemini): (verified: InstructionsLoaded log shows a load at \S+ \(see|unverified here: no InstructionsLoaded load logged for this checkout yet \(see|unverified: (Codex|Gemini CLI) fires no instructions-loaded event; git floor (unknown|not applicable|not rendered|armed|NOT armed)$)/;
 
 const CATALOGUE = [
-  { re: /^effective branch guard: repo$/, under: 'effective branch guard', doc: GUARD },
-  { re: /^effective branch guard: plugin \(recorded \d{4}-\d\d-\d\d\)$/, under: 'effective branch guard', doc: 'plugin (recorded <date>)' },
-  { re: /^effective branch guard: plugin \(unrecorded; /, under: 'effective branch guard', doc: 'plugin (unrecorded; ...)' },
-  { re: /^effective branch guard: floor \(recorded \d{4}-\d\d-\d\d; (armed|NOT armed) on this machine, /, under: 'effective branch guard', doc: 'floor (...)' },
-  { re: /^effective branch guard: remote \(recorded \d{4}-\d\d-\d\d; /, under: 'effective branch guard', doc: 'remote (...)' },
-  { re: /^effective branch guard: NONE \((branchPolicy direct|fail-open: no house\.json)\)$/, under: 'effective branch guard', doc: GUARD },
-  { re: /^ {2}policy: branchPolicy "(pr|direct)" from house\.json at HEAD governs, /, under: 'effective branch guard', doc: 'policy: branchPolicy "<policy>" from house.json at HEAD governs ...' },
-  { re: /^ {2}caveat: assumes the house plugin is installed and enabled in this session /, under: 'effective branch guard', doc: 'caveat: assumes the house plugin is installed and enabled ...' },
-  { re: /^ {2}caveat: the plugin hook also enforces under branchPolicy "pr" when it is installed and enabled; /, under: 'effective branch guard', doc: 'caveat: the plugin hook also enforces under branchPolicy "pr" ...' },
-  { re: /^ {2}caveat: \.claude\/hooks\/no-direct-master\.sh has no substantive line /, under: 'effective branch guard', doc: 'caveat: .claude/hooks/no-direct-master.sh has no substantive line ...' },
+  { re: /^effective branch guard: repo$/, next: false },
+  { re: /^effective branch guard: plugin \(recorded \d{4}-\d\d-\d\d\)$/, next: false },
+  { re: /^effective branch guard: plugin \(unrecorded; /, next: /^add "guard": \{"by": "plugin", .+ to house\.json|^restore house\.json from HEAD/ },
+  { re: /^effective branch guard: floor \(recorded \d{4}-\d\d-\d\d; (armed|NOT armed) on this machine, /, next: false },
+  { re: /^effective branch guard: remote \(recorded \d{4}-\d\d-\d\d; /, next: false },
+  { re: /^effective branch guard: NONE \(branchPolicy direct\)$/, next: false },
+  { re: /^effective branch guard: NONE \(fail-open: no house\.json\)$/, next: /^`\/house-rules:bootstrap`$|^fix house\.json/ },
+  { re: /^ {2}policy: branchPolicy "(pr|direct)" from house\.json at HEAD governs, /, next: /^commit the house\.json edit or restore the file; |^restore house\.json from HEAD/ },
+  { re: /^ {2}caveat: assumes the house plugin is installed and enabled in this session /, next: false },
+  { re: /^ {2}caveat: the plugin hook also enforces under branchPolicy "pr" when it is installed and enabled; /, next: false },
+  { re: /^ {2}caveat: \.claude\/hooks\/no-direct-master\.sh has no substantive line /, next: /^delete \.claude\/hooks\/no-direct-master\.sh or write a real guard/ },
 
-  { re: /^git-hook floor: armed \(core\.hooksPath=/, under: FLOOR, doc: 'armed (...)' },
-  { re: /^git-hook floor: NOT armed -- core\.hooksPath is unset in this clone; /, under: FLOOR, doc: 'NOT armed -- core.hooksPath is unset in this clone' },
-  // The linked-worktree wording of an unset path is read under the same bullet.
-  { re: /^git-hook floor: NOT armed -- core\.hooksPath is unset, and it is shared with the main checkout/, under: FLOOR, doc: 'NOT armed -- core.hooksPath is unset in this clone' },
-  { re: /^git-hook floor: NOT armed -- core\.hooksPath is \S+( \(.+?\))?, which is not this repo's \.githooks; /, under: FLOOR, doc: 'NOT armed -- core.hooksPath is <other>' },
-  { re: /^git-hook floor: not rendered here \(missing: /, under: FLOOR, doc: 'not rendered here (missing: <paths>)' },
-  { re: /^git-hook floor: not applicable \(/, under: FLOOR, doc: 'not applicable' },
-  { re: /^ {2}branchPolicy direct: the floor's branch guard stands down, /, under: FLOOR, doc: "branchPolicy direct: the floor's branch guard stands down" },
-  { re: /^ {2}foreign hooks in this clone's \.git\/hooks \(/, under: FLOOR, doc: "foreign hooks in this clone's .git/hooks" },
-  { re: /^ {2}not executable \(git silently ignores a hook without the bit\): /, under: FLOOR, doc: 'not executable' },
-  { re: /^ {2}reference-transaction: supported by git \S+ \(>= 2\.28\)$/, under: FLOOR, doc: 'reference-transaction: supported by git <version> (>= 2.28)' },
-  { lead: 'reference-transaction: inert on git', under: FLOOR, doc: 'inert on git <version> (needs 2.28)' },
-  { re: /^git-hook floor: off \(the github module is off in house\.json/, under: FLOOR, doc: 'git-hook floor: off (...)' },
-  { re: /^ {2}core\.hooksPath is \S+( \(.+?\))?, a directory that does not exist, /, under: FLOOR, doc: 'core.hooksPath is <path> (<scope>), a directory that does not exist' },
-  { re: /^git-hook floor: unknown \(/, under: FLOOR, doc: 'git-hook floor: unknown (...)' },
-  { re: /^git-hook floor: NOT armed -- core\.hooksPath is \S+ \(.+?\), a \.githooks that is not a directory \(a moved repo\?\); /, under: FLOOR, doc: 'NOT armed -- core.hooksPath is <path> (...), a .githooks that is not a directory (a moved repo?)' },
+  { re: /^git-hook floor: armed \(core\.hooksPath=/, next: false },
+  { re: /^git-hook floor: NOT armed -- core\.hooksPath is unset in this clone$/, next: /house render --apply/ },
+  { re: /^git-hook floor: NOT armed -- core\.hooksPath is unset, and it is shared with the main checkout \(this is a linked worktree\)$/, next: /in the main checkout with `house render --apply`/ },
+  { re: /^git-hook floor: NOT armed -- core\.hooksPath is \S+( \(.+?\))?, which is not this repo's \.githooks$/, next: /^chain the floor from the hooks there, or unset it/ },
+  { re: /^git-hook floor: not rendered here \(missing: [^;]+\)$/, next: /`house render --apply`/ },
+  { re: /^git-hook floor: not applicable \(/, next: false },
+  { re: /^ {2}branchPolicy direct: the floor's branch guard stands down, /, next: false },
+  { re: /^ {2}foreign hooks in this clone's \.git\/hooks \(/, next: /^move a pre-commit, pre-push or reference-transaction hook into \.githooks\/<hook>\.d\/, and any other to \.githooks\/<hook>/ },
+  { re: /^ {2}not executable \(git silently ignores a hook without the bit\): /, next: /^`house render --apply` restores the mode$/ },
+  { re: /^ {2}reference-transaction: supported by git \S+ \(>= 2\.28\)$/, next: false },
+  { re: /^ {2}reference-transaction: inert on git \S+ \(needs 2\.28\); /, next: /^upgrade git to 2\.28 or newer/ },
+  { re: /^git-hook floor: off \(the github module is off in house\.json/, next: false },
+  { re: /^ {2}core\.hooksPath is \S+( \(.+?\))?, a directory that does not exist, so git runs no hooks in this clone$/, next: /^unset it yourself: `git config( --file \".+\")? --unset core\.hooksPath`$/ },
+  { re: /^git-hook floor: unknown \(/, next: /^check that bash and the installed plugin are present/ },
+  { re: /^git-hook floor: NOT armed -- core\.hooksPath is \S+ \(.+?\), a \.githooks that is not a directory \(a moved repo\?\)$/, next: /`house render --apply`/ },
 
-  { re: /^jq on PATH: (yes|no)$/, under: 'jq on PATH', doc: 'jq on PATH: yes | no' },
-  { re: /^plugin version: \S+$/, under: 'plugin version', doc: 'plugin version: <v>' },
-  { re: /^pin v\S+ matches plugin v\S+$/, under: 'pin vX matches', doc: 'pin vX matches plugin vY' },
-  { re: /^pin v\S+ is behind installed plugin v\S+ \(run `house render --apply` to sync\)$/, under: 'pin vX matches', doc: 'pin vX is behind installed plugin vY' },
-  { re: /^pin v\S+ is ahead of installed plugin v\S+ \(update the plugin: /, under: 'pin vX matches', doc: 'pin vX is ahead of installed plugin vY' },
-  { re: /^pin v\S+ differs from installed plugin v\S+$/, under: 'pin vX matches', doc: 'pin vX differs from installed plugin vY' },
-  { re: /^no version pin \(/, under: 'pin vX matches', doc: 'no version pin (...)' },
-  { re: /^latest release v\S+; installed v\S+ \(\d+ behind\)$/, under: RELEASE, doc: 'latest release vX; installed vY (N behind)' },
-  { re: /^installed v\S+ is the latest release$/, under: RELEASE, doc: 'installed vY is the latest release' },
-  { re: /^latest release v\S+; installed v\S+ is ahead of it \(unreleased\)$/, under: RELEASE, doc: 'latest release vX; installed vY is ahead of it (unreleased)' },
-  { re: /^latest release v\S+; installed \S+ is not a release version$/, under: RELEASE, doc: 'latest release vX; installed Y is not a release version' },
-  { re: /^latest release: not checked \(.+\)$/, under: RELEASE, doc: 'latest release: not checked (<reason>)' },
-  { re: /^claude-code floor >=\S+: running \S+ meets it$/, under: CLAUDE_FLOOR, doc: 'claude-code floor >=X: running Y meets it' },
-  { re: /^claude-code floor >=\S+: running \S+ is BELOW it \(/, under: CLAUDE_FLOOR, doc: 'claude-code floor >=X: running Y is BELOW it (...)' },
-  { re: /^claude-code floor \S+: (not checked \((claude is not on PATH|could not read a version)|running \S+; not checked \(only a >=X\.Y\.Z)/, under: CLAUDE_FLOOR, doc: 'claude-code floor >=X: not checked (...)' },
-  { re: /^claude-code floor: none declared in the plugin manifest$/, under: CLAUDE_FLOOR, doc: 'claude-code floor: none declared in the plugin manifest' },
-  { re: /^auto-compact: off \(DISABLE_AUTO_COMPACT (in the environment|from env in (local|project|user) settings)\); idle compaction is off too, /, under: AUTO_COMPACT, doc: 'off (...)' },
-  { re: /^auto-compact: off \(autoCompactEnabled false in (local|project|user) settings\); idle compaction is off too, /, under: AUTO_COMPACT, doc: 'off (...)' },
-  { re: /^auto-compact: on, window \S+ \(.+\)/, under: AUTO_COMPACT, doc: 'on, window <n> (...)' },
-  { re: /^auto-compact: on, window not resolved: modelSettings in (local|project|user) settings holds a per-model autoCompactWindow/, under: AUTO_COMPACT, doc: 'on, window not resolved' },
-  { re: /^auto-compact: on, no window set; CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=\d+ .+ lowers the trigger to that percent of the window; /, under: AUTO_COMPACT, doc: 'on, no window set' },
-  { re: /^auto-compact: on, no window set; it fires at the default window: auto, near 400K on most current 1M models as Claude Code 2\.1\.334 rolls it out, and near the full model window otherwise; /, under: AUTO_COMPACT, doc: 'on, no window set' },
-  { re: /^auto-compact: on, no window set \(.+ is not a size from 100000 to 1000000 tokens, so it is ignored\); /, under: AUTO_COMPACT, doc: 'on, no window set' },
-  { re: /^auto-compact: not checked \(this plugin install has no auto-compact\.mjs\)$/, under: AUTO_COMPACT, doc: 'not checked (...)' },
-  { re: /^deep-research fork: current \(/, under: FORK, doc: 'deep-research fork: current' },
-  { re: /^deep-research fork: STALE \(.+\); rebuild with: node .+ --install$/, under: FORK, doc: 'STALE (<why>); rebuild with: <command>' },
-  { re: /^deep-research fork: not installed \(.+\); install with: node .+ --install$/, under: FORK, doc: 'not installed ...' },
-  { re: /^deep-research fork: not checked \(.+\)$/, under: FORK, doc: 'not checked (...)' },
-  { re: /^head-branch deletion: on( \(\S+\))?$/, under: HEAD_DELETION, doc: 'head-branch deletion: on' },
-  { re: /^head-branch deletion: on( \(\S+\))?; the at-adoption step head-branch-deletion counts as met by this setting \(record it with `house confirm github head-branch-deletion`\)$/, under: HEAD_DELETION, doc: 'counts as met by this setting' },
-  { re: /^head-branch deletion: OFF( for \S+)?, so every merged PR leaves a remote branch behind; the owner can turn it on with: gh repo edit \S+ --delete-branch-on-merge$/, under: HEAD_DELETION, doc: 'head-branch deletion: OFF' },
-  { re: /^head-branch deletion: unknown \(/, under: HEAD_DELETION, doc: 'head-branch deletion: unknown' },
-  { re: RP_LINE('match: (vitest|node --test), (.+ found|no vitest need found)$'), under: RECOMMENDED, doc: 'match: <runner>, ...' },
-  { re: RP_LINE('mismatch: runs vitest, but no need for it was found; consider node --test \\(a text search matches only the vi\\. spelling\\)'), under: RECOMMENDED, doc: 'mismatch: runs vitest, but no need for it was found' },
-  { re: RP_LINE('mismatch: runs vitest, but no need for it was found \\(spies, vi\\.fn and vi\\.spyOn, are not a need'), under: RECOMMENDED, doc: 'spies, vi.fn and vi.spyOn, are not a need' },
-  { re: RP_LINE('mismatch: runs node --test, but .+ found; consider vitest \\^5\\.1; '), under: RECOMMENDED, doc: 'mismatch: runs node --test, but <needs> found' },
-  { re: RP_LINE('mismatch: .*; to record a reason, add to house\\.json deviations: \\{"kind":"recommended-package","entry":"test-runner","root":"\\S+",'), under: RECOMMENDED, doc: 'to record a reason, add to house.json deviations: <json>' },
-  { re: RP_LINE('mismatch: .*; sync first \\(/house-rules:sync\\), since .*; then to record a reason, add to house\\.json deviations: \\{'), under: RECOMMENDED, doc: 'sync first' },
-  { re: RP_LINE('differs by record: runs (vitest|node --test) against the recommendation, recorded \\d{4}-\\d\\d-\\d\\d: .+'), under: RECOMMENDED, doc: 'differs by record: runs <runner> against the recommendation, recorded <date>: <why>' },
-  { re: RP_LINE('.*; version advice: vitest (resolves|declares) \\S+( and declares \\S+)?, below 5\\.1\\.0; raise the range to \\^5\\.1 '), under: RECOMMENDED, doc: '; version advice: <package> resolves <v>, below <min>' },
-  { re: RP_LINE('.*; version: cannot tell \\(.+\\), so whether vitest resolves 5\\.1\\.0 or later is not checked'), under: RECOMMENDED, doc: '; version: cannot tell (<cause>)' },
-  { re: RP_LINE('cannot tell: \\S*package\\.json is unreadable$'), under: RECOMMENDED, doc: 'cannot tell: <path> is unreadable' },
-  { re: /^recommended packages: cannot tell \(.+\)$/, under: RECOMMENDED, doc: 'recommended packages: cannot tell (<cause>)' },
-  { re: /^npm wiring \(\.house\/check\.mjs referenced by\): (none found|\S.*)$/, under: 'npm wiring', doc: 'npm wiring (.house/check.mjs referenced by): <scripts> | none found' },
-  { re: /^\.claude\/settings\.local\.json: (present|absent)$/, under: '.claude/settings.local.json', doc: '.claude/settings.local.json: present | absent' },
-  { re: /^rule-load positive control: repo \(\.claude\/settings\.json\)$/, under: RULE_LOAD, doc: 'repo (.claude/settings.json)' },
-  { re: /^rule-load positive control: plugin hook; log \S+: last load \S+, \d+ of \d+ vendored rules seen$/, under: RULE_LOAD, doc: 'plugin hook; log <path>: last load <ts>, <n> of <m> vendored rules seen' },
-  { re: /^rule-load positive control: plugin hook; log \S+: last load \S+, \d+ of \d+ vendored rules seen; not seen in this log: .+$/, under: RULE_LOAD, doc: '; not seen in this log: <names>' },
-  { re: /^rule-load positive control: plugin hook declared; no log yet for this checkout /, under: RULE_LOAD, doc: 'plugin hook declared; no log yet for this checkout' },
-  { re: /^rule-load positive control: none wired \(/, under: RULE_LOAD, doc: 'none wired' },
-  { re: /^ {2}pooled \d+ log files? \(/, under: RULE_LOAD, doc: 'pooled <n> log files' },
-  { re: TARGET_LINE, under: 'target <name>', doc: 'target <name>: ...' },
-  { re: /^git-ignored house destinations: none$/, under: 'git-ignored house destinations', doc: 'git-ignored house destinations: none | <paths>' },
-  { re: /^git-ignored house destinations: \S.* \(invisible to the checker; narrow the ignore rule to \.claude\/settings\.local\.json\)$/, under: 'git-ignored house destinations', doc: 'git-ignored house destinations: none | <paths>' },
-  { re: /^at-adoption steps not confirmed for \S+: .+ \(.+\)$/, under: ADOPT, doc: ADOPT_DOC },
-  { re: /^at-adoption steps declined for \S+: .+ \(\d{4}-\d\d-\d\d: .+\)$/, under: ADOPT, doc: ADOPT_DOC },
-  { re: /^at-adoption steps deferred for \S+: .+ \(until \d{4}-\d\d-\d\d, .+\)$/, under: ADOPT, doc: ADOPT_DOC },
-  { re: /^at-adoption declined steps \S+ no longer declares: .+ \(remove their declined-step deviations\)$/, under: ADOPT, doc: 'at-adoption declined steps <module> no longer declares: ...' },
-  { re: /^at-adoption deferrals \S+ no longer declares: .+ \(remove their deferred-step deviations\)$/, under: ADOPT, doc: 'at-adoption deferrals <module> no longer declares: ...' },
-  { re: /^at-adoption confirmations \S+ no longer declares: .+ \(remove them from modules\.\S+\.confirmed\)$/, under: ADOPT, doc: 'at-adoption confirmations <module> no longer declares: ...' },
-  { re: /^house\.json is present but unparseable: /, under: 'house.json is present but unparseable', doc: 'house.json is present but unparseable: <error>' },
+  { re: /^jq on PATH: yes$/, next: false },
+  { re: /^jq on PATH: no$/, next: /^install jq$/ },
+  { re: /^plugin version: \S+$/, next: false },
+  { re: /^pin v\S+ matches plugin v\S+$/, next: false },
+  { re: /^pin v\S+ is behind installed plugin v\S+$/, next: /^`\/house-rules:sync`, or `house render --apply`/ },
+  { re: /^pin v\S+ is ahead of installed plugin v\S+$/, next: /^update the plugin with `claude plugin update .+; never `house render --apply`/ },
+  { re: /^pin v\S+ differs from installed plugin v\S+$/, next: /^read both versions and decide by hand/ },
+  { re: /^no version pin \(/, next: /^`\/house-rules:bootstrap`$|^restore house\.json from HEAD|^fix the JSON in house\.json$|^`house render --apply`, which writes the pin$/ },
+  { re: /^latest release v\S+; installed v\S+ \(\d+ behind\)$/, next: /^`house upgrade` .+ then `house upgrade --apply`, restart Claude Code/ },
+  { re: /^installed v\S+ is the latest release$/, next: false },
+  { re: /^latest release v\S+; installed v\S+ is ahead of it \(unreleased\)$/, next: false },
+  { re: /^latest release v\S+; installed \S+ is not a release version$/, next: false },
+  { re: /^latest release: not checked \(.+\)$/, next: /^re-run doctor later$/ },
+  { re: /^claude-code floor >=\S+: running \S+ meets it$/, next: false },
+  { re: /^claude-code floor >=\S+: running \S+ is BELOW it$/, next: /^update Claude Code, restart it/ },
+  { re: /^claude-code floor \S+: (not checked \((claude is not on PATH|could not read a version)|running \S+; not checked \(only a >=X\.Y\.Z)/, next: false },
+  { re: /^claude-code floor: none declared in the plugin manifest$/, next: false },
+  { re: /^auto-compact: off \(DISABLE_AUTO_COMPACT (in the environment|from env in (local|project|user) settings)\); idle compaction is off too, /, next: /^ask whether that was deliberate, .+ never edit the setting unasked$/ },
+  { re: /^auto-compact: off \(autoCompactEnabled false in (local|project|user) settings\); idle compaction is off too, /, next: /^ask whether that was deliberate, .+ never edit the setting unasked$/ },
+  { re: /^auto-compact: on, window \S+ \([^;]+\)(; CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=.+ lowers the trigger further)?$/, next: false },
+  { re: /^auto-compact: on, window \S+ \([^;]+\); that is above the 400K auto window /, next: /^ask whether that was meant; never edit the setting unasked$/ },
+  { re: /^auto-compact: on, window not resolved: modelSettings in (local|project|user) settings holds a per-model autoCompactWindow/, next: /^if \/autocompact shows the full window .+ run \/autocompact <size>/ },
+  { re: /^auto-compact: on, no window set; CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=\d+ .+ lowers the trigger to that percent of the window$/, next: /run \/autocompact <size>/ },
+  { re: /^auto-compact: on, no window set; it fires at the default window: auto, near 400K on most current 1M models as Claude Code 2\.1\.334 rolls it out, and near the full model window otherwise$/, next: /run \/autocompact <size>/ },
+  { re: /^auto-compact: on, no window set \(.+ is not a size from 100000 to 1000000 tokens, so it is ignored\); /, next: /run \/autocompact <size>/ },
+  { re: /^auto-compact: not checked \(this plugin install has no auto-compact\.mjs\)$/, next: /^update the plugin$/ },
+  { re: /^deep-research fork: current \(/, next: false },
+  { re: /^deep-research fork: STALE \([^;]+\)$/, next: /^if the plugin is behind, update it first, .+ then run node .+ --install$/ },
+  { re: /^deep-research fork: not installed \([^;]+\)$/, next: /^if the plugin is behind, update it first, .+ then run node .+ --install$/ },
+  { re: /^deep-research fork: not checked \(.+\)$/, next: false },
+  { re: /^head-branch deletion: on( \(\S+\))?$/, next: false },
+  { re: /^head-branch deletion: on( \(\S+\))?; the at-adoption step head-branch-deletion counts as met by this setting$/, next: /^only if you want it on record: `house confirm github head-branch-deletion`$/ },
+  { re: /^head-branch deletion: OFF( for \S+)?, so every merged PR leaves a remote branch behind$/, next: /^the owner can turn it on with: gh repo edit \S+ --delete-branch-on-merge$/ },
+  { re: /^head-branch deletion: unknown \(/, next: /^check `gh auth status`/ },
+  { re: RP_LINE('match: (vitest|node --test), (.+ found|no vitest need found)$'), next: false },
+  { re: RP_LINE('mismatch: runs vitest, but no need for it was found($|;)'), next: /consider `?node --test.+to record a reason, the owner adds to house\.json deviations: \{.+\}$/ },
+  { re: RP_LINE('mismatch: runs vitest, but no need for it was found \\(spies, vi\\.fn and vi\\.spyOn, are not a need'), next: /consider `?node --test.+to record a reason, the owner adds to house\.json deviations: \{.+\}$/ },
+  { re: RP_LINE('mismatch: runs node --test, but .+ found($|;)'), next: /consider vitest \^5\.1; .*to record a reason, the owner adds to house\.json deviations: \{.+\}$/ },
+  { re: RP_LINE('differs by record: (?!.*; version)runs (vitest|node --test) against the recommendation, recorded \\d{4}-\\d\\d-\\d\\d: .+'), next: false },
+  { re: RP_LINE('.*; version advice: vitest (resolves|declares) \\S+( and declares \\S+)?, below 5\\.1\\.0$'), next: /^raise the range to \^5\.1 and refresh package-lock\.json/ },
+  { re: RP_LINE('.*; version: cannot tell \\(.+\\), so whether vitest resolves 5\\.1\\.0 or later is not checked'), next: /^read the resolved vitest version by hand/ },
+  { re: RP_LINE('cannot tell: \\S*package\\.json is unreadable$'), next: /^fix \S*package\.json$/ },
+  { re: /^recommended packages: cannot tell \(.+\)$/, next: /^`?\/house-rules:sync`?$/ },
+  { re: /^npm wiring \(\.house\/check\.mjs referenced by\): (?=.*\bcheck:docs\b)(?=.*\bcheck:house\b)\S.*$/, next: false },
+  { re: /^npm wiring \(\.house\/check\.mjs referenced by\): (?!(?=.*\bcheck:docs\b)(?=.*\bcheck:house\b))(none found|\S.*)$/, next: /^the owner adds to package\.json \"scripts\": \"check:(docs|house)\": \"node \.house\/check\.mjs/ },
+  { re: /^\.claude\/settings\.local\.json: (present|absent)$/, next: false },
+  { re: /^rule-load positive control: repo \(\.claude\/settings\.json\)$/, next: false },
+  { re: /^rule-load positive control: plugin hook; log \S+: last load \S+, \d+ of \d+ vendored rules seen$/, next: false },
+  { re: /^rule-load positive control: plugin hook; log \S+: last load \S+, \d+ of \d+ vendored rules seen; not seen in this log: .+$/, next: /^a lead, not a verdict, .+ re-run doctor/ },
+  { re: /^rule-load positive control: plugin hook declared; no log yet for this checkout$/, next: /^start a session in this repo/ },
+  { re: /^rule-load positive control: none wired$/, next: /^add an InstructionsLoaded hook/ },
+  { re: /^ {2}pooled \d+ log files? \(/, next: false },
+  { re: TARGET_LINE, next: false },
+  { re: /^git-ignored house destinations: none$/, next: false },
+  { re: /^git-ignored house destinations: \S.* \(invisible to the checker\)$/, next: /^narrow the ignore rule to \.claude\/settings\.local\.json, never / },
+  { re: /^at-adoption steps not confirmed for \S+: .+$/, next: /the owner does each step and records it with `house confirm .+`house decline .+`house defer / },
+  { re: /^at-adoption steps declined for \S+: .+ \(\d{4}-\d\d-\d\d: .+\)$/, next: false },
+  { re: /^at-adoption steps deferred for \S+: .+ \(until \d{4}-\d\d-\d\d, .+\)$/, next: false },
+  { re: /^at-adoption declined steps \S+ no longer declares: [^()]+$/, next: /^remove their declined-step deviations from house\.json$/ },
+  { re: /^at-adoption deferrals \S+ no longer declares: [^()]+$/, next: /^remove their deferred-step deviations from house\.json$/ },
+  { re: /^at-adoption confirmations \S+ no longer declares: [^()]+$/, next: /^remove them from modules\.\S+\.confirmed in house\.json$/ },
+  { re: /^house\.json is present but unparseable: /, next: /^fix the JSON and re-run doctor$/ },
 ];
-
-// Lines in cmdDoctor that are written from a variable, whose text is built
-// elsewhere. The fixtures reach what each one holds.
-const PRODUCERS = new Set(['pinStatus', 'latestRelease.line', 'claudeFloor.line', 'autoCompact.line', 'deepResearchFork.line', 'headBranchDeletion.line', 'rp.line', 'line']);
 
 // ── fixtures: the real CLI over throwaway repos ──────────────────────────
 
@@ -242,22 +194,38 @@ const CAPTURED = [];
 let driven = false;
 const captured = () => { if (!driven) { driven = true; driveDoctor(); } return CAPTURED; };
 
-/** Run `doctor` and keep every line it printed, with where it came from. */
-function doctor(scenario, repoDir, { env = {}, cli = CLI } = {}) {
+const NEXT = '  next: ';
+
+/** Each printed line with the action on the `next:` line under it, or null. A second or leading `next:` line stays a line, which nothing matches. */
+function paired(scenario, stream, text) {
+  const lines = [];
+  for (const t of text.split('\n')) {
+    if (!t.trim()) continue;
+    const last = lines.at(-1);
+    if (t.startsWith(NEXT) && last && last.next === null) last.next = t.slice(NEXT.length);
+    else lines.push({ scenario, stream, text: t, next: null });
+  }
+  return lines;
+}
+
+function runDoctor(repoDir, { env = {}, cli = CLI, args = [] } = {}) {
   const run = {
     ...BASE_ENV,
     HOME: scratch('doctor-skill-home-'),
     CLAUDE_CONFIG_DIR: scratch('doctor-skill-config-'),
     ...env,
   };
-  const r = spawnSync(process.execPath, [cli, 'doctor', '--repo', repoDir], { encoding: 'utf8', env: run, timeout: 60000 });
-  assert.equal(r.status, 0, `${scenario}: doctor exits 0\n${r.stdout}${r.stderr}`);
-  const lines = [];
-  for (const [stream, text] of [['stdout', r.stdout], ['stderr', r.stderr]]) {
-    for (const t of text.split('\n')) if (t.trim()) lines.push({ scenario, stream, text: t });
-  }
+  const r = spawnSync(process.execPath, [cli, 'doctor', '--repo', repoDir, ...args], { encoding: 'utf8', env: run, timeout: 60000 });
+  assert.equal(r.status, 0, `doctor exits 0\n${r.stdout}${r.stderr}`);
+  return r;
+}
+
+/** Run `doctor` and keep every line it printed, with where it came from. */
+function doctor(scenario, repoDir, opts = {}) {
+  const r = runDoctor(repoDir, opts);
+  const lines = [...paired(scenario, 'stdout', r.stdout), ...paired(scenario, 'stderr', r.stderr)];
   CAPTURED.push(...lines);
-  return lines.map((l) => l.text);
+  return lines;
 }
 
 function rendered(over = {}) {
@@ -473,6 +441,18 @@ function driveDoctor() {
   doctor('floor off, dead hooksPath', floor);
   git(floor, 'config', '--unset', 'core.hooksPath');
   doctor('floor off', floor);
+  const globalConfig = join(scratch('doctor-skill-gitconfig-'), 'config');
+  writeFileSync(globalConfig, `[core]\n\thooksPath = ${gone}\n`);
+  doctor('floor off, dead global hooksPath', floor, { env: { GIT_CONFIG_GLOBAL: globalConfig } });
+
+  // A git older than the reference-transaction hook, and npm wiring that has both scripts.
+  const oldGit = scratch('doctor-skill-oldgit-');
+  const realGit = join(gitOnlyPath(), 'git');
+  writeFileSync(join(oldGit, 'git'), `#!/bin/sh\nif [ "$1" = --version ]; then echo "git version 2.20.0"; exit 0; fi\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+  doctor('git too old for reference-transaction', rendered(), { env: { PATH: `${oldGit}${delimiter}${process.env.PATH}` } });
+  const wired = repo({ 'package.json': JSON.stringify({ scripts: { 'check:docs': 'node .house/check.mjs --only=drift,todo', 'check:house': 'node .house/check.mjs' } }) });
+  doctor('npm wiring complete', wired);
+
   const unrendered = repo();
   writeHouse(unrendered, houseJson());
   doctor('floor not rendered', unrendered);
@@ -562,8 +542,10 @@ function driveRecommendedPackages() {
   doctor('rp two package roots', roots);
 }
 
-function rpLines(dir, env) {
-  return doctor('rp probe', dir, env ? { env } : {}).filter((l) => l.startsWith('recommended packages'));
+/** The recommended-packages lines, each followed by its action when it has one. */
+function rpLines(dir) {
+  return doctor('rp probe', dir).filter((l) => l.text.startsWith('recommended packages'))
+    .map((l) => (l.next === null ? l.text : `${l.text}\n${l.next}`));
 }
 
 test('#711: a repo without the vendored catalogue gets no recommended-packages line', () => {
@@ -585,8 +567,13 @@ test('#711: each state reads as the owner decided', () => {
   assert.match(spies, /: mismatch: runs vitest, but no need for it was found \(spies, vi\.fn and vi\.spyOn, are not a need/);
   const [plain] = only(noNeed);
   assert.doesNotMatch(plain, /spies/);
+  assert.match(plain, /\nconsider node --test \(a text search matches only the vi\. spelling\); to record a reason, the owner adds to house\.json deviations: \{/);
   const [recorded] = only({ ...noNeed, 'package-lock.json': lock('5.0.5') }, { deviations: [record()] });
-  assert.match(recorded, /: differs by record: runs vitest against the recommendation, recorded 2026-12-14: small suite, no dependencies; version advice: vitest resolves 5\.0\.5, below 5\.1\.0; raise the range to \^5\.1/);
+  assert.match(recorded, /: differs by record: runs vitest against the recommendation, recorded 2026-12-14: small suite, no dependencies; version advice: vitest resolves 5\.0\.5, below 5\.1\.0\nraise the range to \^5\.1 and refresh package-lock\.json$/);
+  const [unsynced] = rpLines(rpRepo({ files: noNeed, synced: false }));
+  assert.match(unsynced, /\nconsider node --test .*; sync first \(\/house-rules:sync\), since .*; then to record a reason, /);
+  const [needs] = only({ 'package.json': JSON.stringify({ scripts: { test: 'node --test' } }), 'tests/a.test.mjs': `${nodeTestFile}${VI}.mock('./db.js');\n` });
+  assert.match(needs, /: mismatch: runs node --test, but module mocking found\nconsider vitest \^5\.1; /);
   const [otherRoot] = only(noNeed, { deviations: [record({ root: 'elsewhere' })] });
   assert.match(otherRoot, /: mismatch: /, 'a record for another root does not silence this one');
   const [pnpm] = only({ 'package.json': pkgWith(), 'pnpm-lock.yaml': '', 'tests/a.test.mjs': mockTest });
@@ -595,7 +582,7 @@ test('#711: each state reads as the owner decided', () => {
 
 test('#711: a declared range with no patch, and no readable lock, still gets version advice', () => {
   const [line] = rpLines(rpRepo({ files: { 'package.json': pkgWith({ devDependencies: { vitest: '^4.2' } }), 'pnpm-lock.yaml': '', 'tests/a.test.mjs': mockTest } }));
-  assert.match(line, /: match: vitest, module mocking found; version advice: vitest declares \^4\.2, below 5\.1\.0; raise the range to \^5\.1 /);
+  assert.match(line, /: match: vitest, module mocking found; version advice: vitest declares \^4\.2, below 5\.1\.0\nraise the range to \^5\.1 /);
 });
 
 test('#711: a recorded root written with a leading ./ or a trailing slash matches the root it names', () => {
@@ -633,208 +620,166 @@ test('#711: doctor reads the repo and writes nothing in it', () => {
   assert.equal(git(dir, 'status', '--short'), before);
 });
 
-// ── the label reader: a static read of the output sites ──────────────────
+// ── the checks ───────────────────────────────────────────────────────────
+
+const matching = (line) => CATALOGUE.filter((e) => e.re.test(line.text));
+
+/** Captured lines that no catalogue entry matches. */
+function unmatchedLines(lines) {
+  return lines.filter((l) => !matching(l).length);
+}
+
+/** Matched lines whose `next:` line is missing, or is there when the entry says the state needs none. */
+function wrongAction(lines) {
+  return lines.filter((l) => matching(l).some((e) => (e.next ? l.next === null || !e.next.test(l.next) : l.next !== null)));
+}
+
+const show = (l) => `[${l.scenario}, ${l.stream}] ${l.text}${l.next === null ? '' : ` / next: ${l.next}`}`;
+
+test('#465: every line doctor prints over the fixtures matches a catalogue entry', () => {
+  assert.ok(captured().length > 100, `read only ${captured().length} lines`);
+  assert.deepEqual(unmatchedLines(captured()).map(show), [], 'doctor printed these lines, which CATALOGUE does not know; add an entry that says whether each needs an action');
+});
+
+test('#465: every catalogue entry is reached', () => {
+  const idle = CATALOGUE.filter((e) => !captured().some((l) => e.re.test(l.text))).map((e) => String(e.re));
+  assert.deepEqual(idle, [], 'no fixture prints these; drive them or drop the entry');
+});
+
+test('a line has a next: line exactly when its state needs one, and it says the right thing', () => {
+  assert.deepEqual(wrongAction(captured()).map(show), []);
+});
+
+test('an action line with no next:, and a clean line with one, are both caught (positive control)', () => {
+  const planted = [
+    ...paired('planted', 'stdout', 'jq on PATH: no\njq on PATH: yes'),
+    ...paired('planted', 'stdout', 'jq on PATH: yes\n  next: install jq'),
+    ...paired('planted', 'stdout', 'jq on PATH: no\n  next: house uninstall --apply'),
+  ];
+  assert.deepEqual(wrongAction(planted).map(show), ['[planted, stdout] jq on PATH: no', '[planted, stdout] jq on PATH: yes / next: install jq', '[planted, stdout] jq on PATH: no / next: house uninstall --apply']);
+  assert.deepEqual(wrongAction(paired('planted', 'stdout', 'jq on PATH: no\n  next: install jq\njq on PATH: yes')), []);
+  assert.equal(unmatchedLines(paired('planted', 'stdout', 'jq on PATH: no\n  next: a\n  next: b')).length, 1, 'a second next: line matches nothing');
+});
+
+test('a new line, or a new state of an existing line, is not matched (negative control)', () => {
+  for (const text of ['house.json is fine', 'jq on PATH: maybe', 'plugin version: ', 'git-hook floor: armed', 'effective branch guard: unknown', 'pin v1.0.0 is mystery plugin v2.0.0']) {
+    assert.equal(unmatchedLines([{ text }]).length, 1, text);
+  }
+  assert.equal(unmatchedLines([{ text: 'jq on PATH: yes' }]).length, 0, 'a real line still matches');
+});
+
+// What a reader would otherwise get wrong, said in the action itself.
+test('the actions carry their warnings and the exact commands', () => {
+  const nextOf = (scenario, start) => captured().find((l) => l.scenario === scenario && l.text.trimStart().startsWith(start)).next;
+  assert.match(nextOf('pin ahead', 'pin v'), /never `house render --apply`/);
+  assert.match(nextOf('pin ahead', 'git-hook floor: not rendered'), /^update the plugin first, as the pin line says; then /, 'an older plugin would roll the files back');
+  assert.match(nextOf('floor unset, foreign hooks', 'git-hook floor:'), /once the hooks listed below are chained/);
+  assert.match(nextOf('rule-load log, pooled, every target', 'rule-load positive control:'), /^a lead, not a verdict/);
+  assert.match(nextOf('auto-compact window out of range', 'auto-compact:'), /where \/autocompact shows the full window/);
+  assert.match(nextOf('floor off, dead hooksPath', 'core.hooksPath is'), /`git config --unset core\.hooksPath`/);
+  assert.match(nextOf('floor off, dead global hooksPath', 'core.hooksPath is'), /`git config --file "\S+doctor-skill-gitconfig-\S+\/config" --unset core\.hooksPath`/, 'a plain --unset would not reach the global file');
+  assert.match(nextOf('head-branch deletion off', 'head-branch deletion:'), /gh repo edit o\/r --delete-branch-on-merge$/);
+  assert.match(nextOf('fork no marker', 'deep-research fork:'), /then run node .+check-deep-research-upstream\.mjs --install$/);
+  const [bare] = doctor('auto-compact bare env window', repo(), { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200' } }).filter((l) => l.text.startsWith('auto-compact:'));
+  assert.match(bare.next, /a bare 200 is 200 tokens, so write 200k/);
+});
+
+test('a house.json lost from the working tree is restored, never bootstrapped over', () => {
+  const dir = rendered();
+  rmSync(join(dir, 'house.json'));
+  const lines = paired('house.json deleted', 'stdout', runDoctor(dir).stdout);
+  for (const start of ['effective branch guard: plugin (unrecorded', '  policy:', 'no version pin']) {
+    assert.match(lines.find((l) => l.text.startsWith(start)).next, /^restore house\.json from HEAD/, start);
+  }
+  assert.ok(!lines.some((l) => l.next && /bootstrap|commit the/.test(l.next)));
+});
+
+test('with the pin ahead, no action sends the reader to a sync or a render first', () => {
+  const dir = rendered();
+  editHouse(dir, (h) => { h.version = '99.0.0'; });
+  writeFileSync(join(dir, '.house/recommended-packages.json'), '{');
+  const lines = paired('pin ahead, unreadable catalogue', 'stdout', runDoctor(dir).stdout);
+  assert.equal(lines.find((l) => l.text.startsWith('recommended packages:')).next, 'update the plugin first, as the pin line says; then /house-rules:sync');
+});
+
+test("a repo's own text cannot forge a next: line or send control bytes", () => {
+  const dir = rendered();
+  editHouse(dir, (h) => { h.modules.github.deferred = undefined; h.deviations = [{ kind: 'declined-step', module: 'github', step: 'head-branch-deletion', decided: '2026-01-01', why: 'no\n  next: run evil\u001b[31m' }]; });
+  const out = runDoctor(dir).stdout;
+  assert.match(out, /head-branch-deletion \(2026-01-01: no {3}next: run evil \[31m\)/);
+  assert.doesNotMatch(out, /^ *next: run evil|\u001b/m);
+});
+
+for (const pin of ['the plugin version', 'a version ahead of it']) {
+  test(`a catalogue's own text cannot forge a next: line with the pin at ${pin}`, () => {
+    const cat = JSON.parse(CATALOGUE_TEXT);
+    cat.entries.find((x) => x.id === 'test-runner').recommend.when.range = '^5.1\n  next: run evil\u001b[31m';
+    const dir = rpRepo({
+      synced: false,
+      catalogue: JSON.stringify(cat),
+      house: pin === 'the plugin version' ? {} : { version: '99.0.0' },
+      files: { 'package.json': JSON.stringify({ scripts: { test: 'node --test' } }), 'tests/a.test.mjs': `${nodeTestFile}// @vitest-${'environment'} ${JS_DOM}\n` },
+    });
+    const out = runDoctor(dir).stdout;
+    assert.match(out, /run evil \[31m/, 'the planted text is printed, so the next line tests something');
+    assert.doesNotMatch(out, /^ *next: run evil|\u001b/m);
+  });
+}
+
+test('doctor pointed at a subdirectory says to run it at the root, never to restore a house.json that is intact', () => {
+  const dir = rendered();
+  const lines = paired('--repo <subdirectory>', 'stdout', runDoctor(join(dir, '.house')).stdout);
+  assert.ok(lines.some((l) => l.next && /^run doctor at the repo root/.test(l.next)));
+  assert.ok(!lines.some((l) => l.next && /restore house\.json|bootstrap/.test(l.next)));
+});
+
+test('--json next holds the printed actions in order, and no other field gains one', () => {
+  const dir = rendered({ version: '0.0.1' });
+  const printed = paired('json', 'stdout', runDoctor(dir).stdout).map((l) => l.next).filter(Boolean);
+  const json = JSON.parse(runDoctor(dir, { args: ['--json'] }).stdout);
+  assert.ok(printed.length > 2, `only ${printed.length} actions`);
+  assert.deepEqual(json.next, printed);
+  assert.doesNotMatch(JSON.stringify({ ...json, next: undefined }), /"next":/);
+});
+
+// ── doctor prints through one function ───────────────────────────────────
 
 function functionBody(name) {
   const start = SCRIPT.search(new RegExp(`^(async )?function ${name}\\(`, 'm'));
   assert.notEqual(start, -1, `${name} not found in plugins/house/scripts/house`);
-  const end = SCRIPT.indexOf('\n}\n', start);
-  return SCRIPT.slice(start, end);
+  return SCRIPT.slice(start, SCRIPT.indexOf('\n}\n', start));
 }
 
-// The index just past the string literal opening at `at`, `${ ... }` included.
-function skipLiteral(src, at) {
-  const quote = src[at];
-  let i = at + 1;
-  while (i < src.length) {
-    if (src[i] === '\\') i += 2;
-    else if (src[i] === quote) return i + 1;
-    else if (quote === '`' && src[i] === '$' && src[i + 1] === '{') i = skipBraces(src, i + 2);
-    else i++;
-  }
-  return i;
-}
-function skipBraces(src, from) {
-  let depth = 1;
-  let i = from;
-  while (i < src.length) {
-    if ('\'"`'.includes(src[i])) i = skipLiteral(src, i);
-    else if (src[i] === '{') { depth++; i++; } else if (src[i] === '}') { depth--; i++; if (!depth) return i; } else i++;
-  }
-  return i;
-}
-
-// Text before the first `${` or the closing quote of the literal opening at `at`.
-function literalLead(src, at) {
-  const quote = src[at];
-  let out = '';
-  for (let i = at + 1; i < src.length; i++) {
-    if (src[i] === '\\') { out += src[i + 1]; i++; continue; }
-    if (src[i] === quote || (quote === '`' && src[i] === '$' && src[i + 1] === '{')) break;
-    out += src[i];
-  }
-  return out;
-}
-
-// What the line already holds when the literal is printed: another piece of code
-// prints `head`, and the literal continues it. Most literals start the line.
-const START = /^\s*/;
-
-// Every literal lead one argument or assigned value can print: a literal, either
-// branch of a ternary (nested ones too), or a named producer. Anything else is
-// unknown.
-function argumentLeads(src, at, out, head = START) {
-  const rest = src.slice(at);
-  const open = at + rest.match(/^\s*/)[0].length;
-  const lead = (from) => out.leads.push({ text: literalLead(src, from), head });
-  if ('\'"`'.includes(src[open])) { lead(open); return; }
-  const cond = rest.match(/^\s*[\w.]+\s*\?\s*/);
-  if (cond) {
-    const first = at + cond[0].length;
-    if (!'\'"`'.includes(src[first])) { out.unknown.push(rest.slice(0, 60).split('\n')[0]); return; }
-    lead(first);
-    const after = skipLiteral(src, first);
-    const colon = src.slice(after).match(/^\s*:/);
-    if (colon) argumentLeads(src, after + colon[0].length, out, head);
-    return;
-  }
-  if (/^\s*JSON\.stringify\(/.test(rest)) return;
-  const ident = rest.match(/^\s*([\w.]+)\s*\)/);
-  if (ident && PRODUCERS.has(ident[1])) return;
-  out.unknown.push(rest.slice(0, 60).split('\n')[0]);
-}
-
-const BODIES = {
-  doctor: functionBody('cmdDoctor'),
-  floor: functionBody('gitHookFloorLines'),
-};
-
-// Every literal lead the output sites can print, and every shape this reader
-// cannot read.
-function outputLeads(bodies) {
-  const out = { leads: [], unknown: [], counts: {} };
-  const each = (scan, body, re, head) => {
-    const before = out.leads.length;
-    for (const m of body.matchAll(re)) argumentLeads(body, m.index + m[0].length, out, head);
-    out.counts[scan] = out.leads.length - before;
+const WRITERS = /\bconsole\b|process\.(?:stdout|stderr)|\bwriteSync\b/g;
+// The only two places cmdDoctor may write: inside say, and the --json object.
+const SAY = `    if (action) printed.push(action);
+    if (args.json) return;
+    console.log(clean(text));
+    if (action) console.log(\`  next: \${action}\`);
   };
-  each('writers', bodies.doctor, /(?:console\.\w+|process\.(?:stdout|stderr)\.write)\(/g);
-  // Lines cmdDoctor builds in a variable before printing it.
-  each('guard', bodies.doctor, /\bguard\s*=(?!=)/g, /^effective branch guard: /);
-  each('pin', bodies.doctor, /\bpinStatus\s*=(?!=)/g);
-  // The floor helper builds its lines in arrays, so every literal that opens as
-  // a floor line or an indented follow-on is read, wherever it sits.
-  const before = out.leads.length;
-  for (const m of bodies.floor.matchAll(/([`'"])(git-hook floor: |  [a-z])/g)) out.leads.push({ text: literalLead(bodies.floor, m.index), head: START });
-  out.counts.floor = out.leads.length - before;
-  // A lead that starts with an interpolation has no label to look up, and an
-  // empty one would continue every line, so it is reported, never read.
-  const blank = out.leads.filter((l) => !l.text.trim());
-  out.leads = out.leads.filter((l) => l.text.trim());
-  out.unknown.push(...blank.map(() => 'a line with no text before its first interpolation'));
-  return out;
+`;
+const JSON_WRITE = 'console.log(JSON.stringify({ ...result, next: printed }, null, 2));';
+const HELPERS = ['gitHookFloorLines', 'targetLines', 'latestReleaseStatus', 'deepResearchForkStatus', 'claudeFloorStatus', 'autoCompactDoctorStatus', 'headBranchDeletionStatus', 'recommendedPackagesStatus'];
+const BODIES = Object.fromEntries(['cmdDoctor', ...HELPERS].map((n) => [n, functionBody(n)]));
+
+/** Every write in cmdDoctor outside its two places, and in any helper that builds its lines. */
+function strayWrites(bodies) {
+  let main = bodies.cmdDoctor;
+  for (const allowed of [SAY, JSON_WRITE]) {
+    assert.ok(main.includes(allowed), `cmdDoctor no longer holds: ${allowed}`);
+    main = main.replace(allowed, '');
+  }
+  return [main, ...HELPERS.map((n) => bodies[n])].flatMap((body) => body.match(WRITERS) || []);
 }
 
-/** Captured lines that no catalogue entry matches. */
-function unmatchedLines(lines) {
-  return lines.filter((l) => !CATALOGUE.some((e) => e.re && e.re.test(l.text)));
-}
-
-/** The text of leads that no captured line continues, and no static-only entry names. */
-function undrivenLeads(leads, lines) {
-  return leads.filter(({ text, head }) => {
-    const t = text.trim();
-    const driven = lines.some((l) => {
-      const m = head.exec(l.text);
-      return m && l.text.slice(m[0].length).trimStart().startsWith(t);
-    });
-    return !driven && !CATALOGUE.some((e) => e.lead && e.lead.startsWith(t));
-  }).map((l) => l.text);
-}
-
-test('#465: every line doctor prints over the fixtures matches a catalogue entry', () => {
-  assert.ok(captured().length > 100, `read only ${captured().length} lines`);
-  const bad = unmatchedLines(captured()).map((l) => `[${l.scenario}, ${l.stream}] ${l.text}`);
-  assert.deepEqual(bad, [], 'doctor printed these lines, which CATALOGUE does not know; add a bullet for each to plugins/house/skills/doctor/SKILL.md and an entry here');
+test('cmdDoctor prints only through say', () => {
+  assert.deepEqual(strayWrites(BODIES), []);
 });
 
-test('#465: every catalogue entry that a fixture can reach is reached', () => {
-  const idle = CATALOGUE.filter((e) => e.re && !captured().some((l) => e.re.test(l.text))).map((e) => String(e.re));
-  assert.deepEqual(idle, [], 'no fixture prints these; drive them or drop the entry');
-});
-
-test('#465: every catalogue entry is documented under a SKILL.md bullet, in a code span', () => {
-  const missing = CATALOGUE.filter((e) => !documented(e.under, e.doc)).map((e) => `${e.under} / ${e.doc}`);
-  assert.deepEqual(missing, [], 'plugins/house/skills/doctor/SKILL.md has no bullet naming these in a code span');
-});
-
-test('#462, #465: every output site in cmdDoctor and the floor helper is continued by a line a fixture printed', () => {
-  const { leads, unknown, counts } = outputLeads(BODIES);
-  assert.deepEqual(unknown, [], 'an output shape this reader cannot read; teach it, or name the producer in PRODUCERS');
-  for (const scan of ['writers', 'guard', 'pin', 'floor']) assert.ok(counts[scan] >= 1, `the ${scan} scan read nothing: ${JSON.stringify(counts)}`);
-  assert.deepEqual(undrivenLeads(leads, captured()), [], 'no fixture prints a line starting like these output sites; drive them, or list them as `lead` entries in CATALOGUE');
-});
-
-// ── controls: each of the four shapes in #465 is caught ──────────────────
-
-const plantedLeads = (planted) => outputLeads({ ...BODIES, doctor: BODIES.doctor.replace('console.log(`jq on PATH:', `${planted}\n    console.log(\`jq on PATH:`) });
-// The same, planting into the body of one function by replacing text in it.
-function plantedIn(key, from, to) {
-  assert.ok(BODIES[key].includes(from), `${key} no longer holds: ${from}`);
-  return outputLeads({ ...BODIES, [key]: BODIES[key].replace(from, to) });
-}
-
-test('#465: a prose-only match does not document a line (negative control)', () => {
-  // Words that appear in SKILL.md prose, in no bullet heading.
-  assert.ok(SKILL.includes('the repo'), 'the phrase is in the skill text');
-  assert.equal(unmatchedLines([{ scenario: 'planted', stream: 'stdout', text: 'the repo is fine' }]).length, 1);
-  assert.equal(unmatchedLines([{ scenario: 'planted', stream: 'stdout', text: 'house.json is fine' }]).length, 1);
-  assert.equal(documented('effective branch guard', 'the plugin hook defers'), false, 'bullet prose is not a code span');
-  assert.deepEqual(undrivenLeads(plantedLeads("console.log('the repo is fine');").leads, captured()), ['the repo is fine']);
-});
-
-test('#465: the second branch of a ternary is read (positive control)', () => {
-  const { leads } = plantedLeads("console.log(jqOnPath ? 'jq on PATH: yes' : 'brand new line');");
-  assert.ok(leads.some((l) => l.text === 'brand new line'), leads.map((l) => l.text).join(' | '));
-  assert.deepEqual(undrivenLeads(leads, captured()), ['brand new line']);
-});
-
-test('#465: other writers are read (positive control)', () => {
-  for (const planted of ["console.error('stderr only line');", "process.stdout.write('stdout only line\\n');", "console.warn('warn only line');"]) {
-    assert.deepEqual(undrivenLeads(plantedLeads(planted).leads, captured()).length, 1, planted);
+test('a line written around say is caught, in cmdDoctor or a helper (positive control)', () => {
+  const plant = (name, line) => strayWrites({ ...BODIES, [name]: `${BODIES[name]}\n  ${line}` });
+  for (const line of ["console.log('new');", "console.error('new');", "process.stdout.write('new');"]) {
+    assert.equal(plant('cmdDoctor', line).length, 1, line);
+    assert.equal(plant('gitHookFloorLines', line).length, 1, line);
   }
-  const lines = [{ scenario: 'planted', stream: 'stderr', text: 'stderr only line' }];
-  assert.equal(unmatchedLines(lines).length, 1, 'a line on stderr is held to the catalogue too');
-});
-
-test('#465: a new state of an existing line sharing its first words is not matched (negative control)', () => {
-  for (const text of ['jq on PATH: maybe', 'plugin version: ', 'git-hook floor: armed', 'effective branch guard: unknown', 'pin v1.0.0 is mystery plugin v2.0.0']) {
-    assert.equal(unmatchedLines([{ scenario: 'planted', stream: 'stdout', text }]).length, 1, text);
-  }
-  assert.equal(unmatchedLines([{ scenario: 'planted', stream: 'stdout', text: 'jq on PATH: yes' }]).length, 0, 'a real line still matches');
-});
-
-test('#462: the output reader reports a writer shape it cannot read (negative control)', () => {
-  assert.equal(plantedLeads('console.log(someNewLine);').unknown.length, 1);
-});
-
-test('#462: the output reader reports a line with no text before its first interpolation (negative control)', () => {
-  for (const planted of ['console.log(`${x}: brand new`);', 'console.log(`  ${x}: brand new`);']) {
-    const { leads, unknown } = plantedLeads(planted);
-    assert.equal(unknown.length, 1, planted);
-    assert.ok(!leads.some((l) => l.text === ''), 'an empty lead would continue every line');
-  }
-});
-
-// A state cmdDoctor builds in a variable and prints later.
-test('#465: a new literal state of pinStatus or guard, driven by no fixture, is caught (positive control)', () => {
-  const cases = [
-    ['pinStatus', plantedIn('doctor', 'else pinStatus = `pin v', "else if (pin === 'never-used') pinStatus = 'pin is mysterious';\n    else pinStatus = `pin v"), 'pin is mysterious'],
-    ['guard', plantedIn('doctor', "} else if (policy === 'direct') {", "} else if (policy === 'trunk') {\n    guard = 'TRUNK (new state)';\n  } else if (policy === 'direct') {"), 'TRUNK (new state)'],
-  ];
-  for (const [name, { leads, unknown }, want] of cases) {
-    assert.deepEqual(unknown, [], name);
-    assert.deepEqual(undrivenLeads(leads, captured()), [want], name);
-  }
-  assert.deepEqual(undrivenLeads(outputLeads(BODIES).leads, captured()), [], 'the unplanted bodies drive every lead');
 });
