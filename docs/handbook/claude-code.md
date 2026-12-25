@@ -362,6 +362,15 @@ own and tamper never checks it; the rules-table drift check, the TODO scan and t
 length budget do read it when `CLAUDE.md` imports `AGENTS.md` (ADR 0026). Gemini CLI reads `GEMINI.md` by default, so a `gemini` target also needs
 an `@AGENTS.md` import there, or `AGENTS.md` named in `.gemini/settings.json`'s `context.fileName`.
 
+The globs, the rule file paths and the instructions to those agents sit in one-line HTML comments,
+under a visible line that tells an agent other than Claude Code to follow them. Claude Code loads the
+rule files by path, so it needs none of those lines, and on 2.1.358 a comment that starts at the left margin
+was dropped from an imported `AGENTS.md` before the text reached Claude, with `<...>` or `--` inside
+it too. Codex and Gemini agents read the file raw. Codex acted on an instruction in such a comment.
+Antigravity ignored one until a visible line said the comments are for it, and then followed it in
+both runs. Render refuses a glob or a rule path holding `-->` or a line break, which would end a
+comment early.
+
 On 2026-12-13 the Antigravity CLI target and plugin were removed untested. Live tests on 2026-12-23,
 under "Using Antigravity" below, found the `AGENTS.md` block enough, so there is no `antigravity`
 target.
@@ -467,8 +476,9 @@ multi-file change from a written brief, then for a new agent to review it, start
 conversation's history and given only the request and the diff, and keeps a quick, targeted edit
 inline. It names the history because Codex's `spawn_agent` forks the parent's by default: under an
 earlier wording that asked only for a fresh agent that did not write the change, every reviewer
-inherited the parent's turns. It opens "Other agents" because Claude Code reads the same text through
-the `@AGENTS.md` import.
+inherited the parent's turns. Claude Code reads the same text through the `@AGENTS.md` import, so the
+paragraph was written to open "Other agents", and the runs below are of that visible form. It now sits
+in a one-line comment without those words, which Claude Code drops.
 
 It was run on 2026-12-21 with codex-cli 0.179.0 (`codex exec`, gpt-6.2-sol at medium effort), each run
 in its own repo, with no prompt naming agents or review. Token figures are input tokens for the parent

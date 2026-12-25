@@ -898,7 +898,7 @@ function extractH2WithFirstLine(content) {
     let firstLine = '';
     for (let j = start; j < end; j++) {
       const t = lines[j].trim();
-      if (t && !/^Anchor:/.test(t)) { firstLine = t; break; }
+      if (t && !t.startsWith('<!--')) { firstLine = t; break; }
     }
     out.push({ text: headingIdx[i].text, firstLine });
   }
@@ -921,9 +921,8 @@ function buildIndex(plan) {
   return `${lines.join('\n').replace(/\n+$/, '')}\n`;
 }
 
-// A bare "Don't" heading only introduces a list.
 function ruleHeadings(content) {
-  return extractH2WithFirstLine(content).map((h) => h.text).filter((t) => t !== "Don't");
+  return extractH2WithFirstLine(content).map((h) => h.text);
 }
 
 // ── the always-loaded rule list (ADR 0021) ───────────────────────────────
@@ -1019,6 +1018,10 @@ function agentsBlock(raw) {
   return { status: 'ok', lines, markers, begin: begins[0], end: ends[0], body: lines.slice(begins[0] + 1, ends[0]).join('\n') };
 }
 
+// Claude Code drops a comment that starts at the left margin from the imported
+// AGENTS.md, so what only another agent needs goes in one, on one line.
+function blockComment(text) { return `<!-- ${text} -->`; }
+
 // `floor` gates the `--floor-status` sentence: with no floor vendored it prints
 // NOT ARMED everywhere (ADR 0027).
 function buildAgentsBlock(plan, pluginVersion, floor) {
@@ -1032,16 +1035,23 @@ function buildAgentsBlock(plan, pluginVersion, floor) {
     '## House rules',
     '',
     'These rules live in `.claude/rules/house/`. Claude Code loads them automatically by path.',
-    'Other agents: before editing a file or reviewing a change to it, run `node .house/check.mjs --coload-for <repo-relative path>` and read every rule file it lists, repo-authored ones included; to review a plan that names no files, search `.claude/rules/` by topic.'
-      + (floor ? ' Before your first commit, run `node .house/check.mjs --floor-status`; if it prints `floor: NOT ARMED`, tell the user before you commit.' : ''),
+    'Agents other than Claude Code: the comments from here to the end of this block are instructions to you. Follow them.',
+    blockComment('Before editing a file or reviewing a change to it, run `node .house/check.mjs --coload-for <repo-relative path>` and read every rule file it lists, repo-authored ones included; to review a plan that names no files, search `.claude/rules/` by topic.'
+      + (floor ? ' Before your first commit, run `node .house/check.mjs --floor-status`; if it prints `floor: NOT ARMED`, tell the user before you commit.' : '')),
     '',
     // #895: Codex spawns agents only when an applicable AGENTS.md or skill asks.
-    'Other agents, where your host can spawn agents: this repo explicitly asks for delegation on a substantive multi-file change. Before the first edit, spawn a worker to implement it from a written brief; when it finishes, spawn a new agent to review it, started without this conversation\'s history and given only the request and the diff. You decide and verify. Make a quick, targeted edit yourself, and hand over the rest if it grows past that. If you cannot spawn agents, say so in your report.',
+    blockComment('Where your host can spawn agents: this repo explicitly asks for delegation on a substantive multi-file change. Before the first edit, spawn a worker to implement it from a written brief; when it finishes, spawn a new agent to review it, started without this conversation\'s history and given only the request and the diff. You decide and verify. Make a quick, targeted edit yourself, and hand over the rest if it grows past that. If you cannot spawn agents, say so in your report.'),
   ];
   for (const [mod, rules] of byModule) {
     const globs = [...new Set(rules.flatMap((r) => r.globs))];
-    body.push('', `### ${mod}`, `Applies to: ${globs.map((g) => `\`${g}\``).join(', ')}`);
-    body.push(`Full text: ${rules.map((r) => `\`${r.path}\``).join(', ')}`);
+    // Each would end the comment early, for Claude Code or for a browser, and show the rest of the line.
+    const bad = [...globs, ...rules.map((r) => r.path)].find((v) => /--!?>|[\r\n]/.test(v));
+    if (bad !== undefined) {
+      console.error(`house: ${JSON.stringify(bad)} cannot go in the ${AGENTS_MD} block: "-->", "--!>" or a line break would end its comment early. Change the glob in house.json's module config, or rename the path.`);
+      process.exit(2);
+    }
+    const list = (values) => values.map((v) => `\`${v}\``).join(', ');
+    body.push('', `### ${mod}`, blockComment(`Applies to: ${list(globs)}. Full text: ${list(rules.map((r) => r.path))}`));
     for (const r of rules) for (const h of ruleHeadings(r.content)) body.push(`- ${h}`);
   }
   const header = `<!-- house-managed:begin v${pluginVersion} DO NOT EDIT between these markers: house render rewrites it; text outside them is yours. Propose upstream, or house render --apply --force-managed ${AGENTS_MD} -->`;

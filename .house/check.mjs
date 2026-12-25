@@ -137,6 +137,33 @@ function docsMarker(line, kind) {
   }
   return null;
 }
+// An anchor is a comment closed on its own line, which Claude Code drops on load.
+const ANCHOR_COMMENT_RE = /^<!-- Anchor: ((?:(?!-->).)+) -->$/;
+// A line's text without its comments; null on a line inside one. As in Claude
+// Code, only an opener that starts its line runs on to later lines, and it hides
+// them. An anchor's text stays, because the paths it names are claims.
+function withoutComments(line, state) {
+  const anchor = state.open ? null : line.trimEnd().match(ANCHOR_COMMENT_RE);
+  if (anchor) return anchor[1];
+  let from = 0;
+  if (state.open) {
+    const close = line.indexOf('-->');
+    if (close === -1) return null;
+    state.open = false;
+    from = close + 3;
+  } else if (/^\s*<!--/.test(line) && !line.includes('-->')) {
+    state.open = true;
+    return '';
+  }
+  let text = '';
+  for (;;) {
+    const start = line.indexOf('<!--', from);
+    const end = start === -1 ? -1 : line.indexOf('-->', start + 4);
+    if (end === -1) return text + line.slice(from);
+    text += line.slice(from, start);
+    from = end + 3;
+  }
+}
 function mk(family, path, line, kind, message) { return { family, path, line: line ?? null, kind, message }; }
 function isPlainObject(x) { return x !== null && typeof x === 'object' && !Array.isArray(x); }
 function isNonEmptyString(x) { return typeof x === 'string' && x.trim().length > 0; }
@@ -284,9 +311,15 @@ function isGlobPattern(pattern) {
 // A bare pattern with no `/` matches its basename at any depth, as Claude Code
 // matches `paths:` (ADR 0007). The test reads the pattern as written, so
 // `{a/b,c}` is anchored.
+const globRegExps = new Map();
 function globToRegExp(glob) {
-  const pat = glob.includes('/') ? glob : `**/${glob}`;
-  return new RegExp(`^${globSyntax(pat).src}$`);
+  let re = globRegExps.get(glob);
+  if (!re) {
+    const pat = glob.includes('/') ? glob : `**/${glob}`;
+    re = new RegExp(`^${globSyntax(pat).src}$`);
+    globRegExps.set(glob, re);
+  }
+  return re;
 }
 
 // Matcher for the config path lists: a wildcard-free entry means that file, or
@@ -372,7 +405,7 @@ function parseRuleFrontmatterPaths(raw) {
 
 function extractHeadings(raw) {
   const out = [];
-  const lines = raw.split('\n');
+  const lines = raw.split(/\r?\n/);
   let inFence = false;
   lines.forEach((line, idx) => {
     if (/^\s*```/.test(line)) { inFence = !inFence; return; }
@@ -870,7 +903,7 @@ function checkAnchorToken(tok, docPath, lineNo, o) {
   const idMatch = tok.match(/^#([a-z][a-z0-9-]+)$/);
   if (idMatch) {
     const id = idMatch[1];
-    if (!o.haystackText.includes(`id="${id}"`) && !o.haystackText.includes(`id='${id}'`)) {
+    if (!o.inHaystack(`id="${id}"`) && !o.inHaystack(`id='${id}'`)) {
       o.findings.push(mk('drift', docPath, lineNo, 'section id', tok));
     }
     return;
@@ -882,14 +915,14 @@ function checkAnchorToken(tok, docPath, lineNo, o) {
   if (/^[a-z][a-z0-9-]*$/.test(stripped)) {
     const prefix = o.classPrefixes.find((p) => stripped.startsWith(p));
     if (prefix) {
-      if (!o.haystackText.includes(stripped)) o.findings.push(mk('drift', docPath, lineNo, 'class', tok));
+      if (!o.inHaystack(stripped)) o.findings.push(mk('drift', docPath, lineNo, 'class', tok));
       return;
     }
   }
 
   // (f) ALL_CAPS_WITH_UNDERSCORES, >= 6 chars
   if (/^[A-Z][A-Z0-9_]{5,}$/.test(tok) && tok.includes('_')) {
-    if (!o.haystackText.includes(tok)) {
+    if (!o.inHaystack(tok)) {
       // With no haystackDirs no code is searched, so name that fix before the ignore
       // marker.
       const hint = o.haystackEmpty
@@ -928,16 +961,14 @@ function checkRulesTable(ctx) {
   const findings = [];
   for (const { path: docPath, lines } of rootInstructionSources(ctx.repoRoot)) {
     let inFence = false;
-    let inComment = false;
+    const comment = { open: false };
     for (const { n, text: line } of lines) {
       if (/^\s*```/.test(line)) { inFence = !inFence; continue; }
       if (inFence) continue;
       // A row inside an HTML comment (the skeleton's own TODO block) is not live.
-      if (inComment) { if (line.includes('-->')) inComment = false; continue; }
-      const open = line.indexOf('<!--');
-      if (open !== -1 && !line.includes('-->', open)) { inComment = true; continue; }
-      if (!line.trimStart().startsWith('|')) continue;
-      const cells = line.split('|').map((c) => c.trim());
+      const row = withoutComments(line, comment) ?? '';
+      if (!row.trimStart().startsWith('|')) continue;
+      const cells = row.split('|').map((c) => c.trim());
       const file = (cells[1] || '').match(/\.claude\/rules\/house\/[^\s)`\]]+\.md/);
       if (!file) continue;
       const rowGlobs = [...(cells[2] || '').matchAll(/`([^`]+)`/g)].map((m) => m[1].trim().replace(/^["']|["']$/g, ''));
@@ -1160,12 +1191,16 @@ function checkDrift(ctx) {
   };
 
   const haystackText = collectHaystack(ctx.repoRoot, ctx.allTracked, haystackDirs);
+  // Docs name the same constant many times, and the code can run to megabytes.
+  const found = new Map();
+  const inHaystack = (s) => { if (!found.has(s)) found.set(s, haystackText.includes(s)); return found.get(s); };
 
   for (const docPath of scanned) {
     const abs = join(ctx.repoRoot, docPath);
     if (!existsSync(abs) || specialFileKind(abs)) continue;
-    // The generated rules list names no anchor and has no `paths:` by design.
-    if (isRulesList(ctx, docPath)) continue;
+    // Both are generated from the rule files, each scanned itself. The index quotes
+    // their lines without the marker that spares a managed file.
+    if (isRulesList(ctx, docPath) || docPath === '.house/INDEX.md') continue;
     const raw = readFileSync(abs, 'utf8');
     const lines = raw.split('\n');
 
@@ -1241,13 +1276,14 @@ function checkDrift(ctx) {
       npmScripts: scriptsForRoot(docPkgRoot), scriptNamespaces: namespacesForRoot(docPkgRoot),
       bareScriptAllowlist, pathPrefixRe, pkgPathPrefixRe: docPkgRoot ? pkgPrefixReForRoot(docPkgRoot) : null,
       buildArtifactPrefixes, pathExists, componentAllowlist, componentSuffixes, componentBasenames,
-      componentExts, haystackText, haystackEmpty: !haystackDirs.length, classPrefixes, repoRoot: ctx.repoRoot, houseManaged,
+      componentExts, inHaystack, haystackEmpty: !haystackDirs.length, classPrefixes, repoRoot: ctx.repoRoot, houseManaged,
       findings: sink, docPkgRoot, untrackedSet,
     };
 
     let inFence = false;
     let fenceStart = -1;
-    let inComment = false;
+    const comment = { open: false };
+    let commentStart = -1;
     let pendingIgnore = false;
     // ADR 0015: a locked AGENTS.md block is generated and skipped, but only while
     // its body matches the lock; a hand-edited block is gated like any text.
@@ -1261,19 +1297,9 @@ function checkDrift(ctx) {
       if (/^\s*```/.test(line)) { inFence = !inFence; fenceStart = inFence ? lineNo : -1; return; }
       if (inFence) return;
 
-      let scan = line;
-      if (inComment) {
-        const end = scan.indexOf('-->');
-        if (end === -1) return;
-        scan = scan.slice(end + 3);
-        inComment = false;
-      }
-      while (scan.includes('<!--')) {
-        const start = scan.indexOf('<!--');
-        const end = scan.indexOf('-->', start + 4);
-        if (end === -1) { scan = scan.slice(0, start); inComment = true; break; }
-        scan = scan.slice(0, start) + scan.slice(end + 3);
-      }
+      const scan = withoutComments(line, comment);
+      if (scan === null) return;
+      if (comment.open) commentStart = lineNo;
 
       // The marker suppresses only the line immediately below it, blank or not, so a
       // stray marker cannot cover a later claim.
@@ -1286,6 +1312,7 @@ function checkDrift(ctx) {
       }
     });
     if (inFence) sink.push(mk('drift', docPath, fenceStart, 'unclosed fence', '```'));
+    if (comment.open) sink.push(mk('drift', docPath, commentStart, 'unclosed comment', '<!--'));
   }
 
   // A pass resting on an uncommitted ignore rule will not reproduce elsewhere.
@@ -1516,16 +1543,13 @@ function extractFrontmatterName(raw) {
 }
 
 function checkShapeFile(file, raw, findings) {
-  const lines = raw.split('\n');
+  const lines = raw.split(/\r?\n/);
   const headings = extractHeadings(raw);
   const h2 = headings.filter((h) => h.level === 2);
-
-  if (!h2.some((h) => h.text.trim() === "Don't")) {
-    findings.push(mk('shape', file, null, 'shape', "missing required `## Don't` section"));
-  }
+  // Every anchor check below walks the `##` blocks, so none would run.
+  if (h2.length === 0) findings.push(mk('shape', file, null, 'shape', 'rule file has no `## ` heading, so no rule block in it is checked'));
 
   for (const h of h2) {
-    if (h.text.trim() === "Don't") continue;
     const firstWord = (h.text.trim().split(/\s+/)[0] || '').toLowerCase().replace(/[^a-z'-]/g, '');
     if (!firstWord) continue;
     if (SHAPE_STOPLIST.has(firstWord) || /ing$/.test(firstWord) || /ion$/.test(firstWord) || /s$/.test(firstWord)) {
@@ -1534,24 +1558,14 @@ function checkShapeFile(file, raw, findings) {
   }
 
   let inFence = false;
-  let inComment = false;
+  const comment = { open: false };
   lines.forEach((line, idx) => {
     if (/^\s*```/.test(line)) { inFence = !inFence; return; }
     if (inFence) return;
 
-    let scan = line;
-    if (inComment) {
-      const end = scan.indexOf('-->');
-      if (end === -1) return;
-      scan = scan.slice(end + 3);
-      inComment = false;
-    }
-    while (scan.includes('<!--')) {
-      const start = scan.indexOf('<!--');
-      const end = scan.indexOf('-->', start + 4);
-      if (end === -1) { scan = scan.slice(0, start); inComment = true; break; }
-      scan = scan.slice(0, start) + scan.slice(end + 3);
-    }
+    const scan = withoutComments(line, comment);
+    if (scan === null) return;
+    if (comment.open) findings.push(mk('shape', file, idx + 1, 'shape', 'a comment must close on its own line: one that closes further down hides everything between from a session'));
 
     if (/\b20\d\d-\d\d\b/.test(scan)) findings.push(mk('shape', file, idx + 1, 'shape', 'date-like token in rule prose'));
     if (/\d+%/.test(scan)) findings.push(mk('shape', file, idx + 1, 'shape', 'percent-like token in rule prose'));
@@ -1560,13 +1574,18 @@ function checkShapeFile(file, raw, findings) {
   const blocks = splitByH2(lines, h2);
   let noneCount = 0;
   for (const block of blocks) {
-    const anchorLines = block.lines.filter((l) => /^\s*Anchor:/.test(l));
+    const anchorLines = block.lines.filter((l) => /^\s*(?:<!--\s*)?Anchor:/.test(l));
     if (anchorLines.length === 0) {
-      findings.push(mk('shape', file, block.startLine, 'shape', `rule block "${block.heading}" has no \`Anchor:\` line`));
+      findings.push(mk('shape', file, block.startLine, 'shape', `rule block "${block.heading}" has no \`<!-- Anchor: ... -->\` line`));
       continue;
     }
     for (const al of anchorLines) {
-      const val = al.replace(/^\s*Anchor:\s*/, '').trim();
+      const comment = al.trimEnd().match(ANCHOR_COMMENT_RE);
+      if (!comment) {
+        findings.push(mk('shape', file, block.startLine, 'shape', `rule block "${block.heading}" must write its anchor as \`<!-- Anchor: what enforces it -->\`, unindented and closed on a line of its own: a visible line costs every session, and a comment left open hides the rules below it`));
+        continue;
+      }
+      const val = comment[1].trim();
       if (/^none\b/.test(val)) {
         noneCount++;
         if (!/^none\s*\(because .+\)/.test(val)) {

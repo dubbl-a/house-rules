@@ -31,7 +31,9 @@ every fact in it still holds. This skill finds all four and fixes them, and find
 3. **Run the gate under the new CLI** before reading anything: `npm run verify` on a clean
    checkout. The plugin validator runs with `--strict` on the plugin folder
    (`scripts/check-plugin.mjs`), so a warning a release adds fails the gate, and a changelog
-   triage can read that entry as noise.
+   triage can read that entry as noise. Then run
+   `bash research/token-cost/scripts/comment-probe.sh`, about a cent. Exit 1 means a session now
+   receives the comments that hold each rule's anchor, or loses the text around them (ADR 0032).
 4. **Collect the delta** into the scratchpad, one source per agent:
    - the Claude Code changelog sections since the baseline
      (https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md), the only source
@@ -144,16 +146,14 @@ skeptics per duplicate-or-conflict claim, and two synthesis agents.
 - **Skeptics see only duplicates and conflicts.** A complement's proposed reword reaches the
   report without being verified, and it can overstate the harness as easily as the old text did.
   Send a refuter to check each reword against the banked facts before it ships.
-- **A naive heading count skips a rule.** Every rule file ends in `## Don't`, and some real rules
-  start with "Don't". Count headings by exact match, not by prefix.
 - **Doc pages carry no dates.** Record the fetch date beside every citation. If the changelog and a
   page disagree, trust the changelog on when and the page on what.
 - **Model settings live outside the repo.** The subagent floor and per-model effort are user
   settings. When a model change moves them, tell the user what to set; never edit their settings
   from here. A newly released model runs at its own default effort until a per-model level applies.
 - **A prompt-audit finding can collide with house shape.** An audit flag on a prohibition list or
-  a hard number is a style signal. The `## Don't` section and the length ceilings are checked shape
-  and ratchets, so changing them is a package decision under the ADRs, not a reword.
+  a hard number is a style signal. The length ceilings are checked ratchets, so changing them is a
+  package decision under the ADRs, not a reword.
 - **The branch guard reads command text.** Write PR bodies and commit messages that mention git
   verbs near branch names with the Write tool, then pass them with `--body-file` or `-F`.
 - **An addendum is checked against main as it stood.** A mechanism or plan added afterwards is never

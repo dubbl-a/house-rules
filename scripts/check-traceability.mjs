@@ -39,7 +39,7 @@ for (const mod of readdirSync(modulesDir)) {
     const set = new Set();
     for (const line of readFileSync(join(rulesDir, rf), 'utf8').split('\n')) {
       const h = line.match(/^##\s+(.*)/);
-      if (h && h[1].trim() !== "Don't") set.add(slug(h[1]));
+      if (h) set.add(slug(h[1]));
     }
     ruleHeadings.set(rf, set);
   }

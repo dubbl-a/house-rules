@@ -1127,7 +1127,6 @@ test('digest arm is full plus one CLAUDE.md that lists exactly the rule headings
     if (c === 'anchor-a-claim') {
       assert.ok(expected.includes('- Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build'), 'the case heading is listed');
       assert.ok(expected.length >= 6, `${expected.length} bullets`);
-      assert.ok(files.some((f) => readFileSync(join(rulesDir, f), 'utf8').includes("\n## Don't\n")), 'control: a Dont section exists to be excluded');
     }
   }
   rmSync(out, { recursive: true, force: true });
@@ -1558,10 +1557,10 @@ test('a case with only task-unprompted.md is listed and runs under --variant unp
   rmSync(root, { recursive: true, force: true });
 });
 
-test('detail cases: eleven cases, each with an unprompted task, graders that parse, and controls that behave', async () => {
+test('detail cases: ten cases, each with an unprompted task, graders that parse, and controls that behave', async () => {
   const { gradeControls } = await import('../grade-controls.mjs');
   const cases = listCases(DETAIL_DIR);
-  assert.equal(cases.length, 11);
+  assert.equal(cases.length, 10);
   for (const c of cases) {
     assert.ok(existsSync(join(DETAIL_DIR, c, 'task-unprompted.md')), c);
     assert.ok(!existsSync(join(DETAIL_DIR, c, 'task.md')), `${c} has a task.md, so it would run under the default variant`);
@@ -1585,7 +1584,7 @@ test('detail cases at adopter scale: the target sentence is in full and not in s
   const r = node('build-fixtures.mjs', ['--out', out, '--scale', 'adopter', '--cases-dir', DETAIL_DIR, '--evals-dir', DETAIL_DIR]);
   assert.equal(r.status, 0, r.stderr);
   const rows = checkTemplates(DETAIL_DIR, join(out, 'templates'));
-  assert.equal(rows.length, 11);
+  assert.equal(rows.length, 10);
   assert.deepEqual(rows.flatMap((x) => x.problems.map((p) => `${x.case}: ${p}`)), []);
   // The config a case's own setup.sh writes survives the adopter-scale module merge.
   const cfg = JSON.parse(readFileSync(join(out, 'templates', 'plugin-hook-own-folder', 'full', 'house.json'), 'utf8'));

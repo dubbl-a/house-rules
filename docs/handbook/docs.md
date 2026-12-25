@@ -138,8 +138,7 @@ bakes the receipt directly into the bullet instead of a separate pointer, one li
 claim, the mechanism, the why, and the hazard it prevents, and the external brief backs the same
 instinct about altitude: write instructions specific enough to guide, general enough to leave
 heuristics, rather than brittle if-else logic or vague high-level guidance. The house shape adds
-one requirement neither source states: every rule file ends with a `## Don't` section, and rule
-and body prose never carries an em dash.
+one requirement neither source states: rule and body prose never carries an em dash.
 
 Which surfaces that em-dash ban covers is a per-repo call, so it is a config slot rather than a
 constant in the checker: `modules.docs.config.emDash` takes a `mode` of `public` (the default:

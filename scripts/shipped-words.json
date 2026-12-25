@@ -1,6 +1,6 @@
 {
-  "rules": 20491,
-  "orchestration": 1359,
+  "rules": 16447,
+  "orchestration": 1330,
   "raises": [
     {
       "text": "rules",

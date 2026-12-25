@@ -25,7 +25,7 @@ function receiptProblems(ruleText, readChapter) {
   if (chapter === null) return [`${named[0]} does not exist`];
   const sections = new Set([...chapter.matchAll(/^##+ (.+)$/gm)].map((m) => slug(m[1])));
   return [...ruleText.matchAll(/^## (.+)$/gm)].map((m) => m[1].trim())
-    .filter((h) => h !== "Don't" && !sections.has(slug(h)))
+    .filter((h) => !sections.has(slug(h)))
     .map((h) => `${named[0]} has no section headed "${h}"; add one, with the rule's evidence`);
 }
 
@@ -47,7 +47,7 @@ test('every rule has a section under its own heading in the chapter its file nam
 });
 
 test('receiptProblems: a complete file passes, and each planted gap is named', () => {
-  const rules = "# T\n\nEvidence is in `docs/handbook/t.md`.\n\n## Do a thing\n\nText.\n\n## Don't\n";
+  const rules = "# T\n\nEvidence is in `docs/handbook/t.md`.\n\n## Do a thing\n\nText.\n";
   const chapter = '# T\n\n## Do a thing\n\nWhy.\n';
   assert.deepEqual(receiptProblems(rules, () => chapter), []);
   assert.match(receiptProblems(rules, () => '# T\n\n## Do another thing\n').join(), /no section headed "Do a thing"/);

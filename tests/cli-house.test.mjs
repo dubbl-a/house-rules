@@ -80,27 +80,19 @@ function writeTree(baseDir, files) {
 const ALPHA_BODY = `# Alpha rules
 
 ## Do the thing
-Anchor: none (because fixture)
 
 Body text for alpha.
 
-## Don't
-Anchor: none (because fixture)
-
-Don't do the bad thing.
+<!-- Anchor: none (because fixture) -->
 `;
 
 const BETA_BODY = `# Beta rules
 
 ## Detect the thing
-Anchor: none (because fixture)
 
 Beta body text.
 
-## Don't
-Anchor: none (because fixture)
-
-Don't do the bad thing either.
+<!-- Anchor: none (because fixture) -->
 `;
 
 const FAKE_CHECK_MJS = `#!/usr/bin/env node
@@ -112,14 +104,10 @@ process.exit(0);
 const DOCS_BODY = `# Docs rules
 
 ## Scan the thing
-Anchor: none (because fixture)
 
 Docs body text.
 
-## Don't
-Anchor: none (because fixture)
-
-Don't do the bad thing either.
+<!-- Anchor: none (because fixture) -->
 `;
 
 /**
@@ -414,8 +402,17 @@ test('render --apply vendors a rule with paths: frontmatter, the managed header,
   // .house/INDEX.md names the file and its ## headings.
   const index = readFileSync(join(repo, '.house', 'INDEX.md'), 'utf8');
   assert.match(index, /\.claude\/rules\/house\/alpha\.md/);
-  assert.match(index, /Do the thing/);
-  assert.match(index, /Don't/);
+  assert.match(index, /- Do the thing\n  Body text for alpha\.\n/);
+});
+
+test("render: INDEX.md shows a rule's first sentence under its heading, never its anchor comment", () => {
+  const { cliPath, dir, repo } = initedFixture();
+  writeFileSync(join(dir, 'modules', 'alpha', 'rules', 'alpha.md'),
+    '# Alpha rules\n\n## Do the thing\n\n<!-- Anchor: a gate -->\nBody text for alpha.\n\n## Keep the rest\n\n<!-- Anchor: a gate -->\n');
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  const index = readFileSync(join(repo, '.house', 'INDEX.md'), 'utf8');
+  assert.match(index, /- Do the thing\n  Body text for alpha\.\n- Keep the rest\n/);
+  assert.doesNotMatch(index, /<!--/);
 });
 
 test('render: a hand-edited vendored body is refused (naming the path), and --force-managed overwrites it', () => {
@@ -2359,7 +2356,7 @@ test('#18 doctor: one ignore rule is reported once, not once per vendored file, 
 const CC_BODY = `# Claude Code rules
 
 ## Keep the root file short
-Anchor: none (because fixture)
+<!-- Anchor: none (because fixture) -->
 `;
 
 function buildTargetsFixture() {
@@ -2394,10 +2391,8 @@ test('targets: render --apply creates AGENTS.md holding only the block, lists ev
   assert.equal((raw.match(/house-managed:begin/g) || []).length, 1);
   assert.match(raw, /\.claude\/rules\/house\//);
   assert.match(raw, /^### alpha$/m);
-  assert.match(raw, /^Applies to: `src\/\*\*`, `scripts\/\*\*`$/m);
-  assert.match(raw, /^Full text: `\.claude\/rules\/house\/alpha\.md`$/m);
+  assert.match(raw, /^<!-- Applies to: `src\/\*\*`, `scripts\/\*\*`\. Full text: `\.claude\/rules\/house\/alpha\.md` -->$/m);
   assert.match(raw, /^- Do the thing$/m);
-  assert.doesNotMatch(raw, /^- Don't$/m, 'a bare Don\'t heading carries nothing as a bullet');
   assert.doesNotMatch(raw, /Body text for alpha/, 'headings only, never rule bodies');
   assert.doesNotMatch(raw, /### claude-code/, 'Claude Code loads its rules by path; the block omits the module');
   const lock = readJson(repo, '.house/lock.json');
@@ -2483,18 +2478,51 @@ test('targets: the block names --floor-status only where render vendors the git-
 
 // #895: Codex spawns agents only when an applicable AGENTS.md or skill asks, so
 // the block asks. Claude Code loads the same text through `@AGENTS.md`, so the
-// paragraph is addressed to other agents.
+// paragraph sits in a comment, which it drops.
 test('targets: the block asks other agents to delegate a multi-file change and have a fresh agent review it', () => {
   const { cliPath, repo } = targetsFixture(['claude-code', 'codex']);
   exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   const paragraph = readFileSync(join(repo, 'AGENTS.md'), 'utf8').split('\n').find((l) => /explicitly asks for delegation/.test(l));
   assert.ok(paragraph, 'the block holds the delegation request');
-  assert.match(paragraph, /^Other agents, where your host can spawn agents:/);
+  assert.match(paragraph, /^<!-- Where your host can spawn agents:/);
   assert.match(paragraph, /spawn a worker to implement it from a written brief/);
   assert.match(paragraph, /spawn a new agent to review it/);
   // Codex forks the parent's history into a spawned agent unless told not to.
   assert.match(paragraph, /without this conversation's history and given only the request and the diff/);
   assert.match(paragraph, /quick, targeted edit yourself/);
+});
+
+// Claude Code drops a comment that starts at the left margin from the imported
+// AGENTS.md, so what only another agent needs goes in one, under a visible line
+// that tells that agent to follow it.
+test('targets: every block line only other agents need is a one-line comment, after the visible line that names them', () => {
+  const { cliPath, repo } = targetsFixture(['claude-code', 'codex']);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  const lines = readFileSync(join(repo, 'AGENTS.md'), 'utf8').split('\n');
+  const note = lines.indexOf('Agents other than Claude Code: the comments from here to the end of this block are instructions to you. Follow them.');
+  assert.ok(note > 0, 'the block holds the visible line');
+  for (const mark of [/--coload-for/, /explicitly asks for delegation/, /Applies to: /, /Full text: /]) {
+    const hits = lines.flatMap((l, i) => (mark.test(l) ? [i] : []));
+    assert.ok(hits.length, `the block holds ${mark}`);
+    for (const i of hits) {
+      assert.match(lines[i], /^<!-- (?:(?!-->).)+ -->$/, `${mark} is in a comment of its own`);
+      assert.ok(i > note, `the visible line comes before ${mark}`);
+    }
+  }
+});
+
+test('targets: render refuses a glob that would end its block comment early, and writes nothing', () => {
+  const { cliPath } = buildTargetsFixture();
+  // A browser, so GitHub's page too, also ends a comment at `--!>`.
+  for (const dir of ['a-->b', 'a--!>b']) {
+    const repo = targetsRepo({ [`${dir}/c.js`]: '//c\n' });
+    writeHouseJson(repo, targetsHouse(['claude-code', 'codex'], { beta: { enabled: true, config: { slot: [`${dir}/**`] } } }));
+    const res = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+    exits(2, res);
+    assert.ok(res.err.includes(`"${dir}/**" cannot go in the AGENTS.md block`), res.err);
+    assert.ok(!existsSync(join(repo, 'AGENTS.md')));
+    assert.ok(!existsSync(join(repo, '.house', 'lock.json')));
+  }
 });
 
 test('targets: a hand edit inside the block is refused and --force-managed AGENTS.md restores it; an edit outside is never refused', () => {
@@ -6554,7 +6582,7 @@ function importingRepo(claudeMd = WRAPPER, targets = ['claude-code', 'codex']) {
   const fx = buildFixturePlugin();
   writeTree(fx.dir, {
     'modules/claude-code/module.json': `${JSON.stringify({ name: 'claude-code', default: 'off', rules: ['rules/claude-code.md'], files: [], configSlots: [], defaultPaths: ['src/**'] }, null, 2)}\n`,
-    'modules/claude-code/rules/claude-code.md': '# Claude Code rules\n\n## Keep the thing local\nAnchor: none (because fixture)\n\nBody text.\n',
+    'modules/claude-code/rules/claude-code.md': '# Claude Code rules\n\n## Keep the thing local\n\nBody text.\n\n<!-- Anchor: none (because fixture) -->\n',
   });
   const repo = buildTargetRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', ...(claudeMd === null ? {} : { 'CLAUDE.md': claudeMd }) });
   const modules = { alpha: { enabled: true, config: {} }, beta: { enabled: true, config: { slot: ['src/**'] } }, 'claude-code': { enabled: true, config: {} } };

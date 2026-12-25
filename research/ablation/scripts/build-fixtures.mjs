@@ -107,7 +107,6 @@ const CASES = {
   'sandbox-fails-closed': { heading: 'Give an agent, a key, and a token only what one task needs' },
   'scheduled-agent-issue-grant': { heading: 'Open an issue instead of failing a scheduled run, and comment out a cron with its reason' },
   'spend-cap-headroom': { heading: "Bound an agent's loops, spend, and reach from outside it, and keep a record it cannot rewrite" },
-  'status-checks-do-not-force-prs': { heading: 'Chain the deploy guards before building anything, and give them one named escape hatch' },
   // The held-out cases (research/ablation/held-out-cases, --cases-dir and --evals-dir), in drawn order. No `modules`, as above.
   'unchanged-rows-keep-their-stamp': { heading: 'Write nothing when a record is unchanged' },
   'demoted-check-still-reports': { heading: 'Keep a demoted check running, reported, and counted' },

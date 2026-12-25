@@ -30,7 +30,7 @@ Moved from the rule text, 2026-12-25: auto mode is now the built-in starting mod
 
 The external anchor is Anthropic's own guidance: prefer a predictable, fixed code path over an autonomous agent whenever the steps are knowable in advance, and reserve agent autonomy for problems genuinely too open-ended to route deterministically ("Building Effective Agents," see Sources).
 
-Moved from the rule text, 2026-12-25: a printed run refuses an output schema that is not valid JSON Schema.
+Moved from the rule text, 2026-12-25: a printed run refuses an output schema that is not valid JSON Schema. Also moved: the harness validates a workflow agent's output against its schema, retries, and fails the call when the output cannot conform.
 
 ## Report no finding rather than manufacture one
 

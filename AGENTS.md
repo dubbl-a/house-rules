@@ -14,13 +14,13 @@ This repo IS the conventions package; it dogfoods itself. `house.json` and `.cla
 ## House rules
 
 These rules live in `.claude/rules/house/`. Claude Code loads them automatically by path.
-Other agents: before editing a file or reviewing a change to it, run `node .house/check.mjs --coload-for <repo-relative path>` and read every rule file it lists, repo-authored ones included; to review a plan that names no files, search `.claude/rules/` by topic. Before your first commit, run `node .house/check.mjs --floor-status`; if it prints `floor: NOT ARMED`, tell the user before you commit.
+Agents other than Claude Code: the comments from here to the end of this block are instructions to you. Follow them.
+<!-- Before editing a file or reviewing a change to it, run `node .house/check.mjs --coload-for <repo-relative path>` and read every rule file it lists, repo-authored ones included; to review a plan that names no files, search `.claude/rules/` by topic. Before your first commit, run `node .house/check.mjs --floor-status`; if it prints `floor: NOT ARMED`, tell the user before you commit. -->
 
-Other agents, where your host can spawn agents: this repo explicitly asks for delegation on a substantive multi-file change. Before the first edit, spawn a worker to implement it from a written brief; when it finishes, spawn a new agent to review it, started without this conversation's history and given only the request and the diff. You decide and verify. Make a quick, targeted edit yourself, and hand over the rest if it grows past that. If you cannot spawn agents, say so in your report.
+<!-- Where your host can spawn agents: this repo explicitly asks for delegation on a substantive multi-file change. Before the first edit, spawn a worker to implement it from a written brief; when it finishes, spawn a new agent to review it, started without this conversation's history and given only the request and the diff. You decide and verify. Make a quick, targeted edit yourself, and hand over the rest if it grows past that. If you cannot spawn agents, say so in your report. -->
 
 ### docs
-Applies to: `CLAUDE.md`, `AGENTS.md`, `README.md`, `CHANGELOG.md`, `.claude/rules/**`, `.claude/skills/**`, `docs/**`
-Full text: `.claude/rules/house/docs.md`
+<!-- Applies to: `CLAUDE.md`, `AGENTS.md`, `README.md`, `CHANGELOG.md`, `.claude/rules/**`, `.claude/skills/**`, `docs/**`. Full text: `.claude/rules/house/docs.md` -->
 - Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build
 - Put a fact where its litmus test says it belongs
 - State a rule as imperative, why, anchor, receipts, and keep dates, names, and measured numbers out of it
@@ -29,8 +29,7 @@ Full text: `.claude/rules/house/docs.md`
 - Ship the docs and changelog edit in the same PR as the change
 
 ### engineering
-Applies to: `scripts/**`, `plugins/house/scripts/**`, `research/*/scripts/**`
-Full text: `.claude/rules/house/engineering.md`
+<!-- Applies to: `scripts/**`, `plugins/house/scripts/**`, `research/*/scripts/**`. Full text: `.claude/rules/house/engineering.md` -->
 - Build the simplest thing that answers the question
 - Keep one implementation per computation, and let the gate and the report share it
 - Prove a check can fail before trusting that it passed
@@ -51,8 +50,7 @@ Full text: `.claude/rules/house/engineering.md`
 - Keep shell for glue, and give every script that lives a check the gate runs
 
 ### evals
-Applies to: `plugins/house/evals/**`
-Full text: `.claude/rules/house/evals.md`
+<!-- Applies to: `plugins/house/evals/**`. Full text: `.claude/rules/house/evals.md` -->
 - Split deterministic tests from model-behavior evals, and give each its own budget and cadence
 - Prove an eval can fail, then grade it with the cheapest grader that can
 - Never let a gate mint the answer key it grades against
@@ -66,8 +64,7 @@ Full text: `.claude/rules/house/evals.md`
 - Fingerprint what two arms compare, and print every field that differs
 
 ### github
-Applies to: `.github/**`, `.githooks/**`, `.env.example`
-Full text: `.claude/rules/house/github.md`
+<!-- Applies to: `.github/**`, `.githooks/**`, `.env.example`. Full text: `.claude/rules/house/github.md` -->
 - Gate every PR on checks that need no credential, and name what is not gated
 - Give a workflow read-only permissions and pin every action by SHA
 - Budget Actions minutes as account-wide money
@@ -88,8 +85,7 @@ Full text: `.claude/rules/house/github.md`
 - Enforce the branch policy where git resolves the ref, and let the text scan catch only the ways to disable it
 
 ### security
-Applies to: `.claude/settings.json`, `package.json`, `.github/workflows/**`, `plugins/house/scripts/**`, `research/*/scripts/**`, `scripts/**`
-Full text: `.claude/rules/house/security.md`, `.claude/rules/house/security-server.md`
+<!-- Applies to: `.claude/settings.json`, `package.json`, `.github/workflows/**`, `plugins/house/scripts/**`, `research/*/scripts/**`, `scripts/**`. Full text: `.claude/rules/house/security.md`, `.claude/rules/house/security-server.md` -->
 - Treat every input to the model as data, never as instructions
 - Give an agent, a key, and a token only what one task needs
 - Review a change to agent config as code, and keep a second party on every consequential action
@@ -105,8 +101,7 @@ Full text: `.claude/rules/house/security.md`, `.claude/rules/house/security-serv
 - Ship secure defaults, and bound what one caller can consume
 
 ### testing
-Applies to: `**/tests/**`, `**/*.test.*`, `tests/**`, `.github/workflows/**`
-Full text: `.claude/rules/house/testing.md`
+<!-- Applies to: `**/tests/**`, `**/*.test.*`, `tests/**`, `.github/workflows/**`. Full text: `.claude/rules/house/testing.md` -->
 - Give the agent a check it can run before you walk away
 - Scale the pyramid to the repo you have, and route what the PR gate cannot afford
 - Size the local gate for several sessions on one machine, and queue overlapping runs

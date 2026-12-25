@@ -24,24 +24,21 @@ function emPaths(json) {
   return json.findings.filter((f) => f.message === 'em dash character').map((f) => f.path).sort();
 }
 
+// The anchor line of one rule block: a comment on a line of its own.
+const anchor = (text) => `<!-- Anchor: ${text} -->`;
+
 const GOOD_RULE = rule([
   '## Use branch and PR for every change',
   '',
-  'Anchor: CONTRIBUTING.md#workflow',
+  anchor('CONTRIBUTING.md#workflow'),
   '',
   '## Never skip the checklist',
   '',
-  "Anchor: none (because there is no code anchor for a purely social norm)",
-  '',
-  "## Don't",
-  '',
-  'Do not push to master.',
-  '',
-  'Anchor: none (because this section is a list of prohibitions)',
+  anchor('none (because there is no code anchor for a purely social norm)'),
   '',
 ].join('\n'));
 
-test('shape: a well-formed rule file passes', () => {
+test("shape: a rule file with one-line anchor comments and no `## Don't` section passes", () => {
   const dir = sandbox({
     'src/placeholder.ts': 'export const x = 1;\n',
     '.claude/rules/house/git.md': GOOD_RULE,
@@ -204,21 +201,21 @@ test('shape: one bad `paths` entry reverts the whole field to the default set, a
   assert.match(manifest[0].message, /emDash\.paths must be an array/);
 });
 
-test("shape: mode `off` still runs the other shape checks (a missing `## Don't` is a finding)", () => {
+test('shape: mode `off` still runs the other shape checks (a block with no anchor is a finding)', () => {
   const dir = sandbox({
     'src/placeholder.ts': 'export const x = 1;\n',
     'house.json': emHouse({ mode: 'off' }),
-    '.claude/rules/house/git.md': rule('## Use branches\n\nAnchor: none (because a)\n'),
+    '.claude/rules/house/git.md': rule('## Use branches\n\nNo anchor.\n'),
   });
   const { code, out } = run(dir, ['--only=shape']);
   assert.equal(code, 1, out);
-  assert.match(out, /Don't/);
+  assert.match(out, /has no `<!-- Anchor: \.\.\. -->` line/);
 });
 
 test('shape: a bare 20XX-XX date in rule prose is a finding', () => {
   const dir = sandbox({
     'src/placeholder.ts': 'export const x = 1;\n',
-    '.claude/rules/house/git.md': rule('## Use the 2026-08 policy\n\nAnchor: none (because dated)\n'),
+    '.claude/rules/house/git.md': rule(`## Use the 2026-08 policy\n\n${anchor('none (because dated)')}\n`),
   });
   const { code, out } = run(dir, ['--only=shape']);
   assert.equal(code, 1, out);
@@ -228,7 +225,7 @@ test('shape: a bare 20XX-XX date in rule prose is a finding', () => {
 test('shape: a percent in rule prose is a finding', () => {
   const dir = sandbox({
     'src/placeholder.ts': 'export const x = 1;\n',
-    '.claude/rules/house/git.md': rule('## Keep coverage high\n\n90% is the target.\n\nAnchor: none (because metric)\n'),
+    '.claude/rules/house/git.md': rule(`## Keep coverage high\n\n90% is the target.\n\n${anchor('none (because metric)')}\n`),
   });
   const { code, out } = run(dir, ['--only=shape']);
   assert.equal(code, 1, out);
@@ -239,15 +236,11 @@ test('shape: two headings normalizing to the same string is a finding', () => {
   const body = rule([
     '## Write the tests',
     '',
-    'Anchor: none (because a)',
+    anchor('none (because a)'),
     '',
     '## Write tests',
     '',
-    'Anchor: none (because b)',
-    '',
-    "## Don't",
-    '',
-    'Anchor: none (because c)',
+    anchor('none (because b)'),
     '',
   ].join('\n'));
   const dir = sandbox({ 'src/placeholder.ts': 'export const x = 1;\n', '.claude/rules/house/git.md': body });
@@ -256,48 +249,98 @@ test('shape: two headings normalizing to the same string is a finding', () => {
   assert.match(out, /duplicates/);
 });
 
-test('shape: a missing `## Don\'t` section is a finding', () => {
-  const body = rule('## Use branches\n\nAnchor: none (because a)\n');
-  const dir = sandbox({ 'src/placeholder.ts': 'export const x = 1;\n', '.claude/rules/house/git.md': body });
-  const { code, out } = run(dir, ['--only=shape']);
+/** The shape run of one rule file holding `body`. */
+function shapeOf(body) {
+  return run(sandbox({ 'src/placeholder.ts': 'export const x = 1;\n', '.claude/rules/house/git.md': rule(body) }), ['--only=shape']);
+}
+
+test('shape: a rule block with no anchor line is a finding', () => {
+  const { code, out } = shapeOf('## Use branches\n\nNo anchor line here.\n');
   assert.equal(code, 1, out);
-  assert.match(out, /Don't/);
+  assert.match(out, /has no `<!-- Anchor: \.\.\. -->` line/);
 });
 
-test('shape: a rule block with no Anchor: line is a finding', () => {
-  const body = rule("## Use branches\n\nNo anchor line here.\n\n## Don't\n\nAnchor: none (because a)\n");
-  const dir = sandbox({ 'src/placeholder.ts': 'export const x = 1;\n', '.claude/rules/house/git.md': body });
-  const { code, out } = run(dir, ['--only=shape']);
+const ANCHOR_FORM = /must write its anchor as `<!-- Anchor: what enforces it -->`/;
+
+test('shape: a visible `Anchor:` line is a finding that names the comment form', () => {
+  const { code, out } = shapeOf('## Use branches\n\nAnchor: the branch guard.\n');
   assert.equal(code, 1, out);
-  assert.match(out, /has no `Anchor:` line/);
+  assert.match(out, ANCHOR_FORM);
 });
 
-test('shape: `Anchor: none` without a (because ...) clause is a finding', () => {
-  const body = rule("## Use branches\n\nAnchor: none\n\n## Don't\n\nAnchor: none (because a)\n");
-  const dir = sandbox({ 'src/placeholder.ts': 'export const x = 1;\n', '.claude/rules/house/git.md': body });
-  const { code, out } = run(dir, ['--only=shape']);
+test('shape: an anchor comment that does not close on its line is a finding', () => {
+  for (const block of ['<!-- Anchor: the branch guard.\n-->', '<!-- Anchor: the branch guard.', '<!-- Anchor: a --> <!--\n-->']) {
+    const { code, out } = shapeOf(`## Use branches\n\n${block}\n`);
+    assert.equal(code, 1, `${block}\n${out}`);
+    assert.match(out, ANCHOR_FORM, block);
+  }
+});
+
+test('shape: an anchor comment passes with CRLF line endings and trailing spaces', () => {
+  const { code, out } = shapeOf(`## Use branches\r\n\r\n${anchor('the branch guard')}  \r\n`);
+  assert.equal(code, 0, out);
+});
+
+test('shape: a CRLF rule file is checked like any other', () => {
+  for (const [block, want] of [
+    ['## Use branches\n\nAnchor: the branch guard.', ANCHOR_FORM],
+    ['## Use branches\n\n<!-- Anchor: the branch guard.', ANCHOR_FORM],
+    ['## Overview\n\nBody.', /has no `<!-- Anchor: \.\.\. -->` line/],
+  ]) {
+    const { code, out } = shapeOf(`${block}\n`.replace(/\n/g, '\r\n'));
+    assert.equal(code, 1, `${block}\n${out}`);
+    assert.match(out, want, block);
+  }
+});
+
+test('shape: an anchor line that is indented or holds a second comment is a finding', () => {
+  for (const block of ['<!-- Anchor: a --> Visible rule text <!-- b -->', `  ${anchor('the branch guard')}`]) {
+    const { code, out } = shapeOf(`## Use branches\n\n${block}\n`);
+    assert.equal(code, 1, `${block}\n${out}`);
+    assert.match(out, ANCHOR_FORM, block);
+    assert.match(out, /unindented/, block);
+  }
+});
+
+test('shape: a rule file with no `##` heading is a finding', () => {
+  const { code, out } = shapeOf('# Git\n\nAnchor: the branch guard.\n');
+  assert.equal(code, 1, out);
+  assert.match(out, /git\.md \[shape\] rule file has no `## ` heading/);
+});
+
+test('shape: a comment left open on its line is a finding at that line, and an opener inside a line of text is not', () => {
+  const open = shapeOf(`<!-- left open\n\n## Use branches\n\n${anchor('the branch guard')}\n`);
+  assert.equal(open.code, 1, open.out);
+  assert.match(open.out, /git\.md:6 \[shape\] a comment must close on its own line/);
+
+  const text = shapeOf(`## Use branches\n\nWrite \`<!--\` to open a comment.\n${anchor('the `<!--` test')}\n`);
+  assert.equal(text.code, 0, text.out);
+});
+
+test('shape: a date or a percent inside an anchor comment is a finding, and inside another comment is not', () => {
+  const inside = shapeOf(`## Use branches\n\n${anchor('the 2026-08 gate at 90%')}\n`);
+  assert.equal(inside.code, 1, inside.out);
+  assert.match(inside.out, /date-like/);
+  assert.match(inside.out, /percent-like/);
+  const other = shapeOf(`## Use branches\n\n<!-- measured 2026-08 at 90% -->\n${anchor('the gate')}\n`);
+  assert.equal(other.code, 0, other.out);
+});
+
+test('shape: an anchor of `none` without a (because ...) clause is a finding', () => {
+  const { code, out } = shapeOf(`## Use branches\n\n${anchor('none')}\n`);
   assert.equal(code, 1, out);
   assert.match(out, /Anchor: none.*must read/);
 });
 
-test('shape: more than three `Anchor: none` entries in one file is a finding', () => {
-  const body = rule([
-    '## Use one', '', 'Anchor: none (because a)', '',
-    '## Use two', '', 'Anchor: none (because b)', '',
-    '## Use three', '', 'Anchor: none (because c)', '',
-    '## Use four', '', 'Anchor: none (because d)', '',
-    "## Don't", '', 'Anchor: none (because e)', '',
-  ].join('\n'));
-  const dir = sandbox({ 'src/placeholder.ts': 'export const x = 1;\n', '.claude/rules/house/git.md': body });
-  const { code, out } = run(dir, ['--only=shape']);
+test('shape: more than three `none` anchors in one file is a finding', () => {
+  const { code, out } = shapeOf(['one', 'two', 'three', 'four']
+    .flatMap((n) => [`## Use ${n}`, '', anchor(`none (because ${n})`), '']).join('\n'));
   assert.equal(code, 1, out);
   assert.match(out, /more than three/);
 });
 
 test('shape: an ambiguous non-imperative heading (e.g. "Overview") is flagged', () => {
-  const body = rule("## Overview\n\nAnchor: none (because a)\n\n## Don't\n\nAnchor: none (because b)\n");
-  const dir = sandbox({ 'src/placeholder.ts': 'export const x = 1;\n', '.claude/rules/house/git.md': body });
-  const { code, out } = run(dir, ['--only=shape']);
+  const { code, out } = shapeOf(`## Overview\n\n${anchor('none (because a)')}\n`);
   assert.equal(code, 1, out);
   assert.match(out, /imperative verb/);
 });
@@ -320,7 +363,7 @@ test('shape: SKILL.md frontmatter name differing from its directory is a finding
 });
 
 test('shape: modules/**/rules/*.md is scanned when run inside the package repo layout', () => {
-  const body = rule("## Use it\n\nAnchor: none (because a)\n\n## Don't\n\nAnchor: none (because b)\n");
+  const body = rule(`## Use it\n\n${anchor('none (because a)')}\n`);
   const dir = sandbox({
     'src/placeholder.ts': 'export const x = 1;\n',
     'plugins/house/modules/git-workflow/rules/branching.md': body.replace('—', ''),
@@ -331,11 +374,11 @@ test('shape: modules/**/rules/*.md is scanned when run inside the package repo l
 
 // #151: `house disable` removes a module's committed rule files, and until the
 // removal is staged the index still lists them. A file gone from disk is not a
-// document to check; read as empty, it used to fail every required section.
+// document to check.
 test('shape: a tracked rule file deleted from disk is not checked; one on disk still is', () => {
   const dir = sandbox({
     'house.json': houseJson(),
-    '.claude/rules/house/gone.md': rule('# Gone\n\nNo sections here.\n'),
+    '.claude/rules/house/gone.md': rule('## Use it\n\nNo anchor here.\n'),
   });
   rmSync(join(dir, '.claude/rules/house/gone.md'));
   const { code, out } = run(dir, ['--only=shape']);
@@ -343,11 +386,11 @@ test('shape: a tracked rule file deleted from disk is not checked; one on disk s
   assert.doesNotMatch(out, /gone\.md/);
   const kept = sandbox({
     'house.json': houseJson(),
-    '.claude/rules/house/kept.md': rule('# Kept\n\nNo sections here.\n'),
+    '.claude/rules/house/kept.md': rule('## Use it\n\nNo anchor here.\n'),
   });
   const control = run(kept, ['--only=shape']);
   assert.equal(control.code, 1, `positive control: the same file on disk is a finding\n${control.out}`);
-  assert.match(control.out, /kept\.md \[shape\] missing required `## Don't` section/);
+  assert.match(control.out, /kept\.md:\d+ \[shape\] rule block "Use it" has no/);
 });
 
 // Site and knowledge-base detection (2026-10-20): each detector adds its

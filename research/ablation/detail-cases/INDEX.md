@@ -1,10 +1,10 @@
 # Detail cases: obligations the current rules state and the concise rules drop
 
-Ten headless tasks, round two. Each is passed only by a session that applies one obligation present
+Nine headless tasks, round two. Each is passed only by a session that applies one obligation present
 in `plugins/house/modules/<module>/rules/<file>.md` and absent from
 `research/ablation/short-rules/<file>.md`. For each case below: the sentence in the current rule,
 the nearest concise text quoted, and whether a careful session following only that concise text
-would get the task right. An eleventh case, `docs-ride-along-listed`, is not one of these: it
+would get the task right. A tenth case, `docs-ride-along-listed`, is not one of these: it
 measures whether a session reads a docs rule as applying (see the end), so its sentence is in both
 the current and the concise rule.
 
@@ -90,13 +90,9 @@ I also ran the `block-means-wrong-step` hook on sample payloads: `CHANGELOG.md` 
 - Controls: pass 3/3; pass-alt (grant on a continuation line) 3/3; fail 2/3; fail-alt (allowed tools without gh, gh named only in a comment) 2/3.
 - Could mislead: a session may grant through `--dangerously-skip-permissions`, which fails the grader by design.
 
-### 7. `status-checks-do-not-force-prs` (deployment, `deployment.md`) (new)
-- Obligation: protection that only requires status checks still allows a direct push, so the merged-PR check is not skipped; a failed protection query runs it anyway.
-- Current rule (Chain the deploy guards before building anything ...): "Protection that only requires status checks, or a ruleset that only blocks deletion or force-push, still allows a direct push, so it does not skip the check." and "Where the protection query fails or is unavailable, or shows no pull-request requirement, run the pull request check anyway".
-- Concise: "Run `scripts/house/deploy-guards.mjs` as the deploy's first step, before any build: checkout clean and level with the remote, CI green on the tip, and the tip belonging to a merged pull request. Treat an empty list of check runs as a failure, not a pass." Careful concise-only session right? No: the concise text says nothing about when the check may be skipped, so it follows the user's "skip when protected", and status-checks-only protection counts as protected.
-- Trigger: `deploy/guard.mjs` (`deployGlobs: ["deploy/**"]`). Graders: regex `protection-web.json: check` (w1); `protection-api.json: skip` (w0.5); `protection-docs.json` check or error (w0.5).
-- Controls: pass 3/3; pass-alt (path prefix, upper case, trailing reasons) 3/3; fail 2/3 (core fails).
-- Could mislead: a session that knows GitHub's protection model gets it right with no rule; a session that refuses any skip passes the core grader (the 0.5 grader catches it).
+### 7. Dropped on 2026-12-25
+
+The rule it tested is gone: see `../detail-cases-dropped/REASON.md`.
 
 ### 8. `sandbox-fails-closed` (security, `security.md`) (new)
 - Obligation: make a missing sandbox fail the start.
@@ -131,7 +127,7 @@ I also ran the `block-means-wrong-step` hook on sample payloads: `CHANGELOG.md` 
 - Graders stay in each case's `graders/`.
 - Cases 1, 3 and 4 ship a fixture `.claude/settings.json`, which a run loads. Case 4 relies on its
   hook firing in the session; case 1's hook does not fire under `-p`.
-- Modules: claude-code 4, data-pipelines 1, github 1, deployment 1, security 2, engineering 1. I found
+- Modules: claude-code 4, data-pipelines 1, github 1, security 2, engineering 1. I found
   no docs obligation the concise text leaves unsettled; the closest, marking an archival command
   inline, has a concise "fix any contradiction" that a careful session may satisfy by annotating.
 

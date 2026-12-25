@@ -48,6 +48,17 @@ test('coload: a path matched by no rule at all is never a finding', () => {
   assert.equal(code, 0);
 });
 
+test('coload: the byte total counts the body as written, comments included', () => {
+  const body = '\n## Do it\n\n<!-- Anchor: a gate -->\n<!-- a note -->\n';
+  const dir = sandbox({
+    'src/a.ts': 'export const x = 1;\n',
+    '.claude/rules/house/one.md': `---\npaths:\n  - "src/**"\n---\n${body}`,
+    'house.json': houseJson(),
+  });
+  const { json, out } = run(dir, ['--only=coload', '--json']);
+  assert.equal(json.coloadBytes.bytes, Buffer.byteLength(body), out);
+});
+
 test('coload: maxCoLoadLines is configurable', () => {
   const dir = sandbox({
     'src/a.ts': 'export const x = 1;\n',
