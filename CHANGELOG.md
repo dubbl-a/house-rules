@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **`/house-rules:wrap-up` and `/house-rules:sync` are shorter.** Wrap-up goes from 4,510 words to 4,051 and sync from 3,239 to 2,449. A rule stated both in its step and in a closing list now sits at the step, most reasons are a clause or gone, and sync no longer repeats what `house render`, `house doctor` and `house changes` print. One step differs: when the plugin is behind, sync offers the command `house upgrade` prints in its plan, which depends on whether the install is pinned, instead of always `house upgrade --apply`. It reaches adopters with the plugin update; nothing is vendored.
+
 ## [0.33.1] - 2026-12-25
 
 A patch release under ADR 0012: no rule heading, config slot or guard refusal changes. `house doctor` prints each next action itself, its skill is a tenth of its length, and the checker and CLI lose about 1,450 lines of comments. Upgrading from 0.33.0: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and brings the checker with shorter comments and one corrected message in the arming script. A script that matches the end of a `house doctor` line needs a look first; see the first entry.
