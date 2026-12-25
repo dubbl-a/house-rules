@@ -528,8 +528,9 @@ function resolvedIsInside(realRoot, real) {
 // `rootOk` lets a detect path name the repo root. `real` is a parameter for
 // tests.
 const CONTROL_CHAR = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
-// A path is repo-supplied text: one holding a newline could print a line of its own.
-const showPath = (p) => (typeof p === 'string' && CONTROL_CHAR.test(p) ? JSON.stringify(p).replace(/[\u007f-\u009f\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`) : p);
+// A finding quotes text the repo supplies (a path, a lock field), so it is printed on one line: a line break in that
+// text could otherwise start a line that reads as a finding or a command of its own.
+const oneLine = (s) => s.replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u2028\u2029]/g, (c) => ({ '\n': '\\n', '\r': '\\r' })[c] || `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 function unsafeLockPathReason(repoRoot, rel, { rootOk = false, real = realpathSync.native } = {}) {
   if (typeof rel !== 'string' || rel === '') return 'is not a non-empty string';
   if (CONTROL_CHAR.test(rel)) return 'holds a control character, which render never writes (remove the entry by hand and read the commit that added it)';
@@ -1377,7 +1378,7 @@ function checkTamper(ctx) {
     // Never read through a path that leaves the repo.
     const unsafe = unsafeLockPathReason(ctx.repoRoot, relPath);
     if (unsafe) {
-      findings.push(mk('tamper', '.house/lock.json', null, 'lock', `lock entry path \`${showPath(relPath)}\` ${unsafe}; refusing to read it`));
+      findings.push(mk('tamper', '.house/lock.json', null, 'lock', `lock entry path \`${relPath}\` ${unsafe}; refusing to read it`));
       continue;
     }
     const abs = join(ctx.repoRoot, relPath);
@@ -3966,8 +3967,8 @@ function parseArgs(argv) {
 }
 
 function formatLine(f) {
-  const loc = f.line ? `${showPath(f.path)}:${f.line}` : showPath(f.path);
-  return `${loc} [${f.kind}] ${f.message}`;
+  const loc = f.line ? `${f.path}:${f.line}` : f.path;
+  return oneLine(`${loc} [${f.kind}] ${f.message}`);
 }
 
 function report({ families, results, findings, warnings, info, scannedDocs, coloadWorst, coloadSets, coloadBytes, coloadFloor, json }) {
@@ -3991,7 +3992,7 @@ function report({ families, results, findings, warnings, info, scannedDocs, colo
   if (coloadFloor !== null && results.coload && !results.coload.skipped) {
     console.log(`== coload sets >= ${coloadFloor} lines ==`);
     if (coloadSets.length === 0) console.log('(none)');
-    for (const s of coloadSets) console.log(`co-load ${s.sum} lines on ${s.paths} path(s), e.g. ${s.path}, from: ${s.rules.map((r) => `${r.file} (${r.lines})`).join(', ')}`);
+    for (const s of coloadSets) console.log(oneLine(`co-load ${s.sum} lines on ${s.paths} path(s), e.g. ${s.path}, from: ${s.rules.map((r) => `${r.file} (${r.lines})`).join(', ')}`));
   }
   const famSummaries = families
     .map((f) => {
