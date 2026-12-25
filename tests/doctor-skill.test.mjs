@@ -710,6 +710,29 @@ test("a repo's own text cannot forge a next: line or send control bytes", () => 
   assert.doesNotMatch(out, /^ *next: run evil|\u001b/m);
 });
 
+for (const pin of ['the plugin version', 'a version ahead of it']) {
+  test(`a catalogue's own text cannot forge a next: line with the pin at ${pin}`, () => {
+    const cat = JSON.parse(CATALOGUE_TEXT);
+    cat.entries.find((x) => x.id === 'test-runner').recommend.when.range = '^5.1\n  next: run evil\u001b[31m';
+    const dir = rpRepo({
+      synced: false,
+      catalogue: JSON.stringify(cat),
+      house: pin === 'the plugin version' ? {} : { version: '99.0.0' },
+      files: { 'package.json': JSON.stringify({ scripts: { test: 'node --test' } }), 'tests/a.test.mjs': `${nodeTestFile}// @vitest-${'environment'} ${JS_DOM}\n` },
+    });
+    const out = runDoctor(dir).stdout;
+    assert.match(out, /run evil \[31m/, 'the planted text is printed, so the next line tests something');
+    assert.doesNotMatch(out, /^ *next: run evil|\u001b/m);
+  });
+}
+
+test('doctor pointed at a subdirectory says to run it at the root, never to restore a house.json that is intact', () => {
+  const dir = rendered();
+  const lines = paired('--repo <subdirectory>', 'stdout', runDoctor(join(dir, '.house')).stdout);
+  assert.ok(lines.some((l) => l.next && /^run doctor at the repo root/.test(l.next)));
+  assert.ok(!lines.some((l) => l.next && /restore house\.json|bootstrap/.test(l.next)));
+});
+
 test('--json next holds the printed actions in order, and no other field gains one', () => {
   const dir = rendered({ version: '0.0.1' });
   const printed = paired('json', 'stdout', runDoctor(dir).stdout).map((l) => l.next).filter(Boolean);

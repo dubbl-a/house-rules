@@ -4561,7 +4561,13 @@ async function cmdDoctor(args) {
   }
 
   // HEAD still has a house.json the working tree lost or broke: restore it, never bootstrap over it.
-  const restoreNext = policy && !houseData ? 'restore house.json from HEAD, or fix it if it is unreadable' : null;
+  let restoreNext = null;
+  if (policy && !houseData) {
+    let below = '';
+    try { below = git(repoRoot, ['rev-parse', '--show-prefix']).trim(); } catch { /* read as the root */ }
+    // The root's own file may be intact and hold uncommitted edits a restore would lose.
+    restoreNext = below ? 'run doctor at the repo root, where house.json is read from' : 'restore house.json from HEAD, or fix it if it is unreadable';
+  }
   if (restoreNext && guardNext) guardNext = restoreNext;
 
   // The plugin caveat is a standing note, printed on a healthy repo too, so it has no action.
@@ -4642,7 +4648,8 @@ async function cmdDoctor(args) {
   const clean = (t) => t.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ');
   const say = (text, next) => {
     // An older plugin's render would roll the vendored files back, whichever line asks for it.
-    const action = pinAhead && next && next !== pinNext && /house render --apply|\/house-rules:sync/.test(next) ? `update the plugin first, as the pin line says; then ${next}` : next && clean(next);
+    const pluginFirst = pinAhead && next && next !== pinNext && /house render --apply|\/house-rules:sync/.test(next);
+    const action = next && clean(pluginFirst ? `update the plugin first, as the pin line says; then ${next}` : next);
     if (action) printed.push(action);
     if (args.json) return;
     console.log(clean(text));
