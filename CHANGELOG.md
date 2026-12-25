@@ -13,7 +13,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Fixed
 
-- **`house doctor` and its skill no longer send anyone to a wrong step in three states.** With the pin ahead of the installed plugin they warned against a render and could still suggest a render or a sync on another line, which would roll the vendored files back. For foreign hooks they named a folder that only three hook names use, so any other hook moved there would stop running. With `house.json` deleted but still committed, they suggested `/house-rules:bootstrap`, which would write a new one over the old.
+- **`house doctor` and its skill no longer send anyone to a wrong step in three states.** With the pin ahead of the installed plugin they warned against a render and could still suggest a render or a sync on another line, which would roll the vendored files back. For foreign hooks, doctor and the arming script named a `.d` folder that only `pre-commit`, `pre-push` and `reference-transaction` use, so any other hook moved there would stop running. With `house.json` deleted but still committed, they suggested `/house-rules:bootstrap`, which would write a new one over the old.
 - **`house doctor` cleans control characters out of the text it prints from a repo,** so a deviation's `why` cannot start a line of its own.
 - **The checker's header said `"paths": []` turns the em dash scan off.** It does so only under mode `"public"`.
 
