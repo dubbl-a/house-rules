@@ -93,7 +93,7 @@ Do not offer a fourth option and do not turn this into an interactive menu that 
 
 ### 4. Apply
 
-Apply only when the plan refuses nothing. Exit 1 leaves the file refused until a release carries the change, so stop there and report it. After exit 2 or 3, once the user has confirmed the overwrite, add the same `--force-managed <path>` to this command:
+Apply only when the plan refuses nothing. Exit 1 leaves the file refused, so stop there and report it; once a release carries the change, use exit 3. After exit 2 or 3, once the user has confirmed the overwrite, add the same `--force-managed <path>` to this command:
 
 ```
 node ${CLAUDE_PLUGIN_ROOT}/scripts/house render --repo <path> --apply
@@ -113,7 +113,7 @@ If render or the checker printed `warning: module `<name>` is not in house.json,
 git add house.json .house/ .claude/rules/house/
 ```
 
-Add any other path the plan shows render writing or removing (in `AGENTS.md`, `.githooks/` or `scripts/house/`, say) only when the plan lists it, add any file that steps 4, 4c or 6 had you change, and add `.claude/settings.json` only when the plan printed a `-hook` or `-rule` line for it, since git refuses the whole command when any pathspec matches nothing. Never `git add -A`: the checker and CI read `git ls-files`, so an unstaged rendered file goes unchecked, and a blanket add sweeps in whatever else is in the tree.
+Add any other path the plan shows render writing or removing (in `AGENTS.md`, `.githooks/` or `scripts/house/`, say) only when the plan lists it, add any file that steps 3, 4, 4c or 6 had you change, and add `.claude/settings.json` only when the plan printed a `-hook` or `-rule` line for it, since git refuses the whole command when any pathspec matches nothing. Never `git add -A`: the checker and CI read `git ls-files`, so an unstaged rendered file goes unchecked, and a blanket add sweeps in whatever else is in the tree.
 
 Render's `Scaffolded` list is not managed, so the `[untracked]` warning cannot see it: review those files, then stage them by path too. A scaffold is offered once per repo, so one that was deleted stays deleted; `render --apply --scaffold` writes any missing scaffold and never overwrites a file that is there.
 

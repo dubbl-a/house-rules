@@ -37,10 +37,11 @@ house step wins and the report says so. A setting stays a CLAUDE.md line, not a 
 
 Read-only first: a session that wrote nothing (no file edits, commits, pushes, PRs, tracker writes,
 handoff edits or other external writes) and has nothing still running says so in one line and
-stops. When this session's context does not begin from a compaction summary, its own history
-decides: no write there, by it or an agent it ran, means stop, whatever other sessions have open in
-the repo. After a compaction, or when unsure, check and do not recall, since a summary can lose a
-write. Then skip only when all of these hold:
+stops. When this session's context holds no compaction or rewind summary, its own history decides:
+no write there, by it or an agent it ran, and the first check below passing for the worktree it
+stands in, means stop, whatever other sessions have open in the repo. After a compaction, or when
+unsure, check and do not recall, since a summary can lose a write. Then skip only when all of these
+hold:
 
 - every worktree in `git worktree list` has an empty `git status --short` and no commits ahead of
   `origin/<default>` (`git log origin/<default>..HEAD`, run in each);
