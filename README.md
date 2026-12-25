@@ -49,7 +49,7 @@ argue it on its evidence. Do not work around it.
 apply what an experienced team knows, and each says why, so you learn the reasoning too.
 
 **If you are an engineer**, this is a Claude Code plugin. The twelve modules render into
-`.claude/rules/house/`. Each rule has an imperative heading, a one-clause why, a comment naming
+`.claude/rules/house/`. Each rule has an imperative heading, a one-clause why where one is needed, a comment naming
 what enforces it, and a receipt. `.house/lock.json` hashes every managed file. A git-hook floor
 refuses a commit or push to a protected branch, backed by a PreToolUse hook; both catch mistakes,
 and the remote's branch protection stops a determined session (`SECURITY.md`). The rules and

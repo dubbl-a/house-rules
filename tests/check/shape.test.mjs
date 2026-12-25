@@ -276,9 +276,42 @@ test('shape: an anchor comment that does not close on its line is a finding', ()
   }
 });
 
-test('shape: an anchor comment passes with CRLF line endings', () => {
-  const { code, out } = shapeOf(`## Use branches\r\n\r\n${anchor('the branch guard')}\r\n`);
+test('shape: an anchor comment passes with CRLF line endings and trailing spaces', () => {
+  const { code, out } = shapeOf(`## Use branches\r\n\r\n${anchor('the branch guard')}  \r\n`);
   assert.equal(code, 0, out);
+});
+
+test('shape: a CRLF rule file is checked like any other', () => {
+  for (const [block, want] of [
+    ['## Use branches\n\nAnchor: the branch guard.', ANCHOR_FORM],
+    ['## Use branches\n\n<!-- Anchor: the branch guard.', ANCHOR_FORM],
+    ['## Overview\n\nBody.', /has no `<!-- Anchor: \.\.\. -->` line/],
+  ]) {
+    const { code, out } = shapeOf(`${block}\n`.replace(/\n/g, '\r\n'));
+    assert.equal(code, 1, `${block}\n${out}`);
+    assert.match(out, want, block);
+  }
+});
+
+test('shape: an anchor line that is indented or holds a second comment is a finding', () => {
+  for (const block of ['<!-- Anchor: a --> Visible rule text <!-- b -->', `  ${anchor('the branch guard')}`]) {
+    const { code, out } = shapeOf(`## Use branches\n\n${block}\n`);
+    assert.equal(code, 1, `${block}\n${out}`);
+    assert.match(out, ANCHOR_FORM, block);
+    assert.match(out, /unindented/, block);
+  }
+});
+
+test('shape: a rule file with no `##` heading is a finding', () => {
+  const { code, out } = shapeOf('# Git\n\nAnchor: the branch guard.\n');
+  assert.equal(code, 1, out);
+  assert.match(out, /git\.md \[shape\] rule file has no `## ` heading/);
+});
+
+test('shape: a comment left open on its line is a finding at that line', () => {
+  const { code, out } = shapeOf(`<!-- left open\n\n## Use branches\n\n${anchor('the branch guard')}\n`);
+  assert.equal(code, 1, out);
+  assert.match(out, /git\.md:6 \[shape\] a comment must close on its own line/);
 });
 
 test('shape: a date or a percent inside an anchor comment is a finding, and inside another comment is not', () => {

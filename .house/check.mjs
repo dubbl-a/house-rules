@@ -139,7 +139,7 @@ function docsMarker(line, kind) {
 }
 // An anchor is a comment closed on its own line: Claude Code drops it on load,
 // and one left open would drop the rules below it too.
-const ANCHOR_COMMENT_RE = /^<!-- Anchor: (.+) -->$/;
+const ANCHOR_COMMENT_RE = /^<!-- Anchor: ((?:(?!-->).)+) -->$/;
 function mk(family, path, line, kind, message) { return { family, path, line: line ?? null, kind, message }; }
 function isPlainObject(x) { return x !== null && typeof x === 'object' && !Array.isArray(x); }
 function isNonEmptyString(x) { return typeof x === 'string' && x.trim().length > 0; }
@@ -381,7 +381,7 @@ function parseRuleFrontmatterPaths(raw) {
 
 function extractHeadings(raw) {
   const out = [];
-  const lines = raw.split('\n');
+  const lines = raw.split(/\r?\n/);
   let inFence = false;
   lines.forEach((line, idx) => {
     if (/^\s*```/.test(line)) { inFence = !inFence; return; }
@@ -1530,9 +1530,11 @@ function extractFrontmatterName(raw) {
 }
 
 function checkShapeFile(file, raw, findings) {
-  const lines = raw.split('\n');
+  const lines = raw.split(/\r?\n/);
   const headings = extractHeadings(raw);
   const h2 = headings.filter((h) => h.level === 2);
+  // Every anchor check below walks the `##` blocks, so none would run.
+  if (h2.length === 0) findings.push(mk('shape', file, null, 'shape', 'rule file has no `## ` heading, so no rule block in it is checked'));
 
   for (const h of h2) {
     const firstWord = (h.text.trim().split(/\s+/)[0] || '').toLowerCase().replace(/[^a-z'-]/g, '');
@@ -1558,7 +1560,12 @@ function checkShapeFile(file, raw, findings) {
     while (scan.includes('<!--')) {
       const start = scan.indexOf('<!--');
       const end = scan.indexOf('-->', start + 4);
-      if (end === -1) { scan = scan.slice(0, start); inComment = true; break; }
+      if (end === -1) {
+        scan = scan.slice(0, start);
+        inComment = true;
+        findings.push(mk('shape', file, idx + 1, 'shape', 'a comment must close on its own line: one left open hides what follows from a session'));
+        break;
+      }
       scan = scan.slice(0, start) + scan.slice(end + 3);
     }
 
@@ -1577,7 +1584,7 @@ function checkShapeFile(file, raw, findings) {
     for (const al of anchorLines) {
       const comment = al.trimEnd().match(ANCHOR_COMMENT_RE);
       if (!comment) {
-        findings.push(mk('shape', file, block.startLine, 'shape', `rule block "${block.heading}" must write its anchor as \`<!-- Anchor: what enforces it -->\`, closed on a line of its own: a visible line costs every session, and a comment left open hides the rules below it`));
+        findings.push(mk('shape', file, block.startLine, 'shape', `rule block "${block.heading}" must write its anchor as \`<!-- Anchor: what enforces it -->\`, unindented and closed on a line of its own: a visible line costs every session, and a comment left open hides the rules below it`));
         continue;
       }
       const val = comment[1].trim();

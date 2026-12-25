@@ -48,6 +48,17 @@ test('drift: a path that does not exist is a finding inside an anchor comment, a
   assert.equal(other.code, 0, other.out);
 });
 
+test('drift: two comments on an anchor line do not hide the lines below them', () => {
+  const dir = sandbox({
+    'src/real.ts': 'export const x = 1;\n',
+    'README.md': '<!-- Anchor: a --> <!-- b -->\nSee `src/gone-one.ts`.\nSee `src/gone-two.ts`.\n',
+  });
+  const { code, out } = run(dir, ['--only=drift']);
+  assert.equal(code, 1, out);
+  assert.match(out, /README\.md:2 \[file path\] src\/gone-one\.ts/);
+  assert.match(out, /README\.md:3 \[file path\] src\/gone-two\.ts/);
+});
+
 // The index quotes each rule's first line, which is checked in the rule file.
 test('drift: a missing path in the generated .house/INDEX.md is no finding, and the same line in another doc is', () => {
   const at = (doc) => run(sandbox({ 'src/real.ts': 'export const x = 1;\n', [doc]: '# Index\n\n- Do it\n  See `src/does-not-exist.ts` first.\n' }), ['--only=drift']);
@@ -576,6 +587,18 @@ test('drift: an env/const finding stays bare when haystackDirs is set (#265)', (
   const { out } = run(dir, ['--only=drift']);
   assert.match(out, /\[env\/const\] SOME_MISSING_VAR/);
   assert.doesNotMatch(out, /haystackDirs/);
+});
+
+test('drift: a missing constant named on two lines is a finding on each', () => {
+  const dir = sandbox({
+    'README.md': 'Set `SOME_MISSING_VAR`.\nKeep `SOME_MISSING_VAR` set.\n',
+    'house.json': houseJson({ modules: { docs: { enabled: true, config: { haystackDirs: ['src'] } } } }),
+    'src/config.js': 'const OTHER_VAR = 1;\n',
+  });
+  const { code, out } = run(dir, ['--only=drift']);
+  assert.equal(code, 1, out);
+  assert.match(out, /README\.md:1 \[env\/const\] SOME_MISSING_VAR/);
+  assert.match(out, /README\.md:2 \[env\/const\] SOME_MISSING_VAR/);
 });
 
 test('drift: an unrecognized token shape is skipped silently', () => {
