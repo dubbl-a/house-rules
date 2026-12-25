@@ -51,6 +51,10 @@ test('the Merge: explicit setting never offers a merge and ignores relayed merge
 test('a read-only session says so and stops, at the start of the default path', () => {
   const path = SKILL.slice(SKILL.indexOf('## Default path'), SKILL.indexOf('## 1. Stop'));
   assert.match(path, /wrote nothing/);
+  // #1002: another session's worktrees and merges must not send a read-only session down the full path.
+  assert.match(path, /holds no compaction or rewind summary, its own history\s+decides/);
+  assert.match(path, /first check below passing for the worktree it\s+stands in/, 'a rewind keeps the edits and drops them from the history');
+  assert.match(path, /After a compaction, or when unsure, check and do not recall/);
 });
 
 test('wrap-up sorts lessons by the bar before the merge and asks the owner nothing about them', () => {

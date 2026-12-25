@@ -59,7 +59,7 @@
         "required": ["kind", "what", "why", "decided"],
         "additionalProperties": false,
         "properties": {
-          "kind": { "enum": ["disabled-module", "branch-policy", "carve-out", "unmanaged-file", "coload-ceiling", "declined-step", "deferred-step", "recommended-package", "other"] },
+          "kind": { "enum": ["disabled-module", "branch-policy", "carve-out", "unmanaged-file", "coload-ceiling", "declined-step", "deferred-step", "recommended-package", "other"], "description": "unmanaged-file is a record only: house render does not read it, so the named file stays managed. Keep a change to a managed file in a file of your own." },
           "entry": { "type": "string", "minLength": 1, "description": "Required for kind recommended-package: the id of the recommended-packages catalogue entry this repo differs from (for example test-runner), in .house/recommended-packages.json." },
           "root": { "type": "string", "minLength": 1, "description": "Required for kind recommended-package: the package root the reason covers, relative to the repo root (. for the repo root)." },
           "module": { "type": "string", "description": "Required for kinds declined-step and deferred-step." },
