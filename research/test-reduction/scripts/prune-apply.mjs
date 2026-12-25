@@ -11,17 +11,18 @@
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 // TypeScript 7 dropped the JavaScript compiler API from the `typescript` entry point. This is
-// written against 7.0.2 and its `typescript/unstable/*` entry points: `unstable/sync` (the API
-// client that spawns the bundled native tsgo and returns parsed SourceFiles), `unstable/ast/is`
-// (node guards) and `unstable/ast/scanner` (comment ranges). Every one is marked unstable, so a
-// TypeScript bump is the place to look first if this script stops parsing.
-import { API } from 'typescript/unstable/sync';
+// written against 7.1.2 and the entry points beside it: `sync` (the API client that spawns the
+// bundled native tsgo and returns parsed SourceFiles), `fs` (its file callbacks), `ast/is` (node
+// guards) and `ast/scanner` (comment ranges). 7.1 moved and changed all of them, so a TypeScript
+// bump is the place to look first if this script stops loading or parsing.
+import { API } from 'typescript/sync';
+import { serverFS } from 'typescript/fs';
 import {
   isArrowFunction, isBlock, isCallExpression, isEmptyStatement, isExpressionStatement, isFunctionExpression,
   isIdentifier, isImportDeclaration, isNamespaceImport, isNewExpression, isNoSubstitutionTemplateLiteral,
   isPropertyAccessExpression, isSourceFile, isStringLiteral, isTaggedTemplateExpression, isVariableStatement,
-} from 'typescript/unstable/ast/is';
-import { getLeadingCommentRanges } from 'typescript/unstable/ast/scanner';
+} from 'typescript/ast/is';
+import { getLeadingCommentRanges } from 'typescript/ast/scanner';
 
 const USAGE = `usage: prune-apply.mjs <list.json> <repo-dir> [--manifest <path>]
   --manifest <path>  where to write the markdown manifest (default prune-manifest.md in the working directory)
@@ -62,10 +63,13 @@ const SCRIPT_EXTS = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs
 // tsconfig lookups answer "none": the file is parsed in the API's inferred project, so a repo's
 // own tsconfig is never loaded, and nothing here depends on its options.
 const served = new Map();
+const { useOS, error } = serverFS;
 const api = new API({
   fs: {
-    fileExists: (f) => (/(?:^|[\\/])[tj]sconfig\.json$/.test(f) ? false : served.has(f) ? true : undefined),
-    readFile: (f) => served.get(f),
+    fileExists: (f) => (/(?:^|[\\/])[tj]sconfig\.json$/.test(f) ? false : served.has(f) || useOS),
+    readFile: (f) => served.get(f) ?? useOS,
+    directoryExists: useOS, getAccessibleEntries: useOS, realpath: useOS, stat: useOS,
+    writeFile: error, removeFile: error,
   },
 });
 // No api.close(): the client kills its tsgo child on process exit itself, and a close from an
@@ -79,7 +83,7 @@ function parse(abs, text) {
   const ext = path.extname(abs);
   const name = `${abs.slice(0, abs.length - ext.length)}.pruning-${++parses}${ext}`;
   served.set(name, text);
-  const project = api.updateSnapshot({ openFiles: [name] }).getDefaultProjectForFile(name);
+  const project = api.createSnapshot({ openFiles: [name] }).getDefaultProjectForFile(name);
   const sf = project.program.getSourceFile(name);
   // A .js/.mjs file holding TypeScript syntax parses; the API reports that as 8xxx "can only be
   // used in TypeScript files" syntactic diagnostics, which are not parse errors.
