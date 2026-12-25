@@ -880,7 +880,7 @@ function extractH2WithFirstLine(content) {
     let firstLine = '';
     for (let j = start; j < end; j++) {
       const t = lines[j].trim();
-      if (t && !/^Anchor:/.test(t)) { firstLine = t; break; }
+      if (t && !t.startsWith('<!--')) { firstLine = t; break; }
     }
     out.push({ text: headingIdx[i].text, firstLine });
   }
@@ -903,9 +903,8 @@ function buildIndex(plan) {
   return `${lines.join('\n').replace(/\n+$/, '')}\n`;
 }
 
-// A bare "Don't" heading only introduces a list.
 function ruleHeadings(content) {
-  return extractH2WithFirstLine(content).map((h) => h.text).filter((t) => t !== "Don't");
+  return extractH2WithFirstLine(content).map((h) => h.text);
 }
 
 // ── the always-loaded rule list (ADR 0021) ───────────────────────────────

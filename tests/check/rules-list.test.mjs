@@ -21,7 +21,7 @@ const LIST_BODY = [
   '',
   '### big.md',
   '- Keep `src/nowhere.ts` out of the build',
-  '- Write the thing',
+  '- Write the thing at 100%',
   '',
 ].join('\n');
 
@@ -29,9 +29,9 @@ function bodyHash(raw) {
   return createHash('sha256').update(raw.slice(raw.indexOf('\n') + 1), 'utf8').digest('hex');
 }
 
-// A real rule with `paths:`, an Anchor and a Don't, at `lines` body lines.
+// A real rule with `paths:` and an anchor, at `lines` body lines.
 function bigRule(lines) {
-  const body = ['# Big', '', '## Write the thing', 'Anchor: none (because fixture)', '', '## Don\'t', 'Anchor: none (because fixture)'];
+  const body = ['# Big', '', '## Write the thing', '<!-- Anchor: none (because fixture) -->'];
   while (body.length < lines) body.push('Filler.');
   return `---\npaths:\n  - "src/**"\n---\n${body.join('\n')}\n`;
 }
@@ -65,7 +65,7 @@ test('the same file is a rule like any other when the lock does not record it as
     const { code, out } = run(dir, ['--only=drift,shape,coload']);
     assert.equal(code, 1, `${JSON.stringify(entry)}\n${out}`);
     assert.match(out, /all-rules\.md:1 \[always-on rule\] no `paths:` frontmatter/);
-    assert.match(out, /all-rules\.md \[shape\] missing required `## Don't` section/);
+    assert.match(out, /all-rules\.md:\d+ \[shape\] percent-like token/);
     assert.match(out, /\[coload\] co-load 402 lines > 400/);
     assert.match(out, /src\/nowhere\.ts/, 'its tokens are checked as anchors');
   }

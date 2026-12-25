@@ -110,14 +110,10 @@ EOF
 EOF
   cat > "$FIXTURE_DIR/modules/alpha/rules/alpha.md" <<'EOF'
 ## Do the thing
-Anchor: none (because fixture)
 
 Body text for the smoke-bootstrap fixture.
 
-## Don't
-Anchor: none (because fixture)
-
-Don't do the bad thing.
+<!-- Anchor: none (because fixture) -->
 EOF
   cp "$REAL_CLI" "$FIXTURE_DIR/scripts/house"
   chmod +x "$FIXTURE_DIR/scripts/house"

@@ -370,7 +370,7 @@ rule's text without its own heading. `handbook-only` is context or a receipt, no
 | AG-058 | repo-b:docs/secondarrow-site.md | Open a forward-looking spec with a file-level opt-out and its reason, since its paths are deliberate forward references | fold | rule:docs.md#opt-a-point-in-time-doc-out-with-a-file-level-reason |
 | AG-059 | repo-b:docs/runbooks/recovery.md | Write the recovery runbook for the store that has no second copy anywhere | handbook-only | chapter:database |
 | AG-060 | repo-b:CLAUDE.md §Contributing workflow | Keep private financial and personal material out of any published surface; drop, because it is a repo-private content policy with no fleet-wide surface | drop | n/a |
-| AG-061 | repo-b:.claude/rules/*, whole set | End every rule file with a `## Don't` section | fold | rule:docs.md#state-a-rule-as-imperative-why-anchor-receipts-and-keep-dates-names-and-measured-numbers-out-of-it |
+| AG-061 | repo-b:.claude/rules/*, whole set | End every rule file with a `## Don't` section; drop, because each prohibition now sits in the rule it belongs to (ADR 0032) | drop | n/a |
 | AG-062 | private survey (repo-b), §12 D13 | Decide whether a changelog is core or opt-in for a repo with no external audience | handbook-only | chapter:docs |
 | AG-063 | same §12 D9 | Verify per repo whether server-side branch protection actually exists, because two hooks encoded contradictory threat models | handbook-only | chapter:github |
 | AG-064 | same §13, item 9 | Keep judgment with the human and bookkeeping in code, so nothing is re-derived from memory | cross-ref | xref:rule:llm-output.md -> AG-028 |

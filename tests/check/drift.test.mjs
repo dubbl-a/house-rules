@@ -34,6 +34,20 @@ test('drift: passes a file-path anchor that resolves', () => {
   assert.equal(code, 0);
 });
 
+// Claude Code drops an anchor comment on load, so no session reads it; the
+// claim in it is still checked. Any other comment stays unscanned.
+test('drift: a path that does not exist is a finding inside an anchor comment, and not inside another own-line comment', () => {
+  const rule = (comment) => ({
+    'src/real.ts': 'export const x = 1;\n',
+    '.claude/rules/r.md': `---\npaths:\n  - "src/**"\n---\n\n## Do it\n\n${comment}\n`,
+  });
+  const inside = run(sandbox(rule('<!-- Anchor: `src/does-not-exist.ts` gates it. -->')), ['--only=drift']);
+  assert.equal(inside.code, 1, inside.out);
+  assert.match(inside.out, /r\.md:8 \[file path\] src\/does-not-exist\.ts/);
+  const other = run(sandbox(rule('<!-- once: `src/does-not-exist.ts` gated it. -->')), ['--only=drift']);
+  assert.equal(other.code, 0, other.out);
+});
+
 test('drift: flags an npm script anchor that does not exist', () => {
   const dir = sandbox({
     'README.md': 'Run `npm run does-not-exist` first.\n',
@@ -573,8 +587,7 @@ test('a bare literal paths: entry validates against the tracked set, not existsS
   // any depth, like a bare wildcard glob, not only when it sits at the root.
   const rule = [
     '---', 'paths:', '  - .env.example', '---', '',
-    '# R', '', '## Do it', 'Anchor: none (because test)', 'Body.', '',
-    "## Don't", 'no.', '',
+    '# R', '', '## Do it', 'Body.', '<!-- Anchor: none (because test) -->', '',
   ].join('\n');
   const dir = sandbox({
     'package.json': '{"name":"x"}',
@@ -710,7 +723,6 @@ const MANAGED_RULE = (bodyLines) => [
   '<!-- house-managed v0.3.0 module=docs source=modules/docs/rules/docs.md body-sha256=abc -->',
   '# R', '',
   '## Do it', ...bodyLines, '',
-  "## Don't", 'no.', '',
 ].join('\n');
 // The lock records the REAL body hash (managedBody of a frontmatter-first
 // file is the whole file), because the ADR 0010 drop is hash-gated: a
@@ -723,7 +735,7 @@ const lockFor = (ruleContent) => JSON.stringify({
 });
 
 const DROP_RULE = MANAGED_RULE([
-  'Anchor: `tests/hooks/run.sh` gates it, per `docs/decisions/0002-hook-fails-open-without-a-manifest.md`.',
+  '<!-- Anchor: `tests/hooks/run.sh` gates it, per `docs/decisions/0002-hook-fails-open-without-a-manifest.md`. -->',
   'Receipts: `docs/handbook/docs.md#do-it`',
 ]);
 
@@ -742,10 +754,10 @@ test('ADR 0010: package-surface tokens in a lock-vouched managed file are silent
     `package-surface tokens must be dropped, not downgraded: ${res.out}`);
 });
 
-const SIBLING_RULE = MANAGED_RULE(['Anchor: `scripts/house/deploy-guards.mjs` gates it.']);
+const SIBLING_RULE = MANAGED_RULE(['<!-- Anchor: `scripts/house/deploy-guards.mjs` gates it. -->']);
 
 test('#181: in the package repo a sibling path is dropped only when a module.json lists it, so a typo still warns', () => {
-  const rule = (name) => MANAGED_RULE([`Anchor: \`scripts/house/${name}\` gates it.`]);
+  const rule = (name) => MANAGED_RULE([`<!-- Anchor: \`scripts/house/${name}\` gates it. -->`]);
   const pkg = (name) => sandbox({
     'README.md': '# r\n',
     'scripts/x.mjs': 'export {};\n', 'docs/handbook/x.md': 'x\n', 'docs/decisions/0001.md': 'x\n', 'tests/x.txt': 'x\n',
@@ -786,7 +798,7 @@ test('#181: a sibling destination the lock does not record is silent; one it rec
     `a sibling-destination token must still warn: ${res.out}`);
 });
 
-const SRC_RULE = MANAGED_RULE(['Anchor: `src/missing.ts` gates it.']);
+const SRC_RULE = MANAGED_RULE(['<!-- Anchor: `src/missing.ts` gates it. -->']);
 
 test('ADR 0010: a non-package-surface token in a managed file still downgrade-warns (negative control)', () => {
   const dir = sandbox({

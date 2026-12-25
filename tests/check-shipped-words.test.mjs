@@ -46,6 +46,19 @@ test('a fixture at its record passes', () => {
   assert.equal(r.code, 0, r.out);
 });
 
+// Claude Code drops a comment on a line of its own, so no session pays for it.
+test('a comment line in a rule file adds no words, and text on a normal line does', () => {
+  const dir = repo({ rules: 5, orchestration: 4, raises: [] });
+  const file = join(dir, 'plugins/house/modules/a/rules/a.md');
+  writeFileSync(file, 'one two\tthree\n<!-- Anchor: none of these count -->\r\n<!-- source: nor these -->\n');
+  const r = run(['--repo', dir]);
+  assert.equal(r.code, 0, r.out);
+  writeFileSync(file, 'one two\tthree <!-- these count -->\n');
+  const grown = run(['--repo', dir]);
+  assert.equal(grown.code, 1, grown.out);
+  assert.match(grown.out, /rules: 9 words, over the record of 5/);
+});
+
 test('growth past the record with no raise fails and names both fixes', () => {
   const r = run(['--repo', repo({ rules: 4, orchestration: 4, raises: [] })]);
   assert.equal(r.code, 1, r.out);

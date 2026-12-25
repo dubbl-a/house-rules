@@ -9,8 +9,9 @@
 //
 // Why not house.json: lengthLimits tightens only line counts, rule text sits on
 // very long lines, and render rewrites ratchet["coload:bytes"] on every apply,
-// so none of them stops the words growing. Words are counted as `wc -w` counts
-// them in the C locale: runs of characters between ASCII whitespace.
+// so none of them stops the words growing. Words are runs of characters between
+// ASCII whitespace, as `wc -w` counts them in the C locale. A rule file's lines
+// that are wholly one comment are left out, since Claude Code drops them on load.
 //
 // A count over its record fails unless a raise covers it: an entry in
 // `raises` with `text` ("rules" or "orchestration"), `from` equal to the
@@ -28,6 +29,7 @@ const ROOT = at > 0 ? process.argv[at + 1] : join(dirname(fileURLToPath(import.m
 
 const countWords = (text) => text.split(/[ \t\n\v\f\r]+/).filter(Boolean).length;
 const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');
+const dropCommentLines = (text) => text.replace(/^<!--(?:(?!-->).)*-->[ \t\r]*$/gm, '');
 
 /** @returns {string[]} */
 function ruleFiles() {
@@ -39,7 +41,7 @@ function ruleFiles() {
 }
 
 const live = {
-  rules: ruleFiles().reduce((n, f) => n + countWords(read(f)), 0),
+  rules: ruleFiles().reduce((n, f) => n + countWords(dropCommentLines(read(f))), 0),
   orchestration: countWords(read('plugins/house/orchestration/ORCHESTRATION.md')),
 };
 const record = JSON.parse(read(RECORD));

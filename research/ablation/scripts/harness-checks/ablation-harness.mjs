@@ -1127,7 +1127,6 @@ test('digest arm is full plus one CLAUDE.md that lists exactly the rule headings
     if (c === 'anchor-a-claim') {
       assert.ok(expected.includes('- Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build'), 'the case heading is listed');
       assert.ok(expected.length >= 6, `${expected.length} bullets`);
-      assert.ok(files.some((f) => readFileSync(join(rulesDir, f), 'utf8').includes("\n## Don't\n")), 'control: a Dont section exists to be excluded');
     }
   }
   rmSync(out, { recursive: true, force: true });

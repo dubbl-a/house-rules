@@ -73,19 +73,22 @@ any is missing or a stated module or rule count disagrees with the module direct
 A rule that breaks one of these fails `npm run verify`:
 
 - A rule heading may not start with a word ending in `s`, `ing`, or `ion`, so "Use branches" passes and "Branches" does not. The checker reads such a word as non-imperative (`tests/check/shape.test.mjs`, "an ambiguous non-imperative heading").
-- A rule file carries at most three `Anchor: none (because ...)` lines, each with its reason (`tests/check/shape.test.mjs`, "more than three").
-- Rule prose carries no date-like or percent-like token (`tests/check/shape.test.mjs`, "date-like token" and "percent-like token").
+- Each rule ends with its anchor as a comment closed on a line of its own. A visible `Anchor:` line or a comment left open is a finding (`tests/check/shape.test.mjs`, "visible `Anchor:` line" and "does not close on its line").
+- A rule file carries at most three `<!-- Anchor: none (because ...) -->` comments, each with its reason (`tests/check/shape.test.mjs`, "more than three").
+- Rule prose and anchor comments carry no date-like or percent-like token (`tests/check/shape.test.mjs`, "date-like token" and "percent-like token").
 - A rule that says "at adoption" needs the module to declare a matching `atAdoption` step in its `module.json`, each with a unique kebab-case id (`tests/at-adoption.test.mjs`).
-- An Anchor that names a file path must name one that exists, or the drift check flags it (`tests/check/drift.test.mjs`, "unresolved file-path anchor").
+- A file path named in an anchor comment must exist, or the drift check flags it (`tests/check/drift.test.mjs`, "a path that does not exist is a finding inside an anchor comment").
 - A module's default `paths:` glob that matches no tracked file in a consumer is dropped when the rule renders, so a default for a directory the consumer lacks vendors the rule without that trigger (`tests/check/consumer-render.test.mjs`, "still dropped").
 
 ## The rule-file prose shape
 
 Every rule, in its module source and in the rendered copy, follows one shape: an imperative
-heading that is itself the rule, a one-clause why, and an `Anchor:` line naming what enforces it.
-The rule's evidence goes in the handbook chapter, under the same heading, and the rule file names
-that chapter once in its introduction (`tests/rule-receipts.test.mjs`). Every rule file ends with a
-`## Don't` section. Rule and body prose carries no em dash, and `modules.docs.config.emDash`
+heading that is itself the rule, the instruction, with a one-clause why where one is needed, and a
+comment on a line of its own, `<!-- Anchor: ... -->`, naming what enforces it. Claude Code drops
+that comment when it loads the file, so nothing a session has to do may stand only there. A
+prohibition goes in the rule it belongs to. The rule's evidence goes in the handbook chapter, under
+the same heading, and the comment on the file's first line names that chapter
+(`tests/rule-receipts.test.mjs`). Rule and body prose carries no em dash, and `modules.docs.config.emDash`
 names the surfaces that ban covers rather than leaving each exception to memory. The slot
 defaults to `README.md`, `CHANGELOG.md`, and `docs/**/*.md`; this repo sets its `mode` to `all`,
 which adds every rule file on top of those, and excludes one path, `docs/handbook/sources/**`,

@@ -57,10 +57,12 @@ topic and a later reader would otherwise repeat the mistake or lose a measured r
    - Search existing rule files by scope and heading, not by filename alone. Open the one whose
      `paths:` already covers the surface the learning touches.
    - If one covers it, fold the point into the heading that covers it, trading a line out where
-     one can go. Follow the rule shape: an imperative heading that is itself the rule, one clause
-     of why, an `Anchor:` line naming what enforces it, a `Receipts:` line pointing at the archive
-     entry, and keep the file ending in `## Don't`.
-   - Verify before writing. Check that every token in the `Anchor:` line, every path, every
+     one can go. Follow the rule shape: an imperative heading that is itself the rule; the
+     instruction, with a one-clause why where one is needed, any prohibition included; and a
+     comment on a line of its own, `<!-- Anchor: ... -->`, naming what enforces it and pointing at
+     the archive entry. Claude Code drops that comment on loading, so nothing a session has to do
+     may stand only there.
+   - Verify before writing. Check that every token in the anchor comment, every path, every
      script name, actually resolves in the repo right now. This is the audit habit borrowed from
      the plugin above: never write a claim you have not checked.
    - If nothing covers it, route it to the archive (step 4) rather than a new rule file, unless

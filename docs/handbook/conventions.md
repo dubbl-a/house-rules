@@ -11,13 +11,13 @@ loaded into a session and has nothing to lose by carrying them.
 
 ## The two tiers: rule and receipt
 
-A vendored rule file lives at `plugins/house/modules/<module>/rules/<file>.md`, opens with the
-comment "house source rule file; vendored into consuming repos by `/house-rules:sync`", and lands in a
-consuming repo's `.claude/rules/`, where Claude Code's native `paths:` frontmatter mechanism
-loads it into context on a matching file read. It may hold an imperative claim, a one-clause
-why, an `Anchor:` line, and a `Receipts:` pointer, and nothing else: `check:house`'s `shape`
-family fails a rule file on sight of a date-like token or a percent-like token anywhere in its
-prose.
+A vendored rule file lives at `plugins/house/modules/<module>/rules/<file>.md`, opens with one
+source comment that also names its handbook chapter, and lands in a consuming repo's
+`.claude/rules/`, where Claude Code's native `paths:` frontmatter mechanism loads it into context
+on a matching file read. Each rule in it is an imperative heading, the instruction, with a
+one-clause why where one is needed, and a one-line `<!-- Anchor: ... -->` comment. `check:house`'s
+`shape` family fails a rule file on sight of a date-like token or a percent-like token in its prose
+or its anchor comments.
 
 Native floor, as of 2026-09-02: a plugin has no native component that ships rule files or
 instruction content as project context (https://code.claude.com/docs/en/plugins-reference), so
@@ -43,16 +43,17 @@ of the claim," never generalized away.
 
 ## The rule shape
 
-Every rule states its claim, mechanism, why, and receipt, in that order: an imperative heading
-that is itself the rule, a one-clause why beneath it, an `Anchor:` line naming what enforces the
-rule (a check, a hook, a wired script, or `none (because ...)`, capped at three bare `none`s per
-file), and a `Receipts:` line pointing at this handbook's matching heading, cited by its quoted
-text rather than a line number so the pointer survives a reorder. repo-d's independent
-formulation bakes the same four parts into one bullet instead of a separate pointer: claim,
-mechanism, why, and the hazard it prevents. Every rule file closes with a `## Don't` section
-restating its rules as prohibitions. `check:house`'s `shape` family enforces the imperative
-heading, the `Anchor:` line, the `## Don't` section, and the ban on an em dash anywhere in rule
-or body prose.
+Each rule is an imperative heading that is itself the rule, then the instruction, with a
+one-clause why where one is needed, then a comment on a line of its own, `<!-- Anchor: ... -->`,
+naming what enforces the rule (a check, a hook, a wired script, or `none (because ...)`, capped at
+three per file). Claude Code drops that comment when it loads the file, so nothing a session has to
+do may stand only there. A prohibition goes in the rule it belongs to. One comment on the file's
+first line names the handbook chapter, and each rule's evidence sits there under the rule's own
+heading. repo-d's independent formulation bakes claim, mechanism, why, and the hazard it prevents
+into one bullet. `check:house`'s `shape` family enforces the imperative heading, the one-line
+anchor comment, and the ban on an em dash in every file `modules.docs.config.emDash` puts in scope.
+Until 2026-12-25 anchors were visible lines and every file closed with a `## Don't` section;
+ADR 0032 says why both changed.
 
 ## The superseded-banner form
 

@@ -24,13 +24,12 @@ const modules = readdirSync(join(ROOT, MODULES_DIR), { withFileTypes: true })
 const spec = (name) => JSON.parse(read(`${MODULES_DIR}/${name}/module.json`));
 
 // Rule count, counted as scripts/check-traceability.mjs counts: every `## `
-// heading in a module's rule files except the closing `## Don't` section.
+// heading in a module's rule files.
 function ruleCount(name) {
   let n = 0;
   for (const rel of spec(name).rules.map((r) => (typeof r === 'string' ? r : r.file))) {
     for (const line of read(`${MODULES_DIR}/${name}/${rel}`).split('\n')) {
-      const h = line.match(/^##\s+(.*)/);
-      if (h && h[1].trim() !== "Don't") n++;
+      if (/^##\s+/.test(line)) n++;
     }
   }
   return n;

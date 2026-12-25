@@ -106,7 +106,7 @@ ITEMS.push({ key: 'mechanisms', kind: 'mechanisms', path: `${REPO}/README.md` })
 
 function classifyPrompt(item, factsText) {
   const target = item.kind === 'module'
-    ? `Read the rule file ${item.path}. Classify every rule (each "## " heading except "## Don't"), using the heading text verbatim as the heading field.`
+    ? `Read the rule file ${item.path}. Classify every rule (each "## " heading), using the heading text verbatim as the heading field.`
     : `Classify these house mechanisms, reading the named files: the PreToolUse branch guard (${REPO}/plugins/house/hooks/no-direct-master.sh and hooks.json); every skill under ${REPO}/plugins/house/skills/ (read each SKILL.md's first 40 lines); the pinned agent roster under ${REPO}/plugins/house/agents/ and the session-start orchestration defaults in ${REPO}/plugins/house/orchestration/ORCHESTRATION.md; the checker's families as documented in the header comment of ${REPO}/plugins/house/payload/check.mjs; the render and vendor step, the lock file, the deviations ledger and ratchets, the upstream-first sync, the handoff skill, and the eval cases under ${REPO}/plugins/house/evals/ (read one prompt.md and its graders). Use one entry per mechanism, with the mechanism's name as the heading field.`
   return `You are judging whether house-rules duplicates, conflicts with, complements, or is unique relative to Claude Code's native behavior. The owner's standard: the package should complement and improve the harness, never duplicate or conflict unless very intentionally.
 
@@ -162,7 +162,7 @@ Return the markdown only.`
 function criticPrompt(areas, results) {
   return `You are the completeness critic for an audit of the house-rules package against Claude Code's native features. The audit researched these harness areas: ${areas.map(a => a.title).join(' | ')}. It classified these items, with the number of rules each classifier returned: ${results.filter(Boolean).map(r => `${r.item} (${r.rules.length})`).join(', ')}, covering ${results.reduce((n, r) => n + (r ? r.rules.length : 0), 0)} rules and mechanisms.
 
-Answer three questions, briefly and concretely: (1) Which native Claude Code features or documentation areas were NOT researched that could make a house rule redundant or conflicting (name the doc page or CLI command)? (2) Did any classifier skip headings? Compare the number of "## " headings excluding "## Don't" in each rule file under ${REPO}/plugins/house/modules/*/rules/ (count them with grep, matching "## Don't" exactly rather than as a prefix, since some real rules start with that word) against the counts per item above, and list any gap. (3) Which single follow-up research task would most change the report's conclusions? Return plain markdown, under 300 words.`
+Answer three questions, briefly and concretely: (1) Which native Claude Code features or documentation areas were NOT researched that could make a house rule redundant or conflicting (name the doc page or CLI command)? (2) Did any classifier skip headings? Compare the number of "## " headings in each rule file under ${REPO}/plugins/house/modules/*/rules/ (count them with grep) against the counts per item above, and list any gap. (3) Which single follow-up research task would most change the report's conclusions? Return plain markdown, under 300 words.`
 }
 
 phase('Harness research')

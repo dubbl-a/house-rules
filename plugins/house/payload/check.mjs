@@ -134,6 +134,9 @@ function docsMarker(line, kind) {
   }
   return null;
 }
+// An anchor is a comment closed on its own line: Claude Code drops it on load,
+// and one left open would drop the rules below it too.
+const ANCHOR_COMMENT_RE = /^<!-- Anchor: (.+) -->$/;
 function mk(family, path, line, kind, message) { return { family, path, line: line ?? null, kind, message }; }
 function isPlainObject(x) { return x !== null && typeof x === 'object' && !Array.isArray(x); }
 function isNonEmptyString(x) { return typeof x === 'string' && x.trim().length > 0; }
@@ -1253,7 +1256,9 @@ function checkDrift(ctx) {
       if (/^\s*```/.test(line)) { inFence = !inFence; fenceStart = inFence ? lineNo : -1; return; }
       if (inFence) return;
 
-      let scan = line;
+      // An anchor's tokens are claims, so it is unwrapped before the strip;
+      // every other comment stays unscanned.
+      let scan = inComment ? line : line.trimEnd().replace(ANCHOR_COMMENT_RE, '$1');
       if (inComment) {
         const end = scan.indexOf('-->');
         if (end === -1) return;
@@ -1506,12 +1511,7 @@ function checkShapeFile(file, raw, findings) {
   const headings = extractHeadings(raw);
   const h2 = headings.filter((h) => h.level === 2);
 
-  if (!h2.some((h) => h.text.trim() === "Don't")) {
-    findings.push(mk('shape', file, null, 'shape', "missing required `## Don't` section"));
-  }
-
   for (const h of h2) {
-    if (h.text.trim() === "Don't") continue;
     const firstWord = (h.text.trim().split(/\s+/)[0] || '').toLowerCase().replace(/[^a-z'-]/g, '');
     if (!firstWord) continue;
     if (SHAPE_STOPLIST.has(firstWord) || /ing$/.test(firstWord) || /ion$/.test(firstWord) || /s$/.test(firstWord)) {
@@ -1525,7 +1525,7 @@ function checkShapeFile(file, raw, findings) {
     if (/^\s*```/.test(line)) { inFence = !inFence; return; }
     if (inFence) return;
 
-    let scan = line;
+    let scan = inComment ? line : line.trimEnd().replace(ANCHOR_COMMENT_RE, '$1');
     if (inComment) {
       const end = scan.indexOf('-->');
       if (end === -1) return;
@@ -1546,13 +1546,18 @@ function checkShapeFile(file, raw, findings) {
   const blocks = splitByH2(lines, h2);
   let noneCount = 0;
   for (const block of blocks) {
-    const anchorLines = block.lines.filter((l) => /^\s*Anchor:/.test(l));
+    const anchorLines = block.lines.filter((l) => /^\s*(?:<!--\s*)?Anchor:/.test(l));
     if (anchorLines.length === 0) {
-      findings.push(mk('shape', file, block.startLine, 'shape', `rule block "${block.heading}" has no \`Anchor:\` line`));
+      findings.push(mk('shape', file, block.startLine, 'shape', `rule block "${block.heading}" has no \`<!-- Anchor: ... -->\` line`));
       continue;
     }
     for (const al of anchorLines) {
-      const val = al.replace(/^\s*Anchor:\s*/, '').trim();
+      const comment = al.trimEnd().match(ANCHOR_COMMENT_RE);
+      if (!comment) {
+        findings.push(mk('shape', file, block.startLine, 'shape', `rule block "${block.heading}" must write its anchor as \`<!-- Anchor: what enforces it -->\`, closed on a line of its own: a visible line costs every session, and a comment left open hides the rules below it`));
+        continue;
+      }
+      const val = comment[1].trim();
       if (/^none\b/.test(val)) {
         noneCount++;
         if (!/^none\s*\(because .+\)/.test(val)) {

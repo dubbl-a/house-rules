@@ -80,27 +80,19 @@ function writeTree(baseDir, files) {
 const ALPHA_BODY = `# Alpha rules
 
 ## Do the thing
-Anchor: none (because fixture)
 
 Body text for alpha.
 
-## Don't
-Anchor: none (because fixture)
-
-Don't do the bad thing.
+<!-- Anchor: none (because fixture) -->
 `;
 
 const BETA_BODY = `# Beta rules
 
 ## Detect the thing
-Anchor: none (because fixture)
 
 Beta body text.
 
-## Don't
-Anchor: none (because fixture)
-
-Don't do the bad thing either.
+<!-- Anchor: none (because fixture) -->
 `;
 
 const FAKE_CHECK_MJS = `#!/usr/bin/env node
@@ -112,14 +104,10 @@ process.exit(0);
 const DOCS_BODY = `# Docs rules
 
 ## Scan the thing
-Anchor: none (because fixture)
 
 Docs body text.
 
-## Don't
-Anchor: none (because fixture)
-
-Don't do the bad thing either.
+<!-- Anchor: none (because fixture) -->
 `;
 
 /**
@@ -414,8 +402,17 @@ test('render --apply vendors a rule with paths: frontmatter, the managed header,
   // .house/INDEX.md names the file and its ## headings.
   const index = readFileSync(join(repo, '.house', 'INDEX.md'), 'utf8');
   assert.match(index, /\.claude\/rules\/house\/alpha\.md/);
-  assert.match(index, /Do the thing/);
-  assert.match(index, /Don't/);
+  assert.match(index, /- Do the thing\n  Body text for alpha\.\n/);
+});
+
+test("render: INDEX.md shows a rule's first sentence under its heading, never its anchor comment", () => {
+  const { cliPath, dir, repo } = initedFixture();
+  writeFileSync(join(dir, 'modules', 'alpha', 'rules', 'alpha.md'),
+    '# Alpha rules\n\n## Do the thing\n\n<!-- Anchor: a gate -->\nBody text for alpha.\n\n## Keep the rest\n\n<!-- Anchor: a gate -->\n');
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  const index = readFileSync(join(repo, '.house', 'INDEX.md'), 'utf8');
+  assert.match(index, /- Do the thing\n  Body text for alpha\.\n- Keep the rest\n/);
+  assert.doesNotMatch(index, /<!--/);
 });
 
 test('render: a hand-edited vendored body is refused (naming the path), and --force-managed overwrites it', () => {
@@ -2318,7 +2315,7 @@ test('#18 doctor: one ignore rule is reported once, not once per vendored file, 
 const CC_BODY = `# Claude Code rules
 
 ## Keep the root file short
-Anchor: none (because fixture)
+<!-- Anchor: none (because fixture) -->
 `;
 
 function buildTargetsFixture() {
@@ -2356,7 +2353,6 @@ test('targets: render --apply creates AGENTS.md holding only the block, lists ev
   assert.match(raw, /^Applies to: `src\/\*\*`, `scripts\/\*\*`$/m);
   assert.match(raw, /^Full text: `\.claude\/rules\/house\/alpha\.md`$/m);
   assert.match(raw, /^- Do the thing$/m);
-  assert.doesNotMatch(raw, /^- Don't$/m, 'a bare Don\'t heading carries nothing as a bullet');
   assert.doesNotMatch(raw, /Body text for alpha/, 'headings only, never rule bodies');
   assert.doesNotMatch(raw, /### claude-code/, 'Claude Code loads its rules by path; the block omits the module');
   const lock = readJson(repo, '.house/lock.json');
@@ -6236,7 +6232,7 @@ function importingRepo(claudeMd = WRAPPER, targets = ['claude-code', 'codex']) {
   const fx = buildFixturePlugin();
   writeTree(fx.dir, {
     'modules/claude-code/module.json': `${JSON.stringify({ name: 'claude-code', default: 'off', rules: ['rules/claude-code.md'], files: [], configSlots: [], defaultPaths: ['src/**'] }, null, 2)}\n`,
-    'modules/claude-code/rules/claude-code.md': '# Claude Code rules\n\n## Keep the thing local\nAnchor: none (because fixture)\n\nBody text.\n',
+    'modules/claude-code/rules/claude-code.md': '# Claude Code rules\n\n## Keep the thing local\n\nBody text.\n\n<!-- Anchor: none (because fixture) -->\n',
   });
   const repo = buildTargetRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', ...(claudeMd === null ? {} : { 'CLAUDE.md': claudeMd }) });
   const modules = { alpha: { enabled: true, config: {} }, beta: { enabled: true, config: { slot: ['src/**'] } }, 'claude-code': { enabled: true, config: {} } };
