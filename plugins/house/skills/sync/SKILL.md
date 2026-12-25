@@ -47,7 +47,7 @@ Otherwise run the doctor and read two of its lines now:
 node ${CLAUDE_PLUGIN_ROOT}/scripts/house doctor --repo <path>
 ```
 
-- **`latest release ...`.** `(N behind)` means a sync would pin the repo to an old version. Say so, run `house upgrade` (it prints a plan and writes nothing), and offer the command its plan prints, which depends on whether the install is pinned. After an upgrade, tell the user to restart Claude Code and run `/house-rules:sync` again. Stop there unless the user wants to sync to the loaded version anyway. When `house upgrade` refuses, it prints why, and the README's "To move a pin" is the manual path. `not checked` (offline) never blocks.
+- **`latest release ...`.** `(N behind)` means a sync would pin the repo to an old version. Say so, run `house upgrade` (it prints a plan and writes nothing), and offer what its last lines name: `house upgrade --apply` on a pinned install; on an unpinned one, `--apply --pin` or the two commands that keep it unpinned. After an upgrade, tell the user to restart Claude Code and run `/house-rules:sync` again. Stop there unless the user wants to sync to the loaded version anyway. When `house upgrade` refuses, it prints why, and the README's "To move a pin" is the manual path. `not checked` (offline) never blocks.
 - **`deep-research fork: ...`.** `STALE (...)` or `not installed` does not block the sync; the sync report, a "nothing to sync" one included, gives it as step 7 says.
 
 ### 1. Confirm the repo has adopted house
@@ -93,7 +93,7 @@ Do not offer a fourth option and do not turn this into an interactive menu that 
 
 ### 4. Apply
 
-Once every locally modified file has gone through one of the three exits, so the plan refuses nothing, apply:
+Apply only when the plan refuses nothing. Exits 1 and 2 leave the file refused, so stop there and report it. After a confirmed exit 3, add the same `--force-managed <path>` to this command:
 
 ```
 node ${CLAUDE_PLUGIN_ROOT}/scripts/house render --repo <path> --apply
@@ -113,7 +113,7 @@ If render or the checker printed `warning: module `<name>` is not in house.json,
 git add house.json .house/ .claude/rules/house/
 ```
 
-Add any other path the render plan listed (such as `AGENTS.md`, `.githooks/` or `scripts/house/`) to that command only when it is in the plan, and `.claude/settings.json` only when the plan printed a `-hook` or `-rule` line for it, since git refuses the whole command when any pathspec matches nothing. Never `git add -A`: the checker and CI read `git ls-files`, so an unstaged rendered file goes unchecked, and a blanket add sweeps in whatever else is in the tree.
+Add any other path the plan shows render writing or removing (in `AGENTS.md`, `.githooks/` or `scripts/house/`, say) only when it is there, and `.claude/settings.json` only when the plan printed a `-hook` or `-rule` line for it, since git refuses the whole command when any pathspec matches nothing. Never `git add -A`: the checker and CI read `git ls-files`, so an unstaged rendered file goes unchecked, and a blanket add sweeps in whatever else is in the tree.
 
 Render's `Scaffolded` list is not managed, so the `[untracked]` warning cannot see it: review those files, then stage them by path too. A scaffold is offered once per repo, so one that was deleted stays deleted; `render --apply --scaffold` writes any missing scaffold and never overwrites a file that is there.
 
@@ -160,7 +160,7 @@ It prints the notes as Markdown, one link per release when they are too long for
 
 For `branchPolicy: pr`, from the worktree (a subagent commits, the session pushes and opens the PR, as ORCHESTRATION.md splits it):
 
-1. A subagent stages by path as in step 4b and commits with the subject `house sync vOLD to vNEW` and the `house changes` output as the body (write the subject, a blank line and the output to a file, then `git commit -F <file>`).
+1. A subagent stages by path as in step 4b, plus any file steps 4c and 6 changed, and commits with the subject `house sync vOLD to vNEW` and the `house changes` output as the body (write the subject, a blank line and the output to a file, then `git commit -F <file>`).
 2. The session pushes the branch and opens the PR against `defaultBranch` with the same body. Push the worktree's own branch, read with `git -C <worktree> branch --show-current`: the tool's is normally `worktree-house-sync-vNEW`, the hand-made one `house-sync-vNEW`.
 
    In a session the harness's worktree tool isolated (step 1's default route), run each file-building step and each git or gh command as its own plain call: one `printf` or `cat` append per call, then `git commit -F <file>`, then `git push`, then `gh pr create --body-file <file>`. The harness refuses a grouped command, an `&&` chain or a redirection around git there.
