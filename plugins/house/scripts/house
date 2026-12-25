@@ -187,6 +187,11 @@ function countLinesExcludingFrontmatter(raw) {
 }
 
 function posixJoin(...parts) { return parts.join('/').replace(/\/+/g, '/'); }
+// A path in a printed command can come from a lock entry or a file name someone else
+// chose: quote it for a shell, and print no command for a name with a control character.
+function shellQuote(a) { return (/^[A-Za-z0-9_.\/:=@+-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`); }
+const CONTROL_CHAR = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+const forceCommand = (...rels) => `house render --apply ${rels.map((rel) => `--force-managed ${shellQuote(rel)}`).join(' ')}`;
 function normalizeRepoPath(p) { return String(p).replace(/^\.\//, '').replace(/^\/+/, ''); }
 
 // `rel` must resolve at or under `root`: normalizeRepoPath leaves interior `../`
@@ -1823,7 +1828,7 @@ function floorHoldMessage(cmd, hold, tail) {
 function forgedHeaderNote(repoRoot, rel) {
   if (!rel.endsWith('.md')) return null;
   try { if (!readFileSync(path.join(repoRoot, rel), 'utf8').includes('<!-- house-managed')) return null; } catch { return null; }
-  return `  it carries a house-managed header the lock does not record, so the repo's checker reports it as a forged managed header: delete it, or \`house render --apply --force-managed ${rel}\` if its module is on.`;
+  return `  it carries a house-managed header the lock does not record, so the repo's checker reports it as a forged managed header: delete it${CONTROL_CHAR.test(rel) ? '' : `, or \`${forceCommand(rel)}\` if its module is on`}.`;
 }
 
 // #151: a lock entry can be forged, and a symlinked directory can take a
@@ -1948,7 +1953,7 @@ function printRenderPlan({ repoRoot, plan, skips, moduleWarnings, available, dro
     if (p.status === 'refuse' && p.reason === 'reserved') {
       console.log(`  ${reservedMarkerMessage(p.markerLines, p.repairable)}`);
     } else if (p.status === 'refuse' && p.reason === 'unattributed') {
-      console.log(`  ${AGENTS_MD}'s house-managed markers are broken, and ${markerProblemLines(p.problems)} do not match the block the lock recorded, so they cannot be told apart from your own text. Delete the stale block lines there by hand (keep anything of yours), then \`house render --apply\`.`);
+      console.log(`  ${AGENTS_MD}'s house-managed markers are broken, and ${markerProblemLines(p.problems)} do not match the block the lock recorded, so they cannot be told apart from your own text. Delete the stale block lines there by hand (keep anything of yours, and reword a marker line that is your own text), then \`house render --apply\`.`);
     } else if (p.status === 'refuse' && p.target.kind === 'block') {
       console.log(`  the house-managed block in ${AGENTS_MD} was edited by hand since the last render (text outside the markers is never read). Exits: move your edit outside the markers, then run \`house render --apply --force-managed ${AGENTS_MD}\`; or run that alone to drop the edit. If every repo should have it, propose the change upstream in house.`);
     } else if (p.status === 'refuse' && p.target.kind === 'rules-list' && p.unrecorded) {
@@ -1956,16 +1961,17 @@ function printRenderPlan({ repoRoot, plan, skips, moduleWarnings, available, dro
     } else if (p.status === 'refuse' && p.target.kind === 'rules-list') {
       console.log(`  ${RULES_LIST} was edited by hand since the last render; it is generated from the rule files, so an edit there has no upstream. Exits: \`house render --apply --force-managed ${RULES_LIST}\` to rewrite it, or set "rulesList": false in house.json and rename the file to keep your text, without its house-managed line.`);
     } else if (p.status === 'refuse') {
-      console.log(`  on-disk body no longer matches its managed source. Exits: copy your change into a file of your own (for a rule, a second file under .claude/rules/ with the same paths:), without its house-managed line, then run \`house render --apply --force-managed ${p.target.path}\`; or run that alone to drop the change. If every repo should have it, propose the change upstream in house.`);
+      console.log(`  on-disk body no longer matches its managed source. Exits: copy your change into a file of your own (for a rule, a second file under .claude/rules/ with the same paths:), without its house-managed line, then run \`${forceCommand(p.target.path)}\`; or run that alone to drop the change. If every repo should have it, propose the change upstream in house.`);
     }
   }
   for (const rel of arr(editedOrphans)) {
-    console.log(`${'REFUSE'.padEnd(15)} ${rel}  (no longer in the plan, so render would remove it)`);
+    console.log(`${'REFUSE'.padEnd(15)} ${reportPath(rel)}  (no longer in the plan, so render would remove it)`);
     if (arr(heldEdited).includes(rel)) console.log('  on-disk body no longer matches what render last wrote, and it is a git-hook floor file the hold below covers, so --force-managed cannot remove it.');
-    else console.log(`  on-disk body no longer matches what render last wrote, so it is not removed silently. Exits: copy your edit somewhere that is yours, without its house-managed line, then run \`house render --apply --force-managed ${rel}\` to remove the file; or run that alone to drop the edit.`);
+    else if (CONTROL_CHAR.test(rel)) console.log('  on-disk body no longer matches what render last wrote, and its name holds a control character, so no command is printed for it. A lock entry like this did not come from render: remove it from .house/lock.json by hand, read the commit that added it, and re-run.');
+    else console.log(`  on-disk body no longer matches what render last wrote, so it is not removed silently. Exits: copy your edit somewhere that is yours, without its house-managed line, then run \`${forceCommand(rel)}\` to remove the file; or run that alone to drop the edit.`);
   }
   for (const u of arr(unsafeOrphans)) {
-    console.log(`${'REFUSE'.padEnd(15)} ${u.path}  (${u.reason})`);
+    console.log(`${'REFUSE'.padEnd(15)} ${reportPath(u.path)}  (${u.reason})`);
     if (!u.notRegular) console.log(`  ${UNSAFE_REMOVAL_EXIT}`);
   }
   for (const u of arr(floorHeld)) console.log(`${'REFUSE'.padEnd(15)} ${u.path}  (git-hook floor; ${u.reason})`);
@@ -1985,7 +1991,7 @@ function printRenderPlan({ repoRoot, plan, skips, moduleWarnings, available, dro
     } else if (blockRemoval.status === 'refuse' && blockRemoval.reason === 'reserved') {
       console.log(`  ${reservedMarkerMessage(blockRemoval.markerLines, blockRemoval.repairable)}`);
     } else if (blockRemoval.status === 'refuse' && blockRemoval.problems) {
-      console.log(`  the house-managed markers are broken, and ${markerProblemLines(blockRemoval.problems)} do not match the block the lock recorded, so they cannot be told apart from your own text. Delete the stale block lines there by hand, then \`house render --apply\`.`);
+      console.log(`  the house-managed markers are broken, and ${markerProblemLines(blockRemoval.problems)} do not match the block the lock recorded, so they cannot be told apart from your own text. Delete the stale block lines there by hand (keep anything of yours, and reword a marker line that is your own text), then \`house render --apply\`.`);
     } else if (blockRemoval.status === 'refuse') {
       console.log(`  the house-managed block was edited by hand (or its markers are broken), so it is not removed silently. Exits: move your edit outside the markers, then run \`house render --apply --force-managed ${AGENTS_MD}\` to remove the block; or run that alone to drop the edit.`);
     }
@@ -2011,14 +2017,14 @@ function printForceAllLine({ given, plan, blockRemoval, editedOrphans, unsafeOrp
     const forces = blockRemoval.reason === 'reserved' ? blockRemoval.repairable : !blockRemoval.reason && !blockRemoval.problems;
     (forces ? force : own).push(blockRemoval.path);
   }
-  force.push(...editedOrphans);
+  for (const rel of editedOrphans) (CONTROL_CHAR.test(rel) ? own : force).push(rel);
   const blocked = [...new Set(own)];
   const flagged = [...new Set([...given, ...force])].filter((rel) => !blocked.includes(rel));
   if (!force.some((rel) => !blocked.includes(rel)) || (flagged.length < 2 && !blocked.length)) return;
   const first = blocked.length
-    ? `${blocked.join(', ')} ${blocked.length === 1 ? 'needs its' : 'need their'} own step first, since --force-managed cannot clear ${blocked.length === 1 ? 'it' : 'them'}. Then copy out any edit worth keeping`
+    ? `${blocked.map(reportPath).join(', ')} ${blocked.length === 1 ? 'needs its' : 'need their'} own step first, since --force-managed cannot clear ${blocked.length === 1 ? 'it' : 'them'}. Then copy out any edit worth keeping`
     : 'Copy out any edit worth keeping first';
-  console.log(`\nNothing is written while any file is refused. ${first}, since this command drops them all: \`house render --apply ${flagged.map((rel) => `--force-managed ${rel}`).join(' ')}\``);
+  console.log(`\nNothing is written while any file is refused. ${first}, since this command drops them all: \`${forceCommand(...flagged)}\``);
 }
 
 // #167: set by cmdDisable for its child render; not a documented switch.
@@ -4100,7 +4106,7 @@ async function cmdUpgrade(rest) {
   if (!args) { console.error(UPGRADE_USAGE); process.exit(2); }
   if (args.help) { console.log(UPGRADE_USAGE); return; }
   const fail = (code, msg) => { console.error(`house upgrade: ${msg}`); process.exit(code); };
-  const q = (a) => (/^[A-Za-z0-9_.\/:=@+-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
+  const q = shellQuote;
   let scope = 'user';
   let repoRoot = null;
   const cmdText = (argv) => `${scope !== 'user' && repoRoot ? `cd ${q(repoRoot)} && ` : ''}${['claude', ...argv].map(q).join(' ')}`;

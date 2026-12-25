@@ -1308,9 +1308,16 @@ function checkTodo(ctx) {
 
 const REPEAT_FORCE = 'With more than one file refused, repeat `--force-managed <path>` once per file in one command.';
 
+// shellQuote and its control-character rule are copied from plugins/house/scripts/house: this file ships alone.
+const forceCommand = (a) => `house render --apply --force-managed ${(/^[A-Za-z0-9_.\/:=@+-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`)}`;
+
 function tamperMessage(p) {
+  if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(p)) {
+    return 'a managed file no longer matches its source, and its name holds a control character, so no command is printed for it. ' +
+      'A lock entry like this did not come from render: remove it from .house/lock.json by hand and read the commit that added it.';
+  }
   return `${p} no longer matches its managed source. Exits: copy your change into a file of your own ` +
-    `(for a rule, a second file under .claude/rules/ with the same paths:), without its house-managed line, then run \`house render --apply --force-managed ${p}\`; ` +
+    `(for a rule, a second file under .claude/rules/ with the same paths:), without its house-managed line, then run \`${forceCommand(p)}\`; ` +
     `or run that alone to drop the change. ${REPEAT_FORCE} If every repo should have it, propose the change upstream in house.`;
 }
 
@@ -1399,11 +1406,11 @@ function checkTamper(ctx) {
         const where = blk.markers.map((m) => `${relPath}:${m.i + 1}`).join(', ');
         // Render's force repair handles only one lone marker.
         const fix = blk.markers.length === 1
-          ? `If it is what is left of the block after its other marker was deleted, \`house render --apply --force-managed ${relPath}\` repairs it (if the block was also edited, delete what is left of it by hand, then \`house render --apply\`); if it is your own text, reword it, then \`house render --apply\`. ${REPEAT_FORCE}`
+          ? `If it is what is left of the block after its other marker was deleted, \`${forceCommand(relPath)}\` repairs it (if the block was also edited, delete what is left of it by hand, then \`house render --apply\`); if it is your own text, reword it, then \`house render --apply\`. ${REPEAT_FORCE}`
           : `Remove or reword the extra marker lines by hand (in an example, write house_managed), then \`house render --apply\`.`;
         findings.push(mk('tamper', relPath, null, 'tamper', `${where}: ${blk.begins.length} house-managed:begin and ${blk.ends.length} house-managed:end marker line(s), where the block needs exactly one of each, begin first. These lines are reserved for the house block and cannot appear elsewhere in ${relPath}, including inside code examples. ${fix}`));
       } else if (typeof bodySha256 === 'string' && sha256Hex(blk.body) !== bodySha256) {
-        findings.push(mk('tamper', relPath, null, 'tamper', `the house-managed block in ${relPath} was edited by hand. Exits: move your edit outside the markers (that text is yours and never checked), then run \`house render --apply --force-managed ${relPath}\`; or run that alone to drop the edit. ${REPEAT_FORCE} If every repo should have it, propose the change upstream in house.`));
+        findings.push(mk('tamper', relPath, null, 'tamper', `the house-managed block in ${relPath} was edited by hand. Exits: move your edit outside the markers (that text is yours and never checked), then run \`${forceCommand(relPath)}\`; or run that alone to drop the edit. ${REPEAT_FORCE} If every repo should have it, propose the change upstream in house.`));
       }
       continue;
     }

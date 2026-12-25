@@ -3604,6 +3604,43 @@ test('#1001 render: an edited floor file the remote holds is not offered --force
   assert.deepEqual(closingPaths(r.out), ['.house/check.mjs']);
 });
 
+// A lock entry is whatever the last committer wrote, so its path is not trusted in a printed command.
+function forgedLockEntry(repo, rel) {
+  mkdirSync(join(repo, dirname(rel)), { recursive: true });
+  writeFileSync(join(repo, rel), 'text\n');
+  editJson(repo, '.house/lock.json', (lock) => { lock.files.push({ path: rel, module: 'gamma', source: 'modules/gamma/rules/gone.md', bodySha256: '0'.repeat(64) }); });
+}
+
+test('render: a printed command quotes a path from the lock, so a shell runs nothing hidden in its name', () => {
+  const { cliPath, repo } = gammaFixture();
+  const odd = "docs/a $(touch pwned); touch pwned; it's.md";
+  forgedLockEntry(repo, odd);
+  editAt(repo, ALPHA_RULE);
+  const r = exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  const commands = [...r.out.matchAll(/`(house render --apply --force-managed [^`]+)`/g)].map((m) => m[1]).filter((c) => c.includes('pwned'));
+  assert.equal(commands.length, 2, r.out);
+  for (const command of commands) {
+    const sh = spawnSync('sh', ['-c', `house() { "$NODE" "$CLI" "$@"; }; ${command}`], { cwd: repo, encoding: 'utf8', env: { ...process.env, NODE: process.execPath, CLI: cliPath } });
+    assert.ok(!existsSync(join(repo, 'pwned')), command);
+    // The per-file command still meets the other refused file; the closing one finishes.
+    assert.equal(sh.status, command === commands.at(-1) ? 0 : 1, sh.stdout + sh.stderr);
+  }
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+});
+
+test('render: a lock path holding a control character gets no command, and removing its entry finishes', () => {
+  const { cliPath, repo } = gammaFixture();
+  forgedLockEntry(repo, 'docs/a\nb.md');
+  editAt(repo, ALPHA_RULE);
+  const r = exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  assert.match(r.out, /^REFUSE\s+"docs\/a\\nb\.md"/m);
+  assert.match(r.out, /holds a control character, so no command is printed/);
+  assert.match(r.out, /"docs\/a\\nb\.md" needs its own step first/);
+  assert.deepEqual(closingPaths(r.out), [ALPHA_RULE]);
+  editJson(repo, '.house/lock.json', (lock) => { lock.files.pop(); });
+  followPrinted(cliPath, repo, r.out);
+});
+
 // ── #151 review notes ────────────────────────────────────────────────────
 
 test('#151 disable: a file of the user\'s own in .claude/rules/house/ is not managed, so it is listed and left', () => {
