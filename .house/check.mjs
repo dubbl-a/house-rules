@@ -1056,7 +1056,7 @@ function checkDrift(ctx) {
 
   let pkg = null;
   const pkgPath = join(ctx.repoRoot, 'package.json');
-  if (existsSync(pkgPath)) { try { pkg = JSON.parse(readFileSync(pkgPath, 'utf8')); } catch { pkg = null; } }
+  if (existsSync(pkgPath)) { try { pkg = JSON.parse(safeRead(pkgPath)); } catch { pkg = null; } }
   const npmScripts = pkg ? new Set(Object.keys(pkg.scripts || {})) : null;
   const bareScriptNamespaces = scriptNamespaces(npmScripts);
 
@@ -3622,7 +3622,7 @@ function settingsHasPreToolUseHook(repoRoot) {
   const p = join(repoRoot, '.claude', 'settings.json');
   if (!existsSync(p)) return false;
   let j;
-  try { j = JSON.parse(readFileSync(p, 'utf8')); } catch { return false; }
+  try { j = JSON.parse(safeRead(p)); } catch { return false; }
   if (!(isPlainObject(j) && isPlainObject(j.hooks) && Array.isArray(j.hooks.PreToolUse))) return false;
   return j.hooks.PreToolUse.some(preToolUseEntryCoversBash);
 }
@@ -3655,10 +3655,7 @@ function guardRecord(d) {
 // Unreadable counts as not substantive.
 function localGuardHookIsSubstantive(repoRoot) {
   const p = join(repoRoot, '.claude', 'hooks', 'no-direct-master.sh');
-  if (!existsSync(p)) return false;
-  let body;
-  try { body = readFileSync(p, 'utf8'); } catch { return false; }
-  return hookBodyIsSubstantive(body);
+  return hookBodyIsSubstantive(safeRead(p));
 }
 // Shared with the git-hook floor check so the two cannot drift.
 function hookBodyIsSubstantive(body) {
@@ -3755,7 +3752,7 @@ const PLUGIN_HOOK_NOTES = {
 function geminiReadsAgents(repoRoot) {
   if (/^\s*@(\.\/)?AGENTS\.md\s*$/m.test(safeRead(join(repoRoot, 'GEMINI.md')))) return true;
   try {
-    const j = JSON.parse(readFileSync(join(repoRoot, '.gemini', 'settings.json'), 'utf8'));
+    const j = JSON.parse(safeRead(join(repoRoot, '.gemini', 'settings.json')));
     const f = isPlainObject(j) && isPlainObject(j.context) ? j.context.fileName : undefined;
     return (Array.isArray(f) ? f : [f]).includes('AGENTS.md');
   } catch { return false; }

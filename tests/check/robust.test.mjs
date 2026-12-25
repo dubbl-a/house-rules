@@ -98,3 +98,13 @@ test('robust: a FIFO at the tracked lock does not hang the binary scan in workfl
     if (!args.length) assert.match(r.stdout, /lock is a FIFO, not a regular file/);
   }
 });
+
+test('robust: a full run ends with a FIFO at any file the checker reads by name', () => {
+  for (const rel of ['package.json', '.claude/settings.json', '.claude/hooks/no-direct-master.sh', '.gemini/settings.json']) {
+    const dir = sandbox({ 'house.json': houseJson({ branchPolicy: 'pr', targets: ['claude-code', 'gemini'] }), 'README.md': '# r\n', [rel]: '{}' });
+    rmSync(join(dir, rel));
+    execFileSync('mkfifo', [join(dir, rel)]);
+    const r = spawnSync('node', [CHECK_SRC, '--repo', dir], { encoding: 'utf8', timeout: 10_000 });
+    assert.equal(r.error, undefined, `checker hung on ${rel}`);
+  }
+});
