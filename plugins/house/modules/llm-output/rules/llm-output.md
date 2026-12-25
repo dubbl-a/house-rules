@@ -6,7 +6,7 @@ Background and evidence: the same heading in the house-rules package's `docs/han
 
 ## Quarantine model output until a human moves it
 
-The harness floor is its approval prompt on a write, which auto mode and accept-edits both waive for edits inside the working directory, and which never outlives the session, so the durable gate must be structural: generate into an untracked directory and let a person move each file into the tracked one; that move is the sign-off, and unlike a review, cannot be skipped.
+Generate into an untracked directory and let a person move each file into the tracked one; that move is the sign-off, and unlike a review, cannot be skipped. The harness's approval prompt on a write is no substitute, since auto mode and accept-edits both waive it for edits inside the working directory, and it never outlives the session.
 The machine may not vouch for its own guess: a queued row stays pending until a person promotes it, a dry run may admit nobody, and a hand-edited review file is never overwritten.
 Surface the real records for a person to direct, then execute the write and carry it through every downstream stage yourself.
 This governs an artifact heading for the tracked tree or published output, content a user or future session reads as finished; a status-tagged row scoped for auto-approval is a different surface below.
@@ -15,29 +15,30 @@ Anchor: hook. The pre-commit hook refuses to stage the gitignored drafts directo
 ## Keep a deterministic backbone and let the model fill the slots
 
 Put the process in data, the constants in config, the arithmetic in code, then let the model supply only judgment; anything re-derived from memory drifts between runs.
-Prefer a fixed code path whenever steps are knowable in advance, and reserve the model for work whose steps you cannot predict.
-Anchor a printed run or a workflow agent on a supplied output schema where one applies, since a printed run with an output schema returns its answer in a structured result field, and the harness validates a workflow agent's output against its schema, retries, and fails the call when the output cannot conform; a schema fixes shape, not footing, and not every keyword either: a printed run and an Agent SDK run both pass a format annotation unenforced, and a run of either kind that ends with no structured result, as when the model declines, is a failure to handle, not an answer.
+Prefer a fixed code path whenever the steps are knowable in advance.
+Anchor a printed run or a workflow agent on a supplied output schema where one applies: a printed run returns its answer in a structured result field, and the harness validates a workflow agent's output against its schema, retries, and fails the call when the output cannot conform.
+A schema fixes shape, not footing, and not every keyword either: a printed run and an Agent SDK run both pass a format annotation unenforced. A run of either kind that ends with no structured result, as when the model declines, is a failure to handle, not an answer.
 Label which output parts were computed and which were judged, and carry review context inline with the row so a review step never has to resolve a path to know what it sees.
 Anchor: test. The deterministic half carries unit tests under `npm test`; an untested figure is a judgment call and must say so in the output.
 
 ## Report no finding rather than manufacture one
 
-Hold a high bar for a finding in every report, so a real finding is a named edit with exact text, shipped as a pull request, not accumulated.
+Hold a high bar for a finding in every report: a real finding is a named edit with exact text, shipped as a pull request, not accumulated.
 Report an unmet requirement in a gap report instead of papering over it with the nearest substitute.
 Close every report with a limitations section naming what was not checked, so a thin pass never reads thorough.
 Anchor: schema. The report schema accepts an empty findings list and rejects a missing limitations section; never require a non-empty findings list, since the harness re-prompts a schema-bound run up to its retry limit and would press a finding out of nothing.
 
 ## Refute with named lenses, drop by default, and log the drops
 
-Run every draft claim past named lenses, one per failure class, so a reviewer names which lens caught what, not a general impression.
-Tier the number of passes by stakes, drop anything a lens refutes, and log each drop with its reason so the loss stays visible, not silent.
+Run every draft claim past named lenses, one per failure class, so a reviewer names which lens caught what.
+Tier the number of passes by stakes, drop anything a lens refutes, and log each drop with its reason so the loss stays visible.
 Before attributing an oddity to a known failure mode, ask whether both readings could be true; a familiar bug is the cheapest wrong answer.
 Anchor: validator. The validation step refuses to exit clean while a surviving claim lacks a lens verdict or a drop lacks a logged reason.
 
 ## Cite or stay silent
 
 Attach evidence to every claim: a quote that does not match its source, a fact absent from the source bank and unconfirmed in session, or a principle attributed to someone who never said it, is a bug, not an answer.
-Verify each citation mechanically before making it: the harness's web fetch hands back a model-written summary of the page, not the page, so read the raw markup and heading tree yourself, and diff the whole block against what is published instead of trusting the extractor; match a quote word for word against the one passage it cites, since a quote stitched from two places reads as one source saying what it never said.
+Verify each citation mechanically before making it: the harness's web fetch hands back a model-written summary of the page, so read the raw markup and heading tree yourself, and diff the whole block against what is published instead of trusting the extractor. Match a quote word for word against the one passage it cites, since a quote stitched from two places reads as one source saying what it never said.
 Respect an explicit authoring marker: an entry its source flags as unconfirmed never ships as settled, whatever the rest of the page implies.
 Being the only candidate is not evidence: corroborate before treating a match as settled, round confidence down, let a weak match cap or forbid output classes, and turn a near miss into a question, not an insertion, unless mechanically checkable.
 Repoint a dead source rather than delete it, and confirm the replacement carries the cited claim, not merely responds; verify an outcome before calling it a track record, and change a published number only against the primary filing.
@@ -49,7 +50,7 @@ Tag every fact with its status and let the tag decide what ships: verified is fr
 Promote a fact by editing the source and recording the basis when confirmation arrives, so the next run starts from the new status.
 Label each claim verified, inferred, or unknown throughout the body, and keep opinion under its own marked heading, so a reader sees a sentence's footing.
 Auto-approve only the safe confidence band and action set, carry the rest forward instead of pausing for a click, and surface borderline rejections for a cheap override.
-This governs a suggestion queue a human still adjudicates downstream, a row already scoped into a band and action set marked auto-approvable; that designation is the human's, made once, not per row. It never licenses waving through content headed for the tracked tree or published output, which stays quarantined above regardless of confidence.
+This governs a suggestion queue a human still adjudicates downstream, where a human marked the band and action set auto-approvable, once and not per row. It never licenses waving through content headed for the tracked tree or published output, which stays quarantined above regardless of confidence.
 Anchor: validator. A mechanical validation, including a sensitive-data scan, must exit clean before anything syncs, and fails on an untagged or flagged claim.
 
 ## Reword a locked claim, never strengthen it
@@ -61,9 +62,9 @@ Anchor: test. A diff check fails the run when a locked span changes without a ma
 ## Treat silence as not approval
 
 Outside a write the harness gates, show the diff and wait for an explicit yes before generating a file, since silence and an unanswered question are not approval, of a change or of data; a printed run has nobody to answer, so ask for the yes yourself.
-An unanswered question stays unanswered even where the question tool's optional timeout closes it and the session proceeds on its own judgment, and an output style that tells Claude to start work and assume routine decisions does not waive the wait: a timed-out question is a no, and a style is an instruction, not a person's yes.
+A question the tool's optional timeout closes is a no, even where the session proceeds on its own judgment, and an output style that tells Claude to start work and assume routine decisions does not waive the wait, since a style is an instruction, not a person's yes.
 Plan mode holds edits until approved, but the hold ends there, does not bind where bypass permissions apply, covers edits rather than every write, and a teammate's plan is approved in the lead's session unread.
-Anchor: none (because a script-grantable approval is not an approval; the gate is the person).
+Anchor: none (because an approval a script can grant is not an approval; the gate is the person).
 
 ## Read agreement with a shown suggestion as anchored, not accurate
 
