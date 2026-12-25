@@ -753,7 +753,7 @@ test('cleanup-worktree.sh: reports head-branch deletion off and hands a refused 
   assert.match(src, /automatic head-branch deletion OFF/);
   assert.match(src, /gh repo edit \$REPO --delete-branch-on-merge/);
   assert.match(src, /run this yourself/);
-  assert.match(src, /gh api -X DELETE repos\/\$REPO\/git\/refs\/heads\/\$BRANCH"$/m);
+  assert.match(src, /gh api -X DELETE repos\/\$REPO\/git\/refs\/heads\/\$ref_path"$/m);
 });
 
 // #252: `gh pr merge --delete-branch` already removed the remote branch, so the
@@ -782,7 +782,7 @@ test('cleanup-worktree.sh: reports head-branch deletion off and hands a refused 
 // but at another head), 'fail' (gh errors after printing the 'other' line).
 // #915: `prHead` returns the sha the branch lookup's 'merged' and the commit
 // lookup's 'other' answer as the merged PR's head, in place of the worktree HEAD.
-function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', listPr = 'none', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false, failIgnoredScan = false, prHead } = {}) {
+function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', listPr = 'none', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false, failIgnoredScan = false, prHead } = {}) {
   const priorHash = process.env.GIT_DEFAULT_HASH;
   if (sha256) process.env.GIT_DEFAULT_HASH = 'sha256';
   let made;
@@ -800,16 +800,16 @@ function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, oth
   }
   const wt = join(base, 'wt');
   if (beforeWorktree) beforeWorktree({ work, origin, base });
-  execFileSync('git', ['-C', work, 'worktree', 'add', '-q', '-b', 'feat/x', wt]);
+  execFileSync('git', ['-C', work, 'worktree', 'add', '-q', '-b', branch, wt]);
   execFileSync('git', ['-C', wt, 'config', 'user.email', 'test@example.com']);
   execFileSync('git', ['-C', wt, 'config', 'user.name', 'House Test']);
   if (commit) commit(wt);
-  if (pushBranch) execFileSync('git', ['-C', work, 'push', '-q', 'origin', 'feat/x']);
+  if (pushBranch) execFileSync('git', ['-C', work, 'push', '-q', 'origin', branch]);
   if (pushRef) execFileSync('git', ['-C', wt, 'push', '-q', 'origin', `HEAD:refs/heads/${pushRef}`]);
   if (otherRemote) {
     const tree = execFileSync('git', ['-C', work, 'rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim();
     const other = execFileSync('git', ['-C', work, 'commit-tree', '-p', 'HEAD', '-m', 'other', tree], { encoding: 'utf8' }).trim();
-    execFileSync('git', ['-C', work, 'push', '-q', 'origin', `${other}:refs/heads/feat/x`]);
+    execFileSync('git', ['-C', work, 'push', '-q', 'origin', `${other}:refs/heads/${branch}`]);
   }
   const head = execFileSync('git', ['-C', wt, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const mergedHead = prHead ? prHead({ wt, origin }) : head;
@@ -868,7 +868,7 @@ function runCleanupWithFakeGh({ sha256 = false, pushBranch = false, pushRef, oth
     ].join('\n'), { mode: 0o755 });
   }
   const res = spawnSync('/bin/bash', [typeof script === 'function' ? script({ work }) : script, ...args, targetMain ? work : wt], { encoding: 'utf8', cwd: work, env: { ...env, ...extraEnv } });
-  const branchPresent = spawnSync('git', ['-C', work, 'rev-parse', '--verify', '-q', 'refs/heads/feat/x']).status === 0;
+  const branchPresent = spawnSync('git', ['-C', work, 'rev-parse', '--verify', '-q', `refs/heads/${branch}`]).status === 0;
   return { ...res, wt, work, base, branchPresent };
 }
 
@@ -892,6 +892,18 @@ test('cleanup-worktree.sh: a present remote branch that gh refuses to delete pri
   assert.match(res.stdout, /not deleted: the call was refused/);
   assert.match(res.stdout, /run this yourself/);
 });
+
+// #968: git allows `#` and `%` in a branch name, and unencoded either one makes
+// the DELETE name a different ref.
+for (const [branch, encoded] of [['fix/a#12', 'fix/a%2312'], ['fix/100%', 'fix/100%25'], ['fix/é', 'fix/%C3%A9']]) {
+  test(`cleanup-worktree.sh: the DELETE for ${branch} names it percent-encoded, keeping the slash`, () => {
+    const res = runCleanupWithFakeGh({ branch, pushBranch: true, ghDeletes: false });
+    assert.equal(res.status, 0, res.stderr);
+    assert.deepEqual(ghLog(res).split('\n').filter((l) => l.startsWith('api -X DELETE')), [`api -X DELETE repos/o/r/git/refs/heads/${encoded}`]);
+    // The command handed to the user names the same ref as the call.
+    assert.ok(res.stdout.includes(`    gh api -X DELETE repos/o/r/git/refs/heads/${encoded}\n`), res.stdout);
+  });
+}
 
 // #617: one call does the whole post-merge cleanup. Run from the default branch,
 // the script first brings that checkout up to origin (so it is the current copy

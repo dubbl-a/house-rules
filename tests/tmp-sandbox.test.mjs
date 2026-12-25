@@ -140,3 +140,25 @@ test('a commit from a sandboxed process starts no background git maintenance (#9
   assert.match(seen, /"commit"/, 'control: the trace records what git ran');
   assert.doesNotMatch(seen, /"maintenance"/);
 });
+
+// The shell suites get the same setting from tests/git-quiet.sh (#975).
+const QUIET = join(ROOT, 'tests', 'git-quiet.sh');
+
+for (const f of shellSuites) {
+  test(`tests/${f} sources git-quiet.sh before it first runs mktemp`, () => {
+    const src = readFileSync(join(ROOT, 'tests', f), 'utf8');
+    const sourced = src.search(/^\. "\$(?:SCRIPT_DIR|REPO_ROOT)[^"\n]*git-quiet\.sh"/m);
+    assert.ok(sourced >= 0, 'no line sources git-quiet.sh');
+    assert.ok(sourced < src.search(/^[^#\n]*\$\(mktemp\b/m), 'sourced after the first mktemp');
+  });
+}
+
+test('sourcing git-quiet.sh turns automatic maintenance off and keeps a list already set (#975)', () => {
+  // Without this process's own injected config, which tmp-sandbox.mjs set and would answer for the file.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_CONFIG_(COUNT|KEY_|VALUE_)/.test(k)));
+  const probed = { ...env, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'house.probe', GIT_CONFIG_VALUE_0: 'kept' };
+  const ask = (script) => spawnSync('bash', ['-c', `${script}git config --get maintenance.auto; git config --get house.probe`, 'sh', QUIET], { encoding: 'utf8', env: probed, cwd: tmpdir() });
+  assert.equal(ask('').stdout, 'kept\n', 'control: nothing else turns it off here');
+  const run = ask('set -u; . "$1"; ');
+  assert.equal(run.stdout, 'false\nkept\n', run.stderr);
+});

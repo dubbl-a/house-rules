@@ -1,17 +1,11 @@
 #!/usr/bin/env bash
 # Shared functions for the house git-hook floor (.githooks/*.d/10-house-branch).
 #
-# Managed by house: `house render` writes this file and .house/lock.json
-# records it, so a local edit is reported as tamper. Put your own logic in a
-# hook of your own under .githooks/<hook>.d/ instead.
+# Managed by house: .house/lock.json records it, so a local edit is reported as
+# tamper. Put your own logic in a hook of your own under .githooks/<hook>.d/.
 #
-# This file is SOURCED, never executed: every function returns, none exits, so
-# a guard keeps control of its own exit code. Bash 3.2 compatible (macOS
-# /bin/bash): no associative arrays, no mapfile, no `${x,,}`.
-#
-# Why a git hook at all: git is where a ref is actually resolved, so the
-# branch a command lands on is a fact here, not a guess from command text.
-# See ADR 0013 and issue #58.
+# SOURCED, never executed: every function returns and none exits. Bash 3.2 compatible
+# (macOS /bin/bash): no associative arrays, no mapfile, no `${x,,}`. See ADR 0013.
 
 # With lazy fetching off, git reports a tree a partial clone never fetched as
 # a path that is not there, which reads as a repo with no house.json (#913).
@@ -24,19 +18,15 @@ for _var in GIT_DIR GIT_COMMON_DIR GIT_OBJECT_DIRECTORY; do
   esac
 done
 
-# Globals the readers below set, pre-declared so `set -u` is safe for a caller
-# that probes them before reading a manifest.
+# Declared so that `set -u` is safe for a caller that probes them first.
 HOUSE_POLICY="${HOUSE_POLICY-}"
 HOUSE_PROTECTED="${HOUSE_PROTECTED-}"
 HOUSE_CARVEOUTS="${HOUSE_CARVEOUTS-}"
 HOUSE_TOPLEVEL="${HOUSE_TOPLEVEL-}"
 HOUSE_MANIFEST_SOURCE="${HOUSE_MANIFEST_SOURCE-}"
 
-# The node fallback for reading house.json, used only when jq is absent. Kept
-# as a single-quoted string, so it must not contain a single quote. It reads
-# the manifest on stdin, prints the same P/B/C line protocol the jq filter
-# below prints, and exits non-zero on anything it cannot read as the expected
-# shape.
+# Used only when jq is absent: prints the same P/B/C lines as the jq filter below. It
+# stands in single quotes, so it must not contain one.
 HOUSE_NODE_READER='
 try {
   var fs = require("fs");
@@ -54,9 +44,8 @@ try {
 }
 '
 
-# house_toplevel: prints the worktree root and sets HOUSE_TOPLEVEL.
-# Returns 1 when there is none (a bare repo), which every guard treats as
-# "not our business" rather than an error.
+# Prints the worktree root and sets HOUSE_TOPLEVEL. Returns 1 in a bare repo, which
+# the guards let pass.
 house_toplevel() {
   HOUSE_TOPLEVEL=$(git rev-parse --show-toplevel 2>/dev/null) || return 1
   [ -n "$HOUSE_TOPLEVEL" ] || return 1
@@ -65,30 +54,18 @@ house_toplevel() {
 }
 
 # house_manifest_read <toplevel> [rev ...]: reads house.json into HOUSE_POLICY,
-# HOUSE_PROTECTED (newline list) and HOUSE_CARVEOUTS (newline list), and names
-# what it read in HOUSE_MANIFEST_SOURCE.
+# HOUSE_PROTECTED and HOUSE_CARVEOUTS (newline lists), and names what it read in
+# HOUSE_MANIFEST_SOURCE.
 #
-# The manifest is read from a COMMIT, not from the working tree: `HEAD` by
-# default, or the revs given, in order. One Write to the working-tree
-# house.json would otherwise turn every layer of the policy off, and a policy a
-# session can rewrite in place is not a policy. The working-tree copy is the
-# last resort, used only when no given rev has a house.json at all, which is
-# the repo that adopted house before its first commit.
-#
-# The read goes through --no-replace-objects. A replace ref rewrites what an
-# object reads as without moving a single ref and without a commit or a push,
-# so `git replace -f master <side-branch>` would otherwise hand this function
-# the house.json of a branch that never passed a PR.
+# From a COMMIT, `HEAD` or the revs given in order, since a session can rewrite the
+# working tree; that copy counts only when no rev has a house.json (a repo with no
+# commit yet). --no-replace-objects, because `git replace` changes what an object
+# reads as with no commit and no push.
 #
 #   0  read it
 #   1  no house.json anywhere: the repo has not adopted house, fail open
-#   2  refuse: the manifest exists but cannot be read (bad JSON, unexpected
-#      shape, no JSON reader on PATH, or a blob a partial clone never fetched
-#      and cannot fetch now), or the tree that would name it was never
-#      fetched. Existence signals adoption, so
-#      unreadable policy denies rather than guesses, the same posture the
-#      PreToolUse hook takes when jq is missing. The message is already on
-#      stderr when this returns.
+#   2  refuse: it exists but cannot be read, or cannot be known to be absent. The
+#      message is already on stderr.
 house_manifest_read() {
   local top="$1" rev json found named
   shift
@@ -102,18 +79,14 @@ house_manifest_read() {
   found=1
   for rev in "$@"; do
     [ -n "$rev" ] || continue
-    # cat-file, not show: plumbing, one process, no pager, and it fails
-    # quietly on an unborn HEAD or a rev this clone does not have.
     json=$(git -C "$top" --no-replace-objects cat-file blob "$rev:house.json" 2>/dev/null </dev/null) && {
       HOUSE_MANIFEST_SOURCE="$rev:house.json"
       found=0
       break
     }
     json=""
-    # A partial clone that never fetched it, offline: git can name a blob it
-    # cannot read, or cannot read the tree that would name it. Either is
-    # unreadable, not absent: rev-parse exits 1 only when the commit has no
-    # such path, and a rev that is no commit has no manifest to read.
+    # rev-parse exits 1 only when the commit has no such path. Anything else is a blob or
+    # a tree that a partial clone never fetched: unreadable, not absent.
     named=0
     git -C "$top" --no-replace-objects rev-parse --verify --quiet "$rev:house.json" >/dev/null 2>&1 </dev/null || named=$?
     if [ "$named" -ne 1 ] && git -C "$top" --no-replace-objects rev-parse --verify --quiet "$rev^{commit}" >/dev/null 2>&1 </dev/null; then
@@ -131,9 +104,8 @@ house_manifest_read() {
   house_manifest_parse "$json"
 }
 
-# house_manifest_parse <json>: the parsing half of house_manifest_read, for a
-# caller that already holds the manifest text (and has set
-# HOUSE_MANIFEST_SOURCE). Returns 0 or 2, as house_manifest_read does.
+# house_manifest_parse <json>: for a caller that holds the text and has set
+# HOUSE_MANIFEST_SOURCE. Returns 0 or 2, as house_manifest_read does.
 house_manifest_parse() {
   local json="$1" raw rc line nl
   nl='
@@ -176,20 +148,13 @@ $raw
 EOF
 
   [ -n "$HOUSE_POLICY" ] || HOUSE_POLICY="pr"
-  # An empty protectedBranches list falls back to the same pair the PreToolUse
-  # hook falls back to, so the two enforcement points cannot disagree about
-  # what is protected.
+  # The PreToolUse hook falls back to the same pair.
   [ -n "$HOUSE_PROTECTED" ] || HOUSE_PROTECTED="master${nl}main${nl}"
   return 0
 }
 
-# house_manifest_strict <why> [extra protected, newline list]: sets the policy a
-# guard applies when the commit that should carry it cannot be read and nothing
-# trustworthy stands in for it: `pr`, no carve-outs, and the default protected
-# pair plus any extra names. The caller may pass the names HEAD (or the working
-# tree) protects: those can only ADD to what is protected, and nothing a
-# session controls can set the policy looser than `pr` here. Names <why> in
-# HOUSE_MANIFEST_SOURCE.
+# house_manifest_strict <why> [extra protected, newline list]: the policy when nothing
+# trustworthy can be read. The extra names can only add to what is protected.
 house_manifest_strict() {
   local nl='
 '
@@ -200,29 +165,18 @@ house_manifest_strict() {
   return 0
 }
 
-# The policy rule both branch guards apply (ADR 0027), in one place so no path
-# of either hook can drift from it. For a branch being moved or pushed there is
-# a TRUSTED source, the commit that already governs that branch (its own tip
-# for reference-transaction; the remote's commit, else the remote-tracking ref,
-# for pre-push), and there is HEAD, which the committer controls:
+# The policy rule both branch guards apply (ADR 0027). The TRUSTED source is the commit
+# that already governs the branch: its own tip for reference-transaction; for pre-push
+# the remote's commit, else the remote-tracking ref as a stand-in. HEAD is what the
+# committer controls.
 #
-#   1. HEAD's manifest (the working tree's when HEAD has none) is read once,
-#      by house_head_read. One that exists and cannot be read refuses the hook
-#      outright; the caller exits on 2.
-#   2. The policy, names and carve-outs come from the trusted source: its own
-#      when it has a readable manifest; HEAD's reading when it is the real
-#      commit (not a stand-in) and has none at all (a branch that never
-#      adopted house); the strict default (`pr`, master and main, no
-#      carve-outs) when its manifest cannot be read, when a stand-in has none,
-#      or when there is no trusted source.
-#   3. HEAD's protected names are always added. HEAD never sets the policy,
-#      except through the missing-manifest path of step 2.
-#
-# The caller then refuses when the policy is `pr` and the branch is in
-# HOUSE_PROTECTED, subject to its own allow conditions.
+#   1. house_head_read reads HEAD's manifest once. The caller exits on 2.
+#   2. Policy, names and carve-outs come from the trusted source when its manifest
+#      reads; from HEAD when that commit is no stand-in and has none at all; and from
+#      the strict default otherwise.
+#   3. HEAD's protected names are always added.
 
-# house_head_read <toplevel>: step 1. Reads HEAD (then the working tree) once
-# and keeps the reading in HOUSE_HEAD_*. Returns what house_manifest_read does.
+# house_head_read <toplevel>: step 1, kept in HOUSE_HEAD_*.
 HOUSE_HEAD_RC=1
 HOUSE_HEAD_POLICY=""
 HOUSE_HEAD_PROTECTED=""
@@ -238,13 +192,10 @@ house_head_read() {
   return "$HOUSE_HEAD_RC"
 }
 
-# house_source_read <toplevel> <object> <label>: reads the trusted source's
-# manifest from <object>, a blob name (`<rev>:house.json`, or a blob id),
-# for step 2. Returns 0 when read into HOUSE_*, 1 when there is no such blob,
-# 2 when it cannot be read. Its parse error is not printed, since an
-# unreadable source is not a refusal by itself: step 2 applies the strict
-# default. A one-entry cache keyed on <object>, because the refs one hook run
-# reads usually share a manifest, so a run of refs sharing one parses it once.
+# house_source_read <toplevel> <object> <label>: reads the trusted source's manifest
+# from a blob name into HOUSE_*. Returns 0, 1 when there is no such blob, or 2 when it
+# cannot be read, which is no refusal by itself, so the error is not printed. Keeps the
+# last <object>, since the refs of one run usually share a manifest.
 HOUSE_SRC_KEY=""
 HOUSE_SRC_RC=1
 HOUSE_SRC_POLICY=""
@@ -261,9 +212,7 @@ house_source_read() {
     if json=$(git -C "$1" --no-replace-objects cat-file blob "$2" 2>/dev/null </dev/null); then
       house_manifest_parse "$json" 2>/dev/null || HOUSE_SRC_RC=$?
     else
-      # rev-parse exits 1 only when the commit has no such path. A blob it can
-      # name, or a tree it cannot read, is a manifest this partial clone never
-      # fetched: unreadable, so HEAD's reading must not stand in for it.
+      # As in house_manifest_read: only 1 means absent, so HEAD must not stand in.
       git -C "$1" --no-replace-objects rev-parse --verify --quiet "$2" >/dev/null 2>&1 </dev/null || HOUSE_SRC_RC=$?
       [ "$HOUSE_SRC_RC" -eq 1 ] || HOUSE_SRC_RC=2
     fi
@@ -278,15 +227,11 @@ house_source_read() {
   return "$HOUSE_SRC_RC"
 }
 
-# house_policy_decide <source-state> <why>: steps 2 and 3, after
-# house_head_read. <source-state> is `read` (house_source_read returned 0, so
-# HOUSE_* hold the trusted source's reading), `missing` (the trusted source
-# has no house.json), `unreadable` (it has one that cannot be read) or `absent`
-# (there is no trusted source, or only a stand-in with no house.json). <why>
-# names the strict default's reason.
-# Leaves the decided policy, names and carve-outs in HOUSE_*. Returns 0, or 1
-# when the missing-manifest path finds no manifest anywhere (fail open, ADR
-# 0002), which the caller treats as "not this guard's business".
+# house_policy_decide <source-state> <why>: steps 2 and 3, into HOUSE_*. The state is
+# `read` (HOUSE_* hold the source's reading), `missing` (it has no house.json),
+# `unreadable`, or `absent` (no source, or a stand-in with no house.json). <why> names
+# the strict default's reason. Returns 1 when there is no manifest anywhere, which
+# fails open (ADR 0002).
 house_policy_decide() {
   local nl='
 ' head_names=""
@@ -309,8 +254,7 @@ house_policy_decide() {
   return 0
 }
 
-# house_branch: prints the current branch name. A detached HEAD prints nothing
-# and returns 1 (there is no branch to protect, so guards exit 0 on it).
+# Prints the current branch, or returns 1 on a detached HEAD.
 house_branch() {
   local b
   b=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || return 1
@@ -319,25 +263,38 @@ house_branch() {
   return 0
 }
 
-# house_is_protected <name>: exact match against HOUSE_PROTECTED.
+# Where git set core.ignorecase (macOS by default), refs/heads/MAIN and refs/heads/main
+# are one loose file, so a move of one moves the other.
+HOUSE_IGNORECASE=""
+house_ignorecase() {
+  if [ -z "$HOUSE_IGNORECASE" ]; then
+    HOUSE_IGNORECASE=$(git config --bool core.ignorecase 2>/dev/null) || HOUSE_IGNORECASE=false
+  fi
+  [ "$HOUSE_IGNORECASE" = true ]
+}
+
 house_is_protected() {
-  local want="$1" p
+  local want="$1" p found=1 folded=0
+  if house_ignorecase && ! shopt -q nocasematch; then
+    shopt -s nocasematch
+    folded=1
+  fi
   while IFS= read -r p; do
     [ -z "$p" ] && continue
-    if [ "$want" = "$p" ]; then
-      return 0
+    if [[ "$want" == "$p" ]]; then
+      found=0
+      break
     fi
   done <<EOF
 $HOUSE_PROTECTED
 EOF
-  return 1
+  [ "$folded" -eq 0 ] || shopt -u nocasematch
+  return "$found"
 }
 
-# house_carve_out_satisfied <newline-separated paths>: true (0) only when
-# HOUSE_CARVEOUTS is non-empty AND every path matches at least one carve-out
-# glob under shell `case` semantics (`*` crosses `/`). An empty path list is
-# NOT satisfied, so "nothing changed" cannot be mistaken for "carve-out only".
-# Same predicate as carve_out_satisfied in the PreToolUse hook.
+# house_carve_out_satisfied <newline-separated paths>: true only when every path
+# matches a carve-out glob. An empty list is NOT satisfied. Same predicate as
+# carve_out_satisfied in the PreToolUse hook.
 house_carve_out_satisfied() {
   local paths="$1" path glob ok
   [ -z "$HOUSE_CARVEOUTS" ] && return 1
@@ -347,9 +304,7 @@ house_carve_out_satisfied() {
     ok=1
     while IFS= read -r glob; do
       [ -z "$glob" ] && continue
-      # Intentional unquoted glob expansion: $glob is a house.json pattern,
-      # matched as a shell glob (so `*` crosses `/`), not a literal string.
-      # shellcheck disable=SC2254
+      # shellcheck disable=SC2254 # $glob is a house.json pattern; `*` crosses `/`
       case "$path" in
         $glob) ok=0; break ;;
       esac
@@ -363,9 +318,7 @@ EOF
   return 0
 }
 
-# house_refuse <hook> <first line> [more lines...]: the one refusal block every
-# guard prints, so the wording cannot drift between them. Always returns 1, so
-# a guard can `house_refuse ... ; exit $?`.
+# house_refuse <hook> <first line> [more lines...]: always returns 1.
 house_refuse() {
   local hook="$1" first repo top
   shift

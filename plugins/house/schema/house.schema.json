@@ -33,7 +33,7 @@
     "rulesList": {
       "type": "boolean",
       "default": true,
-      "description": "Whether render writes .claude/rules/house/all-rules.md, the headings of every rendered rule grouped by file, with no paths: so Claude Code loads it in every session (ADR 0021). Absent means true; false makes render write no list and remove the one it wrote."
+      "description": "Whether render writes .claude/rules/house/all-rules.md, the headings of every rendered rule grouped by file, with no paths: so Claude Code loads it in every session (ADR 0021). Where render writes the AGENTS.md block and CLAUDE.md imports AGENTS.md, it holds only the headings the block leaves out, the claude-code module's, and with none of those there is no file (ADR 0030). Absent means true; false makes render write no list and remove the one it wrote."
     },
     "modules": {
       "type": "object",

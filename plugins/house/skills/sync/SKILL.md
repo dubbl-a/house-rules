@@ -180,7 +180,7 @@ Print the release notes between the old pin and the new one. Without a vOLD (no 
 node ${CLAUDE_PLUGIN_ROOT}/scripts/house changes vOLD vNEW
 ```
 
-It prints the notes of each published release after vOLD up to vNEW, oldest first, as Markdown under a `## house-rules vOLD to vNEW` heading. They are the release notes as published, not trimmed to the modules this repo enables. Offline it prints `release notes not available (...)` with the releases URL and exits 0: put that line in the body as it is. If step 4 printed a `module ... is not in house.json` warning, add that line to the body too, as step 4 says.
+It prints the notes of each published release after vOLD up to vNEW, oldest first, as Markdown under a `## house-rules vOLD to vNEW` heading. They are the release notes as published, not trimmed to the modules this repo enables. Where they would be too long for a pull request body, it says so in one sentence and prints one line per release with its link instead: use that output as it is. Offline it prints `release notes not available (...)` with the releases URL and exits 0: put that line in the body as it is. If step 4 printed a `module ... is not in house.json` warning, add that line to the body too, as step 4 says.
 
 For `branchPolicy: pr`, from the worktree (the split ORCHESTRATION.md draws: a subagent commits, the session pushes and opens the PR):
 

@@ -80,6 +80,8 @@ history rather than as drift the gate should have caught.
 
 Moved from the rule text, 2026-12-16: The harness's prompt audit flags a command or file that does not exist in instruction files when someone runs it; the gate carries that check to the README, the changelog, and every scanned doc, on every commit.
 
+Moved from the rule text, 2026-12-25: `house render --apply` offers the github module's pr-checks scaffold once, where the file is absent, and `--scaffold` offers it again.
+
 ## Put a fact where its litmus test says it belongs
 
 repo-a routes a fact by litmus test across four tiers: the root `CLAUDE.md` for facts a
@@ -309,6 +311,9 @@ as soon as a house rule in it grows a line (#696). On 2026-12-10 torrance-watch'
 lines; a ceiling of 864 would have failed the held release's sync, because unreleased house rules in
 that set had grown 8 lines, so the ceiling was set to 872. The co-load
 finding says so, and the adopter-preflight summary shows each adopter's worst set beside its ceiling.
+The same run also warns when the render changes a vendored script that calls `gh` and an adopter
+has tests that look like stand-ins for it (`scripts/gh-stand-ins.mjs`, #979); the warning never
+fails the job.
 Lines alone do not hold the budget, because folding two rule lines into one keeps the line count
 while the words grow (#664). No outside source sets a co-load size, so the bytes are a growth
 budget, not a threshold: `house render --apply` records the worst co-load set's byte total in

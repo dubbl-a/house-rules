@@ -153,6 +153,12 @@ function fakeNativeBody(overrides = {}) {
     // The verify stage as native writes it: every vote counts whether or not
     // the verifier looked anything up (issue #666). `lookup: false` renames
     // the tally callback, for the refusal.
+    // The result native returns when no source gave a claim. `emptyReturn: false` drops it, for the refusal.
+    ...(overrides.emptyReturn === false ? [] : [
+      'if (rankedClaims.length === 0) return {',
+      '    stats: { angles: scope.angles.length, sources: allSources.length, claims: 0, dupes: dupes.length },',
+      '  }',
+    ]),
     'phase("Verify")',
     'const voted = (await parallel(',
     '  rankedClaims.map(claim => () =>',
@@ -442,11 +448,12 @@ test('deep-research check: the rebuilt effort block applies args.efforts and rej
 const confirmBlock = (fork, start) => fork.slice(start, fork.indexOf('\n}\n', fork.indexOf('log("Depth: ')) + 3);
 
 // Issue #873: a run whose upper bound is above a deep run at its default verify
-// cap (281 agents) is refused before any agent is spawned unless args carry
+// cap (284 agents) is refused before any agent is spawned unless args carry
 // confirmedMaxAgents at least that large. The bound counts the scope agent, up
 // to 6 search agents (the scope schema's maxItems), maxFetch + fetchOverflow
-// fetches, every verify vote at the ceiling and again as a retry, and the
-// synthesis: 8 + 25 + 8 + 2 x 40 x 3 for deep. The block is run as the
+// fetches plus their refill (#971, up to the 36 results six searches return),
+// every verify vote at the ceiling and again as a retry, and the synthesis:
+// 8 + 36 + 2 x 40 x 3 for deep. The block is run as the
 // workflow runtime would, so a refusal is the block's own early return.
 test('deep-research check: the rebuilt fork refuses a run above a capped deep run with no confirmation, and says how to proceed (issue #873)', async () => {
   const { res, fork } = await rebuiltDefaultFork();
@@ -454,20 +461,20 @@ test('deep-research check: the rebuilt fork refuses a run above a capped deep ru
   const start = fork.indexOf('const ARGS_OBJ');
   const block = confirmBlock(fork, start);
   const run = (args) => new Function('args', 'log', `${block}\nreturn { BUDGET }`)(args, () => {});
-  // All claims: 8 + 25 + 8 + 2 x 500 x 3 = 3041 at most, the figure the run's own log line prints.
+  // All claims: 8 + 36 + 2 x 500 x 3 = 3044 at most, the figure the run's own log line prints.
   const all = run({ question: 'q', depth: 'deep', budget: { maxVerifyClaims: 500 } });
   assert.ok(all.error, 'an all-claims run with no confirmation is refused');
-  assert.match(all.error, /at most ~3041 agents/);
+  assert.match(all.error, /at most ~3044 agents/);
   assert.match(all.error, /confirmedMaxAgents/);
-  assert.match(all.error, /--workflow-estimate 3041/, 'names the command that prices it');
+  assert.match(all.error, /--workflow-estimate 3044/, 'names the command that prices it');
   assert.match(all.error, /token total/, 'names what the confirmation must state');
-  assert.match(all.error, /~281 agents/, 'names the line it is compared with');
+  assert.match(all.error, /~284 agents/, 'names the line it is compared with');
   assert.match(all.error, /verify cap/, 'names the other way out');
   assert.match(all.error, /before any agent was started/i);
   assert.match(all.error, /cannot know the claim count[^.]*most it can spend[^.]*usual figure is lower/i, 'says the bound is a ceiling, not the expected size');
   assert.doesNotMatch(all.error, /if every verify slot fills/, 'no second figure equal to the bound');
   // A confirmation below the run's upper bound refuses the same way.
-  for (const confirmedMaxAgents of [3040, 281, 0, '3041', 3040.5, null]) {
+  for (const confirmedMaxAgents of [3043, 284, 0, '3044', 3043.5, null]) {
     const small = run({ question: 'q', depth: 'deep', budget: { maxVerifyClaims: 500 }, confirmedMaxAgents });
     assert.match(small.error || '', /confirmedMaxAgents/, `confirmedMaxAgents ${JSON.stringify(confirmedMaxAgents)} is not enough`);
   }
@@ -482,7 +489,7 @@ test('deep-research check: the rebuilt fork proceeds past the confirmation check
   const block = confirmBlock(fork, start);
   const run = (args) => new Function('args', 'log', `${block}\nreturn { BUDGET }`)(args, () => {});
   const all = { question: 'q', depth: 'deep', budget: { maxVerifyClaims: 500 } };
-  assert.equal(run({ ...all, confirmedMaxAgents: 3041 }).error, undefined, 'exactly the upper bound is enough');
+  assert.equal(run({ ...all, confirmedMaxAgents: 3044 }).error, undefined, 'exactly the upper bound is enough');
   assert.equal(run({ ...all, confirmedMaxAgents: 9000 }).BUDGET.maxVerifyClaims, 500, 'a confirmation changes nothing about the run');
   for (const depth of ['light', 'standard', 'deep']) assert.equal(run({ question: 'q', depth }).error, undefined, `${depth} at its default cap needs no confirmation`);
   assert.equal(run({ question: 'q', depth: 'deep', budget: { maxVerifyClaims: 40 } }).error, undefined, 'a deep run at its own ceiling is the line, not above it');
@@ -496,7 +503,7 @@ test('deep-research check: the line comes from the deep preset, so it moves when
   const block = confirmBlock(fork, start);
   const wider = block.replace('maxFetch: 25, fetchOverflow: 8', 'maxFetch: 125, fetchOverflow: 8');
   assert.notEqual(wider, block, 'the deep preset was edited');
-  // standard at cap 55: 8 + 15 + 5 + 2 x 55 x 3 = 358, above 281 and below the moved line, 8 + 125 + 8 + 240 = 381.
+  // standard at cap 55: 8 + 36 + 2 x 55 x 3 = 374, above 284 and below the moved line, 8 + 125 + 8 + 240 = 381.
   const args = { question: 'q', depth: 'standard', budget: { maxVerifyClaims: 55 } };
   assert.ok(new Function('args', 'log', `${block}\nreturn { BUDGET }`)(args, () => {}).error, 'above the line as shipped');
   const r = new Function('args', 'log', `${wider}\nreturn { BUDGET }`)({ question: 'q', depth: 'deep' }, () => {});
@@ -508,11 +515,12 @@ test('deep-research check: the depth log states a true upper bound: six angles, 
   const { fork } = await rebuiltDefaultFork();
   const block = confirmBlock(fork, fork.indexOf('const ARGS_OBJ'));
   const bound = (args) => { const logs = []; new Function('args', 'log', `${block}\nreturn {}`)(args, (m) => logs.push(m)); return logs[0]; };
-  // 1 scope + 6 search + (maxFetch + fetchOverflow) fetch + 2 x ceiling x votes verify + 1 synthesis.
-  assert.match(bound({ question: 'q', depth: 'light' }), /at most ~66 agents/);
-  assert.match(bound({ question: 'q', depth: 'standard' }), /at most ~178 agents/);
-  assert.match(bound({ question: 'q', depth: 'deep' }), /at most ~281 agents/);
-  assert.match(bound({ question: 'q', depth: 'standard', budget: { maxVerifyClaims: 500 } }), /at most ~3028 agents/);
+  // 1 scope + 6 search + fetches with their refill + 2 x ceiling x votes verify + 1 synthesis.
+  assert.match(bound({ question: 'q', depth: 'light' }), /at most ~76 agents/);
+  assert.match(bound({ question: 'q', depth: 'standard' }), /at most ~194 agents/);
+  assert.match(bound({ question: 'q', depth: 'deep' }), /at most ~284 agents/);
+  assert.match(bound({ question: 'q', depth: 'deep', budget: { maxFetch: 60 } }), /at most ~316 agents/, 'past 36 results there is nothing to refill with');
+  assert.match(bound({ question: 'q', depth: 'standard', budget: { maxVerifyClaims: 500 } }), /at most ~3044 agents/);
 });
 
 test('deep-research check: the verifyNote says an extension above the line needs confirmedMaxAgents (issue #873)', async () => {
@@ -635,8 +643,8 @@ test('deep-research check: the rebuilt depth presets carry the per-angle floor a
     assert.equal(r.BUDGET.maxVerifyCeiling, ceiling, depth);
     assert.match(r.logs[0], new RegExp(`ceiling ${ceiling}\\b`), depth);
   }
-  // standard: 8 + (15 + 5) fetched + 2 x 25 x 3 votes (each retried once) = 178 at the ceiling.
-  assert.match(run('q').logs[0], /at most ~178 agents/);
+  // standard: 8 + 36 fetched with refills + 2 x 25 x 3 votes (each retried once) = 194 at the ceiling.
+  assert.match(run('q').logs[0], /at most ~194 agents/);
   assert.equal(run({ question: 'q', budget: { maxVerifyCeiling: 50 } }).BUDGET.maxVerifyCeiling, 50);
   // An explicit maxVerifyClaims above the preset ceiling is honored, not clamped.
   assert.equal(run({ question: 'q', budget: { maxVerifyClaims: 40 } }).BUDGET.maxVerifyCeiling, 40);
@@ -817,11 +825,11 @@ test('deep-research check: the rebuilt search stage starts fetches in one fixed 
     // a null result skipping the rest, with no barrier between items.
     const pipeline = (items, ...stages) => Promise.all(items.map((item) => stages.reduce((p, stage) => p.then((v) => (v == null ? null : stage(v))), Promise.resolve(item))));
     const normURL = (u) => String(u).toLowerCase().replace(/\/$/, '');
-    const out = await new AsyncFunction('scope', 'agent', 'parallel', 'pipeline', 'log', 'normURL', 'stripLabelChars', 'MAX_FETCH', 'BUDGET', 'MODELS', 'EFFORTS', 'SEARCH_PROMPT', 'FETCH_PROMPT', 'SEARCH_SCHEMA', 'EXTRACT_SCHEMA', `
+    const out = await new AsyncFunction('scope', 'agent', 'parallel', 'pipeline', 'log', 'normURL', 'stripLabelChars', 'MAX_FETCH', 'BUDGET', 'MODELS', 'EFFORTS', 'SEARCH_PROMPT', 'FETCH_PROMPT', 'SEARCH_SCHEMA', 'EXTRACT_SCHEMA', 'budget', `
       ${block}
       return { allSources, dupes, budgetDropped }`)(
       { angles: ['A', 'B', 'C', 'D'].map((label) => ({ label })) }, agent, parallel, pipeline, () => {}, normURL, String, 3, { fetchOverflow: 0 }, {}, {},
-      (angle) => angle.label, (source, angle) => angle + ' ' + source.url, {}, {});
+      (angle) => angle.label, (source, angle) => angle + ' ' + source.url, {}, {}, { remaining: () => Infinity });
     return {
       fetches: calls.filter((l) => l.startsWith('fetch:')),
       sources: out.allSources.map((s) => s.angle + ' ' + s.url),
@@ -855,28 +863,39 @@ test('deep-research check: --rebuild refuses, naming the patch, when the search 
 /**
  * Runs the rebuilt search-to-fetch stage over `searches` (angle label to its
  * results, null for a failed search) at the given fetch budget, and reports
- * the fetch calls in start order, the per-angle fetch counts the fork returns,
- * the dupes and budget drops, and the log lines.
+ * the fetch calls in start order, the dupes and budget drops, the log lines,
+ * and the stats the fork's final result would carry. Every fetch returns one
+ * claim unless `empty(url)` names how it comes back empty: 'none' (no claims),
+ * 'null' (a skipped or dead agent) or 'throw'. `remaining` is what the
+ * runtime's token budget has left.
  */
-async function runFetchDeal(searches, { maxFetch, fetchOverflow }) {
+async function runFetchDeal(searches, { maxFetch, fetchOverflow }, { empty = () => undefined, remaining = Infinity } = {}) {
   const { fork } = await rebuiltDefaultFork();
   const start = fork.indexOf('const seen = new Map()');
   const block = fork.slice(start, fork.indexOf('\n', fork.indexOf('const allSources = ')));
+  const statsStart = fork.lastIndexOf('  stats: {\n');
+  const stats = fork.slice(statsStart, fork.indexOf('\n  },', statsStart) + '\n  },'.length);
+  const noClaims = fork.match(/stats: \{ angles: .*claims: 0, .*\}/)[0];
   const fetches = [];
   const logs = [];
-  const agent = (prompt, opts) => {
-    if (opts.phase === 'Search') return Promise.resolve(searches[prompt] && { results: searches[prompt] });
-    fetches.push(opts.label.slice('fetch:'.length));
-    return Promise.resolve({ sourceQuality: 'primary', claims: [] });
+  const agent = async (prompt, opts) => {
+    if (opts.phase === 'Search') return searches[prompt] && { results: searches[prompt] };
+    const url = opts.label.slice('fetch:'.length);
+    fetches.push(url);
+    const how = empty(url);
+    if (how === 'throw') throw new Error('fetch agent failed');
+    if (how === 'null') return null;
+    return { sourceQuality: 'primary', claims: how === 'none' ? [] : [{ claim: url }] };
   };
   const parallel = (thunks) => Promise.all(thunks.map((t) => t()));
   const normURL = (u) => String(u).toLowerCase().replace(/\/$/, '');
-  const out = await new AsyncFunction('scope', 'agent', 'parallel', 'log', 'normURL', 'stripLabelChars', 'MAX_FETCH', 'BUDGET', 'MODELS', 'EFFORTS', 'SEARCH_PROMPT', 'FETCH_PROMPT', 'SEARCH_SCHEMA', 'EXTRACT_SCHEMA', `
+  const out = await new AsyncFunction('scope', 'agent', 'parallel', 'log', 'normURL', 'stripLabelChars', 'MAX_FETCH', 'BUDGET', 'MODELS', 'EFFORTS', 'SEARCH_PROMPT', 'FETCH_PROMPT', 'SEARCH_SCHEMA', 'EXTRACT_SCHEMA', 'budget', `
     ${block}
-    return { dupes, budgetDropped, fetchedPerAngle }`)(
+    const NO_LOOKUP = {}, voted = [], VOTES_PER_CLAIM = 3
+    return { allSources, dupes, budgetDropped, noClaimsStats: ({ ${noClaims} }).stats, ${stats} }`)(
     { angles: Object.keys(searches).map((label) => ({ label })) }, agent, parallel, (line) => logs.push(line), normURL, String, maxFetch, { fetchOverflow }, {}, {},
-    (angle) => angle.label, (source, angle) => angle + ' ' + source.url, {}, {});
-  return { fetches, logs, dupes: out.dupes, dropped: out.budgetDropped, fetchedPerAngle: out.fetchedPerAngle };
+    (angle) => angle.label, (source, angle) => angle + ' ' + source.url, {}, {}, { remaining: () => remaining });
+  return { fetches, logs, sources: out.allSources, dupes: out.dupes, dropped: out.budgetDropped, stats: out.stats, noClaimsStats: out.noClaimsStats, fetchedPerAngle: out.stats.fetchedPerAngle };
 }
 
 const fiveAngles = (relevance) => Object.fromEntries(['A', 'B', 'C', 'D', 'E'].map((a) => [a, [1, 2, 3, 4].map((n) => ({ url: `https://${a.toLowerCase()}.example/${n}`, title: a + n, relevance }))]));
@@ -885,6 +904,7 @@ test('deep-research check: the rebuilt fetch stage deals slots round-robin, so e
   const { res, fork } = await rebuiltDefaultFork();
   assert.equal(res.status, 0, res.stdout + res.stderr);
   assert.equal(fork.split('\n    fetchedPerAngle,\n').length, 2, 'the final stats carry the per-angle fetch counts, once');
+  assert.equal((fork.match(/slotsRefilled: refill\.length/g) || []).length, 4, 'every result with stats says how many slots were refilled');
   const run = await runFetchDeal(fiveAngles('medium'), { maxFetch: 8, fetchOverflow: 2 });
   assert.deepEqual(run.fetchedPerAngle, { A: 2, B: 2, C: 2, D: 1, E: 1 }, 'five angles of four results, eight slots: every angle gets a fetch');
   assert.equal(run.fetches.length, 8);
@@ -937,6 +957,136 @@ test('deep-research check: --rebuild refuses, naming the patch, when the fetch d
   assert.match(res.stdout, /rebuild refused/);
   assert.match(res.stdout, /fetch deal \(#716\)/);
   assert.ok(!existsSync(out), 'no partial fork written');
+});
+
+// Issue #971: a fetch that comes back with no claims is replaced, once, from
+// the results the budget dropped.
+
+/** `angles` as labels to result counts, every result at one relevance, as searches. */
+const searchesOf = (counts, relevance = 'medium') => Object.fromEntries(Object.entries(counts).map(([a, n]) => [a, Array.from({ length: n }, (_, i) => ({ url: `${a}/${i + 1}`, title: a + (i + 1), relevance }))]));
+const emptyAt = (urls, how = 'none') => (url) => (urls.includes(url) ? how : undefined);
+
+test('deep-research check: the rebuilt fetch stage fetches an unread result for an empty fetch, from the angle that lost the source (issue #971)', async () => {
+  for (const how of ['none', 'null', 'throw']) {
+    const run = await runFetchDeal(searchesOf({ A: 2, B: 2, C: 2 }), { maxFetch: 3, fetchOverflow: 0 }, { empty: emptyAt(['B/1'], how) });
+    assert.deepEqual(run.fetches, ['A/1', 'B/1', 'C/1', 'B/2'], `${how}: B's spare, not the first one dropped`);
+    assert.equal(run.stats.slotsRefilled, 1, how);
+    assert.equal(run.stats.budgetDropped, 2, `${how}: the refilled URL is no longer counted as dropped`);
+    assert.deepEqual(run.fetchedPerAngle, { A: 1, B: 2, C: 1 }, how);
+    assert.equal(run.sources.length, how === 'null' ? 3 : 4, `${how}: the refilled source reaches the claim pool`);
+    assert.equal(run.logs.filter((l) => /^Refill: /.test(l)).length, 1, how);
+    assert.ok(run.logs.includes('Refill: 1 fetches came back empty; fetching 1 unused results in one extra round (B)'), run.logs.join('\n'));
+  }
+});
+
+test('deep-research check: the rebuilt refill takes another angle\'s result when the angle that lost has none (issue #971)', async () => {
+  const run = await runFetchDeal(searchesOf({ A: 3, B: 1, C: 3 }), { maxFetch: 3, fetchOverflow: 0 }, { empty: emptyAt(['B/1', 'C/1']) });
+  assert.deepEqual(run.fetches.slice(3), ['C/2', 'C/3'], 'C replaces its own, then B\'s slot goes to C, which lost a source, ahead of A');
+  assert.deepEqual(run.fetchedPerAngle, { A: 1, B: 1, C: 3 });
+  assert.equal(run.stats.slotsRefilled, 2);
+});
+
+test('deep-research check: the rebuilt refill is one round, never more than the fetches that came back empty (issue #971)', async () => {
+  const few = await runFetchDeal(searchesOf({ A: 2, B: 2, C: 2 }), { maxFetch: 4, fetchOverflow: 0 }, { empty: () => 'none' });
+  assert.equal(few.fetches.length, 6, 'four empty, two spares, and the empty spares are not replaced');
+  assert.equal(few.stats.slotsRefilled, 2);
+  assert.equal(few.stats.budgetDropped, 0);
+  const many = await runFetchDeal(fiveAngles('medium'), { maxFetch: 8, fetchOverflow: 2 }, { empty: () => 'none' });
+  assert.equal(many.fetches.length, 16, 'eight empty, eight refilled, no third round');
+  assert.equal(many.stats.slotsRefilled, 8);
+  assert.equal(many.stats.budgetDropped, 4);
+  assert.equal(new Set(many.fetches).size, 16, 'no URL is fetched twice');
+});
+
+test('deep-research check: the rebuilt fetch stage adds no agent with no empty fetch, no spare, or a spent token budget (issue #971)', async () => {
+  const cases = [
+    ['no empty fetch', searchesOf({ A: 2, B: 2, C: 2 }), 3, {}, ['A/1', 'B/1', 'C/1'], 3],
+    ['no spare', searchesOf({ A: 1, B: 1 }), 3, { empty: () => 'none' }, ['A/1', 'B/1'], 0],
+    ['token budget spent', searchesOf({ A: 2, B: 2 }), 2, { empty: () => 'throw', remaining: 0 }, ['A/1', 'B/1'], 2],
+  ];
+  for (const [name, searches, maxFetch, opts, fetches, dropped] of cases) {
+    const run = await runFetchDeal(searches, { maxFetch, fetchOverflow: 0 }, opts);
+    assert.deepEqual(run.fetches, fetches, name);
+    assert.equal(run.stats.slotsRefilled, 0, name);
+    assert.equal(run.stats.budgetDropped, dropped, name);
+    assert.ok(!run.logs.some((l) => /^Refill: /.test(l)), name);
+  }
+});
+
+test('deep-research check: the rebuilt refill never fetches a URL twice, and a refilled URL leaves budgetDropped (issue #971)', async () => {
+  const result = (url, relevance) => ({ url, title: url, relevance });
+  // B drops the shared URL, then C takes it as high-relevance overflow.
+  const fetched = await runFetchDeal({ A: [result('a', 'high')], B: [result('s', 'medium'), result('b', 'low')], C: [result('s', 'high')] }, { maxFetch: 1, fetchOverflow: 1 }, { empty: emptyAt(['a']) });
+  assert.deepEqual(fetched.fetches, ['a', 's', 'b'], 's is already fetched, so B refills with b');
+  assert.deepEqual(fetched.dropped, [], 'the copy of s that B dropped was read for C (#986)');
+  // The same with nothing to refill: a page that was read is not counted as dropped.
+  const full = await runFetchDeal({ A: [result('a', 'high')], B: [result('s', 'medium'), result('b', 'low')], C: [result('s', 'high')] }, { maxFetch: 1, fetchOverflow: 1 });
+  assert.deepEqual(full.fetches, ['a', 's']);
+  assert.deepEqual(full.dropped.map((d) => d.url), ['b']);
+  assert.deepEqual(full.dupes.map((d) => d.angle + ' ' + d.url + ' dupOf ' + d.dupOf.angle), ['B s dupOf C']);
+  assert.equal(full.stats.slotsRefilled, 0);
+  // Two angles drop the same URL: one refill takes it, and neither copy stays dropped.
+  const twice = await runFetchDeal({ A: [result('a', 'high')], B: [result('s', 'medium'), result('b', 'low')], C: [result('s/', 'medium'), result('c', 'low')] }, { maxFetch: 1, fetchOverflow: 0 }, { empty: emptyAt(['a']) });
+  assert.deepEqual(twice.fetches, ['a', 's']);
+  assert.deepEqual(twice.dropped.map((d) => d.url).sort(), ['b', 'c']);
+  assert.deepEqual(twice.dupes.map((d) => d.angle + ' ' + d.url + ' dupOf ' + d.dupOf.angle), ['C s/ dupOf B']);
+});
+
+test('deep-research check: the rebuilt agent bound covers the worst-case refill at every preset (issue #971)', async () => {
+  const { fork } = await rebuiltDefaultFork();
+  const block = confirmBlock(fork, fork.indexOf('const ARGS_OBJ'));
+  // The most a search can return: six angles of six results, all high relevance.
+  const worst = searchesOf({ A: 6, B: 6, C: 6, D: 6, E: 6, F: 6 }, 'high');
+  // preset: the fetches it can start over both rounds, and its verify agents at the ceiling.
+  const presets = { light: [20, 2 * 12 * 2], standard: [36, 2 * 25 * 3], deep: [36, 2 * 40 * 3] };
+  for (const [depth, [fetches, verify]] of Object.entries(presets)) {
+    const logs = [];
+    const { BUDGET } = new Function('args', 'log', `${block}\nreturn { BUDGET }`)({ question: 'q', depth }, (m) => logs.push(m));
+    const run = await runFetchDeal(worst, BUDGET, { empty: () => 'none' });
+    assert.equal(run.fetches.length, fetches, depth);
+    assert.match(logs[0], new RegExp(`at most ~${1 + 6 + fetches + verify + 1} agents`), depth);
+  }
+});
+
+test('deep-research check: --rebuild refuses, naming the patch, when the refill anchors no longer match (issue #971)', () => {
+  const dir = mktemp('house-dr-');
+  const bin = fakeBinary(dir, fakeNativeBody({ emptyReturn: false }));
+  const out = join(dir, 'deep-research-pinned.js');
+  const res = runDrCheck([`--binary=${bin}`, `--rebuild=${out}`]);
+  assert.equal(res.status, 3, res.stdout + res.stderr);
+  assert.match(res.stdout, /rebuild refused/);
+  assert.match(res.stdout, /fetch refill \(#971\)/);
+  assert.ok(!existsSync(out), 'no partial fork written');
+});
+
+// Issue #981: fetchedPerAngle counts results dealt, so a finished run also
+// says how many of each angle's pages gave a claim.
+
+test('deep-research check: the rebuilt stats read 0 for an angle with no page that gave a claim, however its fetches failed (issue #981)', async () => {
+  const searches = { ...searchesOf({ A: 2, B: 3, C: 2 }), D: null };
+  for (const how of ['none', 'null', 'throw']) {
+    const run = await runFetchDeal(searches, { maxFetch: 4, fetchOverflow: 0 }, { empty: (url) => (url.startsWith('B/') ? how : undefined) });
+    assert.deepEqual(run.fetchedPerAngle, { A: 2, B: 2, C: 1, D: 0 }, `${how}: B was dealt a result and a refill`);
+    assert.deepEqual(run.stats.sourcesWithClaimsPerAngle, { A: 2, B: 0, C: 1, D: 0 }, how);
+    const none = await runFetchDeal(searches, { maxFetch: 4, fetchOverflow: 0 }, { empty: () => how });
+    assert.deepEqual(none.noClaimsStats.sourcesWithClaimsPerAngle, { A: 0, B: 0, C: 0, D: 0 }, `${how}: the no-claims result carries it too`);
+  }
+});
+
+test('deep-research check: a healthy run makes the same agent calls and stats, with every dealt page counted (issue #981)', async () => {
+  const run = await runFetchDeal(searchesOf({ A: 2, B: 2 }), { maxFetch: 3, fetchOverflow: 0 });
+  assert.deepEqual(run.fetches, ['A/1', 'B/1', 'A/2']);
+  const { sourcesWithClaimsPerAngle, agentCalls, noLookupVotesFirstPass, noLookupVotesAfterRetry, ...rest } = run.stats;
+  assert.deepEqual(rest, { budgetDropped: 1, fetchedPerAngle: { A: 2, B: 1 }, slotsRefilled: 0 });
+  assert.deepEqual(sourcesWithClaimsPerAngle, { A: 2, B: 1 });
+});
+
+test('deep-research check: a refilled page counts for the angle it was drawn for, on every result with stats (issue #981)', async () => {
+  const run = await runFetchDeal(searchesOf({ A: 1, B: 3 }), { maxFetch: 2, fetchOverflow: 0 }, { empty: emptyAt(['A/1']) });
+  assert.deepEqual(run.fetches, ['A/1', 'B/1', 'B/2']);
+  assert.deepEqual(run.stats.sourcesWithClaimsPerAngle, { A: 0, B: 2 });
+  const { fork } = await rebuiltDefaultFork();
+  assert.equal((fork.match(/slotsRefilled: refill\.length, sourcesWithClaimsPerAngle\b/g) || []).length, 4);
 });
 
 test('deep-research check: the rebuilt verify stage reruns each no-lookup vote once, after the first pass, and never counts one (issue #666)', async () => {

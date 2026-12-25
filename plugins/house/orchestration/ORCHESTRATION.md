@@ -21,13 +21,12 @@ finding.
   Keep the main checkout for reading, merging, and cleanup; never branch there.
 - Before handing the user a command, put the session where it must run (leave the worktree) and
   name the directory; one that writes shared state names its expected output. Anything to copy
-  sits alone in a fenced block, so `/copy` lifts it whole; terminal selection breaks wraps.
+  sits alone in a fenced block.
 
 ## Roster
 
-Each plugin agent (`house-rules:<name>`) says in its description when to use it, and pins its
-model, effort, and tools: `scout` on Haiku, `researcher` and `builder` on Sonnet, `refuter` and
-`debugger` on Opus. Only `builder` edits. `CLAUDE_CODE_EFFORT_LEVEL` beats the effort pin.
+Each plugin agent (`house-rules:<name>`) pins its model, effort, and tools: `scout` on Haiku,
+`researcher` and `builder` on Sonnet, `refuter` and `debugger` on Opus. Only `builder` edits. `CLAUDE_CODE_EFFORT_LEVEL` beats the effort pin.
 
 ## Model tier
 
@@ -40,21 +39,21 @@ model, effort, and tools: `scout` on Haiku, `researcher` and `builder` on Sonnet
   for any tiered run and `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` for `/deep-research`; each overrides named models.
 - Fable never runs on a subagent unless the user asks for it.
 - Judgment runs on Opus even on an Opus session: the refuter, the debugger, and any adjudication
-  or synthesis whose verdict decides. Code and prose go to Sonnet, locations and receipt checks to Haiku. Per Anthropic, builds run on
+  or synthesis whose verdict decides. Code and prose go to Sonnet, locations and receipt checks to Haiku. Builds run on
   Sonnet at pinned medium when scope is clear, `effort: "high"` on the call where verification matters or
   edge cases are likely (a bug fix) or work is harder or longer, and Opus (explicit `model`) for complex
-  agentic coding (big refactor, multi-hour build); the house adds Opus for cross-module invariants or a
-  Sonnet attempt that failed on reasoning. No design: plan first. If the debugger finds no root cause, offer Fable.
+  agentic coding (big refactor, multi-hour build), cross-module invariants, or a Sonnet attempt that
+  failed on reasoning. No design: plan first. If the debugger finds no root cause, offer Fable.
 - On `/deep-research`, never `Workflow({name: "deep-research"})`, which pins no model. Load the
-  `house-rules:run-deep-research` skill first and follow it: it runs the house fork, and it asks the
-  user the depth and the verify setting (all claims or a cap) with the cost of each before launch.
+  `house-rules:run-deep-research` skill first and follow it: it asks the user the
+  depth and the verify setting, with the cost of each, before launch.
 - Subagents report back and never spawn subagents. Roster agents cannot; any other, forks and
   built-in general-purpose included, can by default, so its brief forbids it under DO NOT.
 
 ## Delegation
 
 - Spawn for: multi-file changes, sweeps, large reads, independent review, research past one quick page visit (`house-rules:researcher`, never chained `web-fetch`).
-- Batch related fixes into one brief so large files are read once.
+- Batch related fixes into one brief.
 - A builder commits when its brief says so; the session pushes and opens the PR. A confirmed
   must-fix past a quick, targeted fix goes back to a builder as a new brief, so the fix is tested
   and reviewed like the build. On the user's "merge" it waits for green
@@ -86,7 +85,7 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
 ```
 
 - Banned: "think deeply", "explore all approaches", "be thorough", project history, bundled future tasks.
-- A brief stands alone. "As we discussed" is a bug.
+- A brief stands alone.
 - CURRENT STATE quotes or cites (path, heading) research and documents, never paraphrases,
   and marks the session's own judgment; the refuter checks claims against the source.
 - A scope change is a new brief, never an edit to the running one.

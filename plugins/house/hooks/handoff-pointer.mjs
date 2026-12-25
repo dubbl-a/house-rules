@@ -25,11 +25,13 @@
 // lists every worktree of the repo from wherever it runs. Each gh call has
 // its own timeout (HOUSE_HANDOFF_POINTER_TIMEOUT_MS, default 3000) inside the
 // hook's five seconds, the issue call only with what the budget has left, so a
-// slow network costs a session nothing but the lines.
+// slow network costs a session nothing but the lines. A gh call that hits its
+// limit, or an issue call the budget leaves no time for, adds one line saying
+// so, because silence would read as "no handoff" (#975).
 //
 // HOUSE_HANDOFF_POINTER=0 disables the hook. A pointer hook must never cost a
-// session anything: no git repo, no gh, offline, a timeout, a malformed
-// answer, or any error emits nothing and exits 0. Stdout is the only channel
+// session anything: no git repo, no gh, offline, a malformed answer, or any
+// error emits nothing and exits 0. Stdout is the only channel
 // the harness reads, and only a JSON object is hook output, so the text is
 // carried under hookSpecificOutput.additionalContext (a top-level
 // additionalContext is ignored).
@@ -51,7 +53,8 @@ const ISSUE_QUERY = 'query($owner: String!, $name: String!) { viewer { login } r
 
 function run(cmd, args, cwd, timeout) {
   const res = spawnSync(cmd, args, { cwd, encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'ignore'] });
-  if (res.error || res.status !== 0) throw new Error(`${cmd} failed`);
+  const code = /** @type {NodeJS.ErrnoException|undefined} */ (res.error)?.code;
+  if (res.error || res.status !== 0) throw Object.assign(new Error(`${cmd} failed`), { timedOut: code === 'ETIMEDOUT' });
   return res.stdout;
 }
 
@@ -82,11 +85,12 @@ try {
     const porcelain = run('git', ['worktree', 'list', '--porcelain'], cwd, GIT_TIMEOUT_MS);
     const worktrees = worktreesByBranch(porcelain);
     let withHandoff = [];
+    let timedOut = false;
     try {
       const prs = JSON.parse(run('gh', ['pr', 'list', '--author', '@me', '--state', 'open',
         '--json', 'number,title,headRefName,body', '--limit', '100'], cwd, ghTimeout));
       if (Array.isArray(prs)) withHandoff = prs.filter((pr) => pr && Number.isInteger(pr.number) && typeof pr.body === 'string' && HANDOFF_HEADING.test(pr.body));
-    } catch { /* no gh or no network: a live CURRENT.md can still be named */ }
+    } catch (err) { timedOut = err.timedOut === true; /* else no gh or no network: a live CURRENT.md can still be named */ }
     let issues = [];
     const issueTimeout = Math.min(ghTimeout, HOOK_BUDGET_MS - (Date.now() - started) - FILE_RESERVE_MS);
     if (issueTimeout > 0) {
@@ -103,8 +107,8 @@ try {
             return typeof newest?.body === 'string' && HANDOFF_HEADING.test(newest.body);
           });
         }
-      } catch { /* no issue lookup: pull requests and CURRENT.md are still named */ }
-    }
+      } catch (err) { timedOut ||= err.timedOut === true; /* pull requests and CURRENT.md are still named */ }
+    } else timedOut = true;
     // The local lookup gets what is left of the hook's budget, at most GIT_TIMEOUT_MS.
     const left = HOOK_BUDGET_MS - (Date.now() - started);
     const main = mainCheckout(porcelain);
@@ -138,6 +142,12 @@ try {
     if (sections.length > 0) {
       const first = withHandoff.length > 0 ? `PR #${withHandoff[0].number}` : issues.length > 0 ? `issue #${issues[0].number}` : files[0];
       sections.push(`To start a fresh session on one, give it a line such as ${startLine(first)}`);
+    }
+    if (timedOut) {
+      sections.push('The handoff lookup timed out, so a handoff may be missing here. To look by hand for a `## Handoff` heading: ' +
+        '`gh pr list --author @me`, then `gh pr view <N>`; `gh issue list --state open`, then `gh issue view <N> --comments`.');
+    }
+    if (sections.length > 0) {
       const additionalContext = `<house-handoff>\n${sections.join('\n')}\n</house-handoff>`;
       process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext } }) + '\n');
     }

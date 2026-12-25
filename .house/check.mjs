@@ -952,6 +952,43 @@ function ignoreStatus(repoRoot, relPath, cache) {
   return status;
 }
 
+// The flags of a runner that are known to take no separate word. Any other flag
+// may take the next word as its value (`bash -o pipefail`) or mean that no
+// script runs (`node -e`, `bash -c`, `python3 -m`).
+const NODE_BARE_FLAG_RE = /^(?:--(?:test|test-only|watch|check|no-warnings|experimental-strip-types|experimental-transform-types|enable-source-maps)|--(?!eval=|print=|run=)[a-z-]+=.*)$/;
+const NODE_VALUE_FLAG_RE = /^(?:-r|--require|--import|--loader|--env-file)$/;
+const PYTHON_BARE_FLAG_RE = /^-[BEIOSsu]+$/;
+const SHELL_BARE_FLAG_RE = /^-[euxnvl]+$/;
+
+// The script a runner command names, or null: no runner word, or which word is
+// the script cannot be told. Silence is the safe answer (#974).
+function runnerScript(tok) {
+  const m = tok.match(/^(node|bash|sh|python3|tsx|npx tsx)\s+(.+)$/);
+  if (!m) return null;
+  const js = /node|tsx/.test(m[1]);
+  const bare = js ? NODE_BARE_FLAG_RE : m[1] === 'python3' ? PYTHON_BARE_FLAG_RE : SHELL_BARE_FLAG_RE;
+  const words = m[2].trim().split(/\s+/);
+  let i = 0;
+  while (i < words.length && words[i].startsWith('-')) {
+    if (js && NODE_VALUE_FLAG_RE.test(words[i])) i += 2;
+    else if (bare.test(words[i])) i += 1;
+    else return null;
+  }
+  const script = words[i];
+  // node resolves a name with no extension, so it need not be a file as written.
+  if (!script || (js && !/\.[A-Za-z0-9]+$/.test(script))) return null;
+  return script;
+}
+
+// The other files node or tsx would run for that script (#983). node adds .js to
+// a name it cannot find; tsx adds .ts too, and runs x.ts for a missing x.js.
+function runnerAlternates(tok, script) {
+  if (/^node\s/.test(tok)) return [`${script}.js`];
+  if (!/^(?:npx )?tsx\s/.test(tok)) return [];
+  const twin = script.replace(/\.([mc]?)js(x?)$/, '.$1ts$2');
+  return [`${script}.ts`, `${script}.js`, ...(twin === script ? [] : [twin])];
+}
+
 function checkAnchorToken(tok, docPath, lineNo, o) {
   // (g) heading link path/to/file.md#slug -- checked first since it also
   // contains `.md` and would otherwise never match kind (c)'s charset (no
@@ -999,6 +1036,16 @@ function checkAnchorToken(tok, docPath, lineNo, o) {
       if (!o.scriptNamespaces.has(namespace)) return; // no sibling script in this namespace
     }
     if (!o.npmScripts.has(tok)) o.findings.push(mk('drift', docPath, lineNo, 'bare script', tok));
+    return;
+  }
+
+  // (i) a command that runs a script by its path (#974): the script goes to
+  // kind (c), so the command and the bare path cannot disagree.
+  const script = runnerScript(tok);
+  if (script !== null) {
+    if (!o.pathPrefixRe?.test(script) && !o.pkgPathPrefixRe?.test(script)) return;
+    const resolves = (p) => { const findings = []; checkAnchorToken(p, docPath, lineNo, { ...o, findings }); return findings.length === 0; };
+    if (!runnerAlternates(tok, script).some(resolves)) checkAnchorToken(script, docPath, lineNo, o);
     return;
   }
 
@@ -4461,7 +4508,8 @@ function checkTargets(ctx, d) {
 // `git config` through child_process, so no command text is involved. It
 // reports and exits 0 on every machine: a CI runner is never armed, so CI must
 // not fail on it. Byte-identity is checked against the LOCK's hashes, not the
-// installed plugin's copy; the guard's own armed test compares the plugin copy.
+// installed plugin's copy; the guard's own armed test takes that copy, or the
+// one merged on the remote's default branch (ADR 0029).
 function floorStatus(repoRoot) {
   if (!repoRoot) {
     return { armed: false, basis: 'lock', reason: 'not inside a git work tree', hooksPath: null, hooksPathResolves: false, filesMatchLock: false, mismatched: [], missing: [], unlocked: [], hooksDirMatchesHead: false, dirExtra: [], dirAbsent: [], gitVersionOk: false };

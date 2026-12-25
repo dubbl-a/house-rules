@@ -279,10 +279,10 @@ const HEAD = '1234567890abcdef';
 const mergedPr = { number: 7, merged_at: '2026-01-01T00:00:00Z', merge_commit_sha: TIP, head: { sha: HEAD } };
 const okRun = { name: 'ci', conclusion: 'success' };
 
-function runCiGreen(answers) {
+function runCiGreen(answers, { branch = 'main' } = {}) {
   return runNode(
-    `import(${JSON.stringify(DEPLOY_GUARDS_URL)}).then((m) => { m.assertCiGreen('t', { sha: ${JSON.stringify(TIP)}, branch: 'main', repo: 'o/r' }); console.log('OK'); });`,
-    { env: fakeGhEnv(answers) },
+    `import(process.env.GUARDS_URL).then((m) => { m.assertCiGreen('t', { sha: process.env.TIP_SHA, branch: process.env.TIP_BRANCH, repo: 'o/r' }); console.log('OK'); });`,
+    { env: { ...fakeGhEnv(answers), GUARDS_URL: DEPLOY_GUARDS_URL, TIP_SHA: TIP, TIP_BRANCH: branch } },
   );
 }
 
@@ -313,10 +313,12 @@ test('deploy-guards: assertCiGreen refuses a zero-run tip whose tree differs fro
 test('deploy-guards: assertCiGreen refuses a zero-run tip when the PR head has zero runs or a failure', () => {
   const none = runCiGreen(ciAnswers({ headRuns: [] }));
   assert.equal(none.status, 1);
-  assert.match(none.stderr, /zero CI check runs/);
+  assert.match(none.stderr, /head 12345678 has zero CI check runs too/);
+  assert.match(none.stderr, /gh workflow run <workflow file> --ref main/, 'names the command that starts CI (#985)');
   const failed = runCiGreen(ciAnswers({ headRuns: [okRun, { name: 'test', conclusion: 'failure' }] }));
   assert.equal(failed.status, 1);
   assert.match(failed.stderr, /test: failure/);
+  assert.doesNotMatch(failed.stderr, /gh workflow run/, 'a head that ran and failed needs no new run');
 });
 
 test('deploy-guards: assertCiGreen refuses a zero-run tip with no merged PR whose merge commit is the tip', () => {
@@ -327,6 +329,20 @@ test('deploy-guards: assertCiGreen refuses a zero-run tip with no merged PR whos
   assert.equal(otherMerge.status, 1);
   const unmerged = runCiGreen(ciAnswers({ pulls: [{ ...mergedPr, merged_at: null }] }));
   assert.equal(unmerged.status, 1);
+});
+
+test('deploy-guards: a zero-run refusal names the command that starts CI before the one that watches it (#969)', () => {
+  const cases = {
+    'different tree': ciAnswers({ headTree: 'tree2' }),
+    'no merged PR': ciAnswers({ pulls: [] }),
+  };
+  for (const [what, answers] of Object.entries(cases)) {
+    const res = runCiGreen(answers, { branch: 'trunk' });
+    assert.equal(res.status, 1, what);
+    assert.match(res.stderr, /gh workflow run <workflow file> --ref trunk\n\s+gh run watch\n/, what);
+    assert.match(res.stderr, /workflow_dispatch/, what);
+  }
+  assert.match(runCiGreen(cases['no merged PR']).stderr, /push run/, 'a push run may still be coming');
 });
 
 test('deploy-guards: assertCiGreen still passes on a green tip without asking for the PR', () => {

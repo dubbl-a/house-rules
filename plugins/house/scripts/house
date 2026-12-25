@@ -51,7 +51,7 @@ import {
   chmodSync, copyFileSync, statSync, renameSync, rmdirSync, realpathSync, lstatSync, accessSync, constants as fsConstants,
 } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import path from 'node:path';
+import path, { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
@@ -1095,18 +1095,41 @@ function ruleHeadings(content) {
 // rule by its heading, grouped by the file that holds the full text. Built
 // from the rule entries of the plan, so it lists exactly the rules this render
 // writes; with none there is no list. `"rulesList": false` turns it off.
+//
+// ADR 0030: with `blockLoads` (render writes the AGENTS.md block and CLAUDE.md
+// imports AGENTS.md) Claude Code already loads the block's headings at launch,
+// so the list holds only the names the block leaves out.
 function wantsRulesList(houseData) { return !(isPlainObject(houseData) && houseData.rulesList === false); }
 
-function buildRulesList(plan, pluginVersion) {
+function safeRead(p) {
+  if (notRegularReason(p)) return '';
+  try { return readFileSync(p, 'utf8'); } catch { return ''; }
+}
+
+// Verbatim copy of check.mjs's claudeImportsAgents() (ADR 0026), so render and
+// the checker decide "CLAUDE.md imports AGENTS.md" alike;
+// tests/check/rules-list.test.mjs pins the two copies.
+function claudeImportsAgents(repoRoot) {
+  let inFence = false;
+  for (const line of safeRead(join(repoRoot, 'CLAUDE.md')).split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) { inFence = !inFence; continue; }
+    if (inFence) continue;
+    if (/(^|\s)@(\.\/)?AGENTS\.md(?=\s|$)/.test(line.replace(/`[^`]*`/g, ''))) return true;
+  }
+  return false;
+}
+
+function buildRulesList(plan, pluginVersion, blockLoads) {
   const groups = [];
   for (const p of plan) {
-    if (p.target.kind !== 'rule') continue;
+    if (p.target.kind !== 'rule' || (blockLoads && blockNames(p.target))) continue;
     const headings = ruleHeadings(p.target.content);
     if (headings.length) groups.push('', `### ${path.posix.basename(p.target.path)}`, ...headings.map((h) => `- ${h}`));
   }
   if (!groups.length) return null;
   const header = `<!-- house-managed v${pluginVersion} generated=rules-list DO NOT EDIT: house render writes this list from the rule files beside it; "rulesList": false in house.json turns it off -->`;
-  return [header, `Each line is a rule this repo follows. The full text is in \`${VENDORED_RULE_PREFIX}\`.`, ...groups, ''].join('\n');
+  const which = blockLoads ? `follows that \`${AGENTS_MD}\` does not list; that file names the rest` : 'follows';
+  return [header, `Each line is a rule this repo ${which}. The full text is in \`${VENDORED_RULE_PREFIX}\`.`, ...groups, ''].join('\n');
 }
 
 // ── targets: the AGENTS.md block (ADR 0015) ──────────────────────────────
@@ -1133,6 +1156,8 @@ function houseTargets(houseData) {
   return TARGETS.filter((x) => t.includes(x));
 }
 function wantsAgentsBlock(targets) { return targets.includes('codex') || targets.includes('gemini'); }
+// The block leaves out the claude-code module, which another agent cannot act on.
+function blockNames(target) { return target.module !== 'claude-code'; }
 
 // Unreadable input fails closed: a `targets` render cannot read would
 // otherwise fall back to ["claude-code"] and remove a block the repo asked
@@ -1185,7 +1210,7 @@ function agentsBlock(raw) {
 function buildAgentsBlock(plan, pluginVersion, floor) {
   const byModule = new Map();
   for (const p of plan) {
-    if (p.target.kind !== 'rule' || p.target.module === 'claude-code') continue;
+    if (p.target.kind !== 'rule' || !blockNames(p.target)) continue;
     if (!byModule.has(p.target.module)) byModule.set(p.target.module, []);
     byModule.get(p.target.module).push(p.target);
   }
@@ -1962,14 +1987,16 @@ function buildRenderPlan(repoRoot, houseData, modules, pluginVersion, forceManag
     plan.push(classify(repoRoot, { path: '.house/check.mjs', module: '_payload', source: 'payload/check.mjs', content, lockHash, kind: 'payload' }, priorLock, forceManagedPath));
   }
 
-  // ADR 0021: after the rules, since the list is built from them.
-  const rulesList = wantsRulesList(houseData) ? buildRulesList(plan, pluginVersion) : null;
+  // ADR 0021: after the rules, since the list is built from them. A block
+  // render refuses is not on disk as built, but a refusal writes nothing.
+  const targets = houseTargets(houseData);
+  const blockLoads = wantsAgentsBlock(targets) && claudeImportsAgents(repoRoot);
+  const rulesList = wantsRulesList(houseData) ? buildRulesList(plan, pluginVersion, blockLoads) : null;
   if (rulesList) {
     plan.push(classify(repoRoot, { path: RULES_LIST, module: '_render', source: 'rules-list', content: rulesList, lockHash: sha256Hex(managedBody(rulesList)), kind: 'rules-list' }, priorLock, forceManagedPath, treatAsAbsent));
   }
 
   // ADR 0015: last, because the block is built from the rule entries above.
-  const targets = houseTargets(houseData);
   let blockRemoval = null;
   // ADR 0027: the floor is armed whatever the branch policy, since under
   // "direct" it still runs the secrets hooks, so vendoring it is the test.
@@ -2757,6 +2784,7 @@ function cmdRender(args) {
     console.log('\nScaffolded (one-time, yours to edit; not managed):');
     for (const d of scaffoldWritten) console.log(`  ${d}`);
   }
+  if (scaffoldWritten.includes(SECRETS_SCAFFOLD_DEST) && !args.json) printTrackedRefusals(repoRoot);
   if (scaffoldSkipped.size && !args.json) {
     for (const [mod, entries] of scaffoldSkipped) {
       const parts = entries.map((e) => `${e.dest} (${e.existed ? 'left in place, not managed; delete by hand if unwanted' : 'not written'})`);
@@ -2815,6 +2843,37 @@ function cmdRender(args) {
   recordColoadBytes(repoRoot, housePath, houseData, args.json);
 
   process.exit(0);
+}
+
+// #965: the secrets scaffold refuses by path, so a repo that already tracks a
+// matching file would first hear of it at a later commit. The scaffold just
+// written answers for the tracked files itself (`--tracked`), so its patterns
+// are matched in one place. Advice only: a failure says it could not check and
+// leaves render's exit alone.
+// Enough names to see which kinds of path are caught, without a data directory
+// burying the rest of render's output.
+const TRACKED_REFUSALS_SHOWN = 20;
+function printTrackedRefusals(repoRoot) {
+  const all = `bash ${SECRETS_SCAFFOLD_DEST} --tracked`;
+  const res = spawnSync('bash', [SECRETS_SCAFFOLD_DEST, '--tracked'], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 60000 });
+  if (res.status !== 0) {
+    const why = res.error ? res.error.message : (res.stderr || '').trim().split('\n')[0] || `exit ${res.status}`;
+    console.error(`\nwarning: could not check which tracked files ${SECRETS_SCAFFOLD_DEST} would refuse (${why}). Run \`${all}\` to check.`);
+    return;
+  }
+  // File names are the repo's own text, printed to a terminal or a CI log.
+  const refused = res.stdout.split('\n').map((p) => p.replace(/[\x00-\x1f\x7f]/g, '')).filter(Boolean);
+  if (!refused.length) return;
+  // A workflow log can be public where the repo is private (this package's own
+  // sync and preflight render private adopters), so Actions gets the count alone.
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    console.log(`\n${SECRETS_SCAFFOLD_DEST} will refuse a commit that adds or changes ${refused.length} tracked file(s). In a checkout, \`${all}\` lists them; for each one that is safe to commit, add an ALLOWLIST line with its reason.`);
+    return;
+  }
+  console.log(`\n${SECRETS_SCAFFOLD_DEST} will refuse a commit that adds or changes any of these tracked files (${refused.length}):`);
+  for (const p of refused.slice(0, TRACKED_REFUSALS_SHOWN)) console.log(`  ${p}`);
+  if (refused.length > TRACKED_REFUSALS_SHOWN) console.log(`  and ${refused.length - TRACKED_REFUSALS_SHOWN} more (\`${all}\` lists them all)`);
+  console.log('For each one that is safe to commit, add an ALLOWLIST line with its reason to that file, in this same change.');
 }
 
 // #664: render owns the co-load byte record. Once every managed file is on
@@ -4586,6 +4645,10 @@ async function latestReleaseStatus(pluginVersion) {
 // that page is simply absent, never invented. A failure prints where to read the
 // notes and exits 0: a sync never fails on it.
 const CHANGES_USAGE = 'usage: house changes <from> [<to>]   (versions as X.Y.Z or vX.Y.Z; <to> defaults to the loaded plugin version)';
+// GitHub rejects a pull request body over 65,536 characters. The notes are not
+// all a sync body carries (a module warning line, attribution lines), so they
+// stop short of it; past this, each release is a link instead.
+const CHANGES_MAX_CHARS = 60000;
 
 async function cmdChanges(args) {
   const usage = () => { console.error(CHANGES_USAGE); process.exit(2); };
@@ -4603,7 +4666,7 @@ async function cmdChanges(args) {
   }
   const inRange = list
     .filter((r) => isPlainObject(r) && !r.draft && !r.prerelease && typeof r.tag_name === 'string' && SEMVER_TAG.test(r.tag_name))
-    .map((r) => ({ version: r.tag_name.replace(/^v/, ''), body: typeof r.body === 'string' ? r.body : '' }))
+    .map((r) => ({ version: r.tag_name.replace(/^v/, ''), tag: r.tag_name, body: typeof r.body === 'string' ? r.body : '' }))
     .filter((r) => compareSemver(r.version, from) > 0 && compareSemver(r.version, to) <= 0)
     .sort((a, b) => compareSemver(a.version, b.version));
   // Notes are text for a PR body: drop control characters (terminal escapes) but keep line breaks and tabs.
@@ -4620,7 +4683,13 @@ async function cmdChanges(args) {
   const parts = [`## house-rules v${from} to v${to}`];
   if (!inRange.length) parts.push(`no published releases between v${from} and v${to}`);
   for (const r of inRange) parts.push(`### v${r.version}${clean(r.body) ? `\n\n${demote(clean(r.body))}` : ''}`);
-  console.log(parts.join('\n\n'));
+  const full = parts.join('\n\n');
+  if (full.length <= CHANGES_MAX_CHARS) { console.log(full); return; }
+  const releases = `https://github.com/${HOUSE_MARKETPLACE_REPO}/releases`;
+  const why = 'The release notes for this range are too long for a pull request body';
+  const links = inRange.map((r) => `- v${r.version}: ${releases}/tag/${r.tag}`).join('\n');
+  const linked = [parts[0], `${why}, so each release is linked instead.`, links].join('\n\n');
+  console.log(linked.length <= CHANGES_MAX_CHARS ? linked : `${parts[0]}\n\n${why}, and a list of its ${inRange.length} releases is too: see ${releases}`);
 }
 
 // #364: `house upgrade [<tag>]` moves a ref-pinned install of this plugin to a

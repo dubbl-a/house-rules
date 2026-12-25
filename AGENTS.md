@@ -4,10 +4,11 @@ This repo IS the conventions package; it dogfoods itself. `house.json` and `.cla
 
 - Never merge a PR that bumps `plugins/house/.claude-plugin/plugin.json` without the owner's yes to that release by name. Merging it publishes a release; a general "merge" does not cover it. Before merging it, also ask whether to hold the adopter sync; once the merge lands the sync cannot be reliably stopped.
 - This repo is public. Keep adopters' private script and command names, and what each adopter is for, out of commits, issues and PRs. Search the whole branch diff and its commit messages before pushing.
-- File an issue right away for any finding this session will not fix, in the repo it belongs to, after searching for an existing one.
+- File an issue for a finding this session will not fix when it was seen in real use, when an ordinary session could hit it, or when it could lose data, leak a secret or weaken a check someone relies on, reproduced or not. When unsure whether it is serious, file it. Put it in the repo it belongs to, after searching for an existing one. Otherwise fix it in the same PR or list it there under "Not fixed". One exception: a way past the branch guard that only a contrived command reaches goes in ADR 0013, not in an issue.
 - Write rule text as the risk it guards against plus a default, never an arbitrary count, cap or "only"; add a hook, hold or warning only for a very expensive or wasteful action.
 - Take the recommended or documented option by default; accept a deviation only with a stated reason, and act on Anthropic's published guidance without asking for a second source.
 - When a change fixes this repo's own gate, tests or tooling, say how it reaches adopters, and express any limit as a share of the machine.
+- When a change to a vendored script makes a new `gh` or `git` call, name the call in its changelog entry, because an adopter's test may stand in for that command and fail only after the release is published.
 
 <!-- house-managed:begin v0.32.0 DO NOT EDIT between these markers: house render rewrites it; text outside them is yours. Propose upstream, or house render --force-managed AGENTS.md -->
 ## House rules

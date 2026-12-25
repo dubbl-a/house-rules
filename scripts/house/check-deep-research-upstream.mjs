@@ -91,13 +91,14 @@ const BUDGET_REPLACEMENT = `const ARGS_OBJ = (args && typeof args === "object" &
 // Depth presets scale the fan-out to the question. Agents ~= 1 + angles +
 // fetched + votes * verified + 1: light ~35, standard ~70, deep ~130 at
 // maxVerifyClaims, more when the per-angle floor lifts the verify cap to
-// maxVerifyCeiling (native is ~110 on every question), and at most ~66,
-// ~178, ~281 counting six angles and a rerun of every verify vote (see
-// upperBoundAgents). The verify cap is min(maxVerifyCeiling, max(maxVerifyClaims,
-// minPerAngle * angles that produced claims)). Pick via args.depth; override
-// any field via args.budget; an explicit maxVerifyClaims also lifts the
-// ceiling to match. fetchOverflow is how far past maxFetch a
-// high-relevance result may still be fetched; native lets it run unbounded.
+// maxVerifyCeiling (native is ~110 on every question), and at most ~76,
+// ~194, ~284 counting six angles, a full refill of empty fetches and a rerun
+// of every verify vote (see upperBoundAgents). The verify cap is
+// min(maxVerifyCeiling, max(maxVerifyClaims, minPerAngle * angles that
+// produced claims)). Pick via args.depth; override any field via args.budget;
+// an explicit maxVerifyClaims also lifts the ceiling to match. fetchOverflow
+// is how far past maxFetch a high-relevance result may still be fetched;
+// native lets it run unbounded.
 const DEPTH_PRESETS = {
   light: { maxFetch: 8, fetchOverflow: 2, maxVerifyClaims: 8, minPerAngle: 2, maxVerifyCeiling: 12, votes: 2, refutationsRequired: 2 },
   standard: { maxFetch: 15, fetchOverflow: 5, maxVerifyClaims: 15, minPerAngle: 3, maxVerifyCeiling: 25, votes: 3, refutationsRequired: 2 },
@@ -122,15 +123,19 @@ const MAX_FETCH = BUDGET.maxFetch
 const MAX_VERIFY_CLAIMS = BUDGET.maxVerifyClaims
 // The most agent() calls one run can make, from every agent( site in this
 // script: 1 scope; at most 6 search agents (the scope schema's maxItems, not
-// the 5 the prompt asks for); at most maxFetch + fetchOverflow fetch agents;
+// the 5 the prompt asks for); at most maxFetch + fetchOverflow fetch agents,
+// plus one refill round of at most as many again, stopping the total at
+// the 36 results six searches return (the search schema's maxItems, six) unless
+// the first round alone is allowed more;
 // at most maxVerifyCeiling claims verified, each by votes agents, and each of
 // those votes rerun once when it made no web lookup (the retry pass), so
 // twice that; 1 synthesis. A harness-level retry of a failed agent is not
 // counted. A real run is usually far below it, because the claim count is
 // unknown until the run.
-const upperBoundAgents = (b) => 1 + 6 + (b.maxFetch + b.fetchOverflow) + 2 * b.maxVerifyCeiling * b.votes + 1
+const mostFetches = (first) => Math.max(first, Math.min(2 * first, 6 * 6))
+const upperBoundAgents = (b) => 1 + 6 + mostFetches(b.maxFetch + b.fetchOverflow) + 2 * b.maxVerifyCeiling * b.votes + 1
 const UPPER_BOUND_AGENTS = upperBoundAgents(BUDGET)
-log("Depth: " + DEPTH + " (fetch<=" + (MAX_FETCH + BUDGET.fetchOverflow) + ", verify " + MAX_VERIFY_CLAIMS + " claims or " + BUDGET.minPerAngle + " per angle, ceiling " + BUDGET.maxVerifyCeiling + ", x " + VOTES_PER_CLAIM + " votes; at most ~" + UPPER_BOUND_AGENTS + " agents)")
+log("Depth: " + DEPTH + " (fetch<=" + (MAX_FETCH + BUDGET.fetchOverflow) + " plus a refill of empty ones, verify " + MAX_VERIFY_CLAIMS + " claims or " + BUDGET.minPerAngle + " per angle, ceiling " + BUDGET.maxVerifyCeiling + ", x " + VOTES_PER_CLAIM + " votes; at most ~" + UPPER_BOUND_AGENTS + " agents)")
 // Per issue #873: a run whose upper bound is above a deep run at its default
 // verify cap, which is every all-claims run, needs the caller to pass the
 // user's explicit confirmation as args.confirmedMaxAgents, a number at least
@@ -369,6 +374,58 @@ const fetchThunks = searchResult => {
     'const searchResults = await parallel(fetchPicks.flatMap(fetchThunks))\n',
   ],
   ['    budgetDropped: budgetDropped.length,\n', '    budgetDropped: budgetDropped.length,\n    fetchedPerAngle,\n'],
+];
+
+// Empty fetches refilled (issue #971). Every pick is made before the first
+// fetch returns, so a fetch that comes back with no claims has spent its slot.
+// After the fetch round the fork fetches as many unused results from
+// budgetDropped, once: each angle that lost a source draws its own next result,
+// and what it cannot supply is dealt one per angle per round, those angles
+// first. Empty is no claims or a null result. null is a skipped agent or one
+// that died, which the script cannot tell apart, so both count. A spent token
+// budget makes every further agent() call throw, so it gets no refill. These
+// run after LOOKUP_PINS, whose stats anchor they would otherwise break.
+export const REFILL_PINS = [
+  [
+    'const searchResults = await parallel(fetchPicks.flatMap(fetchThunks))\n',
+    `// Per issue #971: one extra round replaces the fetches that came back empty.
+const firstRound = await parallel(fetchPicks.flatMap(fetchThunks))
+const lostAngles = budget.remaining() > 0 ? fetchPicks.filter((p, i) => !firstRound[i] || firstRound[i].claims.length === 0).map(p => p.angle) : []
+const refillPicks = lost => {
+  const picks = []
+  const takeSpare = angle => {
+    const spare = budgetDropped.find(r => r.angle === angle && !seen.has(normURL(r.url)))
+    if (!spare) return false
+    const key = normURL(spare.url)
+    seen.set(key, { angle, title: spare.title })
+    budgetDropped.splice(budgetDropped.indexOf(spare), 1)
+    picks.push({ angle, novel: [spare] })
+    return true
+  }
+  let owed = lost.filter(angle => !takeSpare(angle)).length
+  const order = [...new Set([...lost, ...scope.angles.map(a => a.label)])]
+  for (let took = true; owed > 0 && took; ) {
+    took = false
+    for (const angle of order) if (owed > 0 && takeSpare(angle)) { owed--; took = true }
+  }
+  return picks
+}
+const refill = refillPicks(lostAngles)
+// Per issue #986: a drop whose URL was fetched for another angle is a duplicate. seen holds the fetched URLs.
+for (let i = budgetDropped.length - 1; i >= 0; i--) {
+  const dupOf = seen.get(normURL(budgetDropped[i].url))
+  if (dupOf) dupes.push({ ...budgetDropped.splice(i, 1)[0], dupOf })
+}
+if (refill.length > 0) log("Refill: " + lostAngles.length + " fetches came back empty; fetching " + refill.length + " unused results in one extra round (" + refill.map(p => p.angle).join(", ") + ")")
+for (const p of refill) fetchedPerAngle[p.angle]++
+const searchResults = firstRound.concat(refill.length > 0 ? await parallel(refill.flatMap(fetchThunks)) : [])
+// Per issue #981: fetchedPerAngle counts results dealt. This counts the pages that gave a claim, 0 for an angle with none.
+const sourcesWithClaimsPerAngle = Object.fromEntries(scope.angles.map(a => [a.label, searchResults.filter(s => s && s.angle === a.label && s.claims.length > 0).length]))
+`,
+  ],
+  ['claims: allClaims.length, verified: voted.length,', 'claims: allClaims.length, verified: voted.length, slotsRefilled: refill.length, sourcesWithClaimsPerAngle,', 2],
+  ['claims: 0, dupes: dupes.length }', 'claims: 0, dupes: dupes.length, slotsRefilled: refill.length, sourcesWithClaimsPerAngle }'],
+  ['    fetchedPerAngle,\n', '    fetchedPerAngle,\n    slotsRefilled: refill.length, sourcesWithClaimsPerAngle,\n'],
 ];
 
 // Verify votes cast without a lookup (issue #666). Native counts every vote,
@@ -626,9 +683,10 @@ export function rebuild(body, version) {
   let s = body;
   // Order matters: the budget block defines ARGS_OBJ, which the question
   // replacement reads, and both sit above the first use in the native body.
-  // The lookup patch reads the note and source-tier patches' output, so it runs last.
+  // The lookup patch reads the note and source-tier patches' output, so it runs
+  // after them; the refill patch reads the lookup and deal output, so it runs last.
   const named = (pins, name) => pins.map(([from, to, times = 1]) => [from, to, times, name]);
-  for (const [from, to, times = 1, name] of /** @type {Array<[string, string, number?, string?]>} */ ([[BUDGET_LINE, BUDGET_REPLACEMENT], [FETCH_BYPASS_LINE, FETCH_BYPASS_REPLACEMENT], ...named(FETCH_ORDER_PINS, 'fetch order (#665)'), ...named(FETCH_DEAL_PINS, 'fetch deal (#716)'), [QUESTION_LINE, QUESTION_REPLACEMENT], [SELECTION_LINE, SELECTION_REPLACEMENT], [NOTE_EARLY_LINE, NOTE_EARLY_REPLACEMENT, 2], [NOTE_FINAL_LINE, NOTE_FINAL_REPLACEMENT], ...PROMPT_PINS, ...TIER_PINS, ...named(LOOKUP_PINS, 'verify lookup (#666)')])) {
+  for (const [from, to, times = 1, name] of /** @type {Array<[string, string, number?, string?]>} */ ([[BUDGET_LINE, BUDGET_REPLACEMENT], [FETCH_BYPASS_LINE, FETCH_BYPASS_REPLACEMENT], ...named(FETCH_ORDER_PINS, 'fetch order (#665)'), ...named(FETCH_DEAL_PINS, 'fetch deal (#716)'), [QUESTION_LINE, QUESTION_REPLACEMENT], [SELECTION_LINE, SELECTION_REPLACEMENT], [NOTE_EARLY_LINE, NOTE_EARLY_REPLACEMENT, 2], [NOTE_FINAL_LINE, NOTE_FINAL_REPLACEMENT], ...PROMPT_PINS, ...TIER_PINS, ...named(LOOKUP_PINS, 'verify lookup (#666)'), ...named(REFILL_PINS, 'fetch refill (#971)')])) {
     if (s.split(from).length !== times + 1) throw new Error(`anchor not found ${times === 1 ? 'exactly once' : `exactly ${times} times`}${name ? ` for the ${name} patch` : ''}: ${from.trim().split('\n')[0]}`);
     s = s.split(from).join(to);
   }

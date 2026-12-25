@@ -5,6 +5,8 @@ date: 2026-12-20
 
 # Author the root instructions in AGENTS.md, and import them from CLAUDE.md
 
+> The paragraph "Both rule lists stay" and the consequence that names issue #883 superseded by [0030](0030-list-each-rule-name-once-where-claude-md-imports-agents-md.md) on 2026-12-25. Retained because the rest stands.
+
 ## Context and problem statement
 
 A repo that works in Claude Code and in another agent has two root instruction files with no shared

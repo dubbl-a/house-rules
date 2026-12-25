@@ -320,7 +320,8 @@ the same rules plus this list passed 41 and 40
 Claude Code loads it at launch ("Rules without `paths` frontmatter are loaded at launch with the
 same priority as `.claude/CLAUDE.md`", https://code.claude.com/docs/en/memory), and render never
 has to edit the adopter's root file. It costs 104 to 155 lines in the adopters, is not counted in
-the co-load sums, and `"rulesList": false` in `house.json` turns it off.
+the co-load sums, and `"rulesList": false` in `house.json` turns it off. Where `CLAUDE.md` imports
+the `AGENTS.md` block, the file holds less (ADR 0030, under "Adopting on Codex").
 
 repo-d is the fleet's negative case and the clearest argument for the heading. It has no
 rule-file scoping mechanism at all: one unscoped root file, 479 lines and about 102 KB, which
@@ -381,7 +382,8 @@ headings at `.claude/rules/house/all-rules.md` with no `paths:`, so it loads at 
 session knows which rules exist before it reads a matching file (ADR 0021, issue #810). The
 checker exempts it only where `.house/lock.json` records it as `kind: "rules-list"`; the same file
 written by hand, or any other rule with no `paths:`, still fails. `"rulesList": false` in
-`house.json` turns it off.
+`house.json` turns it off. Where `CLAUDE.md` imports the `AGENTS.md` block, the list holds only the
+headings the block leaves out (ADR 0030).
 
 ### Adopting in a repo split from an adopted one (#795)
 
@@ -444,10 +446,13 @@ a separate warning. The docs and
 claude-code rules name `AGENTS.md` in their default `docFiles` and `claudeGlobs`, so they load when it
 is edited. `house init` proposes `"targets": ["claude-code", "codex"]` for a repo that already has an
 `AGENTS.md`, and the skeleton render offers such a repo comes in this shape; a repo already offered
-the skeleton is not offered it again. An importing repo's Claude sessions load the rule headings
-twice, in the block and in `all-rules.md`, and both stay: the list's tested wording is
-`all-rules.md`'s (ADR 0021), the block's is untested as Claude's only list, and the repeat costs a
-few kilobytes a session, which is not worth risking how well rules are followed. The block tells Codex to run `node .house/check.mjs --coload-for <path>` before
+the skeleton is not offered it again. An importing repo's Claude sessions load the block, so render
+leaves the names it lists out of `all-rules.md`, which then holds only the `claude-code` module's and
+says so on its second line; with that module off there is no file. Each name loads once (ADR 0030),
+and a repo without the import or without the block gets the full list. The block alone passed 21 of
+25 sessions against 22 with both lists (`research/ablation/2026-12-25-one-rules-list.md`); what ships
+is a superset of the form tested, and was not itself run. Removing the import leaves the block's
+names unloaded until the next render. The block tells Codex to run `node .house/check.mjs --coload-for <path>` before
 editing a file, and, where render vendors the git-hook floor for a `branchPolicy` of "pr", to run
 `--floor-status` before its first commit and tell the user if it prints `floor: NOT ARMED`. Both were
 followed in the one run that checked, on 2026-12-22 in a clone of an adopter: the main session listed
@@ -886,7 +891,7 @@ approval, about 45M tokens. That 1540 was not an upper bound: it assumed five an
 schema allows six (`maxItems: 6`), and the retry pass reruns each verify vote that made no web lookup.
 `upperBoundAgents` in the fork now counts every `agent(` site (1 scope, 6 search, `maxFetch` plus
 `fetchOverflow` fetches, twice `maxVerifyCeiling` times votes for verify and its retries, 1 synthesis),
-which gives 66 (light), 178 (standard), 281 (deep) and 3041 for all claims at deep. The ask now states
+which then gave 66 (light), 178 (standard), 281 (deep) and 3041 for all claims at deep. The ask now states
 agents, tokens and dollars for every option, an all-claims option states its expected and upper-bound
 agent counts, and the line for a separate confirmation is the upper bound of a deep run at its default
 verify cap, `upperBoundAgents` over `DEPTH_PRESETS.deep`, so it moves with the presets. A batch is
@@ -899,6 +904,23 @@ fork with the checker's `--install` to get the check, and the skill tells it to 
 fork before launch, because the checker reads only the bundled script. The checker's own default run
 does not report a stale installed fork: `house doctor` does, with logic in `plugins/house/scripts/house`
 that would have to move into a shared export, and a stale fork would need its own place in the checker's exit-code contract.
+
+An empty fetch spent its slot, 2026-12-24 (#971). Every fetch is picked before the first one
+returns, so a 403, a 404 or a page without the content left its slot unused while results sat in
+`stats.budgetDropped`. Across 32 runs on one machine, 2026-11-28 to 2026-12-20, 110 of 682 fetches
+came back with no claims, in 28 of the runs, and for 76 of the 110 the run still had a result it
+never fetched. After the fetch round the fork now fetches one unread result per empty one, in one
+extra round: an angle that lost a source draws its own next result, and what it cannot supply is
+dealt across the angles, those first. A URL already fetched is skipped, a refilled one leaves
+`stats.budgetDropped`, `stats.slotsRefilled` counts them and `stats.fetchedPerAngle` includes them.
+A `null` result counts as empty, because the runtime returns it for a skipped agent and for one that
+died, and a spent token budget gets no refill, since `agent()` would throw. `upperBoundAgents` counts
+the round as at most `maxFetch` plus `fetchOverflow` more fetches, and the two rounds together at no
+more than the 36 results six searches can return (`maxItems: 6`), or the first round alone where that is set higher, which moves the bounds to 76
+(light), 194 (standard), 284 (deep, so the confirmation line too) and 3044 for all claims at deep.
+`stats.fetchedPerAngle` counts results dealt, so an angle whose every fetch failed still showed its
+full count (#981). `stats.sourcesWithClaimsPerAngle` counts, per angle, the sources that gave a
+claim, on every result returned after the fetch round, and the skill's result check reads it.
 
 A broad question spreads a fixed verify cap thin, 2026-12-14 (#741). Two `standard` runs at the
 default cap read 19 sources and extracted 73 claims, and 20 sources and 87 claims, and each
@@ -1313,8 +1335,8 @@ direction a strip may fail in is what the episode teaches, and it still holds.)
 
 That asymmetry is the rule. Leaving text in can only add denials, because every scan is a match
 against more text than before. Removing text that a pattern needed is silent and unbounded. The
-same asymmetry is why `plugins/house/hooks/no-direct-master.sh` scans the union of two strip
-variants rather than one, and why both directions now have cases in `tests/hooks/run.sh`,
+same asymmetry is why `plugins/house/hooks/no-direct-master.sh` errs toward leaving text in when it
+prepares a command (`prepare_text`), and why both directions have cases in `tests/hooks/run.sh`,
 including the attached form the rejected variant would have exposed. It is also a fresh instance
 of what the guard's own issue history warns about: three consecutive review rounds on an earlier
 attempt each found bypasses introduced by the previous round's fix.
@@ -2210,6 +2232,16 @@ already lives, and becomes an issue closed as not planned only when no such plac
 that reason is still the one line the next session cannot reconstruct on its own. Auto memory
 stays machine-local and out of cloud sessions and subagents, so it still is not the channel (as
 of 2026-09-02, above).
+
+Which findings become issues, dated 2026-12-24: this package told its sessions to file every
+finding they would not fix, and each fix is reviewed by an agent asked to find faults, so the
+tracker refilled as it emptied. Of the 65 issues numbered 880 to 986, 17 concern the branch guard or
+the git-hook floor, most of them in one chain of leftovers from #888 to #982. Three of the 17 say they came up in
+normal use (#911, #963, #972), and all three were the guard refusing something harmless; the ways
+past it were all found by reviews and probes. The sorting was done by reading how each issue opens,
+once, by one session. The owner chose a test for filing over a cap, and asked that it not keep a
+concerning finding out of the tracker, so doubt about how serious a finding is counts as a reason to
+file it, and a finding need not be reproduced.
 
 Reworked, dated 2026-11-28: the skill is renamed `wrap-up` (`/house-rules:wrap-up`, no stub left
 under the old name) and the snapshot is no longer print-only. The owner's decision, from the

@@ -1884,6 +1884,57 @@ test('#58 render --apply moves a repo\'s OWN unmanaged pre-commit to pre-commit.
   assert.equal(readFileSync(join(repo, '.githooks', 'pre-commit.d', '15-local'), 'utf8'), OWN_PRE_COMMIT);
 });
 
+// #965: the real secrets template, so what render lists comes from the
+// scaffold's own matching and not from a copy of its patterns.
+const REAL_SECRETS_TEMPLATE = join(HERE, '..', 'plugins', 'house', 'templates', 'pre-commit.d', '20-secrets');
+
+// GITHUB_ACTIONS is set either way, since this suite runs in a workflow too.
+function renderNewSecretsScaffold(files, body = readFileSync(REAL_SECRETS_TEMPLATE, 'utf8'), actions = '') {
+  const { dir, cliPath } = buildFloorFixture();
+  writeTree(dir, { 'templates/pre-commit.d/20-secrets': body });
+  const repo = buildFloorRepo(files);
+  return { repo, cliPath, r: runCli(cliPath, ['render', '--repo', repo, '--apply'], { GITHUB_ACTIONS: actions }) };
+}
+
+test('#965 render --apply: a new secrets scaffold lists the tracked files it would refuse, with the ALLOWLIST remedy', () => {
+  const { r, repo, cliPath } = renderNewSecretsScaffold({ 'schema.sql': 'x\n', 'queries/a.sql': 'x\n', 'migrations/001.sql': 'x\n', 'README.md': '# hi\n' });
+  assert.equal(r.code, 0, r.out + r.err);
+  // migrations/001.sql is allowlisted, so it is not listed.
+  assert.match(r.out, /will refuse a commit that adds or changes any of these tracked files \(2\):\n {2}queries\/a\.sql\n {2}schema\.sql\nFor each one that is safe to commit, add an ALLOWLIST line with its reason/);
+  // The next render writes no scaffold, so it has nothing to say.
+  const again = runCli(cliPath, ['render', '--repo', repo, '--apply']);
+  assert.doesNotMatch(again.out + again.err, /will refuse|could not check which tracked files/);
+});
+
+test('#965 render --apply: a new secrets scaffold that would refuse nothing tracked says nothing', () => {
+  const { r } = renderNewSecretsScaffold({ 'README.md': '# hi\n', 'src/a.js': '//a\n' });
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /Scaffolded[\s\S]*20-secrets/);
+  assert.doesNotMatch(r.out + r.err, /will refuse|could not check which tracked files/);
+});
+
+test('#965 render --apply: a long list of refused files is cut, with the count of the rest', () => {
+  const files = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`data/f${String(i).padStart(2, '0')}.csv`, 'x\n']));
+  const { r } = renderNewSecretsScaffold(files);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /tracked files \(25\):/);
+  assert.equal(r.out.match(/^ {2}data\/f\d\d\.csv$/gm).length, 20);
+  assert.match(r.out, /^ {2}and 5 more \(`bash \.githooks\/pre-commit\.d\/20-secrets --tracked` lists them all\)$/m);
+});
+
+test('#965 render --apply: in a workflow, whose log can be public, the count is printed and no file name', () => {
+  const { r } = renderNewSecretsScaffold({ 'schema.sql': 'x\n', 'queries/a.sql': 'x\n' }, undefined, 'true');
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /will refuse a commit that adds or changes 2 tracked file\(s\)/);
+  assert.doesNotMatch(r.out + r.err, /schema\.sql|queries/);
+});
+
+test('#965 render --apply: a check that cannot run says so and does not fail the render', () => {
+  const { r } = renderNewSecretsScaffold({ 'schema.sql': 'x\n' }, '#!/usr/bin/env bash\necho "boom" >&2\nexit 3\n');
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.err, /warning: could not check which tracked files \.githooks\/pre-commit\.d\/20-secrets would refuse \(boom\)/);
+});
+
 test('#58 render --apply writes every .githooks file executable, and restores a mode bit a later chmod dropped', () => {
   const { cliPath } = buildFloorFixture();
   const repo = buildFloorRepo();
@@ -5512,6 +5563,24 @@ test('#366 changes: prints the range oldest first, compared numerically, as Mark
   assert.equal(r.out, '## house-rules v9.9.5 to v9.9.11\n\n### v9.9.7\n\nseven\n\n### v9.9.9\n\nnine\n\n### v9.9.10\n\nten\n\n- a bullet\n\n### v9.9.11\n\neleven\n');
 });
 
+test('#964 changes: notes too long for a pull request body become one line per release with its link', () => {
+  const { cliPath } = buildFixturePlugin();
+  const file = releasesFixture([rel('v9.9.11', { body: 'x'.repeat(40000) }), rel('v9.9.10', { body: 'y'.repeat(40000) })]);
+  const r = runCli(cliPath, ['changes', '9.9.5', '9.9.11'], { HOUSE_RELEASES_FIXTURE: file });
+  assert.equal(r.code, 0, r.err);
+  const link = 'https://github.com/dubbl-a/house-rules/releases/tag';
+  assert.equal(r.out, `## house-rules v9.9.5 to v9.9.11\n\nThe release notes for this range are too long for a pull request body, so each release is linked instead.\n\n- v9.9.10: ${link}/v9.9.10\n- v9.9.11: ${link}/v9.9.11\n`);
+});
+
+test('#964 changes: a range too long even as links still fits, and points at the releases page', () => {
+  const { cliPath } = buildFixturePlugin();
+  const file = releasesFixture(Array.from({ length: 1200 }, (_, i) => rel(`v10.0.${i}`, { body: 'z'.repeat(100) })));
+  const r = runCli(cliPath, ['changes', '9.9.9', '10.0.1199'], { HOUSE_RELEASES_FIXTURE: file });
+  assert.equal(r.code, 0, r.err);
+  assert.ok(r.out.length <= 65536, `${r.out.length} characters`);
+  assert.match(r.out, /a list of its 1200 releases is too: see https:\/\/github\.com\/dubbl-a\/house-rules\/releases$/m);
+});
+
 test('#366 changes: 9.9.9 to 9.9.10 is one release, not a string-order range', () => {
   const { cliPath } = buildFixturePlugin();
   const r = runCli(cliPath, ['changes', 'v9.9.9', 'v9.9.10'], { HOUSE_RELEASES_FIXTURE: changesList() });
@@ -7043,6 +7112,91 @@ test('ADR 0021 render: a repo file of its own at the list path is refused as the
   const off = runCli(cliPath, ['render', '--repo', repo, '--apply']);
   assert.equal(off.code, 0, off.out + off.err);
   assert.equal(readFileSync(join(repo, RULES_LIST), 'utf8'), '# Our own list\n', 'the repo\'s file is left alone');
+});
+
+// ADR 0030: where root CLAUDE.md imports AGENTS.md, Claude Code loads the
+// block's headings, so the list holds only the names the block leaves out.
+const RULES_LIST_UNLISTED = [
+  '<!-- house-managed v9.9.9 generated=rules-list DO NOT EDIT: house render writes this list from the rule files beside it; "rulesList": false in house.json turns it off -->',
+  'Each line is a rule this repo follows that `AGENTS.md` does not list; that file names the rest. The full text is in `.claude/rules/house/`.',
+  '',
+  '### claude-code.md',
+  '- Keep the thing local',
+  '',
+].join('\n');
+const WRAPPER = '# Repo\n\n@AGENTS.md\n';
+
+// The alpha/beta fixture plus a claude-code module, the one the block omits,
+// and a repo that targets codex with `claudeMd` as its root file (null: none).
+function importingRepo(claudeMd = WRAPPER, targets = ['claude-code', 'codex']) {
+  const fx = buildFixturePlugin();
+  writeTree(fx.dir, {
+    'modules/claude-code/module.json': `${JSON.stringify({ name: 'claude-code', default: 'off', rules: ['rules/claude-code.md'], files: [], configSlots: [], defaultPaths: ['src/**'] }, null, 2)}\n`,
+    'modules/claude-code/rules/claude-code.md': '# Claude Code rules\n\n## Keep the thing local\nAnchor: none (because fixture)\n\nBody text.\n',
+  });
+  const repo = buildTargetRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', ...(claudeMd === null ? {} : { 'CLAUDE.md': claudeMd }) });
+  const modules = { alpha: { enabled: true, config: {} }, beta: { enabled: true, config: { slot: ['src/**'] } }, 'claude-code': { enabled: true, config: {} } };
+  const house = { ...BASE_HOUSE_JSON, ...(targets ? { targets } : {}), modules };
+  writeHouseJson(repo, house);
+  const render = () => {
+    const r = runCli(fx.cliPath, ['render', '--repo', repo, '--apply']);
+    assert.equal(r.code, 0, r.out + r.err);
+    return r;
+  };
+  return { repo, house, render };
+}
+const listText = (repo) => readFileSync(join(repo, RULES_LIST), 'utf8');
+const headingCounts = (repo) => {
+  const text = [RULES_LIST, 'AGENTS.md'].filter((f) => existsSync(join(repo, f))).map((f) => readFileSync(join(repo, f), 'utf8')).join('\n');
+  return ['Do the thing', 'Detect the thing', 'Keep the thing local'].map((h) => text.split('\n').filter((l) => l === `- ${h}`).length);
+};
+
+test('ADR 0030 render: with the import and the block, the list holds only the names the block leaves out, each name is in one file once, and a second render changes nothing', () => {
+  const { repo, render } = importingRepo();
+  assert.ok(!existsSync(join(repo, 'AGENTS.md')), 'the block is created by this same render');
+  render();
+  assert.equal(listText(repo), RULES_LIST_UNLISTED);
+  assert.deepEqual(headingCounts(repo), [1, 1, 1]);
+  commitAll(repo, 'adopt');
+  render();
+  assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: repo, encoding: 'utf8' }), '');
+});
+
+test('ADR 0030 render: without the import, or without the block, the list is the full one', () => {
+  const full = (name) => `### ${name}.md`;
+  for (const [claudeMd, targets] of [
+    [null, ['claude-code', 'codex']],
+    ['# Repo\n\nSee AGENTS.md.\n', ['claude-code', 'codex']],
+    ['# Repo\n\nWrite `@AGENTS.md` here.\n\n```\n@AGENTS.md\n```\n', ['claude-code', 'codex']],
+    [WRAPPER, null],
+  ]) {
+    const { repo, render } = importingRepo(claudeMd, targets);
+    render();
+    const list = listText(repo);
+    for (const m of ['alpha', 'beta', 'claude-code']) assert.ok(list.includes(full(m)), `${JSON.stringify([claudeMd, targets])}: ${m} missing from\n${list}`);
+    assert.equal(list.split('\n')[1], 'Each line is a rule this repo follows. The full text is in `.claude/rules/house/`.');
+  }
+});
+
+test('ADR 0030 render: removing the import brings the full list back', () => {
+  const { repo, render } = importingRepo();
+  render();
+  writeFileSync(join(repo, 'CLAUDE.md'), '# Repo\n');
+  commitAll(repo, 'drop the import');
+  render();
+  assert.match(listText(repo), /### alpha\.md\n- Do the thing\n\n### beta\.md\n- Detect the thing\n\n### claude-code\.md/);
+});
+
+test('ADR 0030 render: with the import and the block but no claude-code module, there is no list and the old one is removed', () => {
+  const { repo, house, render } = importingRepo('# Repo\n');
+  render();
+  assert.ok(existsSync(join(repo, RULES_LIST)));
+  writeFileSync(join(repo, 'CLAUDE.md'), WRAPPER);
+  writeHouseJson(repo, { ...house, modules: { ...house.modules, 'claude-code': { enabled: false, config: {} } } });
+  render();
+  assert.ok(!existsSync(join(repo, RULES_LIST)), 'nothing left to list');
+  assert.ok(!JSON.parse(readFileSync(join(repo, '.house', 'lock.json'), 'utf8')).files.some((e) => e.path === RULES_LIST));
+  assert.deepEqual(headingCounts(repo), [1, 1, 0]);
 });
 
 test('ADR 0021 doctor: a lock entry whose kind was edited to "rules-list" still counts as a vendored rule', () => {

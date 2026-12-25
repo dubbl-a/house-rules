@@ -283,6 +283,14 @@ export function findMergedPrForTip(pulls, sha) {
   return pr ? { number: pr.number, headSha: pr.head.sha } : null;
 }
 
+// `gh run watch` only follows a run that exists, and a tip with zero check runs
+// may never get one: a workflow with no push trigger starts none (#969).
+const startCiLines = (branch) => [
+  `  gh workflow run <workflow file> --ref ${branch}`,
+  `  gh run watch`,
+  `(\`gh workflow run\` needs a \`workflow_dispatch\` trigger in that workflow file.)`,
+];
+
 /**
  * Fallback for a tip with zero check runs: certify it by the merged pull
  * request whose merge commit is the tip. The PR head must have at least one
@@ -290,15 +298,16 @@ export function findMergedPrForTip(pulls, sha) {
  * tip. Both trees come from the API (`git/commits/<sha>`), because the head
  * commit is usually not fetched locally. Exits via fail() on any shortfall.
  */
-function certifyByMergedPrHead(scriptName, repo, sha) {
+function certifyByMergedPrHead(scriptName, repo, sha, branch) {
   const short = sha.slice(0, 8);
   const pr = findMergedPrForTip(ghApiJson(scriptName, `repos/${repo}/commits/${sha}/pulls`, 'the merged PR for the tip'), sha);
   if (!pr) {
     fail(scriptName, [
       `refuses: ${short} has zero CI check runs and no merged pull request has it as its merge commit.`,
       ``,
-      `Zero runs is not success. Wait for the push run to finish:`,
-      `  gh run watch`,
+      `Zero runs is not success. If a push run is still coming, wait for it with \`gh run watch\`.`,
+      `If none starts, start CI on the branch yourself:`,
+      ...startCiLines(branch),
       ...escapeHatchLines(scriptName),
     ]);
     return;
@@ -313,6 +322,7 @@ function certifyByMergedPrHead(scriptName, repo, sha) {
         : `refuses: ${short} has zero CI check runs, and PR #${pr.number} head ${head} is not CI-green.`,
       ``,
       ...headRuns.failing.map((r) => `  ${r.name}: ${r.conclusion ?? '(pending)'}`),
+      ...(headRuns.total === 0 ? [`Start CI on the branch yourself:`, ...startCiLines(branch)] : []),
       ...escapeHatchLines(scriptName),
     ]);
     return;
@@ -325,7 +335,7 @@ function certifyByMergedPrHead(scriptName, repo, sha) {
       `refuses: ${short} has zero CI check runs, and PR #${pr.number} head ${head} has a different tree (tip ${tipTree ?? 'unknown'}, head ${headTree ?? 'unknown'}).`,
       ``,
       `The merge changed content the PR's checks never saw. Run CI on the tip:`,
-      `  gh run watch`,
+      ...startCiLines(branch),
       ...escapeHatchLines(scriptName),
     ]);
     return;
@@ -354,7 +364,7 @@ export function assertCiGreen(scriptName, opts = {}) {
   const result = evaluateCiGreen(checkRunsToCount(scriptName, repo, sha, checks));
 
   if (!result.ok && result.total === 0) {
-    certifyByMergedPrHead(scriptName, repo, sha);
+    certifyByMergedPrHead(scriptName, repo, sha, branch);
   } else if (!result.ok) {
     fail(scriptName, [
       `refuses: ${sha.slice(0, 8)} is not CI-green.`,

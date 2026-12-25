@@ -103,7 +103,7 @@ In the target repo:
 To wire the checker in by hand, run `node .house/check.mjs` in CI. Add it to `package.json` as
 `check:house`, and add `check:docs` with `--only=drift,todo`. `house.json` holds the modules, a
 dated ledger of declines, line ceilings that tighten, the guard record, and `targets` (Codex or
-Gemini CLI read an `AGENTS.md` block). Render also writes `.claude/rules/house/all-rules.md`, every rule's heading with no `paths:`, so each session loads the list at launch; `"rulesList": false` turns it off (ADR 0021). `plugins/house/schema/house.schema.json` describes each key.
+Gemini CLI read an `AGENTS.md` block). Render also writes `.claude/rules/house/all-rules.md`, every rule's heading with no `paths:`, so each session loads the list at launch; `"rulesList": false` turns it off (ADR 0021). Where `CLAUDE.md` imports an `AGENTS.md` that holds the block, the list keeps only the names the block leaves out (ADR 0030). `plugins/house/schema/house.schema.json` describes each key.
 
 To leave, uninstall each repo's adoption first, since removing the plugin removes the cleanup CLI:
 
@@ -121,7 +121,7 @@ The install prompt names a hook, not what it runs, so read `plugins/house/hooks/
 `claude plugin details house-rules`) before enabling. It registers ten commands, each a script
 using only shell or Node builtins and local `git`, with no network call:
 
-- `no-direct-master.sh`, before edit and Bash calls: denies protected-branch commits and floor disabling.
+- `no-direct-master.sh`, before edit and Bash calls: denies turning the git-hook floor off, arms an unset one, and without one denies protected-branch commits.
 - `arm-git-hooks.sh` and `cli-path.sh`, at session start: set `core.hooksPath` to the vendored `.githooks` floor, and put the `house` CLI folder on the Bash tool's PATH.
 - `session-start.mjs`, at session start: prints the orchestration defaults (`HOUSE_ORCHESTRATION=off`, in the environment or a settings `env` block, skips them), and weekly starts a background cost scan.
 - `resume-cost.mjs` (resume), `idle-cache-hold.mjs` and `session-cost-line.mjs` (each prompt): flag a costly cache rewrite or an unusually costly session.
