@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.34.1] - 2026-12-25
+
+A patch release under ADR 0012: no rule heading or config slot changes, and the branch guard refuses nothing new. It corrects advice and checks that were wrong. Compacting a stale session costs about half of resuming it as is, not the same (#898). `house upgrade` no longer leaves a session without the plugin when a step fails (#1023). The deny rule for inline git config lets a branch switch through (#1020), and the branch guard lets a read of the git-hook folder send its output to the null device (#1021). Upgrading from 0.34.0: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and brings the corrected docs and sessions rules. One thing is done by hand: a `.claude/settings.json` that denies `Bash(git * -c *)` needs the line changed, as the #1020 entry says.
+
 ### Changed
 
 - **`/house-rules:wrap-up` names the session on the read-only stop too.** A session that wrote nothing got one line and no name, so it kept the name of its first prompt in the resume list. It now also gets the `/rename` command, on the clipboard and in a fenced block, as a full wrap-up does. The checks that decide which path a session takes are unchanged. It comes with the plugin update.
