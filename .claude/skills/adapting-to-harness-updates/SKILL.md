@@ -31,7 +31,9 @@ every fact in it still holds. This skill finds all four and fixes them, and find
 3. **Run the gate under the new CLI** before reading anything: `npm run verify` on a clean
    checkout. The plugin validator runs with `--strict` on the plugin folder
    (`scripts/check-plugin.mjs`), so a warning a release adds fails the gate, and a changelog
-   triage can read that entry as noise.
+   triage can read that entry as noise. Then run
+   `bash research/token-cost/scripts/comment-probe.sh`, about a cent. Exit 1 means a session now
+   receives the comments that hold each rule's anchor, or loses the text around them (ADR 0032).
 4. **Collect the delta** into the scratchpad, one source per agent:
    - the Claude Code changelog sections since the baseline
      (https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md), the only source

@@ -8,6 +8,8 @@ date: 2026-12-16
 > The test for dropping a rule ("every model in use follows it without the text") superseded by [0024](0024-keep-claude-code-setup-detail-in-a-skill.md) on 2026-12-16. Retained because the rest stands.
 >
 > The list of what a step may cut amended by [0031](0031-a-trim-step-may-cut-second-reasons-and-ordinary-advice.md) on 2026-12-25, which adds to it.
+>
+> The Confirmation's visible `Anchor:` line amended by [0032](0032-keep-a-rules-anchor-in-a-comment-that-a-session-does-not-receive.md) on 2026-12-25: the anchor stays required, as a one-line comment.
 
 ## Context and problem statement
 
