@@ -117,10 +117,11 @@ above the line needs the confirmation above, and `confirmedMaxAgents` in its arg
   against an ask of about 310 agents, and a batch of three more was launched on one tap.
 - **Trusting a capped report as fully checked.** One run verified 8 of 42 claims and read as finished.
 - **Taking the question for all the agents see.** Each also gets the launching folder's path and, in a
-  git repo, the git user name, the branch, the changed file names and recent commit subjects. It gets no
-  instruction file and no memory index. A real run's agents held chat messages, though a test name in
-  chat reached none. These agents write the web searches, so a name left out of the question can still
-  reach one. When a question has to stay private or neutral, say so before launch, launch from an empty
+  git repo, the git user name, the branch, the changed file names and recent commit subjects. From its
+  second request on it holds the instructions of the session's connected servers, which name the
+  connected accounts. It gets no instruction file and no memory index. A real run's agents held chat
+  messages, though a test name in chat reached none. These agents write the web searches, so a name
+  left out of the question can still reach one. When a question has to stay private or neutral, say so before launch, launch from an empty
   folder, search the agents' queries for the names after, and never promise that a name stays out.
 - **Running the bundled name.** It looks the same and puts every agent on the session's model.
 

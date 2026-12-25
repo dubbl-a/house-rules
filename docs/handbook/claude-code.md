@@ -979,7 +979,11 @@ structured answer, all 432 votes had checked a source, and the median first requ
 tokens, about 9,700 of them instruction and memory files. An agent with `omitClaudeMd: true` and the
 four tools, probed on 2.1.358 through the Agent tool rather than the Workflow tool, got no
 instruction or rule file and started at 5,337 tokens in a headless session with no server
-instructions. That the field also removes the memory index was observed on 2.1.305 (#325). The field
+instructions. A small live run of the fork followed the same day, in a throwaway repo and held to four
+sources and four claims: 19 agents of the type, all with an answer and no tool error, a median first
+request of 6,052 tokens and $0.055 an agent at list price. A code word in the repo's `CLAUDE.md` and one
+in the chat reached none of them. Every agent that made a second request got the instructions of the
+session's 14 connected servers with it, 17 KB, though it holds none of their tools. That the field also removes the memory index was observed on 2.1.305 (#325). The field
 itself is documented (https://code.claude.com/docs/en/sub-agents). All five stages now run as
 `house-rules:deep-research-stage`, with WebSearch, WebFetch, Read and Grep. Read and Grep stay
 because agents opened the PDFs and text files WebFetch saved. Bash, Edit and Write do not, since a
