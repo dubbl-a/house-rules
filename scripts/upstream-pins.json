@@ -180,7 +180,7 @@
     },
     {
       "upstream": "anthropics/claude-code bundled `deep-research` workflow (v2.1.323)",
-      "reason": "read from the installed Claude Code binary, not a git remote; scripts/house/check-deep-research-upstream.mjs watches it after each Claude Code upgrade"
+      "reason": "read from the installed Claude Code binary, not a git remote; plugins/house/scripts/check-deep-research-upstream.mjs watches it after each Claude Code upgrade"
     }
   ]
 }

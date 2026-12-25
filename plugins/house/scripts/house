@@ -4330,7 +4330,7 @@ async function installedNativeBodySha(script) {
 }
 
 async function deepResearchForkStatus() {
-  const script = path.join(__dirname, '..', 'modules', 'claude-code', 'files', 'check-deep-research-upstream.mjs');
+  const script = path.join(__dirname, 'check-deep-research-upstream.mjs');
   const forkPath = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), '.claude'), 'workflows', 'deep-research-tiered.js');
   const installCommand = `node ${script} --install`;
   const sha12 = (b) => createHash('sha256').update(b).digest('hex').slice(0, 12);

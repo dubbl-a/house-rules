@@ -13,9 +13,8 @@ below says SUNSET.
 
 ## 1. Make sure the fork is current
 
-Run the fork checker, `scripts/house/check-deep-research-upstream.mjs` in a repo that vendors it, else
-`${CLAUDE_PLUGIN_ROOT}/modules/claude-code/files/check-deep-research-upstream.mjs`. Run it after each
-Claude Code upgrade too. Read the verdict by name, because two of the outcomes share an exit code:
+Run the fork checker, `node ${CLAUDE_PLUGIN_ROOT}/scripts/check-deep-research-upstream.mjs`. Run it after
+each Claude Code upgrade too. Read the verdict by name, because two of the outcomes share an exit code:
 
 | Verdict | Exit | Do |
 |---|---|---|
@@ -30,8 +29,7 @@ The checker reads only Claude Code's bundled script, so "unchanged" says nothing
 fork. Before launch, also confirm the fork you will copy is current: the `deep-research fork:` line of
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/house doctor` must not say STALE, and the fork's text must contain
 `confirmedMaxAgents`, the check that refuses an above-line run. If either fails, run the install
-command on the `next:` line under doctor's `deep-research fork:` line, which is the plugin's own checker, not a repo's vendored copy,
-whose older build would reinstall the same stale fork. After it, the fork's text must contain
+command on the `next:` line under doctor's `deep-research fork:` line. After it, the fork's text must contain
 `confirmedMaxAgents`; if it still does not, stop and tell the user rather than launch.
 
 `--install` writes the fork to `~/.claude/workflows/deep-research-tiered.js`, or under
@@ -82,7 +80,7 @@ Workflow({scriptPath: <that copy>, args: {question, depth, budget, confirmedMaxA
 ```
 
 `confirmedMaxAgents` is for a confirmed above-line run only. State the depth. `args.efforts` overrides
-the per-stage effort. Keep the machine awake through an unattended run: an agent in flight when it
+the per-stage effort, and the comment at the top of the script lists every field. Keep the machine awake through an unattended run: an agent in flight when it
 sleeps fails, and its claims return unverified.
 
 ## 4. Check the result
@@ -118,13 +116,13 @@ above the line needs the confirmation above, and `confirmedMaxAgents` in its arg
   of a batch alone lets a user approve what they have not seen: one run read 290 agents and 15.4M tokens
   against an ask of about 310 agents, and a batch of three more was launched on one tap.
 - **Trusting a capped report as fully checked.** One run verified 8 of 42 claims and read as finished.
-- **Taking the question for all the agents see.** From a trusted repo, each also gets the user-level
-  and repo instruction files, the repo's memory index, and git status with recent commit subjects; from
-  an empty folder, only the user-level file. A real run's agents held chat messages, though a test name in
-  chat reached none. These agents write the web searches, so a name left out can still reach one, and
-  the owner's view can come back as a finding. When a question has to stay private or
-  neutral, say so before launch, launch from an empty folder, search the agents' queries for the names
-  after, and never promise that a name stays out.
+- **Taking the question for all the agents see.** Each also gets the launching folder's path and, in a
+  git repo, the git user name, the branch, the changed file names and recent commit subjects. From its
+  second request on it holds the instructions of the session's connected servers, which name the
+  connected accounts. It gets no instruction file and no memory index. A real run's agents held chat
+  messages, though a test name in chat reached none. These agents write the web searches, so a name
+  left out of the question can still reach one. When a question has to stay private or neutral, say so before launch, launch from an empty
+  folder, search the agents' queries for the names after, and never promise that a name stays out.
 - **Running the bundled name.** It looks the same and puts every agent on the session's model.
 
 An edit to this skill reaches a repo with the next plugin release, and a session started after it.

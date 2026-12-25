@@ -22,12 +22,12 @@
 //
 // Sessions usually start in the main checkout, so the branch of each pull
 // request is mapped to a path through `git worktree list --porcelain`, which
-// lists every worktree of the repo from wherever it runs. Each gh call has
-// its own timeout (HOUSE_HANDOFF_POINTER_TIMEOUT_MS, default 3000) inside the
-// hook's five seconds, the issue call only with what the budget has left, so a
-// slow network costs a session nothing but the lines. A gh call that hits its
-// limit, or an issue call the budget leaves no time for, adds one line saying
-// so, because silence would read as "no handoff" (#975).
+// lists every worktree of the repo from wherever it runs. The two gh calls run
+// at once, so a session waits for the slower one and not for both in turn. Each
+// has its own timeout (HOUSE_HANDOFF_POINTER_TIMEOUT_MS, default 3000) inside
+// the hook's five seconds, so a slow network costs a session nothing but the
+// lines. A gh call that hits its limit is killed and adds one line saying so,
+// because silence would read as "no handoff" (#975).
 //
 // HOUSE_HANDOFF_POINTER=0 disables the hook. A pointer hook must never cost a
 // session anything: no git repo, no gh, offline, a malformed answer, or any
@@ -36,7 +36,8 @@
 // carried under hookSpecificOutput.additionalContext (a top-level
 // additionalContext is ignored).
 import { readFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { liveHandoffFiles, mainCheckout, startLine } from './handoff-files.mjs';
 
 const MAX_LINES = 5;
@@ -45,7 +46,6 @@ const DEFAULT_TIMEOUT_MS = 3000;
 const GIT_TIMEOUT_MS = 1500; // each git call; gh's 3 s and the CURRENT.md lookup draw on one 4.5 s budget
 const HOOK_BUDGET_MS = 4500; // inside the hook's 5 s, so no call can run the hook out
 const HANDOFF_HEADING = /^## Handoff[ \t]*$/m;
-const FILE_RESERVE_MS = 500; // kept back for the local CURRENT.md lookup when the issue call runs long
 // $owner and $name come from the current repo through gh's {owner} and {repo} placeholders.
 const ISSUE_QUERY = 'query($owner: String!, $name: String!) { viewer { login } repository(owner: $owner, name: $name) { ' +
   'issues(first: 20, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { number title ' +
@@ -53,9 +53,16 @@ const ISSUE_QUERY = 'query($owner: String!, $name: String!) { viewer { login } r
 
 function run(cmd, args, cwd, timeout) {
   const res = spawnSync(cmd, args, { cwd, encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'ignore'] });
-  const code = /** @type {NodeJS.ErrnoException|undefined} */ (res.error)?.code;
-  if (res.error || res.status !== 0) throw Object.assign(new Error(`${cmd} failed`), { timedOut: code === 'ETIMEDOUT' });
+  if (res.error || res.status !== 0) throw new Error(`${cmd} failed`);
   return res.stdout;
+}
+
+// One gh call's answer as JSON. A call that hits its limit rejects with `killed` set, and SIGKILL
+// means a gh that ignores SIGTERM cannot keep the hook alive.
+async function ghJson(args, cwd, timeout) {
+  const call = promisify(execFile)('gh', args, { cwd, timeout, killSignal: 'SIGKILL' });
+  call.child.stdin?.end();
+  return JSON.parse((await call).stdout);
 }
 
 // Branch name to worktree path, from the porcelain blocks.
@@ -84,31 +91,29 @@ try {
     const started = Date.now();
     const porcelain = run('git', ['worktree', 'list', '--porcelain'], cwd, GIT_TIMEOUT_MS);
     const worktrees = worktreesByBranch(porcelain);
-    let withHandoff = [];
-    let timedOut = false;
-    try {
-      const prs = JSON.parse(run('gh', ['pr', 'list', '--author', '@me', '--state', 'open',
-        '--json', 'number,title,headRefName,body', '--limit', '100'], cwd, ghTimeout));
-      if (Array.isArray(prs)) withHandoff = prs.filter((pr) => pr && Number.isInteger(pr.number) && typeof pr.body === 'string' && HANDOFF_HEADING.test(pr.body));
-    } catch (err) { timedOut = err.timedOut === true; /* else no gh or no network: a live CURRENT.md can still be named */ }
+    // A failed call (no gh, no network, a junk answer) loses only its own lines.
+    const [prCall, issueCall] = await Promise.allSettled([
+      ghJson(['pr', 'list', '--author', '@me', '--state', 'open', '--json', 'number,title,headRefName,body', '--limit', '100'], cwd, ghTimeout),
+      ghJson(['api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-f', `query=${ISSUE_QUERY}`], cwd, ghTimeout),
+    ]);
+    const timedOut = [prCall, issueCall].some((call) => call.status === 'rejected' && call.reason?.killed === true);
+    const prs = prCall.status === 'fulfilled' ? prCall.value : null;
+    const withHandoff = Array.isArray(prs)
+      ? prs.filter((pr) => pr && Number.isInteger(pr.number) && typeof pr.body === 'string' && HANDOFF_HEADING.test(pr.body))
+      : [];
+    const data = issueCall.status === 'fulfilled' ? issueCall.value?.data : null;
+    const me = data?.viewer?.login;
+    const nodes = data?.repository?.issues?.nodes;
     let issues = [];
-    const issueTimeout = Math.min(ghTimeout, HOOK_BUDGET_MS - (Date.now() - started) - FILE_RESERVE_MS);
-    if (issueTimeout > 0) {
-      try {
-        const data = JSON.parse(run('gh', ['api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-f', `query=${ISSUE_QUERY}`], cwd, issueTimeout))?.data;
-        const me = data?.viewer?.login;
-        const nodes = data?.repository?.issues?.nodes;
-        if (typeof me === 'string' && Array.isArray(nodes)) {
-          // Comments arrive oldest to newest: a handoff is live only while it is the viewer's newest comment.
-          issues = nodes.filter((issue) => {
-            if (!issue || !Number.isInteger(issue.number) || !Array.isArray(issue.comments?.nodes)) return false;
-            const mine = issue.comments.nodes.filter((c) => c && c.author?.login === me);
-            const newest = mine.at(-1);
-            return typeof newest?.body === 'string' && HANDOFF_HEADING.test(newest.body);
-          });
-        }
-      } catch (err) { timedOut ||= err.timedOut === true; /* pull requests and CURRENT.md are still named */ }
-    } else timedOut = true;
+    if (typeof me === 'string' && Array.isArray(nodes)) {
+      // Comments arrive oldest to newest: a handoff is live only while it is the viewer's newest comment.
+      issues = nodes.filter((issue) => {
+        if (!issue || !Number.isInteger(issue.number) || !Array.isArray(issue.comments?.nodes)) return false;
+        const mine = issue.comments.nodes.filter((c) => c && c.author?.login === me);
+        const newest = mine.at(-1);
+        return typeof newest?.body === 'string' && HANDOFF_HEADING.test(newest.body);
+      });
+    }
     // The local lookup gets what is left of the hook's budget, at most GIT_TIMEOUT_MS.
     const left = HOOK_BUDGET_MS - (Date.now() - started);
     const main = mainCheckout(porcelain);

@@ -19,12 +19,6 @@
       "bodySha256": "c73456e9bb65a2fb826d41df1d4d410468037c63c1016f1321a8142b1992d5c1"
     },
     {
-      "path": "scripts/house/check-deep-research-upstream.mjs",
-      "module": "claude-code",
-      "source": "modules/claude-code/files/check-deep-research-upstream.mjs",
-      "bodySha256": "2c6c9fa9660f643f4f499d9745acd83dad356e6784004e6985441d79d505863e"
-    },
-    {
       "path": ".claude/rules/house/docs.md",
       "module": "docs",
       "source": "modules/docs/rules/docs.md",

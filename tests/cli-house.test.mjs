@@ -5094,7 +5094,7 @@ test('#358 render dry run: exactly the files --apply would change show `update`'
 // a hash of the generated body) and compares it to the plugin's copy of the
 // script, so a fork built by another version, edited, or built before the
 // marker existed never reads as current.
-const DR_SCRIPT_REL = join('modules', 'claude-code', 'files', 'check-deep-research-upstream.mjs');
+const DR_SCRIPT_REL = join('scripts', 'check-deep-research-upstream.mjs');
 const sha12 = (s) => createHash('sha256').update(s).digest('hex').slice(0, 12);
 
 function forkFixture({ withScript = true, realScript = false } = {}) {

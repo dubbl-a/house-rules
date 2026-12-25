@@ -45,13 +45,11 @@ every fact in it still holds. This skill finds all four and fixes them, and find
      `plugins/house/hooks/` and `plugins/house/orchestration/`, the text they inject: it finds
      harness code written for older models (injected reminders, session-start code, context
      management). Treat its diff like a prompt-audit finding.
-   - the `/deep-research` fork: run `node scripts/house/check-deep-research-upstream.mjs --json`
+   - the `/deep-research` fork: run `node plugins/house/scripts/check-deep-research-upstream.mjs --json`
      and read the verdict by exit code. 0: nothing to do. 1 with a drift verdict: run it again with
-     `--install`, set `BASELINE` to the new version and sha in the plugin source
-     (`plugins/house/modules/claude-code/files/`), then `node plugins/house/scripts/house render
-     --apply --repo .` to refresh the rendered copy and `.house/lock.json` (never hand-edit the
-     rendered copy, `check:house` flags it as tampered), and note it in the PR. 1 with "binary not
-     found" or "script not found", or 3: report it in the PR body rather than failing the run.
+     `--install`, set `BASELINE` to the new version and sha in that script, and note
+     it in the PR. 1 with "binary not found" or "script not found", or 3: report it in the PR body
+     rather than failing the run.
      2: SUNSET, say so in the PR and propose deleting the fork, the `/deep-research` directive in
      `plugins/house/orchestration/ORCHESTRATION.md`, and the `run-deep-research` skill.
 5. **Choose the depth.** Use the judgment below. Say which one you picked and why.

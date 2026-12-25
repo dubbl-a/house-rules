@@ -6,12 +6,7 @@
     {"file": "rules/claude-code-hooks.md", "paths": ["$claudeHookGlobs"]},
     "rules/claude-code-sessions.md"
   ],
-  "files": [
-    {
-      "src": "files/check-deep-research-upstream.mjs",
-      "dest": "scripts/house/check-deep-research-upstream.mjs"
-    }
-  ],
+  "files": [],
   "configSlots": [
     "claudeWorkflowGlobs",
     {
