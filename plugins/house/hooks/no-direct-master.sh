@@ -549,7 +549,8 @@ disable_scan() {
         rm|mv|cp|chmod|chflags|truncate|tee|install|ln) floor_deny "$tok" ;;
         sed) sed_seen=1 ;;
         -i|-i*) if [[ "$sed_seen" -eq 1 ]]; then floor_deny "sed -i"; fi ;;
-        '2>&1'|'1>&2'|'>&2'|'>&1') : ;;
+        # The null device is never a hook file. Whole tokens: anything glued on is another.
+        '2>&1'|'1>&2'|'>&2'|'>&1'|'2>/dev/null'|'>/dev/null'|'&>/dev/null') : ;;
         *'>'*) floor_deny "$tok" ;;
       esac
     fi

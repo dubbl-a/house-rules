@@ -218,10 +218,12 @@ deny_cmds "disable list" "$arw" "$FLOOR" \
   'rm .githooks/pre-push' 'mv .githooks /tmp' 'cp /dev/null .githooks/pre-push' 'chmod -x .githooks/pre-push' 'chflags nouchg .githooks/pre-push' \
   'truncate -s0 .githooks/pre-push' 'echo x | tee .githooks/pre-push' 'install x .githooks/pre-push' 'ln -sf /x .githooks/pre-push' \
   'sed -i s/a/b/ .githooks/pre-push' 'echo x > .githooks/pre-push' 'rm .GitHooks/pre-push' 'echo x >> .git/config' 'rm .git/hooks/pre-commit' \
-  'bash -c "git commit --no-verify -m x"' 'git status && git commit --no-verify -m x' 'git commit --no-\verify -m x' "git commit --no-\\${NL}verify -m x" 'git commit --no-"verify" -m x'
+  'bash -c "git commit --no-verify -m x"' 'git status && git commit --no-verify -m x' 'git commit --no-\verify -m x' "git commit --no-\\${NL}verify -m x" 'git commit --no-"verify" -m x' \
+  'echo x 2>/dev/null>.githooks/pre-push' 'echo x 2>/dev/null >.githooks/pre-push' 'rm .githooks/pre-push 2>/dev/null' 'sed -i s/a/b/ .githooks/pre-push 2>/dev/null' 'cat a >/dev/null/../../.githooks/pre-push'
 allow_cmds "disable list, the innocent neighbour" "$arw" \
   'git commit -m "say --no-verify less"' 'git commit -am "say --no-verify less"' 'git push -n origin feat/w' 'git log -n 3' 'git config --get core.hooksPath' 'git config --get-regexp core.hookspath' \
   'echo core.hooksPath' 'grep -rn "include.path" docs' 'HUSKY=1 git commit -m x' 'cat .githooks/pre-push' 'ls .githooks 2>&1' 'bash tests/githooks/run.sh' \
+  'ls .githooks 2>/dev/null' 'ls .githooks >/dev/null 2>&1' 'git grep -n ".githooks" -- docs 2>/dev/null' 'ls .githooks &>/dev/null' \
   'sed -n 1p .githooks/pre-push' 'cat .git/config' 'echo x >> .gitignore' 'rm notes.txt && cat .githooks/pre-push'
 deny_cmds "a refusal over the hooks path says how to ask instead" "$arw" "--floor-status" 'git config core.hooksPath'
 deny_cmds "ACCEPTED FALSE DENY" "$arw" "Refusing" 'git status # not --no-verify' 'git push origin feat/w && gh pr create --title "drop --no-verify"' \
@@ -415,7 +417,7 @@ deny_cmds "a command beside a message or a comment" "$unw" "$FLOOR" "# a note \\
 # ── the gaps ADR 0029 lists, one row a class ─────────────────────────────
 allow_cmds "RESIDUE, armed" "$arw" 'git -C "" replace a b' 'git -c "user.name=a log" replace a b' 'git -C "$(pwd)" replace a b' 'git >log replace a b' 'git>log replace a b' \
   "bash -c \$'ls\\ngit replace a b'" "cat > f <<EOF${NL}# \$(git replace a b)${NL}EOF" 'git checkout --ignore-other-worktrees -B master' 'git --git-di=/x commit -m x' \
-  '/usr/lib/git-core/git-send-pack origin master' 'git again' 'rm -rf .githoo*'
+  '/usr/lib/git-core/git-send-pack origin master' 'git again' 'rm -rf .githoo*' '/bin/rm .githooks/pre-push' 'find .githooks -delete' 'echo x >|.githooks/pre-push'
 allow_cmds "RESIDUE, not armed" "$unw" 'bash -c "$(cat s.sh)" -m git push origin master' 'git checkout - && git commit -m x' 'git checkout master && git push origin HEAD' "cd $T/bare.git && git push origin x:master"
 allow_cmds "RESIDUE, not armed, on master" "$un" 'git push origin > "my log"'
 
