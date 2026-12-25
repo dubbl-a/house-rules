@@ -37,6 +37,10 @@ command on the `next:` line under doctor's `deep-research fork:` line. After it,
 Leave `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` unset: each
 replaces the fork's per-stage models.
 
+The fork's agents are the plugin's `house-rules:deep-research-stage`. A session opened before the
+plugin was updated does not have that agent, so its run stops at the first one with
+`not found. Available agents:`. Run `/reload-plugins` or start a new session, then launch again.
+
 ## 2. Settle the question, the depth and the verify setting
 
 - **Question.** One topic per run. A broad question spreads the verify slots thin, so propose one run

@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Fixed
+
+- **`/house-rules:run-deep-research` says what to do when a run stops with `not found. Available agents:`.** A session opened before the plugin was updated does not have the fork's agent; `/reload-plugins` or a new session gets it. It comes with the plugin update.
+
 ## [0.34.0] - 2026-12-25
 
 A breaking-class release under ADR 0012 (below 1.0 the breaking class of ADR 0011 takes the minor), because three checks refuse what they let through before: the deploy guards refuse a checkout behind the remote, a remote they cannot read, and a tip that did not come from a pull request merged into the deploy branch (#1005, #1006); the built-output scan fails on a key in any of eight named formats (#1004); and the checker stops on an argument it does not know (#1003). A Claude Code session reads about a fifth less rule text, with no rule removed or renamed (ADR 0032), and an agent in a deep-research run starts at about 7,000 tokens, from 46,000. Upgrading from 0.33.1: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, brings the shorter rules, the `AGENTS.md` block, the checker, the deploy guards, the scan and the retro runner, and removes the deep-research fork builder's copy under `scripts/house/`. Three things are done by hand, where they apply: rebuild an installed deep-research fork, which `house doctor` reports as STALE; let a test that stands in for `git` or `gh` around the deploy guards answer `git ls-remote` and give the pull request a `base.ref`; and list a key that is public on purpose in `.house/secret-allow`.

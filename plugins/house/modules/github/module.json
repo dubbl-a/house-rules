@@ -5,7 +5,7 @@
   "files": [
     {"src": "files/scan-dist-secrets.mjs", "dest": "scripts/house/scan-dist-secrets.mjs"},
     {"src": "files/cleanup-worktree.sh", "dest": "scripts/house/cleanup-worktree.sh"},
-    {"src": "files/arm-git-hooks.sh", "dest": "scripts/house/arm-git-hooks.sh"},
+    {"src": "files/../../../hooks/arm-git-hooks.sh", "dest": "scripts/house/arm-git-hooks.sh"},
     {"src": "files/githooks/pre-commit", "dest": ".githooks/pre-commit"},
     {"src": "files/githooks/pre-push", "dest": ".githooks/pre-push"},
     {"src": "files/githooks/reference-transaction", "dest": ".githooks/reference-transaction"},

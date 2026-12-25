@@ -63,7 +63,7 @@
     {
       "path": "scripts/house/arm-git-hooks.sh",
       "module": "github",
-      "source": "modules/github/files/arm-git-hooks.sh",
+      "source": "hooks/arm-git-hooks.sh",
       "bodySha256": "2982d2bb40c596b3d3a41a1a6cb7cd32c6dc533064cd2374c918cac8c29db03c"
     },
     {

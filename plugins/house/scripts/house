@@ -1636,7 +1636,7 @@ function buildRenderPlan(repoRoot, houseData, modules, pluginVersion, forceManag
       const content = readFileSync(sourceAbs, 'utf8');
       const lockHash = sha256Hex(managedBody(content));
       const destPath = normalizeRepoPath(fEntry.dest);
-      const source = `modules/${m.dirName}/${relSrc}`;
+      const source = path.posix.normalize(`modules/${m.dirName}/${relSrc}`);
       // #184: a source shipped executable is vendored executable.
       const exec = (statSync(sourceAbs).mode & 0o100) !== 0;
       plan.push(classify(repoRoot, { path: destPath, module: name, source, content, lockHash, kind: 'file', exec }, priorLock, forceManagedPath, treatAsAbsent));
