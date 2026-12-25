@@ -527,8 +527,12 @@ function resolvedIsInside(realRoot, real) {
 // case-insensitively, for case-insensitive filesystems; containment is not.
 // `rootOk` lets a detect path name the repo root. `real` is a parameter for
 // tests.
+const CONTROL_CHAR = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+// A path is repo-supplied text: one holding a newline could print a line of its own.
+const showPath = (p) => (typeof p === 'string' && CONTROL_CHAR.test(p) ? JSON.stringify(p).replace(/[\u007f-\u009f\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`) : p);
 function unsafeLockPathReason(repoRoot, rel, { rootOk = false, real = realpathSync.native } = {}) {
   if (typeof rel !== 'string' || rel === '') return 'is not a non-empty string';
+  if (CONTROL_CHAR.test(rel)) return 'holds a control character, which render never writes (remove the entry by hand and read the commit that added it)';
   if (isAbsolute(rel)) return 'is an absolute path';
   let norm = normalize(rel);
   while (norm.length > 1 && /[\\/]$/.test(norm)) norm = norm.slice(0, -1);
@@ -1308,14 +1312,10 @@ function checkTodo(ctx) {
 
 const REPEAT_FORCE = 'With more than one file refused, repeat `--force-managed <path>` once per file in one command.';
 
-// shellQuote and its control-character rule are copied from plugins/house/scripts/house: this file ships alone.
+// The quoting is copied from shellQuote in plugins/house/scripts/house: this file ships alone.
 const forceCommand = (a) => `house render --apply --force-managed ${(/^[A-Za-z0-9_.\/:=@+-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`)}`;
 
 function tamperMessage(p) {
-  if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(p)) {
-    return 'a managed file no longer matches its source, and its name holds a control character, so no command is printed for it. ' +
-      'A lock entry like this did not come from render: remove it from .house/lock.json by hand and read the commit that added it.';
-  }
   return `${p} no longer matches its managed source. Exits: copy your change into a file of your own ` +
     `(for a rule, a second file under .claude/rules/ with the same paths:), without its house-managed line, then run \`${forceCommand(p)}\`; ` +
     `or run that alone to drop the change. ${REPEAT_FORCE} If every repo should have it, propose the change upstream in house.`;
@@ -1377,7 +1377,7 @@ function checkTamper(ctx) {
     // Never read through a path that leaves the repo.
     const unsafe = unsafeLockPathReason(ctx.repoRoot, relPath);
     if (unsafe) {
-      findings.push(mk('tamper', '.house/lock.json', null, 'lock', `lock entry path \`${relPath}\` ${unsafe}; refusing to read it`));
+      findings.push(mk('tamper', '.house/lock.json', null, 'lock', `lock entry path \`${showPath(relPath)}\` ${unsafe}; refusing to read it`));
       continue;
     }
     const abs = join(ctx.repoRoot, relPath);
@@ -3966,7 +3966,7 @@ function parseArgs(argv) {
 }
 
 function formatLine(f) {
-  const loc = f.line ? `${f.path}:${f.line}` : f.path;
+  const loc = f.line ? `${showPath(f.path)}:${f.line}` : showPath(f.path);
   return `${loc} [${f.kind}] ${f.message}`;
 }
 
