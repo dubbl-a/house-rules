@@ -8,7 +8,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Changed
 
-- **`/house-rules:wrap-up` and `/house-rules:sync` are shorter.** Wrap-up goes from 4,510 words to 4,091 and sync from 3,239 to 2,476. A rule stated both in its step and in a closing list now sits at the step, most reasons are a clause or gone, and sync no longer repeats what `house render`, `house doctor` and `house changes` print. One step differs: when the plugin is behind, sync offers what `house upgrade` prints for that install, pinned or not, instead of always `house upgrade --apply`. It reaches adopters with the plugin update; nothing is vendored.
+- **`/house-rules:wrap-up` and `/house-rules:sync` are shorter.** Wrap-up goes from 4,510 words to 4,091 and sync from 3,239 to 2,514. A rule stated both in its step and in a closing list now sits at the step, most reasons are a clause or gone, and sync no longer repeats what `house render`, `house doctor` and `house changes` print. One step differs: when the plugin is behind, sync offers what `house upgrade` prints for that install, pinned or not, instead of always `house upgrade --apply`. It reaches adopters with the plugin update; nothing is vendored.
 
 ### Fixed
 

@@ -82,7 +82,7 @@ Print the plan before doing anything else, even when every file is clean. Do not
 A locally modified managed file is not merged (there is no merge mode), not overwritten, and not quietly left alone. Print the diff between the on-disk file and what house would render, then print exactly these three exits, in this order, and stop: while any file is refused, `--apply` writes nothing at all.
 
 1. **Upstream-first.** Open a PR against the house package repo itself (`dubbl-a/house-rules`) carrying the intended change, so the edit becomes the new house rule for everyone instead of a private fork. This is the preferred exit.
-2. **Record a deviation and unmanage.** Add an entry to `house.json`'s `deviations` array with a `why`, drop the file from the managed set, and mirror it in the repo's CLAUDE.md `## Deviations from house` section. Use this when the edit is genuinely repo-specific and will never go upstream.
+2. **Keep it in a file of the repo's own.** Move the difference there (for a rule, a second file under `.claude/rules/` with the same `paths:`), then overwrite the managed file as in exit 3. Where it contradicts a house rule, add an entry with a `why` to `house.json`'s `deviations` and mirror it in the repo's CLAUDE.md `## Deviations from house` section. Use this when the edit is genuinely repo-specific and will never go upstream.
 3. **Force the overwrite.** Run:
    ```
    node ${CLAUDE_PLUGIN_ROOT}/scripts/house render --repo <path> --force-managed <path>
@@ -93,7 +93,7 @@ Do not offer a fourth option and do not turn this into an interactive menu that 
 
 ### 4. Apply
 
-Apply only when the plan refuses nothing. Exits 1 and 2 leave the file refused, so stop there and report it. After a confirmed exit 3, add the same `--force-managed <path>` to this command:
+Apply only when the plan refuses nothing. Exit 1 leaves the file refused until a release carries the change, so stop there and report it. After exit 2 or 3, once the user has confirmed the overwrite, add the same `--force-managed <path>` to this command:
 
 ```
 node ${CLAUDE_PLUGIN_ROOT}/scripts/house render --repo <path> --apply
