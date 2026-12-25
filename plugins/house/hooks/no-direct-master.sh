@@ -32,7 +32,7 @@
 # vendored files are executable, the folder is what HEAD tracks and clean, git is
 # 2.28 or newer, and the bytes are vouched for by the installed plugin's copy or
 # by a merge: HEAD's .githooks is the one on the remote-tracking default branch.
-# The checkout a command starts in is armed on the spot where core.hooksPath is
+# The one checkout a command works in is armed on the spot where core.hooksPath is
 # unset, or names a .githooks folder that is gone.
 #
 # The policy is house.json as HEAD has it; the working tree counts only where
@@ -236,7 +236,7 @@ SPACE=$'\x03'
 prepare_text() {
   local nl=$'\x01' end=$'\x02' b='[[:space:]]' w='[^[:space:];|&' f here text dir p
   w+="$nl]"
-  f="(^|[[:space:]$nl])(-a?m|--message|-F|--file)=?$b*"
+  f="(^|[[:space:]$nl])(-[aqs]*m|--message|-F|--file)=?$b*"
   here="\"\\\$\\($b*cat$b*<<-?$b*"
   dir="(^|[[:space:]${nl};|&(])(-C|cd|pushd)$b+(--$b+)?"
   p="${nl}[:space:]\`\$;|&()<>"
@@ -418,7 +418,6 @@ path_is_literal() {
 }
 DIRS=()          # the set, physical paths; [0] is where the command starts
 CWD_APART=0      # 1 while DIRS[0] is the payload cwd and may leave the set
-STARTS_HERE=0    # 1 while DIRS[0], the checkout the command starts in, is decided
 DIR_UNREAD=''    # the first path this cannot read: computed, `-`, popd, bare cd
 MOVES=0          # a commit, push or history verb is present
 VERB_UNREAD=0    # a git command whose verb is computed
@@ -781,14 +780,13 @@ floor_is_armed() {
   return 0
 }
 # A checkout whose core.hooksPath is unset, or names a .githooks folder that is gone,
-# is armed here, when the command would move a branch and starts in that checkout. Not
-# another one it names: a clone that is only read must not get its hooks switched on.
-# The arming script refuses to overwrite another
-# tool's hooks, and says what it did to nobody, since this hook's output is its
-# decision. Then the floor is read again, once.
+# is armed here, when the command would move a branch and names no second checkout: a
+# clone that is only read must not get its hooks switched on. The arming script refuses
+# to overwrite another tool's hooks, and says what it did to nobody, since this hook's
+# output is its decision. Then the floor is read again, once.
 floor_is_armed_now() {
   if floor_is_armed; then return 0; fi
-  [[ "$FLOOR_REASON" == unset && "$MOVES" -eq 1 && "$STARTS_HERE" -eq 1 && -f "$SELF_DIR/arm-git-hooks.sh" ]] || return 1
+  [[ "$FLOOR_REASON" == unset && "$MOVES" -eq 1 && "${#DIRS[@]}" -eq 1 && -f "$SELF_DIR/arm-git-hooks.sh" ]] || return 1
   bash "$SELF_DIR/arm-git-hooks.sh" --repo "$MAIN_ROOT" </dev/null >/dev/null 2>&1 || true
   floor_is_armed
 }
@@ -1130,7 +1128,6 @@ decide_command() {
   trap crashed_on_exit EXIT
   read_command
   for ((i = CWD_APART; i < ${#DIRS[@]}; i++)); do
-    STARTS_HERE=$((i == 0))
     decide_for_target "${DIRS[$i]}" set
   done
   phys_of "$payload_cwd"

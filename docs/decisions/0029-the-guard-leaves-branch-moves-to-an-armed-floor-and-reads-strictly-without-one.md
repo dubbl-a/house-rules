@@ -54,8 +54,8 @@ do not workable.
   `.githooks` is not armed, and neither is one git cannot answer for.
 * **An unset floor is armed on the spot.** Where `core.hooksPath` is unset or names a `.githooks` folder that
   is gone, and the command holds a commit, push or history verb, the guard runs the `arm-git-hooks.sh` beside
-  it for the main checkout and reads the floor once more. Only for the checkout the command starts in: a clone
-  that the command names beside it keeps its hooks off. That script refuses to overwrite another tool's hooks,
+  it for the main checkout and reads the floor once more. Only where the command names no second checkout: a
+  clone that it only reads keeps its hooks off. That script refuses to overwrite another tool's hooks,
   and gives the vendored files back a lost execute bit.
 * **Otherwise a strict reader** (`unarmed_scan`), for a repo whose hooks another manager owns, whose floor
   files are edited or not committed yet, or whose git is older than 2.28. It reads the command once.
@@ -85,7 +85,7 @@ the minor (ADR 0012).
 * Good, because one reading of the text is left, and no later one can disagree with it.
 * Bad, because a commit on a protected branch is now refused by git, after the command before it in the same
   call has run, and with git's message instead of the guard's.
-* Bad, because the guard now writes one git setting, `core.hooksPath`, in the clone a command starts in.
+* Bad, because the guard now writes one git setting, `core.hooksPath`, in the one clone a command works in.
 * Bad, because `floor_is_merged` trusts a remote-tracking ref, so a forged one (ADR 0013) vouches for a
   floor too. The guard still refuses the plumbing that writes one.
 

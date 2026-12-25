@@ -35,8 +35,8 @@ if ! [[ "$(git --version)" =~ ([0-9]+)\.([0-9]+) ]] || (( BASH_REMATCH[1] < 2 ||
   exit 1
 fi
 
-T=$(mktemp -d); T="$(cd "$T" && pwd -P)"
-trap 'rm -rf "$T"' EXIT
+TMP_ROOT="$(mktemp -d)"; T="$(cd "$TMP_ROOT" && pwd -P)"
+trap 'rm -rf "$TMP_ROOT"' EXIT
 # The person's own git config (push.default, an alias) must not decide a row, and
 # ~/.gitconfig is a path the guard speaks to.
 export HOME="$T/home" GIT_CONFIG_NOSYSTEM=1
@@ -350,6 +350,7 @@ hooks_path_is "not armed over a hook in .git/hooks: still unset" "$s" unset
 hooks_path_is "not armed where the policy is direct" "$di" unset
 s="$T/spot-read"; new_repo "$s" "$PR"; add_floor "$s"
 deny_cmds "not armed where the command only reads" "$ar" "is not armed in this checkout" "git -C $s log -1; git commit -m x"
+deny_cmds "not armed where the command only reads, by cd" "$ar" "is not armed in this checkout" "cd $s && git log -1 && cd $ar && git commit -m x"
 hooks_path_is "not armed where the command only reads: still unset" "$s" unset
 
 # ── not armed: the strict reader ─────────────────────────────────────────
