@@ -2149,6 +2149,11 @@ executed rather than reasoned about: a naive `psql` shell-escape deny looks like
 catch SQL containing an inequality operator, and the backslash-bang form does not, but that was
 settled by running it.
 
+The interior `git` form is `Bash(git * -c *=*)`. Without the `=` it also refused `git switch -c`,
+`git grep -c` and some compound commands holding another program's `-c`, while the alias attack
+needs `name=value`. Run on Claude Code 2.1.358, it still refused the inline-config calls tried and
+let those through.
+
 This is a shape, not a boundary, and the rule says so. With the tool allowed broadly,
 `<interpreter> - <<'EOF'` and a piped `echo` still execute. They are deliberately left open,
 because the heredoc is also the ergonomic replacement for the flag just denied, so closing it
