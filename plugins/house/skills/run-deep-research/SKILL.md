@@ -102,10 +102,10 @@ allows 90. The MCP flags keep connected servers' instructions from the run's age
 - After a headless launch, neither exit code 0 nor `success` shows the run finished: a cut run returned
   both, and said `stopping them` on stderr. Read the run record, `<session_id>/workflows/<run id>.json`
   in the launch folder's directory under `~/.claude/projects`. The run finished when the record says
-  `"status": "completed"` with the report in `result`, and no agent in
-  `<session_id>/subagents/workflows/<run id>/journal.jsonl` has a `started` line without a `result`
-  line. A cut run's record said `"status": "killed"`. To recover it, run step 3's command in the same
-  folder with `--resume <session_id>` added, asking for the same script and args plus `resumeFromRunId`.
+  `"status": "completed"` with the report in `result`; a cut run's says `"status": "killed"` and has no
+  result. Do not judge by the run's `journal.jsonl`: a finished run can hold a few agents with a
+  `started` line and no `result` line. To recover a cut run, run step 3's command in the same folder
+  with `--resume <session_id>` added, asking for the same script and args plus `resumeFromRunId`.
   Finished agents are not run again.
 - With all claims chosen, `unverified` is empty and `stats.claimsExtracted` equals
   `stats.claimsVerified`. On an early return with `stats.claims` above 0, `stats.claims` equals

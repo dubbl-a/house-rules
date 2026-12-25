@@ -13,7 +13,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 ### Fixed
 
 - **`/house-rules:run-deep-research` says what to do when a run stops with `not found. Available agents:`.** A session opened before the plugin was updated does not have the fork's agent; `/reload-plugins` or a new session gets it. It comes with the plugin update.
-- **`/house-rules:run-deep-research` gives a command for a launch from an empty folder, and a check that catches a cut run (#1025).** A headless `claude -p` stops a workflow 10 minutes after Claude's last turn by default, and a cut run still exits 0 and reports `success`. The command raises that limit to 90 minutes, and the check reads the run record and its journal. It comes with the plugin update.
+- **`/house-rules:run-deep-research` gives a command for a launch from an empty folder, and a check that catches a cut run (#1025).** A headless `claude -p` stops a workflow 10 minutes after Claude's last turn by default, and a cut run still exits 0 and reports `success`. The command raises that limit to 90 minutes, and the check reads the run's own record. It comes with the plugin update.
 
 ## [0.34.0] - 2026-12-25
 
