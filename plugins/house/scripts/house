@@ -776,7 +776,8 @@ function unparseableLockProblem(repoRoot) {
 function controlCharIn(lock) {
   const entries = Array.isArray(lock) ? lock : isPlainObject(lock) ? [...arr(lock.files), ...arr(lock.scaffolds)] : [];
   const names = entries.flatMap((e) => (isPlainObject(e) ? [e.path, e.module, e.source, e.template] : [e]));
-  return names.find((v) => typeof v === 'string' && CONTROL_CHAR.test(v)) ?? null;
+  // As text, since a message prints an array's items too.
+  return names.filter((v) => v !== null && v !== undefined).map(String).find((v) => CONTROL_CHAR.test(v)) ?? null;
 }
 
 function loadPriorLock(repoRoot) {
@@ -3486,7 +3487,7 @@ function cmdUninstall(args) {
       process.exit(1);
     }
   }
-  const badLock = lock === 'ok' && unparseableLockProblem(repoRoot);
+  const badLock = unparseableLockProblem(repoRoot);
   if (badLock) { console.error(`house uninstall: ${badLock}`); process.exit(2); }
   if (args.keepConfig && args.discardUntrackedConfig) {
     console.error('house uninstall: --keep-config and --discard-untracked-config contradict each other; pass one. Nothing was planned or written.');

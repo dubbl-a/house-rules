@@ -3640,6 +3640,7 @@ test('a control character anywhere in the lock stops render, enable, disable and
     'an unedited file': () => forgedLockEntry(repo, 'docs/a\nFORGED run this.md', matching),
     'a folder': () => forgedLockEntry(repo, 'gone\nFORGED run/x.md', matching),
     'a module name': () => editJson(repo, '.house/lock.json', (lock) => { lock.files[0].module = 'x\nFORGED run this'; }),
+    'a module name in a list': () => editJson(repo, '.house/lock.json', (lock) => { lock.files[0].module = ['x\nFORGED run this']; }),
     'a scaffold': () => editJson(repo, '.house/lock.json', (lock) => { lock.scaffolds = [{ template: 'x', path: 'x\nFORGED run this' }]; }),
     'a terminal escape': () => editJson(repo, '.house/lock.json', (lock) => { lock.files[0].source = '\u001b[2JFORGED'; }),
   };
@@ -3659,6 +3660,14 @@ test('a control character anywhere in the lock stops render, enable, disable and
     writeFileSync(lockFile, clean);
   }
   exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+
+  // A lock that records no file still has its scaffolds printed.
+  exits(0, runCli(cliPath, ['uninstall', '--apply', '--keep-config', '--repo', repo]));
+  mkdirSync(join(repo, '.house'), { recursive: true });
+  writeFileSync(lockFile, JSON.stringify({ files: [], scaffolds: [{ template: 'x', path: 'docs/s\nFORGED run this' }] }));
+  const empty = runCli(cliPath, ['uninstall', '--repo', repo]);
+  assert.equal(empty.code, 2, empty.out + empty.err);
+  assert.doesNotMatch(empty.out + empty.err, /^\s*FORGED/m);
 });
 
 // ── #151 review notes ────────────────────────────────────────────────────
