@@ -8,7 +8,7 @@ paths:
   - ".claude/skills/**"
   - "docs/**"
 ---
-<!-- house-managed v0.34.0 module=docs source=modules/docs/rules/docs.md body-sha256=716a88447209fa5b45e0a3d06dab295c5d97b66e11d9666781f320f4d705371e DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
+<!-- house-managed v0.34.0 module=docs source=modules/docs/rules/docs.md body-sha256=41625e6abc7ed3958b7c7eaa9e065f197e10f9a9c6d0e49328d44c934d112ee2 DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/docs.md`. -->
 # Maintaining the docs
 
@@ -17,8 +17,8 @@ paths:
 In every claim about the code, the interface, or a command, name a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable. Check the claim against the code first. When no real token exists, do not invent one: generalize the claim so it stays true after the next refactor.
 Never write a command, script, path, or environment variable into a document before it exists. Mark a deliberately archival command inline with its reason.
 Before opening a docs pull request, walk each documented command against the repo's script list and hooks, and fix any contradiction in that pull request instead of filing it.
-Run the docs gate, `npm run check:docs`, locally before pushing any branch that touches documents, and wire it into the build's pre-build step and the pull-request check.
-<!-- Anchor: `npm run check:docs` resolves every backticked token in a scanned doc, and each `npm run <name>` and bare script token against the repo's script list; an env variable, constant, or class prefix resolves only against the code under `modules.docs.config.haystackDirs`, so an empty list fails them. Nothing checks that the build or the pull-request check still runs the gate. -->
+Run the docs gate, `npm run check:docs`, locally before pushing any branch that touches documents, and wire it into the build's pre-build step and the pull-request check. The gate checks only some kinds of name, so grep for a function, a table, a flag, or a bare file name yourself.
+<!-- Anchor: `npm run check:docs` checks only some kinds of backticked token in a scanned doc: each `npm run <name>` and bare script token against the repo's script list, a script behind a runner command, paths and globs under a known top-level folder, heading links, #section ids, names in capitals with an underscore, and component names and class prefixes only where `componentSuffixes` or `classPrefixes` is set. It passes any other token without a word. A section id, env variable, constant, or class prefix resolves only against the code under `modules.docs.config.haystackDirs`, so an empty list fails them. Nothing checks that the build or the pull-request check still runs the gate. -->
 
 ## Put a fact where its litmus test says it belongs
 

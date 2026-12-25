@@ -36,12 +36,12 @@ house step wins and the report says so. A setting stays a CLAUDE.md line, not a 
 ## Default path
 
 Read-only first: a session that wrote nothing (no file edits, commits, pushes, PRs, tracker writes,
-handoff edits or other external writes) and has nothing still running says so in one line and
-stops. When this session's context holds no compaction or rewind summary, its own history decides:
-no write there, by it or an agent it ran, and the first check below passing for the worktree it
-stands in, means stop, whatever other sessions have open in the repo. After a compaction, or when
-unsure, check and do not recall, since a summary can lose a write. Then skip only when all of these
-hold:
+handoff edits or other external writes) and has nothing still running says so in one line, names the
+session as step 10 does (the clipboard write, then the fenced block), and stops. When this session's
+context holds no compaction or rewind summary, its own history decides: no write there, by it or an
+agent it ran, and the first check below passing for the worktree it stands in, means stop, whatever
+other sessions have open in the repo. After a compaction, or when unsure, check and do not recall,
+since a summary can lose a write. Then skip only when all of these hold:
 
 - every worktree in `git worktree list` has an empty `git status --short` and no commits ahead of
   `origin/<default>` (`git log origin/<default>..HEAD`, run in each);
@@ -334,7 +334,8 @@ The merge path and the read-only stop skip it.
 With the report drafted and verified, run the extension's end steps.
 
 Then name the session, since its name is still that of its first prompt: propose a short one that
-fits what the work changed or decided, such as the outcome of its pull request or issue. Put
+fits what the work changed or decided, such as the outcome of its pull request or issue, or what a
+session that wrote nothing looked into. Put
 `/rename <name>` on the clipboard with the platform's tool (`pbcopy` on macOS, `wl-copy` or
 `xclip -selection clipboard` on Linux, `clip.exe` on Windows or WSL), so the owner only pastes it;
 Claude cannot run the command itself. A general preference to leave the clipboard alone does not
@@ -346,8 +347,8 @@ The clipboard write ends the tool calls, not the reply. After it, give the final
 above in full, then the same `/rename <name>` alone in its own fenced code block as the last thing
 in the reply, with nothing after the block. A reply that only says the command is on the clipboard
 has dropped the report. Where no clipboard tool exists or the write failed, say so in the reply;
-the fenced block is enough. This applies on the full path only; the read-only one-line stop skips
-it.
+the fenced block is enough. The read-only stop names the session too, with its one line in place
+of the report.
 
 ## Escape hatches
 
