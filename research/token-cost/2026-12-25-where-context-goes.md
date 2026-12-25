@@ -111,7 +111,8 @@ Read on 2026-12-25. Each was checked against its page a second time, and the fir
 
 ## Open
 
-- The rendered block on Codex and on Antigravity. The tests above used a code word in a small file.
+- The rendered block on Codex and on Antigravity (#1016). The tests above used a code word in a small file.
+- An outside review of the rule text, the code and the design by a second model. A usage limit cut it off on 2026-12-25 before it answered, and the owner put it off, because the text left to cut is small beside what connected services cost. Three statements still stand in two rule files each: paired controls (`engineering.md`, `testing.md`), what belongs in auto memory (`claude-code.md`, `docs.md`), and that `/security-review` blocks nothing (`security.md`, `security-server.md`). The last two pairs load together on some files. Each is a sentence or two, so merging them would save a few dozen words.
 - Whether a session that only ever receives the comment-free text follows every rule as well as before. Four tasks passed 20 of 20 runs with the new text, as they had with the old (`research/ablation/2026-12-25-comment-anchors.md`), but each of those sessions had opened the rule file itself, comments included.
 
 ## Caveats
