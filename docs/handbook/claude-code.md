@@ -783,8 +783,8 @@ now covers them too, under its Cost section ("Claude Code picks each workflow ag
 same order it uses for subagents… A model the script names for a stage counts as the per-invocation
 model in that order", https://code.claude.com/docs/en/workflows#cost). The fork is not vendored as
 text, because the script is Anthropic's and this repo is public; instead
-`check-deep-research-upstream.mjs` reads it out of the installed binary, applies five model pins
-and an args map, and refuses if any pin anchor no longer matches exactly once. Sunset: the check
+`check-deep-research-upstream.mjs` reads it out of the installed binary, adds a model, an effort and an
+agent type to each of its five `agent()` calls, applies an args map, and refuses if any pin anchor no longer matches exactly once. Sunset: the check
 exits 2 when native agent() calls carry a model inside one of the five agent-option regions the
 pins already locate, or native args read a per-stage model map (`args.models`); accepting an
 object alone no longer counts, since the Workflow tool has always accepted object args and that
@@ -966,6 +966,25 @@ cannot kill the claim. The synthesis sees `Weak source: n/m` on such claims and 
 them as what they are, and the run returns a `tierNote` giving claims refuted on content, claims
 kept with the label, and how many of those the native tally would have refuted on weakness alone.
 The rebuild refuses unless each new anchor matches once.
+
+The fork's stages run as their own agent, 2026-12-25: the fork named no `agentType`, so every agent
+ran as the harness's default workflow agent. Observed in one account's transcripts since 2026-12-15,
+across 12 runs and 2,532 agents: the 2,058 of the default type had a median first request of about
+46,000 tokens. The text delivered at start was, by median, tool definitions 53 KB, the skill list
+30 KB, names of loadable tools 20 KB, instruction and memory files 16 KB and server instructions
+16 KB; at list price, assuming 3.8 bytes a token and no sharing between agents, that was about $210
+of the $268 those agents cost. In one of the runs, on Claude Code 2.1.358, the search, fetch and
+verify stages ran as `house-rules:researcher`: all 476 agents returned a structured answer, all 432
+votes had checked a source, and the median first request was about 26,700 tokens, about 9,700 of
+them instruction and memory files. An agent with `omitClaudeMd: true` and four tools, probed on
+2.1.358 through the Agent tool rather than the Workflow tool, got no instruction, rule or memory
+file and started at 5,337 tokens in a headless session with no server instructions. Documented:
+`omitClaudeMd` is a subagent frontmatter field (https://code.claude.com/docs/en/sub-agents); what
+the workflow agents carried is observed. All five stages now run as
+`house-rules:deep-research-stage`, with WebSearch, WebFetch, Read and Grep. Read and Grep stay
+because agents opened the PDFs and text files WebFetch saved. Bash, Edit and Write do not, since a
+page an agent reads can try to give it orders. There is no fallback to the default type, which
+would hand those tools and files back without saying so.
 
 The roster and the session-start text, 2026-09-20: the variable is a floor, not a way of working,
 and the way of working was being retyped into prompts ("subagents on lower models, and here is

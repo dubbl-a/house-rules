@@ -103,6 +103,7 @@ function fakeNativeBody(overrides = {}) {
     ')',
     '',
     'const allSources = searchResults.flat().filter(Boolean)',
+    'const allClaims = allSources.flatMap(s => s.claims)',
   ];
   // The native global top-N verify selection the fork replaces with a
   // round-robin across search angles. `selection: false` drops it.
@@ -148,6 +149,7 @@ function fakeNativeBody(overrides = {}) {
       '    "Quote: \\\\"" + webText(c.quote) + "\\\\"\\\\n"',
       '  "3. Assign confidence per finding: high (multiple primary sources), low (single source or blog-quality).\\\\n" +',
       '  "4. Write a 3-5 sentence executive summary.\\\\n" +',
+      '  ""',
     ]),
     ...selectionLines,
     // The verify stage as native writes it: every vote counts whether or not
@@ -442,6 +444,49 @@ test('deep-research check: the rebuilt effort block applies args.efforts and rej
   assert.equal(run({ efforts: { scope: 'low' } }).EFFORTS.synthesize, 'high', 'unlisted stages keep the default');
   assert.match(run({ efforts: { verify: 'bogus' } }).error, /args\.efforts\.verify/);
   assert.match(run({ efforts: { scope: null } }).error, /args\.efforts\.scope/);
+});
+
+const STAGE_AGENT = 'house-rules:deep-research-stage';
+
+test('deep-research check: every agent() call in a whole run of the rebuilt fork launches the stage agent, retry and refill passes included', async () => {
+  const { res, fork } = await rebuiltDefaultFork();
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  const calls = [];
+  // Fetch A/1 comes back empty, so a refill fetches A/2, and each first voter
+  // makes no lookup, so each is retried.
+  const agent = async (prompt, opts) => {
+    calls.push(opts);
+    if (opts.label === 'scope') return { angles: [{ label: 'A' }, { label: 'B' }] };
+    if (opts.phase === 'Search') return { results: [1, 2].map((n) => ({ url: `${prompt}/${n}`, title: prompt + n, relevance: 'high' })) };
+    if (opts.phase === 'Fetch') return { sourceQuality: 'primary', claims: opts.label === 'fetch:A/1' ? [] : [{ claim: opts.label, importance: 'central' }] };
+    if (opts.phase === 'Verify') return { refuted: false, basis: 'supported', sourceChecked: !opts.label.startsWith('v0:'), evidence: 'e', confidence: 'high' };
+    return { summary: 's' };
+  };
+  const runtime = {
+    args: { question: 'q', budget: { maxFetch: 2, fetchOverflow: 0 } },
+    agent, parallel: (thunks) => Promise.all(thunks.map((t) => t())), phase: () => {}, log: () => {}, budget: { remaining: () => Infinity },
+    normURL: String, stripLabelChars: String, quotedLabel: String, webText: String, c: { verdicts: [] },
+    impRank: { central: 0 }, qualRank: { primary: 0 },
+    SEARCH_PROMPT: (angle) => angle.label, FETCH_PROMPT: () => '', VERIFY_PROMPT: () => '',
+    SCOPE_SCHEMA: {}, SEARCH_SCHEMA: {}, EXTRACT_SCHEMA: {}, REPORT_SCHEMA: {},
+  };
+  const out = await new AsyncFunction(...Object.keys(runtime), fork.replace('export const meta', 'const meta'))(...Object.values(runtime));
+  assert.equal(out.error, undefined);
+  const labels = calls.map((o) => o.label);
+  for (const stage of [/^scope$/, /^search:/, /^fetch:A\/1$/, /^fetch:A\/2$/, /^v\d:/, /^v\d retry:/, /^synthesize$/]) {
+    assert.ok(labels.some((l) => stage.test(l)), `no call matched ${stage}: ${labels.join(', ')}`);
+  }
+  assert.deepEqual(calls.filter((o) => o.agentType !== STAGE_AGENT).map((o) => o.label), []);
+});
+
+test('deep-research check: the stage agent the fork names ships with no instruction files and only web and read tools', () => {
+  const [plugin, name] = STAGE_AGENT.split(':');
+  assert.equal(JSON.parse(readFileSync(join(ROOT, 'plugins/house/.claude-plugin/plugin.json'), 'utf8')).name, plugin);
+  const head = readFileSync(join(ROOT, `plugins/house/agents/${name}.md`), 'utf8').split('\n---')[0];
+  assert.match(head, new RegExp(`^name: ${name}$`, 'm'));
+  assert.match(head, /^omitClaudeMd: true$/m);
+  const tools = (head.match(/^tools: (.*)$/m)?.[1] ?? '').split(',').map((t) => t.trim()).sort();
+  assert.deepEqual(tools, ['Grep', 'Read', 'WebFetch', 'WebSearch']);
 });
 
 // The budget block through the confirmation check that follows its Depth log line.
@@ -825,10 +870,10 @@ test('deep-research check: the rebuilt search stage starts fetches in one fixed 
     // a null result skipping the rest, with no barrier between items.
     const pipeline = (items, ...stages) => Promise.all(items.map((item) => stages.reduce((p, stage) => p.then((v) => (v == null ? null : stage(v))), Promise.resolve(item))));
     const normURL = (u) => String(u).toLowerCase().replace(/\/$/, '');
-    const out = await new AsyncFunction('scope', 'agent', 'parallel', 'pipeline', 'log', 'normURL', 'stripLabelChars', 'MAX_FETCH', 'BUDGET', 'MODELS', 'EFFORTS', 'SEARCH_PROMPT', 'FETCH_PROMPT', 'SEARCH_SCHEMA', 'EXTRACT_SCHEMA', 'budget', `
+    const out = await new AsyncFunction('scope', 'agent', 'parallel', 'pipeline', 'log', 'normURL', 'stripLabelChars', 'MAX_FETCH', 'BUDGET', 'MODELS', 'EFFORTS', 'AGENT_TYPE', 'SEARCH_PROMPT', 'FETCH_PROMPT', 'SEARCH_SCHEMA', 'EXTRACT_SCHEMA', 'budget', `
       ${block}
       return { allSources, dupes, budgetDropped }`)(
-      { angles: ['A', 'B', 'C', 'D'].map((label) => ({ label })) }, agent, parallel, pipeline, () => {}, normURL, String, 3, { fetchOverflow: 0 }, {}, {},
+      { angles: ['A', 'B', 'C', 'D'].map((label) => ({ label })) }, agent, parallel, pipeline, () => {}, normURL, String, 3, { fetchOverflow: 0 }, {}, {}, '',
       (angle) => angle.label, (source, angle) => angle + ' ' + source.url, {}, {}, { remaining: () => Infinity });
     return {
       fetches: calls.filter((l) => l.startsWith('fetch:')),
@@ -889,11 +934,11 @@ async function runFetchDeal(searches, { maxFetch, fetchOverflow }, { empty = () 
   };
   const parallel = (thunks) => Promise.all(thunks.map((t) => t()));
   const normURL = (u) => String(u).toLowerCase().replace(/\/$/, '');
-  const out = await new AsyncFunction('scope', 'agent', 'parallel', 'log', 'normURL', 'stripLabelChars', 'MAX_FETCH', 'BUDGET', 'MODELS', 'EFFORTS', 'SEARCH_PROMPT', 'FETCH_PROMPT', 'SEARCH_SCHEMA', 'EXTRACT_SCHEMA', 'budget', `
+  const out = await new AsyncFunction('scope', 'agent', 'parallel', 'log', 'normURL', 'stripLabelChars', 'MAX_FETCH', 'BUDGET', 'MODELS', 'EFFORTS', 'AGENT_TYPE', 'SEARCH_PROMPT', 'FETCH_PROMPT', 'SEARCH_SCHEMA', 'EXTRACT_SCHEMA', 'budget', `
     ${block}
     const NO_LOOKUP = {}, voted = [], VOTES_PER_CLAIM = 3
     return { allSources, dupes, budgetDropped, noClaimsStats: ({ ${noClaims} }).stats, ${stats} }`)(
-    { angles: Object.keys(searches).map((label) => ({ label })) }, agent, parallel, (line) => logs.push(line), normURL, String, maxFetch, { fetchOverflow }, {}, {},
+    { angles: Object.keys(searches).map((label) => ({ label })) }, agent, parallel, (line) => logs.push(line), normURL, String, maxFetch, { fetchOverflow }, {}, {}, '',
     (angle) => angle.label, (source, angle) => angle + ' ' + source.url, {}, {}, { remaining: () => remaining });
   return { fetches, logs, sources: out.allSources, dupes: out.dupes, dropped: out.budgetDropped, stats: out.stats, noClaimsStats: out.noClaimsStats, fetchedPerAngle: out.stats.fetchedPerAngle };
 }
@@ -1121,11 +1166,11 @@ test('deep-research check: the rebuilt verify stage reruns each no-lookup vote o
     // First-pass votes finish in reverse claim order, so the retry order cannot be following completion.
     return new Promise((done) => setTimeout(() => done({ refuted, basis: refuted ? 'unsupported' : 'supported', sourceChecked, evidence: 'e', confidence: 'high' }), retry ? 1 : 10 - Number(id.slice(1))));
   };
-  const out = await new AsyncFunction('rankedClaims', 'agent', 'parallel', 'phase', 'log', 'quotedLabel', 'VERIFY_PROMPT', 'VERDICT_SCHEMA', 'MODELS', 'EFFORTS', 'VOTES_PER_CLAIM', 'REFUTATIONS_REQUIRED', `
+  const out = await new AsyncFunction('rankedClaims', 'agent', 'parallel', 'phase', 'log', 'quotedLabel', 'VERIFY_PROMPT', 'VERDICT_SCHEMA', 'MODELS', 'EFFORTS', 'AGENT_TYPE', 'VOTES_PER_CLAIM', 'REFUTATIONS_REQUIRED', `
     ${block}
     return { voted, confirmed, killed, unverified, NO_LOOKUP }`)(
     Object.keys(plan).map((claim) => ({ claim })), agent, (thunks) => Promise.all(thunks.map((t) => t())), () => {}, () => {},
-    (s) => s, (claim, v) => claim.claim + '#' + v, {}, {}, {}, 3, 2);
+    (s) => s, (claim, v) => claim.claim + '#' + v, {}, {}, {}, '', 3, 2);
   assert.deepEqual(calls.slice(0, 15), Object.keys(plan).flatMap((id) => [0, 1, 2].map((v) => 'v' + v + ':' + id)), 'first pass in claim then voter order');
   assert.deepEqual(calls.slice(15), ['v1 retry:c2', 'v0 retry:c3', 'v2 retry:c4', 'v2 retry:c5'], 'one retry per no-lookup vote, after the first pass, in claim then voter order');
   assert.deepEqual(out.NO_LOOKUP, { firstPass: 4, afterRetry: 3 });
@@ -1191,11 +1236,11 @@ async function runVerifyStage(fork, plan, votes, required) {
     return Promise.resolve(verdict(/ retry:/.test(opts.label) ? (code[1] ?? code[0]) : code[0]));
   };
   const logs = [];
-  const out = await new AsyncFunction('rankedClaims', 'agent', 'parallel', 'phase', 'log', 'quotedLabel', 'VERIFY_PROMPT', 'VERDICT_SCHEMA', 'MODELS', 'EFFORTS', 'VOTES_PER_CLAIM', 'REFUTATIONS_REQUIRED', `
+  const out = await new AsyncFunction('rankedClaims', 'agent', 'parallel', 'phase', 'log', 'quotedLabel', 'VERIFY_PROMPT', 'VERDICT_SCHEMA', 'MODELS', 'EFFORTS', 'AGENT_TYPE', 'VOTES_PER_CLAIM', 'REFUTATIONS_REQUIRED', `
     ${block}
     return { voted }`)(
     Object.keys(plan).map((claim) => ({ claim })), agent, (thunks) => Promise.all(thunks.map((t) => t())), () => {}, (m) => logs.push(m),
-    (s) => s, (claim, v) => claim.claim + '#' + v, {}, {}, {}, votes, required);
+    (s) => s, (claim, v) => claim.claim + '#' + v, {}, {}, {}, '', votes, required);
   return { byId: Object.fromEntries(out.voted.map((c) => [c.claim, c])), logs };
 }
 

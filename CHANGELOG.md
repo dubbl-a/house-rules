@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **The agents in a deep-research fork run no longer get the repo's instruction files or memory index, and hold no shell, edit tool or connected account.** All five stages now run as a new plugin agent, `house-rules:deep-research-stage`, with WebSearch, WebFetch, Read and Grep, so each agent also starts much smaller. Models and efforts are as before. An installed fork needs rebuilding, which `house doctor` reports as STALE.
+
 ## [0.33.1] - 2026-12-25
 
 A patch release under ADR 0012: no rule heading, config slot or guard refusal changes. `house doctor` prints each next action itself, its skill is a tenth of its length, and the checker and CLI lose about 1,450 lines of comments. Upgrading from 0.33.0: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and brings the checker with shorter comments and one corrected message in the arming script. A script that matches the end of a `house doctor` line needs a look first; see the first entry.

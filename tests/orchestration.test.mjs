@@ -17,6 +17,8 @@ const TEXT = join(ROOT, 'plugins/house/orchestration/ORCHESTRATION.md');
 const KIT_CHECK = join(ROOT, 'scripts/check-orchestration-kit-upstream.mjs');
 
 const ROSTER = { scout: 'haiku', researcher: 'sonnet', builder: 'sonnet', refuter: 'opus', debugger: 'opus' };
+// The roster a session delegates to, plus the agent only the deep-research fork launches.
+const SHIPPED = { ...ROSTER, 'deep-research-stage': 'sonnet' };
 
 function frontmatter(path) {
   const s = readFileSync(path, 'utf8');
@@ -30,10 +32,10 @@ function frontmatter(path) {
   return { fm, body: s.slice(end + 4) };
 }
 
-test('roster: exactly the five agents ship, each pinned to its tier', () => {
+test('roster: exactly the five roster agents and the deep-research stage agent ship, each pinned to its tier', () => {
   const files = readdirSync(AGENTS).filter((f) => f.endsWith('.md')).sort();
-  assert.deepEqual(files, Object.keys(ROSTER).sort().map((n) => `${n}.md`));
-  for (const [name, model] of Object.entries(ROSTER)) {
+  assert.deepEqual(files, Object.keys(SHIPPED).sort().map((n) => `${n}.md`));
+  for (const [name, model] of Object.entries(SHIPPED)) {
     const { fm } = frontmatter(join(AGENTS, `${name}.md`));
     assert.equal(fm.name, name);
     assert.equal(fm.model, model, `${name} must pin ${model}`);
@@ -43,7 +45,7 @@ test('roster: exactly the five agents ship, each pinned to its tier', () => {
 });
 
 test('roster: no agent runs on Fable or inherits, and none can spawn an agent', () => {
-  for (const name of Object.keys(ROSTER)) {
+  for (const name of Object.keys(SHIPPED)) {
     const { fm } = frontmatter(join(AGENTS, `${name}.md`));
     assert.ok(!/fable|inherit/.test(fm.model), `${name}: model ${fm.model}`);
     const tools = fm.tools.split(',').map((t) => t.trim());
@@ -54,7 +56,7 @@ test('roster: no agent runs on Fable or inherits, and none can spawn an agent', 
 
 test('roster: only the builder can edit; refuter and debugger are read-and-run only', () => {
   const tools = (n) => frontmatter(join(AGENTS, `${n}.md`)).fm.tools.split(',').map((t) => t.trim());
-  for (const n of ['scout', 'researcher', 'refuter', 'debugger']) {
+  for (const n of ['scout', 'researcher', 'refuter', 'debugger', 'deep-research-stage']) {
     for (const t of ['Edit', 'Write', 'NotebookEdit']) assert.ok(!tools(n).includes(t), `${n} must not have ${t}`);
   }
   assert.ok(tools('builder').includes('Edit') && tools('builder').includes('Write'));
@@ -62,7 +64,7 @@ test('roster: only the builder can edit; refuter and debugger are read-and-run o
 });
 
 test('roster and text carry no em dash (prose rule)', () => {
-  for (const f of [...Object.keys(ROSTER).map((n) => join(AGENTS, `${n}.md`)), TEXT]) {
+  for (const f of [...Object.keys(SHIPPED).map((n) => join(AGENTS, `${n}.md`)), TEXT]) {
     assert.ok(!readFileSync(f, 'utf8').includes('—'), `${f}: em dash`);
   }
 });

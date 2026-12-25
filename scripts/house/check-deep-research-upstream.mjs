@@ -60,15 +60,15 @@ export const BASELINE = {
 const BODY_START = '// deep-research:';
 const BODY_END_ANCHOR = 'agentCalls:';
 
-// The five agent() option objects the fork adds a model and an effort to. Each
-// must match exactly once in the native body or the rebuild refuses, so a
-// silently mismatched pin can never ship.
+// The five agent() option objects the fork adds a model, an effort and the
+// stage agent type to. Each must match exactly once in the native body or the
+// rebuild refuses, so a silently mismatched pin can never ship.
 export const PINS = [
-  ['{ label: "scope", schema: SCOPE_SCHEMA }', '{ label: "scope", schema: SCOPE_SCHEMA, model: MODELS.scope, effort: EFFORTS.scope }'],
-  ['phase: "Search", schema: SEARCH_SCHEMA\n', 'phase: "Search", schema: SEARCH_SCHEMA, model: MODELS.search, effort: EFFORTS.search\n'],
-  ['schema: EXTRACT_SCHEMA,\n', 'schema: EXTRACT_SCHEMA,\n          model: MODELS.fetch,\n          effort: EFFORTS.fetch,\n'],
-  ['schema: VERDICT_SCHEMA,\n', 'schema: VERDICT_SCHEMA,\n          model: MODELS.verify,\n          effort: EFFORTS.verify,\n'],
-  ['{ label: "synthesize", schema: REPORT_SCHEMA }', '{ label: "synthesize", schema: REPORT_SCHEMA, model: MODELS.synthesize, effort: EFFORTS.synthesize }'],
+  ['{ label: "scope", schema: SCOPE_SCHEMA }', '{ label: "scope", schema: SCOPE_SCHEMA, model: MODELS.scope, effort: EFFORTS.scope, agentType: AGENT_TYPE }'],
+  ['phase: "Search", schema: SEARCH_SCHEMA\n', 'phase: "Search", schema: SEARCH_SCHEMA, model: MODELS.search, effort: EFFORTS.search, agentType: AGENT_TYPE\n'],
+  ['schema: EXTRACT_SCHEMA,\n', 'schema: EXTRACT_SCHEMA,\n          model: MODELS.fetch,\n          effort: EFFORTS.fetch,\n          agentType: AGENT_TYPE,\n'],
+  ['schema: VERDICT_SCHEMA,\n', 'schema: VERDICT_SCHEMA,\n          model: MODELS.verify,\n          effort: EFFORTS.verify,\n          agentType: AGENT_TYPE,\n'],
+  ['{ label: "synthesize", schema: REPORT_SCHEMA }', '{ label: "synthesize", schema: REPORT_SCHEMA, model: MODELS.synthesize, effort: EFFORTS.synthesize, agentType: AGENT_TYPE }'],
 ];
 // The scope and synthesize prompts, which agent() cannot stop from using
 // tools: the scope agent ran 15 web searches itself and never returned angles
@@ -547,7 +547,13 @@ const EFFORTS = Object.assign(
 for (const k of ["scope", "search", "fetch", "verify", "synthesize"]) {
   if (!["low", "medium", "high", "xhigh", "max"].includes(EFFORTS[k])) return { error: "args.efforts." + k + " must be low, medium, high, xhigh or max, got " + JSON.stringify(EFFORTS[k]) }
 }
-log("Efforts: scope=" + EFFORTS.scope + " search=" + EFFORTS.search + " fetch=" + EFFORTS.fetch + " verify=" + EFFORTS.verify + " synthesize=" + EFFORTS.synthesize)`;
+log("Efforts: scope=" + EFFORTS.scope + " search=" + EFFORTS.search + " fetch=" + EFFORTS.fetch + " verify=" + EFFORTS.verify + " synthesize=" + EFFORTS.synthesize)
+// Every stage runs as one plugin agent. The default workflow agent type carries
+// shell and edit tools, connected accounts, the skill list and the repo's
+// instruction and memory files into every call, and a page an agent reads can
+// try to give it orders. The stage agent holds web and read tools only: no
+// shell, no edit tool, no connected account.
+const AGENT_TYPE = "house-rules:deep-research-stage"`;
 
 const META = (version, sha) => `export const meta = {
   name: 'deep-research-pinned',
