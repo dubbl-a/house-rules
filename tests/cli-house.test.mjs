@@ -650,10 +650,11 @@ test('#711 doctor --json: recommendedPackages is one row per package root, and a
   const repo = rpTarget({ '.house/recommended-packages.json': RP_CATALOGUE });
   const r = runCli(cliPath, ['doctor', '--repo', repo, '--json']);
   assert.equal(r.code, 0);
-  const rows = JSON.parse(r.out).recommendedPackages;
+  const { recommendedPackages: rows, next } = JSON.parse(r.out);
   assert.equal(rows.length, 1);
   assert.deepEqual({ ...rows[0], line: undefined }, { root: '.', entry: 'test-runner', state: 'mismatch', runner: 'vitest', declared: '^5.1.0', resolved: '5.1.2', needs: [], recorded: false, line: undefined });
-  assert.match(rows[0].line, /^recommended packages, test runner \(\.\): mismatch: runs vitest, but no need for it was found; consider node --test/);
+  assert.match(rows[0].line, /^recommended packages, test runner \(\.\): mismatch: runs vitest, but no need for it was found$/);
+  assert.ok(next.some((n) => n.startsWith('consider node --test')), 'the action is in next');
   const text = runCli(cliPath, ['doctor', '--repo', repo]);
   assert.equal(text.code, 0);
   assert.ok(text.out.split('\n').includes(rows[0].line), 'the printed line is the one in --json');
@@ -711,7 +712,7 @@ test('#617 doctor: reports the live head-branch deletion setting when the github
   assert.equal(on.code, 0);
   assert.match(on.out, /^head-branch deletion: on \(o\/r\)$/m);
   const off = runCli(cliPath, ['doctor', '--repo', repo], { PATH: fakeGhOnPath(`echo '{"deleteBranchOnMerge":false,"nameWithOwner":"o/r"}'`) });
-  assert.match(off.out, /^head-branch deletion: OFF for o\/r, .*gh repo edit o\/r --delete-branch-on-merge$/m);
+  assert.match(off.out, /^head-branch deletion: OFF for o\/r, so every merged PR leaves a remote branch behind\n  next: .*gh repo edit o\/r --delete-branch-on-merge$/m);
   const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json'], { PATH: fakeGhOnPath(`echo '{"deleteBranchOnMerge":false,"nameWithOwner":"o/r"}'`) }).out);
   assert.equal(j.headBranchDeletion.state, 'off');
   assert.equal(j.headBranchDeletion.repo, 'o/r');
@@ -750,7 +751,7 @@ test('#623 doctor: counts head-branch-deletion as met when the live setting is o
   const on = fakeGhOnPath(`echo '{"deleteBranchOnMerge":true,"nameWithOwner":"o/r"}'`);
   const repo = headDeletionRepo({});
   const out = runCli(cliPath, ['doctor', '--repo', repo], { PATH: on }).out;
-  assert.match(out, /^head-branch deletion: on \(o\/r\); the at-adoption step head-branch-deletion counts as met by this setting \(record it with `house confirm github head-branch-deletion`\)$/m);
+  assert.match(out, /^head-branch deletion: on \(o\/r\); the at-adoption step head-branch-deletion counts as met by this setting\n  next: only if you want it on record: `house confirm github head-branch-deletion`$/m);
   assert.doesNotMatch(out, /at-adoption steps not confirmed for github:[^\n]*head-branch-deletion/);
   const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json'], { PATH: on }).out);
   assert.ok(!j.atAdoption.some((a) => a.module === 'github' && a.unconfirmed.includes('head-branch-deletion')));
@@ -825,21 +826,25 @@ function pinLine(pin) {
   const r = runCli(cliPath, ['doctor', '--repo', repo]);
   assert.equal(r.code, 0);
   const status = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out).pinStatus;
-  return { line: r.out.split('\n').find((l) => l.startsWith('pin v')) || '', status };
+  const lines = r.out.split('\n');
+  const at = lines.findIndex((l) => l.startsWith('pin v'));
+  return { line: lines[at] || '', next: lines[at + 1] || '', status };
 }
 
 test('#441 doctor: a pin ahead of the installed plugin says to update the plugin, not to render', () => {
-  const { line, status } = pinLine('9.9.10');
-  const want = 'pin v9.9.10 is ahead of installed plugin v9.9.9 (update the plugin: claude plugin update house-rules@house-rules, then restart Claude Code; render --apply would roll back)';
+  const { line, next, status } = pinLine('9.9.10');
+  const want = 'pin v9.9.10 is ahead of installed plugin v9.9.9';
   assert.equal(line, want);
   assert.equal(status, want);
+  assert.match(next, /^ {2}next: update the plugin with `claude plugin update house-rules@house-rules`.*never `house render --apply` here/);
 });
 
 test('#441 doctor: a pin behind the installed plugin still advises render --apply', () => {
-  const { line, status } = pinLine('9.9.8');
-  const want = 'pin v9.9.8 is behind installed plugin v9.9.9 (run `house render --apply` to sync)';
+  const { line, next, status } = pinLine('9.9.8');
+  const want = 'pin v9.9.8 is behind installed plugin v9.9.9';
   assert.equal(line, want);
   assert.equal(status, want);
+  assert.equal(next, '  next: `/house-rules:sync`, or `house render --apply` without the sync PR flow');
 });
 
 test('#441 doctor: a non-semver pin gets a neutral differs line with no direction', () => {
@@ -1083,7 +1088,7 @@ test('doctor: rule-load positive control reports none wired when nothing declare
 
   const r = runCli(cliPath, ['doctor', '--repo', repo]);
   assert.equal(r.code, 0);
-  assert.match(r.out, /rule-load positive control: none wired \(add an InstructionsLoaded hook/);
+  assert.match(r.out, /rule-load positive control: none wired\n  next: add an InstructionsLoaded hook/);
 
   const configDir = mkdtempSync(join(tmpdir(), 'house-config-'));
   CLEANUP_DIRS.push(configDir);
@@ -1140,7 +1145,7 @@ test('doctor: plugin hook declared but no log yet for this checkout', () => {
 
   const r = runCli(cliPath, ['doctor', '--repo', repo]);
   assert.equal(r.code, 0);
-  assert.match(r.out, /rule-load positive control: plugin hook declared; no log yet for this checkout \(start a session here, then re-run doctor\)/);
+  assert.match(r.out, /rule-load positive control: plugin hook declared; no log yet for this checkout\n  next: start a session in this repo and re-run doctor/);
   assert.match(r.out, /caveat: assumes the house plugin is installed and enabled/);
 
   const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out);
@@ -2125,11 +2130,11 @@ test('#208 doctor advises render, not unset, for a dead floor-shaped core.hooksP
   assert.equal(runCli(cliPath, ['render', '--repo', wt, '--apply']).code, 0);
 
   const m = runCli(cliPath, ['doctor', '--repo', main]).out;
-  assert.match(m, /git-hook floor: NOT armed -- .*is not a directory \(a moved repo\?\); run `house render --apply`/);
+  assert.match(m, /git-hook floor: NOT armed -- .*is not a directory \(a moved repo\?\)\n  next: run `house render --apply`/);
   assert.doesNotMatch(m, /unset it/);
 
   const w = runCli(cliPath, ['doctor', '--repo', wt]).out;
-  assert.match(w, /the key lives in the main checkout's config, so run `house render --apply` \(or start a session\) in the main checkout/);
+  assert.match(w, /next: run `house render --apply` \(or start a session\) in the main checkout; its config holds the key/);
   assert.doesNotMatch(w, /unset it/);
 });
 
@@ -2145,7 +2150,7 @@ test('#208 doctor and render agree: a regular file at a floor-shaped hooksPath i
   assert.equal(runCli(cliPath, ['render', '--repo', fileRepo, '--apply']).code, 0);
   execFileSync('git', ['-C', fileRepo, 'config', 'core.hooksPath', asFile]);
   const fd = runCli(cliPath, ['doctor', '--repo', fileRepo]).out;
-  assert.match(fd, /is not a directory \(a moved repo\?\); run `house render --apply`/);
+  assert.match(fd, /is not a directory \(a moved repo\?\)\n  next: run `house render --apply`/);
   assert.doesNotMatch(fd, /unset it/);
   assert.equal(runCli(cliPath, ['render', '--repo', fileRepo, '--apply']).code, 0);
   assert.equal(gitConfigGet(fileRepo, 'core.hooksPath'), floorDir(fileRepo), 'render re-arms what doctor said it would');
@@ -2180,8 +2185,8 @@ test('#208 doctor with a dead hooksPath and a foreign hook says what render will
   chmodSync(foreign, 0o755);
 
   const d = runCli(cliPath, ['doctor', '--repo', repo]).out;
-  assert.match(d, /render refuses to re-arm while this clone's \.git\/hooks has its own executable hooks/);
-  assert.doesNotMatch(d, /and it is re-armed to this repo/);
+  assert.match(d, /render refuses to re-arm over them/);
+  assert.doesNotMatch(d, /re-arms it to this repo/);
   const r = runCli(cliPath, ['render', '--repo', repo, '--apply']);
   assert.match(r.out, /already has its own executable hook/);
   assert.equal(gitConfigGet(repo, 'core.hooksPath'), dead, 'render leaves the dead value while a foreign hook blocks arming');
@@ -2263,7 +2268,7 @@ test('#58 doctor reports the git-hook floor in every state, in text and as gitHo
   assert.equal(runCli(cliPath, ['render', '--repo', halfRendered, '--apply']).code, 0);
   rmSync(join(halfRendered, '.githooks', 'house-lib.sh'));
   const h = runCli(cliPath, ['doctor', '--repo', halfRendered]);
-  assert.match(h.out, /git-hook floor: not rendered here \(missing: \.githooks\/house-lib\.sh;/);
+  assert.match(h.out, /git-hook floor: not rendered here \(missing: \.githooks\/house-lib\.sh\)$/m);
   const hj = JSON.parse(runCli(cliPath, ['doctor', '--repo', halfRendered, '--json']).out);
   assert.equal(hj.gitHookFloor.rendered, false);
   assert.deepEqual(hj.gitHookFloor.missing, ['house-lib.sh']);
@@ -2355,7 +2360,7 @@ test('ADR 0027: doctor and the arming script agree on the github switch when HEA
 test('#888 doctor: the effective branch guard follows house.json at HEAD, and says so when the working tree differs', () => {
   const { cliPath } = buildFloorFixture();
   const guardLines = (repo) => {
-    const lines = runCli(cliPath, ['doctor', '--repo', repo]).out.split('\n');
+    const lines = runCli(cliPath, ['doctor', '--repo', repo]).out.split('\n').filter((l) => !l.startsWith('  next: '));
     return `${lines[0]}\n${/^ {2}policy: /.test(lines[1]) ? lines[1] : ''}`;
   };
   const pr = { ...BASE_HOUSE_JSON, modules: {} };
@@ -2935,12 +2940,12 @@ test('#135 doctor: lists an enabled module\'s unconfirmed at-adoption steps, and
   });
   const before = runCli(cliPath, ['doctor', '--repo', repo]);
   assert.equal(before.code, 0);
-  assert.match(before.out, /^at-adoption steps not confirmed for gamma: scan-on, owners \(record each with `house confirm gamma <step-id>`\)$/m);
+  assert.match(before.out, /^at-adoption steps not confirmed for gamma: scan-on, owners\n  next: the owner does each step and records it with `house confirm gamma <step-id>`, /m);
   assert.doesNotMatch(before.out, /deny-list/, 'a disabled module is not listed');
   assert.doesNotMatch(before.out, /not confirmed for alpha/, 'a module with no steps is not listed');
 
   assert.equal(runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]).code, 0);
-  assert.match(runCli(cliPath, ['doctor', '--repo', repo]).out, /^at-adoption steps not confirmed for gamma: owners \(/m);
+  assert.match(runCli(cliPath, ['doctor', '--repo', repo]).out, /^at-adoption steps not confirmed for gamma: owners$/m);
 
   assert.equal(runCli(cliPath, ['confirm', 'gamma', 'owners', '--repo', repo]).code, 0);
   const after = runCli(cliPath, ['doctor', '--repo', repo]);
@@ -3050,8 +3055,8 @@ test('#135 confirm: refuses, writing nothing, while the vendored checker is not 
   commitAll(repo, 'an adopter still on the old checker');
 
   const doc = runCli(cliPath, ['doctor', '--repo', repo]);
-  assert.match(doc.out, /^at-adoption steps not confirmed for gamma: scan-on, owners \(sync first/m);
-  assert.doesNotMatch(doc.out, /record each with `house confirm/);
+  assert.match(doc.out, /^at-adoption steps not confirmed for gamma: scan-on, owners\n  next: sync first: /m);
+  assert.doesNotMatch(doc.out, /next: the owner does each step/);
 
   const r = runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]);
   assert.equal(r.code, 2, r.out + r.err);
@@ -3088,7 +3093,7 @@ test('#403 confirm and decline: a vendored checker that differs from the plugin\
   // of that code in check.mjs fails here instead of refusing every adopter.
   vendCheckerAs(repo, `${readFileSync(join(HERE, '..', 'plugins', 'house', 'payload', 'check.mjs'), 'utf8')}\n// a later plugin release changed something else\n`);
   const doc = runCli(cliPath, ['doctor', '--repo', repo]);
-  assert.match(doc.out, /record each with `house confirm gamma/);
+  assert.match(doc.out, /records it with `house confirm gamma/);
   assert.doesNotMatch(doc.out, /sync first/);
   const c = runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo]);
   assert.equal(c.code, 0, c.out + c.err);
@@ -3112,7 +3117,7 @@ test('#403 confirm and decline: each is refused only for the key its own command
 
   const repo2 = enabledGammaRepo(cliPath);
   vendCheckerAs(repo2, DECLINE_ONLY_CHECK_MJS);
-  assert.match(runCli(cliPath, ['doctor', '--repo', repo2]).out, /^at-adoption steps not confirmed for gamma: scan-on, owners \(sync first/m);
+  assert.match(runCli(cliPath, ['doctor', '--repo', repo2]).out, /^at-adoption steps not confirmed for gamma: scan-on, owners\n  next: sync first: /m);
   const noConfirm = runCli(cliPath, ['confirm', 'gamma', 'scan-on', '--repo', repo2]);
   assert.equal(noConfirm.code, 2, noConfirm.out + noConfirm.err);
   assert.equal(gitStatusShort(repo2), '', 'a refused confirm wrote nothing');
@@ -3959,7 +3964,7 @@ test('#161 doctor with github off reports a core.hooksPath naming a directory th
   rmSync(join(repo, '.githooks'), { recursive: true, force: true });
   const doc = runCli(cliPath, ['doctor', '--repo', repo]).out;
   assert.match(doc, /^git-hook floor: off \(the github module is off/m);
-  assert.match(doc, /^ {2}core\.hooksPath is \S+\/\.githooks \(.+\), a directory that does not exist, so git runs no hooks in this clone; unset it yourself: `git config --unset core\.hooksPath`/m);
+  assert.match(doc, /^ {2}core\.hooksPath is \S+\/\.githooks \(.+\), a directory that does not exist, so git runs no hooks in this clone\n {2}next: unset it yourself: `git config --unset core\.hooksPath`/m);
 
   // git expands a leading ~/ to HOME, so a directory there exists to git too.
   const home = mkdtempSync(join(tmpdir(), 'house-home-161-'));
@@ -5035,7 +5040,7 @@ test('#247 decline: writes a dated declined-step deviation and doctor lists the 
   assert.equal(runVendoredCheck(repo).status, 0, 'the vendored checker accepts the record');
 
   const doc = runCli(cliPath, ['doctor', '--repo', repo]);
-  assert.match(doc.out, /^at-adoption steps not confirmed for gamma: scan-on \(/m);
+  assert.match(doc.out, /^at-adoption steps not confirmed for gamma: scan-on$/m);
   assert.doesNotMatch(doc.out, /not confirmed for gamma:[^\n]*owners/);
   assert.match(doc.out, new RegExp(`^at-adoption steps declined for gamma: owners \\(${today}: no outside contributors\\)$`, 'm'));
   const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out);
@@ -5129,7 +5134,7 @@ test('#448 defer: writes a dated deferred-step deviation and doctor lists the st
   assert.equal(runVendoredCheck(repo).status, 0, 'the vendored checker accepts the record');
 
   const doc = runCli(cliPath, ['doctor', '--repo', repo]);
-  assert.match(doc.out, /^at-adoption steps not confirmed for gamma: scan-on \(/m);
+  assert.match(doc.out, /^at-adoption steps not confirmed for gamma: scan-on$/m);
   assert.doesNotMatch(doc.out, /not confirmed for gamma:[^\n]*owners/);
   assert.match(doc.out, new RegExp(`^at-adoption steps deferred for gamma: owners \\(until ${FAR_FUTURE}, waiting on the org admin; https://example.test/issues/9\\)$`, 'm'));
   const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out);
@@ -5177,7 +5182,7 @@ test('#448 doctor: a deferral past its date puts the step back in not confirmed,
   house.deviations = [{ kind: 'deferred-step', module: 'gamma', step: 'owners', what: 'x', why: 'next quarter', decided: '2025-12-01', until: PAST_DATE }];
   writeFileSync(join(repo, 'house.json'), `${JSON.stringify(house, null, 2)}\n`);
   const doc = runCli(cliPath, ['doctor', '--repo', repo]);
-  assert.match(doc.out, /^at-adoption steps not confirmed for gamma: scan-on, owners \(deferral expired 2026-01-01\) \(/m);
+  assert.match(doc.out, /^at-adoption steps not confirmed for gamma: scan-on, owners \(deferral expired 2026-01-01\)$/m);
   assert.doesNotMatch(doc.out, /deferred for gamma/);
   const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out);
   assert.deepEqual(j.atAdoption[0].unconfirmed, ['scan-on', 'owners']);
@@ -5244,7 +5249,7 @@ test('#455 doctor: a deferral for a step the module no longer declares is named,
   const house = JSON.parse(readFileSync(join(repo, 'house.json'), 'utf8'));
   house.deviations = [{ kind: 'deferred-step', module: 'gamma', step: 'gone', what: 'x', why: 'y', decided: '2026-10-15', until: FAR_FUTURE }];
   writeFileSync(join(repo, 'house.json'), `${JSON.stringify(house, null, 2)}\n`);
-  assert.match(runCli(cliPath, ['doctor', '--repo', repo]).out, /^at-adoption deferrals gamma no longer declares: gone \(remove their deferred-step deviations\)$/m);
+  assert.match(runCli(cliPath, ['doctor', '--repo', repo]).out, /^at-adoption deferrals gamma no longer declares: gone\n  next: remove their deferred-step deviations from house\.json$/m);
   const j = JSON.parse(runCli(cliPath, ['doctor', '--repo', repo, '--json']).out);
   assert.deepEqual(j.atAdoption.find((a) => a.module === 'gamma').undeclaredDeferred, ['gone']);
 });
@@ -5504,7 +5509,7 @@ test('#367 doctor: a fork built by another plugin version reads stale and prints
   f.writeFork(f.markedFork('0123456789ab'));
   const { r, fork } = f.doctor();
   assert.equal(fork.state, 'stale');
-  assert.match(r.out, /^deep-research fork: STALE \(built by a different plugin version\); rebuild with: node .+check-deep-research-upstream\.mjs --install$/m);
+  assert.match(r.out, /^deep-research fork: STALE \(built by a different plugin version\)\n  next: if the plugin is behind, update it first, .+; then run node .+--install$/m);
   assert.equal(fork.installCommand, `node ${realpathSync(f.script)} --install`);
   assert.ok(r.out.includes(fork.installCommand), r.out);
 });
@@ -5515,7 +5520,7 @@ test('#367 doctor: a fork whose body or meta block was edited after install read
     f.writeFork(f.markedFork(f.scriptId).replace(from, to));
     const { r, fork } = f.doctor();
     assert.equal(fork.state, 'stale', to);
-    assert.match(r.out, /^deep-research fork: STALE \(the body differs from what was installed\); rebuild with: node .+ --install$/m, to);
+    assert.match(r.out, /^deep-research fork: STALE \(the body differs from what was installed\)\n  next: if the plugin is behind, update it first, .+; then run node .+--install$/m, to);
   }
 });
 
@@ -5524,7 +5529,7 @@ test('#367 doctor: a fork with no marker (built before it existed) reads stale',
   f.writeFork('export const meta = {}\n\nconst x = 1\n');
   const { r, fork } = f.doctor();
   assert.equal(fork.state, 'stale');
-  assert.match(r.out, /^deep-research fork: STALE \(no build marker, so it predates this check\); rebuild with: node .+ --install$/m);
+  assert.match(r.out, /^deep-research fork: STALE \(no build marker, so it predates this check\)\n  next: if the plugin is behind, update it first, .+; then run node .+--install$/m);
 });
 
 test('#367 doctor: no fork is reported neutrally, with the install command, and exits 0', () => {
@@ -5532,7 +5537,7 @@ test('#367 doctor: no fork is reported neutrally, with the install command, and 
   const { r, fork } = f.doctor();
   assert.equal(r.code, 0);
   assert.equal(fork.state, 'missing');
-  assert.match(r.out, /^deep-research fork: not installed \(only needed to run the pinned \/deep-research\); install with: node .+ --install$/m);
+  assert.match(r.out, /^deep-research fork: not installed \(only needed to run the pinned \/deep-research\)\n  next: if the plugin is behind, update it first, .+; then run node .+--install$/m);
   assert.doesNotMatch(r.out, /STALE/);
 });
 
@@ -5708,7 +5713,7 @@ test('#375 doctor: a fork built from an older native body than the installed bin
   f.writeFork(f.markedFork(f.scriptId, nativeForkHead(NATIVE_BODY_A)));
   const { r, fork } = f.doctor({ env: { CLAUDE_BINARY: nativeBinary(NATIVE_BODY_B) } });
   assert.equal(fork.state, 'stale', r.out);
-  assert.match(r.out, /^deep-research fork: STALE \(built from an older Claude Code native body\); rebuild with: node .+ --install$/m);
+  assert.match(r.out, /^deep-research fork: STALE \(built from an older Claude Code native body\)\n  next: if the plugin is behind, update it first, .+; then run node .+--install$/m);
 });
 
 // These three read one fork built from native body A, and one repo; each

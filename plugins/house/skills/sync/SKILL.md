@@ -47,7 +47,7 @@ Otherwise run the doctor (the same command as step 7) and read two of its lines 
 node ${CLAUDE_PLUGIN_ROOT}/scripts/house doctor --repo <path>
 ```
 
-- **`latest release ...`.** When it says `(N behind)`, the loaded plugin is older than the newest published release, so a sync would pin the repo to an old version. Say so and run `house upgrade` (it prints the plan and writes nothing), offer `house upgrade --apply`, and after it tell the user to restart Claude Code and run `/house-rules:sync` again. Stop there unless the user wants to sync to the loaded version anyway. When `house upgrade` refuses, `/house-rules:doctor` lists why and the README's "To move a pin" is the manual path. `not checked` (offline) never blocks.
+- **`latest release ...`.** When it says `(N behind)`, the loaded plugin is older than the newest published release, so a sync would pin the repo to an old version. Say so and run `house upgrade` (it prints the plan and writes nothing), offer `house upgrade --apply`, and after it tell the user to restart Claude Code and run `/house-rules:sync` again. Stop there unless the user wants to sync to the loaded version anyway. When `house upgrade` refuses, it prints why, and the README's "To move a pin" is the manual path. `not checked` (offline) never blocks.
 - **`deep-research fork: ...`.** `current` needs nothing. `STALE (...)` or `not installed` does not block the sync: print the `--install` command doctor gave, once, in the sync report. `--install` builds the fork from the loaded plugin's script, so when the plugin is behind or the session is stale, tell the user to run it only after moving to the new plugin, not before.
 
 ### 1. Confirm the repo has adopted house
@@ -163,11 +163,11 @@ After check runs, run the doctor again (step 0 ran it before any write) and repo
 node ${CLAUDE_PLUGIN_ROOT}/scripts/house doctor --repo <path>
 ```
 
-`/house-rules:doctor` holds what every line means and its next action; do not restate them here. What is specific to a sync:
+A line that needs something done has its action on the `next:` line under it; do not restate them here. What is specific to a sync:
 
 - Include the `latest release ...` line and the `deep-research fork: ...` line in the sync report. When the fork is not `current`, repeat the `--install` command doctor printed.
 - A `pin ... is behind` line after `render --apply` means step 5 failed: stop. A `pin ... is ahead of installed plugin` line means the session loaded an old plugin: stop, and never run `render --apply` against it.
-- `npm wiring` missing a script: print the snippet `/house-rules:doctor` gives, do not edit `package.json`.
+- `npm wiring` missing a script: show the user the `next:` line doctor printed under it, do not edit `package.json`.
 - `git-ignored house destinations` other than `none`: fix the ignore rule as in step 4 before going on.
 - `git-hook floor: NOT armed` and `not rendered here` are fixed by the render this sync just ran or by the next session start; report them rather than blocking.
 - `at-adoption steps ...` lines: report them as printed; do not confirm, decline or defer on the person's behalf.

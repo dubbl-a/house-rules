@@ -45,7 +45,10 @@ function doctor(repoDir, { settings, env = {} } = {}) {
   assert.equal(r.status, 0, `doctor exits 0 whatever the auto-compact state\n${r.stdout}${r.stderr}`);
   const line = r.stdout.split('\n').find((l) => l.startsWith('auto-compact:'));
   assert.ok(line, `doctor prints an auto-compact line\n${r.stdout}`);
-  return line;
+  // The action, when the state has one, is on the line below; it is returned with its line.
+  const lines = r.stdout.split('\n');
+  const next = lines[lines.indexOf(line) + 1];
+  return next.startsWith('  next: ') ? `${line}\n${next}` : line;
 }
 
 // ── the reader ───────────────────────────────────────────────────────────
@@ -106,7 +109,7 @@ test('autoCompactStatus: an unreadable or unparseable settings file sets nothing
 test('doctor: autoCompactEnabled false says off, and that idle compaction is off too, naming the rule', () => {
   const line = doctor(repo(), { settings: { autoCompactEnabled: false } });
   assert.match(line, /^auto-compact: off \(autoCompactEnabled false in user settings\); idle compaction is off too/);
-  assert.match(line, /Keep a session to one task/);
+  assert.match(line, /\n {2}next: .*Keep a session to one task/);
 });
 
 test('doctor: DISABLE_AUTO_COMPACT=1 says off with the environment as the source, over a settings file that says on', () => {
@@ -123,7 +126,7 @@ test('doctor: a window set says on with the window and where it came from', () =
 // Claude Code 2.1.334: with no window set, most current 1M models compact at the `auto`
 // window near 400K, and a set window replaces it, so one above 400K can raise their trigger.
 test('doctor: a window above the 400K auto window says it raises the trigger on most current 1M models', () => {
-  assert.match(doctor(repo(), { settings: { autoCompactWindow: 500000 } }), /^auto-compact: on, window 500000 \(autoCompactWindow in user settings\); that is above the 400K auto window most current 1M models get as Claude Code 2\.1\.334 rolls it out, so it can raise their trigger$/);
+  assert.match(doctor(repo(), { settings: { autoCompactWindow: 500000 } }), /^auto-compact: on, window 500000 \(autoCompactWindow in user settings\); that is above the 400K auto window most current 1M models get as Claude Code 2\.1\.334 rolls it out, so it can raise their trigger\n  next: ask whether that was meant; never edit the setting unasked$/);
   assert.match(doctor(repo(), { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '1M' } }), /^auto-compact: on, window 1M \(CLAUDE_CODE_AUTO_COMPACT_WINDOW in the environment\); that is above the 400K auto window/);
 });
 
@@ -136,7 +139,7 @@ test('autoCompactStatus: tokens is the set window in tokens, and null when none 
 
 test('doctor: no window set names the 400K auto default and the full window, with advice the rule is not credited with', () => {
   const line = doctor(repo());
-  assert.match(line, /^auto-compact: on, no window set; it fires at the default window: auto, near 400K on most current 1M models as Claude Code 2\.1\.334 rolls it out, and near the full model window otherwise; /);
+  assert.match(line, /^auto-compact: on, no window set; it fires at the default window: auto, near 400K on most current 1M models as Claude Code 2\.1\.334 rolls it out, and near the full model window otherwise\n/);
   assert.match(line, /where \/autocompact shows the full window, run \/autocompact <size> for that model, which saves per model in user settings and beats a top-level autoCompactWindow there/);
   assert.doesNotMatch(line, /below the default/, 'the default is no longer always the full window (negative control)');
   assert.doesNotMatch(line, /Keep a session to one task/, 'the rule says nothing about the window size (#921)');
@@ -213,7 +216,7 @@ test('autoCompactStatus: CLAUDE_AUTOCOMPACT_PCT_OVERRIDE counts from 1 to 99 (10
 
 test('doctor: a per-model window is reported as set per model, never as no window', () => {
   const line = doctor(repo(), { settings: perModelSettings() });
-  assert.match(line, /^auto-compact: on, window not resolved: modelSettings in user settings holds a per-model autoCompactWindow, which beats a top-level one, and doctor does not know the running model; if \/autocompact shows the full window for the model you run, run \/autocompact <size> for that model, which saves per model in user settings and beats a top-level autoCompactWindow there$/);
+  assert.match(line, /^auto-compact: on, window not resolved: modelSettings in user settings holds a per-model autoCompactWindow, which beats a top-level one, and doctor does not know the running model\n {2}next: if \/autocompact shows the full window for the model you run, run \/autocompact <size> for that model, which saves per model in user settings and beats a top-level autoCompactWindow there$/);
   assert.doesNotMatch(line, /window \d/, 'no number is printed for an unresolved per-model window');
 });
 
@@ -230,7 +233,7 @@ test('doctor: a bare env size below 100000 is named as ignored', () => {
 
 test('doctor: a percent override says it lowers the trigger and drops the default-window wording', () => {
   const line = doctor(repo(), { env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '60' } });
-  assert.match(line, /^auto-compact: on, no window set; CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=60 in the environment lowers the trigger to that percent of the window; /);
+  assert.match(line, /^auto-compact: on, no window set; CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=60 in the environment lowers the trigger to that percent of the window\n  next: /);
   assert.doesNotMatch(line, /it fires at the default window/);
   assert.match(doctor(repo(), { settings: { autoCompactWindow: 300000, env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '60' } } }), /^auto-compact: on, window 300000 \(autoCompactWindow in user settings\); CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=60 from env in user settings lowers the trigger further$/);
 });

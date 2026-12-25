@@ -3765,98 +3765,85 @@ const REPO_GUARD_CAVEAT = 'the plugin hook also enforces under branchPolicy "pr"
 // verify enablement; the text output prints this once.
 const PLUGIN_ENABLEMENT_CAVEAT = 'assumes the house plugin is installed and enabled in this session (user-scope install) -- doctor cannot verify plugin enablement from the repo alone.';
 
-// #58: the floor's state as prose, from the probe the arming script prints.
-// `core.hooksPath` is machine-local, which is exactly why the CHECKER never
-// reads it (ADR 0008: machine state is doctor's job, the checker stays
-// repo-only) and exactly why doctor must: a repo can be perfectly rendered,
-// perfectly green in CI, and still have every hook inert in this clone.
+// #58: the hooks path is machine-local, so the checker never reads it (ADR 0008)
+// and doctor is where an inert floor shows. Returns [line, next action or null] pairs.
 function gitHookFloorLines(probe, houseData, repoRoot) {
-  // #151: the github module ships the floor, so with it off there is nothing
-  // to render or arm, and render advice would turn it back on by the back door.
-  // The same reading as the checker's guard family: an explicit enabled false.
-  // #161: a hooksPath left naming a directory that is gone is still said, since
-  // git then runs no hook at all here, the repo's own included.
-  // ADR 0027: the switch is read where arming reads it, from the probe, which
-  // takes house.json at HEAD (the working tree only when HEAD has none), so
-  // this line and session start cannot disagree. The working-tree copy decides
-  // only when the probe could not run or predates the field.
+  // #151: with the github module off, render advice would turn it back on.
+  // ADR 0027: the switch comes from the probe, which reads house.json at HEAD as
+  // arming does; the working-tree copy decides only when the probe has no answer.
   const github = isPlainObject(houseData) && isPlainObject(houseData.modules) ? houseData.modules.github : undefined;
   const githubOff = probe && typeof probe.githubOff === 'boolean'
     ? probe.githubOff
     : isPlainObject(github) && github.enabled === false;
   if (githubOff) {
-    const off = ['git-hook floor: off (the github module is off in house.json, and it is what ships the floor)'];
+    const off = [['git-hook floor: off (the github module is off in house.json, and it is what ships the floor)', null]];
     if (probe && probe.hooksPath && repoRoot) {
       let dir = false;
       // git expands a leading ~/ to HOME; a ~user/ form is not resolved here, so it is not called missing.
       const v = probe.hooksPath;
       const abs = v === '~' || v.startsWith('~/') ? path.join(homedir(), v.slice(1)) : v.startsWith('~') ? null : path.resolve(repoRoot, v);
       try { dir = abs === null || statSync(abs).isDirectory(); } catch { /* gone */ }
-      if (!dir) off.push(`  core.hooksPath is ${probe.hooksPath}${probe.hooksPathScope ? ` (${probe.hooksPathScope})` : ''}, a directory that does not exist, so git runs no hooks in this clone; unset it yourself: \`git config --unset core.hooksPath\``);
+      // The probe's scope is `file:<path>`; a plain --unset reaches only the clone's own file, so another is named.
+      const origin = /^file:(.*)$/.exec(probe.hooksPathScope || '');
+      const where = origin && !/(^|\/)\.git\/config$/.test(origin[1]) ? ` --file "${origin[1]}"` : '';
+      if (!dir) off.push([`  core.hooksPath is ${probe.hooksPath}${probe.hooksPathScope ? ` (${probe.hooksPathScope})` : ''}, a directory that does not exist, so git runs no hooks in this clone`, `unset it yourself: \`git config${where} --unset core.hooksPath\``]);
     }
     return off;
   }
-  if (probe === null) return ['git-hook floor: unknown (the plugin\'s hooks/arm-git-hooks.sh could not be run here)'];
+  if (probe === null) return [['git-hook floor: unknown (the plugin\'s hooks/arm-git-hooks.sh could not be run here)', 'check that bash and the installed plugin are present, then re-run doctor']];
   const lines = [];
-  // ADR 0027: applicable means adopted, whatever the branch policy; the floor
-  // runs its other hooks (the secrets scaffolds among them) under "direct" too.
+  // ADR 0027: applicable means adopted, "direct" included.
   if (!probe.applicable) {
-    lines.push('git-hook floor: not applicable (no readable house.json at this root, committed or in the working tree)');
+    lines.push(['git-hook floor: not applicable (no readable house.json at this root, committed or in the working tree)', null]);
     return lines;
   }
+  // Arming is refused over a clone's own hooks, so every arming action says to chain them first.
+  const foreign = arr(probe.foreignHooks).length > 0;
+  const chained = foreign ? ' once the hooks listed below are chained' : '';
   if (!probe.rendered) {
-    // Naming the missing files matters most when only one is gone: every guard
-    // sources house-lib.sh and exits non-zero when the source fails, so a floor
-    // missing only the library fails every commit closed, and "not rendered"
-    // on its own would send the reader looking at the hooks that are there.
+    // Name the files: with only house-lib.sh gone, every commit fails closed.
     const missing = arr(probe.missing);
-    lines.push(`git-hook floor: not rendered here (missing: ${missing.length ? missing.map((m) => `.githooks/${m}`).join(', ') : '.githooks/'}; run \`house render --apply\`)`);
+    lines.push([`git-hook floor: not rendered here (missing: ${missing.length ? missing.map((m) => `.githooks/${m}`).join(', ') : '.githooks/'})`, `\`house render --apply\`${chained}`]);
   } else if (probe.armed) {
-    lines.push(`git-hook floor: armed (core.hooksPath=${probe.hooksPath}${probe.hooksPathScope ? `, ${probe.hooksPathScope}` : ''})`);
+    lines.push([`git-hook floor: armed (core.hooksPath=${probe.hooksPath}${probe.hooksPathScope ? `, ${probe.hooksPathScope}` : ''})`, null]);
   } else if (probe.hooksPath && probe.hooksPathDead) {
-    // A moved repo: the local value names a .githooks that is gone. The arming
-    // script replaces it; an agent cannot unset it, so say the thing it may run.
-    const deadWhat = `core.hooksPath is ${probe.hooksPath} (${probe.hooksPathScope}), a .githooks that is not a directory (a moved repo?)`;
-    lines.push(probe.linkedWorktree
-      ? `git-hook floor: NOT armed -- ${deadWhat}; the key lives in the main checkout's config, so run \`house render --apply\` (or start a session) in the main checkout, which re-arms it to that checkout's .githooks`
-      : arr(probe.foreignHooks).length
-        ? `git-hook floor: NOT armed -- ${deadWhat}; render refuses to re-arm while this clone's .git/hooks has its own executable hooks (listed below): chain them from .githooks or move them into its <hook>.d/ directories, then run \`house render --apply\` and it is re-armed`
-        : `git-hook floor: NOT armed -- ${deadWhat}; run \`house render --apply\` (or start a session here) and it is re-armed to this repo's .githooks`);
+    // A moved repo. An agent cannot unset the value, so name what it may run.
+    lines.push([
+      `git-hook floor: NOT armed -- core.hooksPath is ${probe.hooksPath} (${probe.hooksPathScope}), a .githooks that is not a directory (a moved repo?)`,
+      probe.linkedWorktree
+        ? `run \`house render --apply\` (or start a session) in the main checkout${chained}; its config holds the key, and it is re-armed to that checkout's .githooks`
+        : foreign
+          ? `run \`house render --apply\`${chained}; render refuses to re-arm over them`
+          : 'run `house render --apply` (or start a session here), which re-arms it to this repo\'s .githooks',
+    ]);
   } else if (probe.hooksPath) {
-    lines.push(`git-hook floor: NOT armed -- core.hooksPath is ${probe.hooksPath}${probe.hooksPathScope ? ` (${probe.hooksPathScope})` : ''}, which is not this repo's .githooks; chain the floor from the hooks there, or unset it and re-run \`house render --apply\``);
+    lines.push([`git-hook floor: NOT armed -- core.hooksPath is ${probe.hooksPath}${probe.hooksPathScope ? ` (${probe.hooksPathScope})` : ''}, which is not this repo's .githooks`, 'chain the floor from the hooks there, or unset it and re-run `house render --apply`']);
   } else if (probe.linkedWorktree) {
-    // core.hooksPath lives in the config a linked worktree shares with its main
-    // checkout, so arming it from here would point the whole clone at a
+    // The config is shared: arming from here would point the whole clone at a
     // directory that vanishes with the worktree.
-    lines.push('git-hook floor: NOT armed -- core.hooksPath is unset, and it is shared with the main checkout, so arm it there (this is a linked worktree); every worktree then inherits it');
+    lines.push(['git-hook floor: NOT armed -- core.hooksPath is unset, and it is shared with the main checkout (this is a linked worktree)', `arm it in the main checkout with \`house render --apply\`${chained}; every worktree then inherits it`]);
   } else {
-    lines.push('git-hook floor: NOT armed -- core.hooksPath is unset in this clone; run `house render --apply` (or start a session here) to arm it');
+    lines.push(['git-hook floor: NOT armed -- core.hooksPath is unset in this clone', `run \`house render --apply\` (or start a session here) to arm it${chained}`]);
   }
   // The policy as the probe read it, from HEAD:house.json like the hooks.
   if (probe.branchPolicy === 'direct') {
-    lines.push('  branchPolicy direct: the floor\'s branch guard stands down, and the rest of the floor (the secrets hooks under .githooks/pre-commit.d/ among them) still runs when armed');
+    lines.push(['  branchPolicy direct: the floor\'s branch guard stands down, and the rest of the floor (the secrets hooks under .githooks/pre-commit.d/ among them) still runs when armed', null]);
   }
-  if (arr(probe.foreignHooks).length) {
-    lines.push(`  foreign hooks in this clone's .git/hooks (arming would silently disable them, so it is refused): ${probe.foreignHooks.join(', ')}`);
+  if (foreign) {
+    lines.push([`  foreign hooks in this clone's .git/hooks (arming would silently disable them, so it is refused): ${probe.foreignHooks.join(', ')}`, 'move a pre-commit, pre-push or reference-transaction hook into .githooks/<hook>.d/, and any other to .githooks/<hook>; only those three run a .d folder']);
   }
   if (arr(probe.nonExecutable).length) {
-    lines.push(`  not executable (git silently ignores a hook without the bit): ${probe.nonExecutable.join(', ')}`);
+    lines.push([`  not executable (git silently ignores a hook without the bit): ${probe.nonExecutable.join(', ')}`, '`house render --apply` restores the mode']);
   }
-  // Below 2.28 the floor has no unskippable member. `--no-verify` turns off
-  // pre-commit and pre-push together, and on 2.28+ the reference-transaction
-  // hook is the one git runs anyway; without it the flag skips the whole floor,
-  // and the only thing left refusing the flag is the session-time PreToolUse
-  // hook, which by definition is not there when no session is in the loop.
+  // reference-transaction is the one hook `--no-verify` does not skip.
   lines.push(probe.referenceTransactionSupported
-    ? `  reference-transaction: supported by git ${probe.gitVersion || '?'} (>= 2.28)`
-    : `  reference-transaction: inert on git ${probe.gitVersion || '?'} (needs 2.28); the pre-commit and pre-push guards still run, but \`--no-verify\` skips BOTH of them and there is no reference-transaction hook here to catch what they miss, so on this git the flag is refused only by the session-time PreToolUse hook. The PreToolUse hook reads this checkout as NOT armed for the same reason and keeps its own history scans on. Upgrade git to 2.28 or newer for a floor a flag cannot turn off.`);
+    ? [`  reference-transaction: supported by git ${probe.gitVersion || '?'} (>= 2.28)`, null]
+    : [`  reference-transaction: inert on git ${probe.gitVersion || '?'} (needs 2.28); the pre-commit and pre-push guards still run, but \`--no-verify\` skips BOTH of them and there is no reference-transaction hook here to catch what they miss, so on this git the flag is refused only by the session-time PreToolUse hook. The PreToolUse hook reads this checkout as NOT armed for the same reason and keeps its own history scans on.`, 'upgrade git to 2.28 or newer for a floor a flag cannot turn off']);
   return lines;
 }
 
-// ADR 0015: one line per target. Only Claude Code emits a load event
-// (InstructionsLoaded), so only its line can ever say `verified`; the others
-// say plainly that their load cannot be observed, and name the git floor,
-// which is the one guard they get until they have native hooks.
+// ADR 0015: only Claude Code emits a load event, so only its line can say
+// `verified`; the others name the git floor, the one guard they get.
 const TARGET_AGENT_NAMES = { codex: 'Codex', gemini: 'Gemini CLI' };
 function targetLines(targets, ruleLoadProbe, floor) {
   const floorState = floor === null ? 'unknown'
@@ -3877,6 +3864,7 @@ function targetLines(targets, ruleLoadProbe, floor) {
 
 // #305: advisory: every failure is a "not checked" line, never an exit code.
 // HOUSE_RELEASES_FIXTURE and HOUSE_RELEASES_URL are test seams.
+// Returns [--json object, next action or null], as the status helpers below do.
 const RELEASES_URL = 'https://api.github.com/repos/dubbl-a/house-rules/releases?per_page=100';
 const RELEASES_TIMEOUT_MS = 3000;
 const SEMVER_TAG = /^v?(\d+)\.(\d+)\.(\d+)$/;
@@ -3924,21 +3912,22 @@ async function latestReleaseStatus(pluginVersion) {
   try {
     list = JSON.parse(await fetchReleaseList());
   } catch (e) {
-    return { checked: false, line: `latest release: not checked (${releaseFetchWhy(e)})` };
+    return [{ checked: false, line: `latest release: not checked (${releaseFetchWhy(e)})` }, 're-run doctor later'];
   }
   const versions = Array.isArray(list)
     ? list.filter((r) => isPlainObject(r) && !r.draft && !r.prerelease && typeof r.tag_name === 'string' && SEMVER_TAG.test(r.tag_name))
       .map((r) => r.tag_name.replace(/^v/, ''))
     : [];
-  if (!versions.length) return { checked: false, line: 'latest release: not checked (unexpected response from the releases API)' };
+  if (!versions.length) return [{ checked: false, line: 'latest release: not checked (unexpected response from the releases API)' }, 're-run doctor later'];
   versions.sort(compareSemver);
   const latest = versions[versions.length - 1];
-  if (!SEMVER_TAG.test(pluginVersion)) return { checked: true, latest, installed: pluginVersion, behind: null, ahead: false, line: `latest release v${latest}; installed ${pluginVersion} is not a release version` };
+  if (!SEMVER_TAG.test(pluginVersion)) return [{ checked: true, latest, installed: pluginVersion, behind: null, ahead: false, line: `latest release v${latest}; installed ${pluginVersion} is not a release version` }, null];
   const cmp = compareSemver(pluginVersion, latest);
-  if (cmp === 0) return { checked: true, latest, installed: pluginVersion, behind: 0, ahead: false, line: `installed v${pluginVersion} is the latest release` };
-  if (cmp > 0) return { checked: true, latest, installed: pluginVersion, behind: null, ahead: true, line: `latest release v${latest}; installed v${pluginVersion} is ahead of it (unreleased)` };
+  if (cmp === 0) return [{ checked: true, latest, installed: pluginVersion, behind: 0, ahead: false, line: `installed v${pluginVersion} is the latest release` }, null];
+  if (cmp > 0) return [{ checked: true, latest, installed: pluginVersion, behind: null, ahead: true, line: `latest release v${latest}; installed v${pluginVersion} is ahead of it (unreleased)` }, null];
   const behind = versions.filter((v) => compareSemver(v, pluginVersion) > 0).length;
-  return { checked: true, latest, installed: pluginVersion, behind, ahead: false, line: `latest release v${latest}; installed v${pluginVersion} (${behind} behind)` };
+  return [{ checked: true, latest, installed: pluginVersion, behind, ahead: false, line: `latest release v${latest}; installed v${pluginVersion} (${behind} behind)` },
+    '`house upgrade` (prints the plan, writes nothing), then `house upgrade --apply`, restart Claude Code and re-run doctor'];
 }
 
 // #366: release notes for from < version <= to, from the GitHub release bodies
@@ -4258,17 +4247,18 @@ async function deepResearchForkStatus() {
   const forkPath = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), '.claude'), 'workflows', 'deep-research-tiered.js');
   const installCommand = `node ${script} --install`;
   const sha12 = (b) => createHash('sha256').update(b).digest('hex').slice(0, 12);
-  const status = (state, reason, line) => ({ state, reason, forkPath, installCommand, line: `deep-research fork: ${line}` });
+  const status = (state, reason, line, next) => [{ state, reason, forkPath, installCommand, line: `deep-research fork: ${line}` }, next];
+  const install = `if the plugin is behind, update it first, since the fork is built from the loaded plugin; then run ${installCommand}`;
   let scriptBytes;
   try { scriptBytes = readFileSync(script); } catch {
-    return status('not-checked', 'no copy of the fork builder in this plugin install', 'not checked (this plugin install has no check-deep-research-upstream.mjs)');
+    return status('not-checked', 'no copy of the fork builder in this plugin install', 'not checked (this plugin install has no check-deep-research-upstream.mjs)', null);
   }
-  if (!existsSync(forkPath)) return status('missing', 'no fork at the install path', `not installed (only needed to run the pinned /deep-research); install with: ${installCommand}`);
+  if (!existsSync(forkPath)) return status('missing', 'no fork at the install path', 'not installed (only needed to run the pinned /deep-research)', install);
   let text;
   try { text = readFileSync(forkPath, 'utf8'); } catch (e) {
-    return status('not-checked', 'the fork is unreadable', `not checked (${forkPath} is unreadable: ${e.code || e.message})`);
+    return status('not-checked', 'the fork is unreadable', `not checked (${forkPath} is unreadable: ${e.code || e.message})`, null);
   }
-  const stale = (why) => status('stale', why, `STALE (${why}); rebuild with: ${installCommand}`);
+  const stale = (why) => status('stale', why, `STALE (${why})`, install);
   const m = FORK_MARKER_RE.exec(text);
   if (!m) return stale('no build marker, so it predates this check');
   if (m[1] !== sha12(scriptBytes)) return stale('built by a different plugin version');
@@ -4278,32 +4268,30 @@ async function deepResearchForkStatus() {
     const installedSha = await installedNativeBodySha(script);
     if (installedSha !== null && installedSha !== builtFrom[1]) return stale('built from an older Claude Code native body');
   }
-  return status('current', null, `current (${forkPath} matches this plugin's build)`);
+  return status('current', null, `current (${forkPath} matches this plugin's build)`, null);
 }
 
-// #586: the manifest's engines["claude-code"] floor, checked against the
-// running `claude --version`. Diagnostic only: a missing CLI or an
-// unreadable version reports as not checked, never as a failure.
+// #586: diagnostic only; a missing CLI or an unreadable version is "not checked".
 function claudeFloorStatus() {
   let range = null;
   try {
     const j = JSON.parse(readFileSync(path.join(__dirname, '..', '.claude-plugin', 'plugin.json'), 'utf8'));
     if (j.engines && typeof j.engines['claude-code'] === 'string') range = j.engines['claude-code'];
   } catch { /* reported below as no floor declared */ }
-  if (!range) return { floor: null, running: null, meets: null, line: 'claude-code floor: none declared in the plugin manifest' };
+  if (!range) return [{ floor: null, running: null, meets: null, line: 'claude-code floor: none declared in the plugin manifest' }, null];
   const m = /^>=\s*(\d+\.\d+\.\d+)$/.exec(range.trim());
   const res = spawnSync('claude', ['--version'], { encoding: 'utf8', timeout: 10000 });
-  if (res.error || res.status !== 0) return { floor: range, running: null, meets: null, line: `claude-code floor ${range}: not checked (claude is not on PATH or --version failed)` };
+  if (res.error || res.status !== 0) return [{ floor: range, running: null, meets: null, line: `claude-code floor ${range}: not checked (claude is not on PATH or --version failed)` }, null];
   const v = /\d+\.\d+\.\d+/.exec(res.stdout || '');
-  if (!v) return { floor: range, running: null, meets: null, line: `claude-code floor ${range}: not checked (could not read a version from claude --version)` };
-  if (!m) return { floor: range, running: v[0], meets: null, line: `claude-code floor ${range}: running ${v[0]}; not checked (only a >=X.Y.Z range is compared here)` };
+  if (!v) return [{ floor: range, running: null, meets: null, line: `claude-code floor ${range}: not checked (could not read a version from claude --version)` }, null];
+  if (!m) return [{ floor: range, running: v[0], meets: null, line: `claude-code floor ${range}: running ${v[0]}; not checked (only a >=X.Y.Z range is compared here)` }, null];
   const meets = compareSemver(v[0], m[1]) >= 0;
-  return { floor: range, running: v[0], meets, line: meets ? `claude-code floor ${range}: running ${v[0]} meets it` : `claude-code floor ${range}: running ${v[0]} is BELOW it (update Claude Code; the plugin's hooks and branch guard need the floor)` };
+  return [{ floor: range, running: v[0], meets, line: `claude-code floor ${range}: running ${v[0]} ${meets ? 'meets it' : 'is BELOW it'}` },
+    meets ? null : 'update Claude Code, restart it and re-run doctor; the plugin\'s hooks and branch guard need the floor'];
 }
 
-// #595: whether auto-compact is on and where its window comes from. Information only,
-// never a failure. The reader is shared with the cost advisor (scripts/auto-compact.mjs), so
-// a plugin copy without it reports not checked.
+// #595: information only. The reader is shared with the cost advisor
+// (scripts/auto-compact.mjs).
 const AUTO_COMPACT_RULE = 'the claude-code rule "Keep a session to one task"';
 async function autoCompactDoctorStatus(repoRoot) {
   let s, auto1m;
@@ -4312,7 +4300,7 @@ async function autoCompactDoctorStatus(repoRoot) {
     s = mod.autoCompactStatus({ repoRoot });
     auto1m = mod.AUTO_1M_WINDOW || 400000;
   } catch {
-    return { enabled: null, line: 'auto-compact: not checked (this plugin install has no auto-compact.mjs)' };
+    return [{ enabled: null, line: 'auto-compact: not checked (this plugin install has no auto-compact.mjs)' }, 'update the plugin'];
   }
   const pct = s.pctOverride ? `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=${s.pctOverride.value} ${s.pctOverride.source}` : null;
   const further = pct ? `; ${pct} lowers the trigger further` : '';
@@ -4321,21 +4309,30 @@ async function autoCompactDoctorStatus(repoRoot) {
   const trigger = pct ? `${pct} lowers the trigger to that percent of the window` : 'it fires at the default window: auto, near 400K on most current 1M models as Claude Code 2.1.334 rolls it out, and near the full model window otherwise';
   // Doctor's own advice, not the rule's: the rule says only to keep auto-compact on.
   const advice = 'run /autocompact <size> for that model, which saves per model in user settings and beats a top-level autoCompactWindow there';
-  const unsetAdvice = `where /autocompact shows the full window, ${advice}`;
+  const unsetAdvice = `where /autocompact shows the full window, ${advice}; the size is the owner's call`;
+  const neverEdit = 'never edit the setting unasked';
   // A set window replaces auto for every model it covers, so one above 400K can raise the trigger there.
   const raises = typeof s.tokens === 'number' && s.tokens > auto1m ? '; that is above the 400K auto window most current 1M models get as Claude Code 2.1.334 rolls it out, so it can raise their trigger' : '';
   let line;
-  if (!s.enabled) line = `auto-compact: off (${s.offBy}); idle compaction is off too, so only a manual /compact shrinks a session nobody wrapped up; ${AUTO_COMPACT_RULE} says to keep it on`;
-  else if (s.window !== null) line = `auto-compact: on, window ${s.window} (${s.windowSource})${raises}${further}`;
-  else if (s.perModel) line = `auto-compact: on, window not resolved: modelSettings in ${s.perModel} holds a per-model autoCompactWindow, which beats a top-level one, and doctor does not know the running model${further}; if /autocompact shows the full window for the model you run, ${advice}`;
-  else if (s.ignored) line = `auto-compact: on, no window set (${s.ignored} is not a size from 100000 to 1000000 tokens, so it is ignored); ${trigger}; ${unsetAdvice}`;
-  else line = `auto-compact: on, no window set; ${trigger}; ${unsetAdvice}`;
-  return { ...s, line };
+  let next = null;
+  if (!s.enabled) {
+    line = `auto-compact: off (${s.offBy}); idle compaction is off too, so only a manual /compact shrinks a session nobody wrapped up`;
+    next = `ask whether that was deliberate, since ${AUTO_COMPACT_RULE} says to keep it on; ${neverEdit}`;
+  } else if (s.window !== null) {
+    line = `auto-compact: on, window ${s.window} (${s.windowSource})${raises}${further}`;
+    if (raises) next = `ask whether that was meant; ${neverEdit}`;
+  } else if (s.perModel) {
+    line = `auto-compact: on, window not resolved: modelSettings in ${s.perModel} holds a per-model autoCompactWindow, which beats a top-level one, and doctor does not know the running model${further}`;
+    next = `if /autocompact shows the full window for the model you run, ${advice}`;
+  } else {
+    line = `auto-compact: on, no window set${s.ignored ? ` (${s.ignored} is not a size from 100000 to 1000000 tokens, so it is ignored)` : ''}; ${trigger}`;
+    const units = s.ignored && s.ignored.startsWith('CLAUDE_CODE_AUTO_COMPACT_WINDOW=') ? 'a bare 200 is 200 tokens, so write 200k; ' : '';
+    next = `${units}${unsetAdvice}`;
+  }
+  return [{ ...s, line }, next];
 }
 
-// #617: the live head-branch-deletion setting, which no repo file shows and only
-// the platform answers. Information only, never a failure; reported, never changed.
-// A repo with the github module off has no use for it, so it gets no line.
+// #617: a platform setting no repo file shows. Reported, never changed.
 function headBranchDeletionStatus(repoRoot, houseData) {
   if (!moduleEnabled(houseData, 'github')) return null;
   const res = spawnSync('gh', ['repo', 'view', '--json', 'deleteBranchOnMerge,nameWithOwner'], { cwd: repoRoot, encoding: 'utf8', timeout: 15000 });
@@ -4344,11 +4341,12 @@ function headBranchDeletionStatus(repoRoot, houseData) {
     try { info = JSON.parse(res.stdout); } catch { /* reported below as unknown */ }
   }
   if (!isPlainObject(info) || typeof info.deleteBranchOnMerge !== 'boolean') {
-    return { state: 'unknown', repo: null, line: 'head-branch deletion: unknown (gh is not installed, not signed in, or could not read this repository)' };
+    return [{ state: 'unknown', repo: null, line: 'head-branch deletion: unknown (gh is not installed, not signed in, or could not read this repository)' }, 'check `gh auth status`, then re-run doctor'];
   }
   const repo = typeof info.nameWithOwner === 'string' && /^[\w.-]+\/[\w.-]+$/.test(info.nameWithOwner) ? info.nameWithOwner : null;
-  if (info.deleteBranchOnMerge) return { state: 'on', repo, line: `head-branch deletion: on${repo ? ` (${repo})` : ''}` };
-  return { state: 'off', repo, line: `head-branch deletion: OFF${repo ? ` for ${repo}` : ''}, so every merged PR leaves a remote branch behind; the owner can turn it on with: gh repo edit ${repo || '<owner/repo>'} --delete-branch-on-merge` };
+  if (info.deleteBranchOnMerge) return [{ state: 'on', repo, line: `head-branch deletion: on${repo ? ` (${repo})` : ''}` }, null];
+  return [{ state: 'off', repo, line: `head-branch deletion: OFF${repo ? ` for ${repo}` : ''}, so every merged PR leaves a remote branch behind` },
+    `the owner can turn it on with: gh repo edit ${repo || '<owner/repo>'} --delete-branch-on-merge`];
 }
 
 // #711: advice only, never changes doctor's exit; the checker never reads the
@@ -4400,7 +4398,7 @@ function rpLockedVersion(repoRoot, root, name) {
 function recommendedPackagesStatus(repoRoot, houseData) {
   const file = process.env.HOUSE_RECOMMENDED_PACKAGES_FILE || path.join(repoRoot, '.house', 'recommended-packages.json');
   if (!existsSync(file)) return null;
-  const whole = (cause) => [{ root: null, entry: 'test-runner', state: 'cannot-tell', line: `recommended packages: cannot tell (${cause})` }];
+  const whole = (cause) => [[{ root: null, entry: 'test-runner', state: 'cannot-tell', line: `recommended packages: cannot tell (${cause})` }, '/house-rules:sync']];
   const catalogue = rpReadJson(file);
   const entry = isPlainObject(catalogue) ? arr(catalogue.entries).find((e) => isPlainObject(e) && e.id === 'test-runner') : null;
   const when = entry && isPlainObject(entry.recommend) && isPlainObject(entry.recommend.when) ? entry.recommend.when : null;
@@ -4441,9 +4439,9 @@ function recommendedPackagesStatus(repoRoot, houseData) {
     const tests = mine.filter((f) => RP_CODE_FILE.test(f) && RP_TEST_FILE.test(f));
     const configs = mine.filter((f) => RP_CONFIG_FILE.test(f) || f === `${prefix(root)}package.json` || (root === '.' && f.startsWith('.github/')));
     const row = { root, entry: entry.id, state: 'cannot-tell', runner: null, declared: null, resolved: null, needs: [], recorded: false, line: '' };
-    const say = (state, detail) => { row.state = state; row.line = `recommended packages, test runner (${root}): ${state.replace(/-/g, ' ')}: ${detail}`; out.push(row); };
+    const emit = (state, detail, next) => { row.state = state; row.line = `recommended packages, test runner (${root}): ${state.replace(/-/g, ' ')}: ${detail}`; out.push([row, next]); };
     const pkg = rpReadJson(path.join(repoRoot, root, 'package.json'));
-    if (!isPlainObject(pkg)) { say('cannot-tell', `${prefix(root)}package.json is unreadable`); continue; }
+    if (!isPlainObject(pkg)) { emit('cannot-tell', `${prefix(root)}package.json is unreadable`, `fix ${prefix(root)}package.json`); continue; }
     const declared = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'].map((k) => (isPlainObject(pkg[k]) ? pkg[k][when.package] : undefined)).find((v) => typeof v === 'string');
     const nodeTest = Object.values(isPlainObject(pkg.scripts) ? pkg.scripts : {}).some((v) => typeof v === 'string' && /\bnode\b[^&|;]*--test\b/.test(v)) || tests.some((f) => /node:test/.test(text(f)));
     if (declared === undefined && !nodeTest) continue;
@@ -4461,6 +4459,7 @@ function recommendedPackagesStatus(repoRoot, houseData) {
 
     // The version part: Vitest roots only, and a recorded reason never silences it.
     let version = '';
+    let versionNext = null;
     if (isVitest) {
       const locked = rpLockedVersion(repoRoot, root, when.package);
       row.resolved = locked.version ?? null;
@@ -4468,29 +4467,39 @@ function recommendedPackagesStatus(repoRoot, houseData) {
       const low = [];
       if (locked.version && compareSemver(locked.version, rpVersion(when.resolvedMin)) < 0) low.push(`resolves ${locked.version}`);
       if (floor && compareSemver(floor, rpVersion(when.resolvedMin)) < 0) low.push(`declares ${declared}`);
-      if (low.length) version = `; version advice: ${when.package} ${low.join(' and ')}, below ${rpVersion(when.resolvedMin)}; raise the range to ${when.range} and refresh package-lock.json`;
-      else if (!locked.version) version = `; version: cannot tell (${locked.cause}), so whether ${when.package} resolves ${rpVersion(when.resolvedMin)} or later is not checked`;
+      if (low.length) {
+        version = `; version advice: ${when.package} ${low.join(' and ')}, below ${rpVersion(when.resolvedMin)}`;
+        versionNext = `raise the range to ${when.range} and refresh package-lock.json`;
+      } else if (!locked.version) {
+        version = `; version: cannot tell (${locked.cause}), so whether ${when.package} resolves ${rpVersion(when.resolvedMin)} or later is not checked`;
+        versionNext = `read the resolved ${when.package} version by hand`;
+      }
     }
 
     if (isVitest === wantsVitest) {
-      say('match', isVitest ? `${runner}, ${hit.join(', ')} found${version}` : `${runner}, no ${when.package} need found${version}`);
+      emit('match', isVitest ? `${runner}, ${hit.join(', ')} found${version}` : `${runner}, no ${when.package} need found${version}`, versionNext);
       continue;
     }
     const record = records.find((d) => typeof d.root === 'string' && (path.posix.normalize(d.root.replace(/\\/g, '/')).replace(/\/+$/, '') || '.') === root);
     if (record) {
       row.recorded = true;
-      say('differs-by-record', `runs ${runner} against the recommendation, recorded${isDate(record.decided) ? ` ${record.decided}` : ''}: ${record.why}${version}`);
+      emit('differs-by-record', `runs ${runner} against the recommendation, recorded${isDate(record.decided) ? ` ${record.decided}` : ''}: ${record.why}${version}`, versionNext);
       continue;
     }
     const spiesOnly = isVitest && tests.some((f) => anyLine(f, RP_SPIES));
     const reason = isVitest
-      ? `runs ${runner}, but no need for it was found${spiesOnly ? ' (spies, vi.fn and vi.spyOn, are not a need: node:test has mock.fn and mock.method)' : ''}; consider ${recommended}${limit ? ` (${limit.charAt(0).toLowerCase()}${limit.slice(1)})` : ''}`
-      : `runs ${runner}, but ${hit.join(', ')} found; consider ${when.package} ${when.range}`;
+      ? `runs ${runner}, but no need for it was found${spiesOnly ? ' (spies, vi.fn and vi.spyOn, are not a need: node:test has mock.fn and mock.method)' : ''}`
+      : `runs ${runner}, but ${hit.join(', ')} found`;
+    const consider = isVitest
+      ? `consider ${recommended}${limit ? ` (${limit.charAt(0).toLowerCase()}${limit.slice(1)})` : ''}`
+      : `consider ${when.package} ${when.range}`;
     const json = JSON.stringify({ kind: 'recommended-package', entry: entry.id, root, what: `${root} runs ${runner}; the catalogue recommends ${isVitest ? recommended : `${when.package} ${when.range}`}`, why: `<${reasonHint}, or your own>`, decided: today });
+    const byHand = `to record a reason, the owner adds to house.json deviations: ${json}`;
     const paste = vendoredCheckerSupports(repoRoot, 'recommended-package')
-      ? `to record a reason, add to house.json deviations: ${json}`
-      : `sync first (/house-rules:sync), since the vendored checker does not know this record kind and CI would fail on it; then to record a reason, add to house.json deviations: ${json}`;
-    say('mismatch', `${reason}${version}; ${paste}`);
+      ? byHand
+      : `sync first (/house-rules:sync), since the vendored checker does not know this record kind and CI would fail on it; then ${byHand}`;
+    // The JSON goes last, so it can be copied from the brace to the end of the line.
+    emit('mismatch', `${reason}${version}`, [versionNext, consider, paste].filter(Boolean).join('; '));
   }
   return out;
 }
@@ -4512,12 +4521,12 @@ async function cmdDoctor(args) {
   const stubGuardScript = repoHookExists && !repoHookSubstantive;
 
   let guard;
+  let guardNext = null;
   let caveat = null;
   let guardRecorded = false;
   const gitHookFloor = gitHookFloorProbe(repoRoot);
-  // #888: the policy is the one the probe read, house.json at HEAD as the hooks
-  // read it (ADR 0027), so an uncommitted edit is not reported as the guard.
-  // The working-tree copy decides only when the probe could not run.
+  // #888: the policy as the hooks read it, from house.json at HEAD (ADR 0027);
+  // the working-tree copy decides only when the probe could not run.
   const treePolicy = houseData ? houseData.branchPolicy : null;
   const policy = gitHookFloor && gitHookFloor.applicable ? gitHookFloor.branchPolicy || 'pr' : treePolicy;
   if (repoHookSubstantive || settingsHooksBlock) {
@@ -4532,21 +4541,31 @@ async function cmdDoctor(args) {
     } else if (by === 'remote') {
       guard = `remote (recorded ${houseData.guard.decided}; the server's branch protection, which neither the checker nor doctor can see)`;
     } else {
-      guard = guardRecorded
-        ? `plugin (recorded ${houseData.guard.decided})`
-        : 'plugin (unrecorded; record it as "guard": {"by": "plugin", "decided": "<date>", "why": "..."} in house.json to clear the checker\'s [guard] warning; a team repo records "floor" or "remote" instead)';
+      if (guardRecorded) guard = `plugin (recorded ${houseData.guard.decided})`;
+      else {
+        guard = 'plugin (unrecorded; house.json has no "guard" record)';
+        guardNext = 'add "guard": {"by": "plugin", "decided": "<date>", "why": "..."} to house.json, which clears the checker\'s [guard] warning; a team repo records "floor" or "remote" instead';
+      }
       caveat = PLUGIN_ENABLEMENT_CAVEAT;
     }
   } else if (policy === 'direct') {
     guard = 'NONE (branchPolicy direct)';
   } else {
     guard = 'NONE (fail-open: no house.json)';
+    // A house.json that is there but gives no policy needs fixing, not a bootstrap over it.
+    guardNext = houseExists ? 'fix house.json, which is present but gives no readable branchPolicy' : '`/house-rules:bootstrap`';
   }
   let guardPolicyNote = null;
   if (policy && policy !== (houseData ? treePolicy || 'pr' : null)) {
     guardPolicyNote = `branchPolicy "${policy}" from house.json at HEAD governs, ${houseData ? `not the uncommitted "${treePolicy || 'pr'}" in the working tree` : 'and the working tree has no readable house.json'}`;
   }
 
+  // HEAD still has a house.json the working tree lost or broke: restore it, never bootstrap over it.
+  const restoreNext = policy && !houseData ? 'restore house.json from HEAD, or fix it if it is unreadable' : null;
+  if (restoreNext && guardNext) guardNext = restoreNext;
+
+  // The plugin caveat is a standing note, printed on a healthy repo too, so it has no action.
+  const caveatNext = stubGuardScript ? 'delete .claude/hooks/no-direct-master.sh or write a real guard in it' : null;
   if (stubGuardScript) {
     const stubNote = '.claude/hooks/no-direct-master.sh has no substantive line (blank, comments, or exit 0 only), so it does nothing and is not counted as a repo guard.';
     caveat = caveat ? `${stubNote} ${caveat}` : stubNote;
@@ -4555,19 +4574,20 @@ async function cmdDoctor(args) {
   const jqOnPath = probeJqOnPath();
   const settingsLocalExists = existsSync(path.join(repoRoot, '.claude', 'settings.local.json'));
   const ruleLoadProbe = instructionsLoadedProbe(repoRoot);
-  // #18: the fixed render destinations, every module's managed-file dest, and
-  // whatever the lock says was written, in one git call, so a repo that added
-  // the ignore after render is caught too.
+  // #18: the lock's paths too, so an ignore added after the render is caught.
   const modules = findModules();
   const ignoredDests = probeIgnoredHouseDests(repoRoot, [...moduleFileDests(modules), ...loadPriorLock(repoRoot).keys()]);
   // #623: the live head-branch setting is read first, so an `on` answer counts
   // the github module's head-branch-deletion step as met in the list below.
-  const headBranchDeletion = headBranchDeletionStatus(repoRoot, houseData);
+  let [headBranchDeletion, headNext] = headBranchDeletionStatus(repoRoot, houseData) || [null, null];
   const liveMet = {};
   if (headBranchDeletion && headBranchDeletion.state === 'on') {
     liveMet.github = ['head-branch-deletion'];
     const declared = modules.some((m) => !m.error && moduleName(m) === 'github' && atAdoptionSteps(m.json).some((x) => x.id === 'head-branch-deletion'));
-    if (declared && !('head-branch-deletion' in confirmedSteps(houseData, 'github'))) headBranchDeletion.line += '; the at-adoption step head-branch-deletion counts as met by this setting (record it with `house confirm github head-branch-deletion`)';
+    if (declared && !('head-branch-deletion' in confirmedSteps(houseData, 'github'))) {
+      headBranchDeletion.line += '; the at-adoption step head-branch-deletion counts as met by this setting';
+      headNext = 'only if you want it on record: `house confirm github head-branch-deletion`';
+    }
   }
   // #135: information, not a failure; the steps are settings no repo file shows.
   const atAdoption = isPlainObject(houseData) ? unconfirmedAtAdoption(houseData, modules, liveMet) : [];
@@ -4583,28 +4603,29 @@ async function cmdDoctor(args) {
     } catch { /* unreadable package.json: report no wiring found */ }
   }
 
-  // #441: direction decides the advice. Re-rendering with a plugin older than
-  // the pin rolls the vendored files back, so a pin ahead says to update the
-  // plugin instead; a version that is not plain semver gets no direction.
+  // #441: a render by a plugin older than the pin rolls the vendored files back.
+  // A version that is not plain semver gets no direction.
   let pinStatus = 'no version pin (house.json absent, unparseable, or missing "version")';
+  let pinNext = restoreNext || (!houseExists ? '`/house-rules:bootstrap`' : houseParseError ? 'fix the JSON in house.json' : '`house render --apply`, which writes the pin');
   if (houseData && typeof houseData.version === 'string') {
     const pin = houseData.version;
     const bothSemver = SEMVER_TAG.test(pin) && SEMVER_TAG.test(pluginVersion);
     const cmp = bothSemver ? compareSemver(pin.replace(/^v/, ''), pluginVersion.replace(/^v/, '')) : 0;
-    if (pin === pluginVersion) pinStatus = `pin v${pin} matches plugin v${pluginVersion}`;
-    else if (cmp > 0) pinStatus = `pin v${pin} is ahead of installed plugin v${pluginVersion} (update the plugin: claude plugin update house-rules@house-rules, then restart Claude Code; render --apply would roll back)`;
-    else if (cmp < 0) pinStatus = `pin v${pin} is behind installed plugin v${pluginVersion} (run \`house render --apply\` to sync)`;
-    else pinStatus = `pin v${pin} differs from installed plugin v${pluginVersion}`;
+    if (pin === pluginVersion) [pinStatus, pinNext] = [`pin v${pin} matches plugin v${pluginVersion}`, null];
+    else if (cmp > 0) [pinStatus, pinNext] = [`pin v${pin} is ahead of installed plugin v${pluginVersion}`, 'update the plugin with `claude plugin update house-rules@house-rules`, restart Claude Code and re-run doctor; never `house render --apply` here, which would roll the vendored files back'];
+    else if (cmp < 0) [pinStatus, pinNext] = [`pin v${pin} is behind installed plugin v${pluginVersion}`, '`/house-rules:sync`, or `house render --apply` without the sync PR flow'];
+    else [pinStatus, pinNext] = [`pin v${pin} differs from installed plugin v${pluginVersion}`, 'read both versions and decide by hand which is newer'];
   }
 
   const targets = targetLines(houseTargets(houseData), ruleLoadProbe, gitHookFloor);
-  const latestRelease = await latestReleaseStatus(pluginVersion);
-  const claudeFloor = claudeFloorStatus();
-  const autoCompact = await autoCompactDoctorStatus(repoRoot);
+  const [latestRelease, releaseNext] = await latestReleaseStatus(pluginVersion);
+  const [claudeFloor, claudeFloorNext] = claudeFloorStatus();
+  const [autoCompact, autoCompactNext] = await autoCompactDoctorStatus(repoRoot);
   // #375: only a repo that targets Claude Code has a use for the fork.
-  const deepResearchFork = houseTargets(houseData).includes('claude-code') ? await deepResearchForkStatus() : null;
+  const [deepResearchFork, forkNext] = houseTargets(houseData).includes('claude-code') ? await deepResearchForkStatus() : [null, null];
   // #711: null when the repo has not vendored the catalogue.
-  const recommendedPackages = recommendedPackagesStatus(repoRoot, houseData);
+  const packageRows = recommendedPackagesStatus(repoRoot, houseData);
+  const recommendedPackages = packageRows && packageRows.map(([row]) => row);
 
   const result = {
     effectiveBranchGuard: guard, guardPolicyNote, guardRecorded, caveat, stubGuardScript, jqOnPath, pluginVersion,
@@ -4613,50 +4634,72 @@ async function cmdDoctor(args) {
     atAdoption, houseJsonPresent: houseExists, houseJsonParseError: houseParseError,
   };
 
-  if (args.json) {
-    console.log(JSON.stringify(result, null, 2));
-  } else {
-    let caveatPrinted = false;
-    console.log(`effective branch guard: ${guard}`);
-    if (guardPolicyNote) console.log(`  policy: ${guardPolicyNote}`);
-    if (caveat) { console.log(`  caveat: ${caveat}`); caveatPrinted = true; }
-    for (const line of gitHookFloorLines(gitHookFloor, houseData, repoRoot)) console.log(line);
-    console.log(`jq on PATH: ${jqOnPath ? 'yes' : 'no'}`);
-    console.log(`plugin version: ${pluginVersion}`);
-    console.log(pinStatus);
-    console.log(latestRelease.line);
-    console.log(claudeFloor.line);
-    console.log(autoCompact.line);
-    if (deepResearchFork) console.log(deepResearchFork.line);
-    if (headBranchDeletion) console.log(headBranchDeletion.line);
-    for (const rp of recommendedPackages || []) console.log(rp.line);
-    console.log(`npm wiring (.house/check.mjs referenced by): ${npmWiring.length ? npmWiring.join(', ') : 'none found'}`);
-    console.log(`.claude/settings.local.json: ${settingsLocalExists ? 'present' : 'absent'}`);
-    if (ruleLoadProbe.source === 'repo') {
-      console.log('rule-load positive control: repo (.claude/settings.json)');
-    } else if (ruleLoadProbe.source === 'plugin') {
-      console.log(ruleLoadProbe.lastLoadAt
-        ? `rule-load positive control: plugin hook; log ${ruleLoadProbe.logPath}: last load ${ruleLoadProbe.lastLoadAt}, ${ruleLoadProbe.vendoredSeen} of ${ruleLoadProbe.vendoredTotal} vendored rules seen${unseenVendoredSuffix(ruleLoadProbe)}`
-        : 'rule-load positive control: plugin hook declared; no log yet for this checkout (start a session here, then re-run doctor)');
-      if (ruleLoadProbe.lastLoadAt) console.log(`  pooled ${ruleLoadProbe.logFiles} log ${ruleLoadProbe.logFiles === 1 ? 'file' : 'files'} (this checkout's root-keyed log plus any legacy worktree-keyed logs)`);
-      if (!caveatPrinted) console.log(`  caveat: ${PLUGIN_ENABLEMENT_CAVEAT}`);
+  // Every doctor line goes through say, with its next action or null, so no state
+  // prints without that choice. It runs under --json too, to collect `next`.
+  const printed = [];
+  const pinAhead = / is ahead of installed plugin /.test(pinStatus);
+  // A repo's own text, a deviation's `why` say, must not start a line of its own or reach the terminal raw.
+  const clean = (t) => t.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ');
+  const say = (text, next) => {
+    // An older plugin's render would roll the vendored files back, whichever line asks for it.
+    const action = pinAhead && next && next !== pinNext && /house render --apply|\/house-rules:sync/.test(next) ? `update the plugin first, as the pin line says; then ${next}` : next && clean(next);
+    if (action) printed.push(action);
+    if (args.json) return;
+    console.log(clean(text));
+    if (action) console.log(`  next: ${action}`);
+  };
+
+  let caveatPrinted = false;
+  say(`effective branch guard: ${guard}`, guardNext);
+  if (guardPolicyNote) say(`  policy: ${guardPolicyNote}`, restoreNext || 'commit the house.json edit or restore the file; on a protected branch a new policy applies once it lands there');
+  if (caveat) { say(`  caveat: ${caveat}`, caveatNext); caveatPrinted = true; }
+  for (const [line, action] of gitHookFloorLines(gitHookFloor, houseData, repoRoot)) say(line, action);
+  say(`jq on PATH: ${jqOnPath ? 'yes' : 'no'}`, jqOnPath ? null : 'install jq');
+  say(`plugin version: ${pluginVersion}`, null);
+  say(pinStatus, pinNext);
+  say(latestRelease.line, releaseNext);
+  say(claudeFloor.line, claudeFloorNext);
+  say(autoCompact.line, autoCompactNext);
+  if (deepResearchFork) say(deepResearchFork.line, forkNext);
+  if (headBranchDeletion) say(headBranchDeletion.line, headNext);
+  for (const [row, action] of packageRows || []) say(row.line, action);
+  const unwired = [['check:docs', 'node .house/check.mjs --only=drift,todo'], ['check:house', 'node .house/check.mjs']].filter(([name]) => !npmWiring.includes(name));
+  say(`npm wiring (.house/check.mjs referenced by): ${npmWiring.length ? npmWiring.join(', ') : 'none found'}`,
+    unwired.length ? `the owner adds to package.json "scripts": ${unwired.map(([name, cmd]) => `"${name}": "${cmd}"`).join(', ')}` : null);
+  say(`.claude/settings.local.json: ${settingsLocalExists ? 'present' : 'absent'}`, null);
+  if (ruleLoadProbe.source === 'repo') {
+    say('rule-load positive control: repo (.claude/settings.json)', null);
+  } else if (ruleLoadProbe.source === 'plugin') {
+    if (ruleLoadProbe.lastLoadAt) {
+      say(`rule-load positive control: plugin hook; log ${ruleLoadProbe.logPath}: last load ${ruleLoadProbe.lastLoadAt}, ${ruleLoadProbe.vendoredSeen} of ${ruleLoadProbe.vendoredTotal} vendored rules seen${unseenVendoredSuffix(ruleLoadProbe)}`,
+        ruleLoadProbe.vendoredUnseen.length ? 'a lead, not a verdict, since the log self-trims: open a file that a named rule\'s paths: claims and re-run doctor; a name that survives is a rule that does not reach its files' : null);
+      say(`  pooled ${ruleLoadProbe.logFiles} log ${ruleLoadProbe.logFiles === 1 ? 'file' : 'files'} (this checkout's root-keyed log plus any legacy worktree-keyed logs)`, null);
     } else {
-      console.log('rule-load positive control: none wired (add an InstructionsLoaded hook to log which rule files load; without it a rule whose glob never matches looks exactly like a rule that does nothing)');
+      say('rule-load positive control: plugin hook declared; no log yet for this checkout', 'start a session in this repo and re-run doctor');
     }
-    for (const t of targets) console.log(`target ${t.target}: ${t.line}`);
-    console.log(`git-ignored house destinations: ${formatIgnoredDests(ignoredDests)}${ignoredDests.length ? ' (invisible to the checker; narrow the ignore rule to .claude/settings.local.json)' : ''}`);
-    const checkerReadsConfirmed = vendoredCheckerSupports(repoRoot, 'confirm');
-    for (const a of atAdoption) {
-      const lapsed = Object.fromEntries(a.expiredDeferrals.map((x) => [x.id, x.until]));
-      if (a.unconfirmed.length) console.log(`at-adoption steps not confirmed for ${a.module}: ${a.unconfirmed.map((id) => (id in lapsed ? `${id} (deferral expired ${lapsed[id]})` : id)).join(', ')} (${checkerReadsConfirmed ? `record each with \`house confirm ${a.module} <step-id>\`` : `sync first: ${SYNC_FIRST}; then record each with house confirm`})`);
-      if (a.declined.length) console.log(`at-adoption steps declined for ${a.module}: ${a.declined.map((x) => `${x.id} (${x.decided}: ${x.why})`).join(', ')}`);
-      if (a.deferred.length) console.log(`at-adoption steps deferred for ${a.module}: ${a.deferred.map((x) => `${x.id} (until ${x.until}, ${x.why}${x.ref ? `; ${x.ref}` : ''})`).join(', ')}`);
-      if (a.undeclaredDeclined.length) console.log(`at-adoption declined steps ${a.module} no longer declares: ${a.undeclaredDeclined.join(', ')} (remove their declined-step deviations)`);
-      if (a.undeclaredDeferred.length) console.log(`at-adoption deferrals ${a.module} no longer declares: ${a.undeclaredDeferred.join(', ')} (remove their deferred-step deviations)`);
-      if (a.undeclared.length) console.log(`at-adoption confirmations ${a.module} no longer declares: ${a.undeclared.join(', ')} (remove them from modules.${a.module}.confirmed)`);
-    }
-    if (houseParseError) console.log(`house.json is present but unparseable: ${houseParseError}`);
+    if (!caveatPrinted) say(`  caveat: ${PLUGIN_ENABLEMENT_CAVEAT}`, null);
+  } else {
+    say('rule-load positive control: none wired', 'add an InstructionsLoaded hook to log which rule files load, or accept that rule loading is unverified here');
   }
+  for (const t of targets) say(`target ${t.target}: ${t.line}`, null);
+  say(`git-ignored house destinations: ${formatIgnoredDests(ignoredDests)}${ignoredDests.length ? ' (invisible to the checker)' : ''}`,
+    ignoredDests.length ? 'narrow the ignore rule to .claude/settings.local.json, never .claude/ or .house/' : null);
+  const checkerReadsConfirmed = vendoredCheckerSupports(repoRoot, 'confirm');
+  for (const a of atAdoption) {
+    const lapsed = Object.fromEntries(a.expiredDeferrals.map((x) => [x.id, x.until]));
+    if (a.unconfirmed.length) {
+      say(`at-adoption steps not confirmed for ${a.module}: ${a.unconfirmed.map((id) => (id in lapsed ? `${id} (deferral expired ${lapsed[id]})` : id)).join(', ')}`,
+        `${checkerReadsConfirmed ? '' : `sync first: ${SYNC_FIRST}; then `}the owner does each step and records it with \`house confirm ${a.module} <step-id>\`, or records \`house decline ${a.module} <step-id> --why "<reason>"\` or \`house defer ${a.module} <step-id> --why "<reason>" --until <YYYY-MM-DD> [--ref <url>]\`${a.unconfirmed.some((id) => id in lapsed) ? '; for an expired deferral, ask which of the three holds now' : ''}`);
+    }
+    if (a.declined.length) say(`at-adoption steps declined for ${a.module}: ${a.declined.map((x) => `${x.id} (${x.decided}: ${x.why})`).join(', ')}`, null);
+    if (a.deferred.length) say(`at-adoption steps deferred for ${a.module}: ${a.deferred.map((x) => `${x.id} (until ${x.until}, ${x.why}${x.ref ? `; ${x.ref}` : ''})`).join(', ')}`, null);
+    if (a.undeclaredDeclined.length) say(`at-adoption declined steps ${a.module} no longer declares: ${a.undeclaredDeclined.join(', ')}`, 'remove their declined-step deviations from house.json');
+    if (a.undeclaredDeferred.length) say(`at-adoption deferrals ${a.module} no longer declares: ${a.undeclaredDeferred.join(', ')}`, 'remove their deferred-step deviations from house.json');
+    if (a.undeclared.length) say(`at-adoption confirmations ${a.module} no longer declares: ${a.undeclared.join(', ')}`, `remove them from modules.${a.module}.confirmed in house.json`);
+  }
+  if (houseParseError) say(`house.json is present but unparseable: ${houseParseError}`, 'fix the JSON and re-run doctor');
+
+  if (args.json) console.log(JSON.stringify({ ...result, next: printed }, null, 2));
   process.exit(0);
 }
 

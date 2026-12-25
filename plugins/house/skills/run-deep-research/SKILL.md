@@ -30,7 +30,7 @@ The checker reads only Claude Code's bundled script, so "unchanged" says nothing
 fork. Before launch, also confirm the fork you will copy is current: the `deep-research fork:` line of
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/house doctor` must not say STALE, and the fork's text must contain
 `confirmedMaxAgents`, the check that refuses an above-line run. If either fails, run the install
-command that doctor's `deep-research fork:` line prints, which is the plugin's own checker, not a repo's vendored copy,
+command on the `next:` line under doctor's `deep-research fork:` line, which is the plugin's own checker, not a repo's vendored copy,
 whose older build would reinstall the same stale fork. After it, the fork's text must contain
 `confirmedMaxAgents`; if it still does not, stop and tell the user rather than launch.
 

@@ -158,7 +158,7 @@ jobs:
         env:
           HOUSE_RELEASES_URL: http://127.0.0.1:1/
         run: |
-          ADVICE=$(node ../house-rules/plugins/house/scripts/house doctor --repo . 2>/dev/null | grep '^recommended packages') || ADVICE=""
+          ADVICE=$(node ../house-rules/plugins/house/scripts/house doctor --repo . 2>/dev/null | grep -A1 '^recommended packages' | grep -E '^(recommended packages|  next: )') || ADVICE=""
           {
             echo "### ${REPO}: recommended packages"
             echo
