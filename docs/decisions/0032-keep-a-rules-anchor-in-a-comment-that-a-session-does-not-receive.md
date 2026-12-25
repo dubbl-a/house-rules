@@ -28,7 +28,7 @@ Chosen option: "a one-line comment", because Claude Code drops an HTML comment t
 * Every `## ` section ends with `<!-- Anchor: ... -->`, unindented and alone on its line. The first line of the file is a comment too, and it names the handbook chapter.
 * What a session must do and could read only in an anchor or in a `## Don't` section moved into the rule it belongs to. A line that describes what enforces the rule moves as a description ("Enforced by ..."), in its old words.
 * The `## Don't` sections are gone. They had no rule name, so this is not the breaking class of [ADR 0011](0011-rule-content-changes-are-minor.md).
-* The checker fails a visible `Anchor:` line, an indented comment, which a session still receives, and one that does not close on its line, which hides the rules below it.
+* The checker fails a visible `Anchor:` line, an indented anchor comment, which a session still receives, and any comment that does not close on its line, which hides the rules below it. It also fails a house rule file with no `## ` heading, since it would check nothing in one.
 * The docs check reads the text of an anchor comment as it read the visible line. It still skips every other comment.
 * Co-load counts the whole file, comments included, because other agents receive them.
 * The lines of the `AGENTS.md` block that only other agents need are comments too, under a visible line that tells those agents to follow them. Without that line Antigravity ignored such a comment. That was tested with a code word in a small file, not with the rendered block.
@@ -37,7 +37,7 @@ Claude Code documents the stripping for `CLAUDE.md` only. For a rule file and an
 
 ### Consequences
 
-* Good, because the rule text a session receives goes from 20,401 words to 16,473, with no rule removed or renamed.
+* Good, because the rule text a session receives goes from 20,401 words to 16,473, with no rule removed or renamed. Both leave out comments; the 20,491 above include the one at the top of each file.
 * Good, because what enforces a rule can be written out in full without costing a session anything.
 * Good, because a Claude Code session in this repo receives 6,099 bytes of the `AGENTS.md` block instead of 7,690.
 * Bad, because moving text out of an anchor is where mistakes come from. Turned into an order, a description asked for something wrong or far too broad in a dozen places, and readers found them, not a check. Eight went back to their old words.
