@@ -28,13 +28,13 @@
       "path": ".claude/rules/house/docs.md",
       "module": "docs",
       "source": "modules/docs/rules/docs.md",
-      "bodySha256": "fe93c8074aeb5189ba4ccd814a073c36031974774bbb4102b1c8820bd8569d16"
+      "bodySha256": "966efd0fd77f9ccffa78d9095c1d1018301bd107006b57f4c14ffb7289d97e2d"
     },
     {
       "path": ".claude/rules/house/engineering.md",
       "module": "engineering",
       "source": "modules/engineering/rules/engineering.md",
-      "bodySha256": "f3f8fa9832bc3b47edd51aacc7dd289ea9bc15b2f59fc2941b937fbd73d82b14"
+      "bodySha256": "447895b1a06349b4125c362b27fa49d0105cabc2d1e978a3657292078559bc4d"
     },
     {
       "path": "scripts/house/is-main.mjs",
@@ -52,7 +52,7 @@
       "path": ".claude/rules/house/github.md",
       "module": "github",
       "source": "modules/github/rules/github.md",
-      "bodySha256": "dee9bc883fb350c51ae1023117f7e2cf64f6b97f76023c7e1b2f1b7af74cd461"
+      "bodySha256": "e50c3d2ea0f48b6ea4a6171b31760a75936b71e21e8d2d23978573a558bb01e9"
     },
     {
       "path": "scripts/house/scan-dist-secrets.mjs",
@@ -130,7 +130,7 @@
       "path": ".claude/rules/house/testing.md",
       "module": "testing",
       "source": "modules/testing/rules/testing.md",
-      "bodySha256": "5f362fc43cd88bd6988bcaad2be1a461f0802486c68ab63fbdea3da38c8116a7"
+      "bodySha256": "ce3ca65c917916a1969d8a9d380e9e9c911c29e7cd9d1fd6a60029ee22459fcf"
     },
     {
       "path": "scripts/house/gate-slot.mjs",

@@ -30,7 +30,7 @@ Anchor: `node .house/check.mjs --only=minutes` warns, never fails, when its esti
 
 ## Open an issue instead of failing a scheduled run, and comment out a cron with its reason
 
-Have a scheduled audit open or update an issue rather than turn the run red, since a recurring red X trains you to ignore it. A scheduled agent run writes only to its run log unless its prompt directs it to post and its `--allowedTools` names the issue command, since a print-mode run denies any call that needs approval and ignores the committed allow rules in a folder never trusted. Put the whole list in one quoted value (from Claude Code 2.1.333 some lists given as several values stop the launch).
+Have a scheduled audit open or update an issue rather than turn the run red, since a recurring red X trains you to ignore it. A scheduled agent run writes only to its run log unless its prompt directs it to post and its `--allowedTools` names the issue command, since a print-mode run denies any call that needs approval and ignores the committed allow rules in a folder never trusted, so grant it on the command line before counting on the issue. Put the whole list in one quoted value (from Claude Code 2.1.333 some lists given as several values stop the launch).
 Keep a read-only data-quality report non-failing on purpose, and say so in a comment.
 Comment a cron out with its reason instead of deleting it. Verify a stale issue's premise against current code and live data first.
 A local scheduled job (launchd, cron) cannot report its own failure to start, so where a silent miss would cost you, give it a watcher outside itself: a missed-run check that reads the expected output or the scheduler's last exit status.

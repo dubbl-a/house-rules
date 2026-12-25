@@ -46,7 +46,7 @@
 
 ## .claude/rules/house/docs.md
 - Anchor every claim to a grep-able token, name only commands that exist, and run the docs gate before pushing and in the build
-  Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable, because free-form prose drifts silently when the thing is renamed. Check a claim against the code before you anchor it, since a real token can sit beside a claim that was never true. When a claim cannot be anchored, generalize it to stay true after the next refactor.
+  Write every claim about the code, interface, or a command so it names a token a reader can grep: a file path, a script, a component, a section id, a class prefix, or an env variable. Check a claim against the code before you anchor it. When a claim cannot be anchored, generalize it to stay true after the next refactor.
 - Put a fact where its litmus test says it belongs
   Give working rules, a runbook, strategy, the changelog, reference, and orientation each their own document (the README for a landing human, the archive for a dated observation), restating neither the code nor the manifest.
 - State a rule as imperative, why, anchor, receipts, and keep dates, names, and measured numbers out of it
@@ -56,7 +56,7 @@
 - Opt a point-in-time doc out with a file-level reason
   Scan the archive tier for drift by default, and opt a point-in-time document out at file level with its reason in the marker: a day-captured survey, a superseded design doc, a spec with deliberate forward references.
 - Ship the docs and changelog edit in the same PR as the change
-  When a change adds or renames a script, an env variable, an endpoint behavior, or a maintenance step, its docs edit ships in the same pull request; one opened afterward drifts. Say in the body that you checked when no edit was needed, and ship every artifact produced, including ones the script's own instructions forget.
+  When a change adds or renames a script, an env variable, an endpoint behavior, or a maintenance step, its docs edit ships in the same pull request. Say in the body that you checked when no edit was needed, and ship every artifact produced, including ones the script's own instructions forget.
 - Don't
   Don't leave a claim unanchored when a real token exists, and don't invent one; generalize instead.
 
@@ -64,11 +64,11 @@
 - Build the simplest thing that answers the question
   Add complexity only once it demonstrably improves the outcome.
 - Keep one implementation per computation, and let the gate and the report share it
-  Compute a value once and have every surface read it, because a gate and a report with separate copies will eventually disagree about what the rule means.
+  Compute a value once and have every surface read it, because separate copies eventually disagree.
 - Prove a check can fail before trusting that it passed
   Run a positive control with a known-independent answer before trusting a clean result, because zero findings is also what a broken check prints. Make the real case a review surfaced the acceptance test of its fix.
 - Verify the served artifact, not the source
-  Read the bytes that ship, because source and render diverge, and an option's name is never the evidence.
+  Read the bytes that ship; an option's name is never the evidence.
 - Validate the body before writing it, because a status code is not a content check
   Validate the payload before anything touches disk, because a failing source often answers success with an error body.
 - Assert an invariant where its state is created, with a why and a remedy
@@ -78,21 +78,21 @@
 - Read a missing field as missing, because absence is not confidence
   Report an explicit false and an absent value as different outcomes, since collapsing them turns a data hole into a finding.
 - Demote a gate that has been wrong before
-  Keep a checker's false-positive tally inside the checker and demote its verdict to advisory once wrong, since a gate with a known blind spot does not get to be certain.
+  Keep a checker's false-positive tally inside the checker and demote its verdict to advisory once wrong.
 - Record a significant decision as a numbered, immutable record
-  Write every architecturally significant decision as a numbered record in the repo, on a short standard template so writing one stays normal, and reserve records for decisions with measurable effect, since one per choice devalues the set.
+  Write every architecturally significant decision as a numbered record in the repo, on a short standard template, and reserve records for decisions with measurable effect.
 - Land a build-time guard with the code it protects
   Ship a guard in the same change as the code it protects: guards exist for a failure class that renders fine, builds green, and is invisible to review.
 - Search public prior art before building a tool, and record what you did not adopt
   Look for an existing tool before writing one, and record what you evaluated and did not adopt with the deciding case, since an unrecorded rejection gets re-litigated and an approved plan is not that record.
 - Pin a framework default your output depends on, with the reason beside it
-  Pin any framework or adapter default your output depends on and put the reason in the config file itself, or in a sibling note where the format cannot hold a comment (strict JSON such as Claude Code settings), because an unexplained value is unexplained to the agent too.
+  Pin any framework or adapter default your output depends on and put the reason in the config file itself, or in a sibling note where the format cannot hold a comment (strict JSON such as Claude Code settings).
 - Enumerate from the system of record, and fail hard on a missing member
   Build a list by reading the thing that defines it rather than typing the members, and fail loudly on an unresolvable member, since a hand-kept list silently omits whatever nobody remembered.
 - Normalize against fixed anchors, never against the live population
   State a share on a denominator that could produce the numerator, subtracting the structurally ineligible or saying plainly you did not, and hold that denominator fixed, since a rate measured against a moving population is not comparable between runs.
 - Make an error message teach the fix
-  Print the working directory, the two states that disagree, and labelled remediations in a refusal, since the reader is trying to get unstuck, and record the symptom beside the fix so the reader recognises it before diagnosing.
+  Print the working directory, the two states that disagree, and labelled remediations in a refusal, and record the symptom beside the fix. Fail fast on missing config, since a silent fallback ships stale content.
 - Read config from the environment, and keep build, release, and run separate
   Read all config from the environment, so the repo could go open source any moment without leaking a credential.
 - Keep shell for glue, and give every script that lives a check the gate runs
@@ -128,15 +128,15 @@
 
 ## .claude/rules/house/github.md
 - Gate every PR on checks that need no credential, and name what is not gated
-  Gate on file-only checks, so the gate runs with no database, network, or secret to leak. Push stateful checks to a retro or a local pre-deploy step.
+  Gate on file-only checks that need no database, network, or secret. Push stateful checks to a retro or a local pre-deploy step.
 - Give a workflow read-only permissions and pin every action by SHA
   Declare read-only `permissions:` on every workflow and grant write per job, since repo write access can read every configured secret. Write the reason beside the block.
 - Budget Actions minutes as account-wide money
   Treat CI minutes as one pool shared by every repo on the account, billed per job with a per-job minimum, so run count costs like duration.
 - Open an issue instead of failing a scheduled run, and comment out a cron with its reason
-  Have a scheduled audit open or update an issue rather than turn the run red, since a recurring red X trains you to ignore it.
+  Have a scheduled audit open or update an issue rather than turn the run red, since a recurring red X trains you to ignore it. A scheduled agent run writes only to its run log unless its prompt directs it to post and its `--allowedTools` names the issue command, since a print-mode run denies any call that needs approval and ignores the committed allow rules in a folder never trusted, so grant it on the command line before counting on the issue. Put the whole list in one quoted value (from Claude Code 2.1.333 some lists given as several values stop the launch).
 - Turn on push protection, head-branch deletion, and grouped dependency updates
-  Turn on secret scanning push protection and automatic head-branch deletion, and group dependency updates with security updates left on, so a credential is blocked before history and grouping cuts volume without muting what matters.
+  Turn on secret scanning push protection and automatic head-branch deletion, and group dependency updates with security updates left on.
 - Protect the default branch at the remote, and name an owner for what runs with privilege
   Require a pull request and passing required checks before the default branch moves, since the local hook floor binds only a machine that armed it, auto mode allows a push to the default branch by default, and a cloud run's `claude/` branch prefix is a default, not a restriction.
 - Make the PR template force a docs-check answer
@@ -144,7 +144,7 @@
 - Close an issue only on purpose, and only on claims you checked
   A closed issue reads as done to every later reader, so an accidental close or a closing comment the repo does not bear out hides open work.
 - Ship phased work as commits on one PR
-  Ship a multi-phase change as commits on one PR with one reviewer, since a PR per step buys review nobody performs.
+  Ship a multi-phase change as commits on one PR with one reviewer, since a PR per step buys review nobody performs. A fan-out command such as /batch opens a PR per unit, so keep it for mechanical changes and say which shape phased work takes before launching one or a background session.
 - Stage explicit paths, never everything at once
   Stage by path, since staging everything sweeps in untracked local-only files never meant to leave the machine.
 - Classify a merged branch by its PR state, and never delete it from its own worktree
@@ -152,7 +152,7 @@
 - Keep credentials out of the repo, the commit, and the chat
   Keep env files, account ids, and API keys out of the repo, and set every secret through the platform's secret command, not a config file.
 - Scan the built output after scrubbing the build, and plant a canary to prove the scanner fires
-  Scrub the build environment and hide the secrets file from disk during the build, since an adapter can read that file directly and bypass it. A session-run build needs this too: it inherits the session's environment unless scrubbed, which the sandbox's credential deny or mask does for the commands it wraps once enabled.
+  Scrub the build environment and hide the secrets file from disk during the build, since an adapter can read that file directly and bypass it. A session-run build needs this too, since it inherits the session's environment; the sandbox's credential deny or mask, once enabled, scrubs it for the commands it wraps.
 - Give a restricted key exactly one writable scope
   Give a key one writable scope and read-only access elsewhere, so a leak has a blast radius statable in one sentence.
 - Treat a preview URL as production for exposure
@@ -202,13 +202,13 @@
 
 ## .claude/rules/house/testing.md
 - Give the agent a check it can run before you walk away
-  Ship one command that answers "did this work" with nobody watching: it exits non-zero on failure, chains the suite, the guard tests, and the repo checker, and is named in the root file so an agent finds it.
+  Ship one command that answers "did this work" with nobody watching: it exits non-zero on failure, chains the suite, the guard tests, and the repo checker, and is named in the root file.
 - Scale the pyramid to the repo you have, and route what the PR gate cannot afford
-  Keep many fast unit tests, fewer integration tests, and very few end-to-end tests, because a slow suite quietly stops being run.
+  Keep many fast unit tests, fewer integration tests, and very few end-to-end tests.
 - Size the local gate for several sessions on one machine, and queue overlapping runs
   Run local tests on a share of the cores with an override, leaving CI's own default alone, because several agent sessions run the gate on one machine at once.
 - Test the guard itself, as its own CI step
-  Test the hook, the gate, and the guard script that protect the workflow, because code that decides whether a change may land deserves a test more than the code it guards.
+  Test the hook, the gate, and the guard script that protect the workflow.
 - Feed a real payload through the real wiring, and never re-implement the logic under test
   Drive the test through the real entry point with a real payload, never through a helper that restates the rule or against a value the test computed the way the code computes it, because two copies of one rule pass together whenever both are wrong.
 - Test behavior through the public interface, so a test changes only when a requirement changes
@@ -218,11 +218,11 @@
 - Read the snapshot diff before accepting it, because a snapshot is a drift gate
   Say what changed before accepting a new snapshot, because one accepted unread turns the gate into a rubber stamp, and keep each snapshot small enough to review.
 - Quarantine a flaky test loudly, and never retry it into silence
-  Fix the root cause of a flaky test first. When that cannot happen now, move it into a named quarantine list that the run reports, with an owning team, an exit deadline, and the condition for taking it back out; do not delete it, because deletion turns an intermittent defect into nothing.
+  Fix the root cause of a flaky test first. When that cannot happen now, move it into a named quarantine list that the run reports, with an owning team, an exit deadline, and the condition for taking it back out; do not delete it.
 - Delete a test with the code it covered, and prove a test redundant before removing it as a duplicate
   Delete a test in the same change that removes the code it covered.
 - Fix the test smells that hide what broke, not the ones a detector counts
-  Fix a test that checks several behaviors at once and a test that asserts many things with no message saying which one failed, because those cost a reader the answer to what broke, and do not read the rest as harmless.
+  Fix a test that checks several behaviors at once and a test that asserts many things with no message saying which one failed, and do not read the rest as harmless.
 - Treat coverage as a search-light, never as a target
   Use coverage to find code that nothing exercises, and never set it as a target, because tests then get written for the number rather than for the behavior.
 - Mirror the module layout in the test tree, and keep each fixture beside its test
