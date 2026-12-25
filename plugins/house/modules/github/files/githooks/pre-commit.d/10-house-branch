@@ -1,20 +1,12 @@
 #!/usr/bin/env bash
 # house branch guard, pre-commit half of the floor.
 #
-# Managed by house: `house render` writes this file and .house/lock.json
-# records it, so a local edit is reported as tamper.
+# Managed by house: .house/lock.json records it, so a local edit is reported as tamper.
 #
-# Refuses a commit on a protected branch when house.json asks for the `pr`
-# branch policy. git has already resolved the branch by the time this runs, so
-# there is nothing to infer from command text. See ADR 0013 and issue #58.
-#
-# The policy comes from `HEAD:house.json`, not from the working tree, so one
-# Write to house.json cannot turn the floor off; a repo that adopted house
-# before its first commit falls back to the working-tree copy.
-#
-# Fails open (exit 0) for every repo this policy does not cover: no house.json,
-# `branchPolicy: direct`, a detached HEAD, an unprotected branch. It fails
-# CLOSED only when an adopted repo's manifest cannot be read.
+# Refuses a commit on a protected branch under the `pr` policy, read from HEAD's
+# house.json. Fails open where the policy does not reach: no house.json, `direct`, a
+# detached HEAD, an unprotected branch. Fails CLOSED when the manifest cannot be read.
+# See ADR 0013.
 set -u
 
 LIB="${HOUSE_GITHOOKS_DIR:-$(cd "$(dirname "$0")/.." && pwd)}/house-lib.sh"
@@ -38,8 +30,7 @@ house_manifest_read "$top" || rc=$?
 branch=$(house_branch) || exit 0
 house_is_protected "$branch" || exit 0
 
-# ACMDR, not ACM: a commit that only deletes or renames files is still a commit
-# on the protected branch, and its paths still have to clear the carve-outs.
+# D and R too: a commit that only deletes or renames is still a commit here.
 staged=$(git --no-replace-objects diff --cached --name-only --diff-filter=ACMDR 2>/dev/null || printf '')
 house_carve_out_satisfied "$staged" && exit 0
 

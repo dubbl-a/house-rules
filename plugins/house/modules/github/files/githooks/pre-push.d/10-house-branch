@@ -1,42 +1,15 @@
 #!/usr/bin/env bash
 # house branch guard, pre-push half of the floor.
 #
-# Managed by house: `house render` writes this file and .house/lock.json
-# records it, so a local edit is reported as tamper.
+# Managed by house: .house/lock.json records it, so a local edit is reported as tamper.
 #
-# Refuses a push that would update or delete a protected branch on a remote
-# when house.json asks for the `pr` branch policy. git has already expanded
-# every refspec, alias and `push.default` into the ref lines on stdin, so the
-# refs here are facts, not a reading of the command. See ADR 0013 and #58.
+# Refuses a push that would update or delete a protected branch under the `pr` policy.
+# The policy for each ref comes from the commit the remote already has, or from this
+# clone's remote-tracking ref when that commit is not here, by the rule in house-lib.sh
+# (ADR 0027). So a push cannot carry the manifest that would have allowed it. A stale or
+# forged tracking ref still decides: the remote's own branch protection covers that.
 #
-# The policy for each ref comes from a TRUSTED source: the commit the REMOTE
-# already has (`<remote-sha>`), or when this clone does not have that commit,
-# this clone's remote-tracking ref for the branch, or with neither, none. The
-# rule applied to it is the one house-lib.sh keeps for both branch guards
-# (house_policy_decide, ADR 0027): the source's own policy, names and
-# carve-outs when its house.json reads; HEAD's reading (then the working
-# tree's) when the remote's own commit has no house.json at all; the strict
-# default (`pr`, master and main, no carve-outs) when the source's house.json
-# cannot be read, when a remote-tracking ref stands in and its commit has none,
-# or when there is no source; and HEAD's protected names added in every case,
-# so HEAD can add a protected branch but never loosen the policy. A push
-# therefore cannot carry the manifest that would have allowed it: a weaker
-# policy only takes effect once it has landed through a PR. The tracking ref
-# stands in only for a configured remote, read by its exact full name.
-#
-# Residue (ADR 0027): the remote-tracking ref is this clone's last sight of the
-# remote, so a stale one whose commit says `direct` decides for a remote that
-# has since moved back to `pr`, and a forged one decides as the forger wrote it
-# (ADR 0013). No hook fetches, so the remote's own branch protection is the
-# layer that covers both.
-#
-# One seam no hook can close: git runs pre-push from `git push` only. The
-# plumbing underneath it, `git send-pack`, updates refs on a remote without
-# ever calling here. That is git's design, not an omission in this file, so the
-# answer is not in the floor at all: `send-pack` is on the PreToolUse hook's
-# disable list, refused in an adopted repo whether or not the floor is armed,
-# and the remote's own branch protection is what stops a send-pack from a
-# machine house never touched. See ADR 0013.
+# git runs no hook for `git send-pack`: the PreToolUse hook refuses it (ADR 0013).
 #
 # Arguments: <remote-name> <remote-url>.
 # Stdin:     <local-ref> <local-sha> <remote-ref> <remote-sha>, one per ref.
@@ -54,21 +27,15 @@ top=$(house_toplevel) || exit 0
 # shellcheck disable=SC2034 # read by house_refuse in house-lib.sh
 HOUSE_TOPLEVEL="$top"
 
-# Read every ref line up front. The manifest readers below spawn jq or node,
-# and a `while read` loop straddling the same stdin is the one place that bites.
+# Read up front: the jq or node started below would eat the same stdin.
 payload=$(cat)
 
-# Nothing to say about a push that touches no branch on the remote (a tag push,
-# a notes push), and answering that before the manifest is read keeps the
-# common case free.
 case "$payload" in
   *refs/heads/*) ;;
   *) exit 0 ;;
 esac
 
-# True when a sha is git's all-zeros placeholder (40 or 64 hex digits of 0),
-# which means "does not exist": on the local side a deletion, on the remote
-# side a branch this push would create.
+# git's all-zeros placeholder, 40 or 64 digits, for a ref that does not exist.
 is_zero_sha() {
   case "$1" in
     "" | *[!0]*) return 1 ;;
@@ -76,15 +43,12 @@ is_zero_sha() {
   esac
 }
 
-# HEAD's reading, once per push. One that exists and cannot be read refuses
-# the push, the fail-closed posture this hook has always had.
 house_head_read "$top"
 [ "$HOUSE_HEAD_RC" -eq 2 ] && exit 1
 
-# A remote-tracking ref can stand in only for a remote this clone has
-# configured. $1 is whatever `git push` was given, so for a URL or a path
-# there is no stand-in, and a name like `host:dir` must never reach a revision
-# parser, where it reads as <rev>:<path>. One git call per push.
+# $1 is whatever `git push` was given. Only a configured remote has a tracking ref, and
+# a name like `host:dir` must never reach a revision parser, where it reads as
+# <rev>:<path>.
 tracking_remote=""
 while IFS= read -r configured; do
   [ -n "${1:-}" ] && [ "$configured" = "$1" ] && tracking_remote="$1"
@@ -92,11 +56,9 @@ done <<EOF
 $(git -C "$top" remote 2>/dev/null </dev/null)
 EOF
 
-# Every remote commit this push updates or deletes, and its house.json blob,
-# asked in ONE cat-file, so a push of many branches does not start git twice per
-# line. Two answers per such line, in order, and only a positive one is used:
-# anything else (not here, or a batch that died on an unfetched object in a
-# partial clone) is asked again for that line below.
+# Each remote commit and its house.json blob, asked in one cat-file, two answers a line.
+# Only a positive answer is used; anything else, a batch that died on an unfetched
+# object included, is asked again for that line below.
 answers=$(
   printf '%s\n' "$payload" | while read -r _ _ remote_ref remote_sha; do
     # bash 3.2 needs the leading parenthesis on a pattern inside $( ).
@@ -106,26 +68,21 @@ answers=$(
   done | git -C "$top" --no-replace-objects cat-file --batch-check='%(objecttype) %(objectname)' 2>/dev/null
 )
 
-# Collected as an array, with its own counter: bash 3.2 under `set -u` treats
-# ${#a[@]} on an empty array as unbound, so the count is tracked separately.
+# Counted by hand: bash 3.2 under `set -u` treats ${#a[@]} on an empty array as unbound.
 refused=()
 refused_n=0
 
 # The batch's answers are read on fd 3, two for each line that asked.
 while read -r local_ref local_sha remote_ref remote_sha; do
   [ -z "${remote_ref:-}" ] && continue
-  # Tags and anything that is not a branch on the remote are not this policy's
-  # business; the floor protects branches.
   case "$remote_ref" in
     refs/heads/*) ;;
     *) continue ;;
   esac
   branch="${remote_ref#refs/heads/}"
 
-  # Creating the branch on a remote that has no such ref yet is the one push
-  # that has to work: a freshly adopted repo publishes its protected branch
-  # once, before any PR can exist. Deleting it stays refused below. Answered
-  # before any read, so a push of many new branches costs no git per line.
+  # Creating a branch has to work: a newly adopted repo publishes its protected branch
+  # before any PR can exist. Deleting one is refused below.
   is_zero_sha "${remote_sha:-}" && ! is_zero_sha "$local_sha" && continue
 
   commit_type=""
@@ -136,14 +93,8 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     read -r blob_type blob <&3
   fi
 
-  # The trusted source: the commit the remote is already running. When this
-  # clone lacks that commit, its stand-in is this clone's last sight of it,
-  # refs/remotes/<remote>/<branch> by that exact full name (a short-name
-  # lookup would let a local branch named `refs/remotes/...` stand in), and
-  # with neither there is none. Never HEAD: HEAD is whatever is checked out,
-  # and a branch committing `direct` there must not loosen this push. A
-  # remote-tracking ref this clone wrote itself is ADR 0013's residue, as in
-  # reference-transaction. See ADR 0027.
+  # The tracking ref by its exact full name: a short-name lookup would let a local branch
+  # named `refs/remotes/...` stand in. Never HEAD, which could commit `direct`.
   src=""
   stand_in=0
   if ! is_zero_sha "${remote_sha:-}" && { [ "$commit_type" = commit ] || git -C "$top" --no-replace-objects cat-file -e "${remote_sha}^{commit}" 2>/dev/null </dev/null; }; then
@@ -160,8 +111,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   if [ -n "$src" ]; then
     state="read"
     rc=0
-    # By blob id where the batch named it, so a manifest many lines share is
-    # read and parsed once.
+    # By blob id where there is one, so lines that share a manifest parse it once.
     object="$src:house.json"
     [ "$src" = "${remote_sha:-}" ] && [ "$blob_type" = blob ] && object="$blob"
     house_source_read "$top" "$object" "$src:house.json" || rc=$?
@@ -169,9 +119,8 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     if [ "$rc" -eq 2 ]; then
       state=unreadable
     elif [ "$rc" -eq 1 ] && [ "$stand_in" -eq 1 ]; then
-      # A stand-in with no house.json says nothing about what the remote runs
-      # now, so HEAD's reading, the missing-manifest answer, is not offered
-      # to it: the strict default decides.
+      # A stand-in says nothing about what the remote runs now, so HEAD's reading is not
+      # used for it.
       state=absent
       why="the remote's commit is not in this clone, and the remote-tracking ref standing in for it has no house.json"
     elif [ "$rc" -eq 1 ]; then
@@ -189,9 +138,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     continue
   fi
 
-  # A remote sha this clone does not have cannot be diffed, so the carve-out
-  # cannot be established and the push is refused: the direction this check is
-  # allowed to fail in.
+  # With no commit to diff, the carve-outs cannot be checked: refuse.
   if ! git -C "$top" --no-replace-objects cat-file -e "$remote_sha^{commit}" 2>/dev/null </dev/null; then
     refused[refused_n]="$remote_ref (the remote's commit $remote_sha is not in this clone, so the carve-outs cannot be checked)"
     refused_n=$((refused_n + 1))
