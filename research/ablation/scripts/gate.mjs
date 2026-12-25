@@ -13,9 +13,11 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseCli, REPO_ROOT } from './lib.mjs';
 
-// The harness's own folder, and the three places it reads at run time: the rule modules whose headings it swaps and
-// renders into fixtures, the eval case definitions, and the render CLI it builds its arms with.
-export const WATCHED = ['research/ablation/', 'plugins/house/modules/', 'plugins/house/evals/', 'plugins/house/scripts/'];
+// The harness's own folder, and what it reads at run time: the rule modules whose headings it swaps and renders into
+// fixtures, the eval case definitions, the render CLI it builds its arms with, and the plugin texts its trials store or
+// swap (the orchestration text, the agents, the wrap-up skill).
+export const WATCHED = ['research/ablation/', 'plugins/house/modules/', 'plugins/house/evals/', 'plugins/house/scripts/',
+  'plugins/house/orchestration/', 'plugins/house/agents/', 'plugins/house/skills/wrap-up/'];
 const CHECKS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'harness-checks');
 /** The checks module and its shard files; the module itself refuses to run when one of its shards is missing. */
 const checkFiles = () => readdirSync(CHECKS_DIR).filter((f) => /^ablation-harness(\.shard\d+)?\.mjs$/.test(f)).map((f) => join(CHECKS_DIR, f));
