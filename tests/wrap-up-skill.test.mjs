@@ -131,7 +131,7 @@ test('the handbook documents both settings and the extension file', () => {
   assert.match(HANDBOOK, /`\.claude\/wrap-up\.md`/);
 });
 
-test('the full path ends by naming the session: a /rename command, copied as the last tool call and printed as the last thing in the reply', () => {
+test('every path ends by naming the session: a /rename command, copied as the last tool call and printed as the last thing in the reply', () => {
   assert.match(SKILL, /## 10\. Verify, report, and name the session/);
   assert.match(SKILL, /`\/rename <name>`/, 'the command is the built-in rename');
   assert.match(SKILL, /alone in its own fenced code block/, 'the command is printed in a fenced block');
@@ -143,7 +143,9 @@ test('the full path ends by naming the session: a /rename command, copied as the
   assert.match(SKILL, /the report above in full/, 'the final reply repeats the whole report');
   assert.match(SKILL, /nothing after the block/, 'the fenced block ends the reply');
   assert.match(SKILL, /A general preference to leave the clipboard alone does not cover this write/, 'the step asks for the write, so the preference does not stop it');
-  assert.match(SKILL, /the read-only one-line stop skips it/, 'the read-only stop does not name the session');
+  const path = SKILL.slice(SKILL.indexOf('## Default path'), SKILL.indexOf('## 1. Stop'));
+  assert.match(path, /says so in one line, names\s+the session as step 10 does \(the clipboard write, then the fenced block\), and stops/, 'the read-only stop names the session where the short path is decided');
+  assert.match(SKILL, /The read-only stop names the session too, with its one line in place\s+of the report/, 'step 10 agrees with the short path');
 });
 
 test('the continuing path ends its report with a To continue section before the rename block', () => {
