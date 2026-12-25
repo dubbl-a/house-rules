@@ -527,8 +527,13 @@ function resolvedIsInside(realRoot, real) {
 // case-insensitively, for case-insensitive filesystems; containment is not.
 // `rootOk` lets a detect path name the repo root. `real` is a parameter for
 // tests.
+const CONTROL_CHAR = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+// A finding quotes text the repo supplies (a path, a lock field), so it is printed on one line: a line break in that
+// text could otherwise start a line that reads as a finding or a command of its own.
+const oneLine = (s) => s.replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u2028\u2029]/g, (c) => ({ '\n': '\\n', '\r': '\\r' })[c] || `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 function unsafeLockPathReason(repoRoot, rel, { rootOk = false, real = realpathSync.native } = {}) {
   if (typeof rel !== 'string' || rel === '') return 'is not a non-empty string';
+  if (CONTROL_CHAR.test(rel)) return 'holds a control character, which render never writes (remove the entry by hand and read the commit that added it)';
   if (isAbsolute(rel)) return 'is an absolute path';
   let norm = normalize(rel);
   while (norm.length > 1 && /[\\/]$/.test(norm)) norm = norm.slice(0, -1);
@@ -1308,9 +1313,12 @@ function checkTodo(ctx) {
 
 const REPEAT_FORCE = 'With more than one file refused, repeat `--force-managed <path>` once per file in one command.';
 
+// The quoting is copied from shellQuote in plugins/house/scripts/house: this file ships alone.
+const forceCommand = (a) => `house render --apply --force-managed ${(/^[A-Za-z0-9_.\/:=@+-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`)}`;
+
 function tamperMessage(p) {
   return `${p} no longer matches its managed source. Exits: copy your change into a file of your own ` +
-    `(for a rule, a second file under .claude/rules/ with the same paths:), without its house-managed line, then run \`house render --apply --force-managed ${p}\`; ` +
+    `(for a rule, a second file under .claude/rules/ with the same paths:), without its house-managed line, then run \`${forceCommand(p)}\`; ` +
     `or run that alone to drop the change. ${REPEAT_FORCE} If every repo should have it, propose the change upstream in house.`;
 }
 
@@ -1399,11 +1407,11 @@ function checkTamper(ctx) {
         const where = blk.markers.map((m) => `${relPath}:${m.i + 1}`).join(', ');
         // Render's force repair handles only one lone marker.
         const fix = blk.markers.length === 1
-          ? `If it is what is left of the block after its other marker was deleted, \`house render --apply --force-managed ${relPath}\` repairs it (if the block was also edited, delete what is left of it by hand, then \`house render --apply\`); if it is your own text, reword it, then \`house render --apply\`. ${REPEAT_FORCE}`
+          ? `If it is what is left of the block after its other marker was deleted, \`${forceCommand(relPath)}\` repairs it (if the block was also edited, delete what is left of it by hand, then \`house render --apply\`); if it is your own text, reword it, then \`house render --apply\`. ${REPEAT_FORCE}`
           : `Remove or reword the extra marker lines by hand (in an example, write house_managed), then \`house render --apply\`.`;
         findings.push(mk('tamper', relPath, null, 'tamper', `${where}: ${blk.begins.length} house-managed:begin and ${blk.ends.length} house-managed:end marker line(s), where the block needs exactly one of each, begin first. These lines are reserved for the house block and cannot appear elsewhere in ${relPath}, including inside code examples. ${fix}`));
       } else if (typeof bodySha256 === 'string' && sha256Hex(blk.body) !== bodySha256) {
-        findings.push(mk('tamper', relPath, null, 'tamper', `the house-managed block in ${relPath} was edited by hand. Exits: move your edit outside the markers (that text is yours and never checked), then run \`house render --apply --force-managed ${relPath}\`; or run that alone to drop the edit. ${REPEAT_FORCE} If every repo should have it, propose the change upstream in house.`));
+        findings.push(mk('tamper', relPath, null, 'tamper', `the house-managed block in ${relPath} was edited by hand. Exits: move your edit outside the markers (that text is yours and never checked), then run \`${forceCommand(relPath)}\`; or run that alone to drop the edit. ${REPEAT_FORCE} If every repo should have it, propose the change upstream in house.`));
       }
       continue;
     }
@@ -3960,7 +3968,7 @@ function parseArgs(argv) {
 
 function formatLine(f) {
   const loc = f.line ? `${f.path}:${f.line}` : f.path;
-  return `${loc} [${f.kind}] ${f.message}`;
+  return oneLine(`${loc} [${f.kind}] ${f.message}`);
 }
 
 function report({ families, results, findings, warnings, info, scannedDocs, coloadWorst, coloadSets, coloadBytes, coloadFloor, json }) {
@@ -3984,7 +3992,7 @@ function report({ families, results, findings, warnings, info, scannedDocs, colo
   if (coloadFloor !== null && results.coload && !results.coload.skipped) {
     console.log(`== coload sets >= ${coloadFloor} lines ==`);
     if (coloadSets.length === 0) console.log('(none)');
-    for (const s of coloadSets) console.log(`co-load ${s.sum} lines on ${s.paths} path(s), e.g. ${s.path}, from: ${s.rules.map((r) => `${r.file} (${r.lines})`).join(', ')}`);
+    for (const s of coloadSets) console.log(oneLine(`co-load ${s.sum} lines on ${s.paths} path(s), e.g. ${s.path}, from: ${s.rules.map((r) => `${r.file} (${r.lines})`).join(', ')}`));
   }
   const famSummaries = families
     .map((f) => {

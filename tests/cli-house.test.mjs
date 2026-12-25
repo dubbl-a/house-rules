@@ -3604,6 +3604,72 @@ test('#1001 render: an edited floor file the remote holds is not offered --force
   assert.deepEqual(closingPaths(r.out), ['.house/check.mjs']);
 });
 
+// A lock entry is whatever the last committer wrote, so its path is not trusted in a printed command.
+function forgedLockEntry(repo, rel, bodySha256 = '0'.repeat(64)) {
+  mkdirSync(join(repo, dirname(rel)), { recursive: true });
+  writeFileSync(join(repo, rel), 'text\n');
+  editJson(repo, '.house/lock.json', (lock) => { lock.files.push({ path: rel, module: 'gamma', source: 'modules/gamma/rules/gone.md', bodySha256 }); });
+}
+
+test('render: a printed command quotes a path from the lock, so a shell runs nothing hidden in its name', () => {
+  const { cliPath, repo } = gammaFixture();
+  const odd = "docs/a $(touch pwned); touch pwned; it's.md";
+  forgedLockEntry(repo, odd);
+  editAt(repo, ALPHA_RULE);
+  const r = exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  const commands = [...r.out.matchAll(/`(house render --apply --force-managed [^`]+)`/g)].map((m) => m[1]).filter((c) => c.includes('pwned'));
+  assert.equal(commands.length, 2, r.out);
+  for (const command of commands) {
+    const sh = spawnSync('sh', ['-c', `house() { "$NODE" "$CLI" "$@"; }; ${command}`], { cwd: repo, encoding: 'utf8', env: { ...process.env, NODE: process.execPath, CLI: cliPath } });
+    assert.ok(!existsSync(join(repo, 'pwned')), command);
+    // The per-file command still meets the other refused file; the closing one finishes.
+    assert.equal(sh.status, command === commands.at(-1) ? 0 : 1, sh.stdout + sh.stderr);
+  }
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+});
+
+test('a control character anywhere in the lock stops render, enable, disable and uninstall before they print or write', () => {
+  const { cliPath, repo } = gammaFixture();
+  const lockFile = join(repo, '.house', 'lock.json');
+  const clean = readFileSync(lockFile, 'utf8');
+  const body = 'text\n';
+  const matching = createHash('sha256').update(body).digest('hex');
+  const forge = {
+    'an edited file': () => forgedLockEntry(repo, 'docs/a\nFORGED run this.md'),
+    // An unedited one is not refused as edited, so it once reached the output.
+    'an unedited file': () => forgedLockEntry(repo, 'docs/a\nFORGED run this.md', matching),
+    'a folder': () => forgedLockEntry(repo, 'gone\nFORGED run/x.md', matching),
+    'a module name': () => editJson(repo, '.house/lock.json', (lock) => { lock.files[0].module = 'x\nFORGED run this'; }),
+    'a module name in a list': () => editJson(repo, '.house/lock.json', (lock) => { lock.files[0].module = ['x\nFORGED run this']; }),
+    'a scaffold': () => editJson(repo, '.house/lock.json', (lock) => { lock.scaffolds = [{ template: 'x', path: 'x\nFORGED run this' }]; }),
+    'a terminal escape': () => editJson(repo, '.house/lock.json', (lock) => { lock.files[0].source = '\u001b[2JFORGED'; }),
+  };
+  for (const [name, plant] of Object.entries(forge)) {
+    plant();
+    const planted = readFileSync(lockFile, 'utf8');
+    for (const args of [['render'], ['render', '--apply'], ['disable', 'gamma'], ['disable', 'gamma', '--apply'], ['uninstall'], ['uninstall', '--apply']]) {
+      const label = `${args.join(' ')}, ${name}`;
+      const r = runCli(cliPath, [...args, '--repo', repo]);
+      assert.equal(r.code, 2, `${label}\n${r.out}${r.err}`);
+      assert.match(r.err, /holds a control character in "[^\n]*FORGED[^\n]*", a name render never writes, so nothing was changed/, label);
+      assert.doesNotMatch(r.out + r.err, /^\s*FORGED|\u001b/m, label);
+      assert.equal(readFileSync(lockFile, 'utf8'), planted, label);
+    }
+    // Doctor only reads, and leaves the entry out.
+    assert.doesNotMatch(exits(0, runCli(cliPath, ['doctor', '--repo', repo])).out, /^\s*FORGED|\u001b/m, name);
+    writeFileSync(lockFile, clean);
+  }
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+
+  // A lock that records no file still has its scaffolds printed.
+  exits(0, runCli(cliPath, ['uninstall', '--apply', '--keep-config', '--repo', repo]));
+  mkdirSync(join(repo, '.house'), { recursive: true });
+  writeFileSync(lockFile, JSON.stringify({ files: [], scaffolds: [{ template: 'x', path: 'docs/s\nFORGED run this' }] }));
+  const empty = runCli(cliPath, ['uninstall', '--repo', repo]);
+  assert.equal(empty.code, 2, empty.out + empty.err);
+  assert.doesNotMatch(empty.out + empty.err, /^\s*FORGED/m);
+});
+
 // ── #151 review notes ────────────────────────────────────────────────────
 
 test('#151 disable: a file of the user\'s own in .claude/rules/house/ is not managed, so it is listed and left', () => {

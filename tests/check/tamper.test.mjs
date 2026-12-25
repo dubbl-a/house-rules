@@ -57,6 +57,22 @@ test('tamper: vendored body diverges from its pinned lock hash — finding', () 
   assert.match(out, /repeat `--force-managed <path>` once per file/);
 });
 
+test('tamper: the printed command quotes the lock\'s path, and an entry whose path holds a control character is refused', () => {
+  const finding = (path, entry = {}, body = 'text\n') => run(sandbox({
+    'house.json': houseJson({ version: '0.1.0' }),
+    '.house/lock.json': lockJson([{ path, module: 'x', source: 'modules/x/rules/x.md', bodySha256: '0'.repeat(64), ...entry }]),
+    [path]: body,
+  }), ['--only=tamper']).out;
+  assert.ok(finding("docs/a $(id) it's.md").includes("--force-managed 'docs/a $(id) it'\\''s.md'`"));
+  const block = 'x\n<!-- house-managed:begin v1 -->\nbody\n<!-- house-managed:end -->\n';
+  assert.match(finding('docs/a b.md', { kind: 'block' }, block), /--force-managed 'docs\/a b\.md'`/);
+  for (const [entry, body] of [[{}, 'text\n'], [{ kind: 'block' }, block]]) {
+    const odd = finding('docs/a\nb.md', entry, body);
+    assert.match(odd, /^\.house\/lock\.json \[lock\] lock entry path `docs\/a\\nb\.md` holds a control character/m);
+    assert.doesNotMatch(odd, /--force-managed|^b\.md/m);
+  }
+});
+
 test('tamper: a vendored body edited away from the pin is a finding with no installed plugin at all', () => {
   const pinnedBody = `${HEADER}\nBranch + PR for every change.\n`;
   const localBody = `${HEADER}\nBranch + PR for every change, EDITED LOCALLY.\n`;
