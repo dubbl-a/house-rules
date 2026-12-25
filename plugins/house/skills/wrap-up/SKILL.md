@@ -276,8 +276,8 @@ take. A merged and finished pull request needs none; say so in the report.
   that picks the work up comments as it goes and clears the pointer.
 
 **Fields**, about one screen, pointers and not copies, carrying what a fresh session cannot get
-from the repo or machine-local auto memory. Leave out gate verdicts and count tables that re-run
-in seconds, since a re-run number cannot be fabricated the way a copied one can; what is costly to
+from the repo or machine-local auto memory. Never copy in a gate verdict or a count table, since a
+re-run number cannot be fabricated the way a copied one can; any other fact that is costly to
 re-derive goes in Findings.
 
 - Updated date and commit SHA.
@@ -313,8 +313,9 @@ Under `Handoff: CURRENT.md`, or when the handoff carries detail that cannot go i
 tracker, or a commit (record IDs, rollback snapshot paths), read `references/current-md.md` (in
 this skill's folder) before writing any of it. Write it only to a file that
 `git check-ignore <dir>/<work>/CURRENT.md` confirms is ignored; if it is not, stop and say so, and
-do not write the detail anywhere else. Without the setting, status and decisions still go to the
-handoff location above.
+do not write the detail anywhere else. The file goes in the main checkout, never inside a
+worktree, and an existing one moves to `<dir>/<work>/archive/` first. Without the setting, status
+and decisions still go to the handoff location above.
 
 ## 10. Verify, report, and name the session
 

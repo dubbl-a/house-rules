@@ -14,8 +14,9 @@ finding.
 ## Workspace
 
 - Enter a worktree before the first edit or branch through the harness's worktree tool. A manual
-  `git worktree add -b <branch> <path> origin/<default>` fails read-only in the Bash sandbox on
-  macOS and Linux; use it only when the tool cannot reach the branch. Once pushed and clean, `git fetch`, then `git switch -c <branch> origin/<default>` in the
+  `git worktree add -b <branch> <path> origin/<default>` skips the tool's defaults and fails
+  read-only in the Bash sandbox on macOS and Linux; use it only when the tool cannot reach the
+  branch. Once pushed and clean, `git fetch`, then `git switch -c <branch> origin/<default>` in the
   same worktree. If refused, use the tool; never retry another way.
   Keep the main checkout for reading, merging, and cleanup; never branch there.
 - Before handing the user a command, put the session where it must run (leave the worktree) and

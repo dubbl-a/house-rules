@@ -195,3 +195,8 @@ test('the reference check fails on an unnamed file and on a broken name (negativ
     'references/gone.md: named in SKILL.md, no such file',
   ]);
 });
+
+test('the body itself keeps the two guards on the live file and the ban on copied verdicts', () => {
+  assert.match(SKILL, /The file goes in the main checkout, never inside a worktree, and an existing one moves to `<dir>\/<work>\/archive\/` first/, 'a session that skips the reference still loses no handoff');
+  assert.match(SKILL, /Never copy in a gate verdict or a count table/, 'a copied verdict is stale once the tree moves');
+});
