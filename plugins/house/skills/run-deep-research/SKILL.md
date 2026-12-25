@@ -89,6 +89,12 @@ sleeps fails, and its claims return unverified.
   `stats.claimsVerified`. On an early return with `stats.claims` above 0, `stats.claims` equals
   `stats.verified`. Zero claims has nothing to verify.
 - With a cap, say how many claims were left unverified.
+- When the report lacks a name, figure or date it should have, or calls a question unanswered on a
+  capped run, resume the same run (`resumeFromRunId`, the same script copy) with the same args plus
+  `claims: true`. The result then carries `claims.confirmed`, each with its quote and vote, and
+  `claims.unchecked`, the claims outside the cap. In the same session this starts no new agent; it adds
+  about 0.5 KB per claim to the context. Report an unchecked claim as unchecked, never as a finding. A
+  copy of an older fork ignores the field.
 - An angle with `0` in `stats.sourcesWithClaimsPerAngle` had no page that yielded a claim. Report it
   as not answered, never as a negative answer. `stats.fetchedPerAngle` counts results dealt, not
   pages read. A result without the first field comes from an older fork: for each angle in

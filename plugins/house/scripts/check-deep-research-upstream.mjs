@@ -91,7 +91,9 @@ const BUDGET_REPLACEMENT = `// args: a question string, or {question, depth: "li
 // models: {scope, search, fetch, verify, synthesize},
 // efforts: {scope, search, fetch, verify, synthesize},
 // budget: {maxFetch, fetchOverflow, maxVerifyClaims, minPerAngle, maxVerifyCeiling, votes, refutationsRequired},
-// confirmedMaxAgents}. Every field but question is optional.
+// confirmedMaxAgents,
+// claims: true to also return the claims behind the report, as {confirmed, unchecked}}.
+// Every field but question is optional.
 const ARGS_OBJ = (args && typeof args === "object" && !Array.isArray(args)) ? args : {}
 // Depth presets scale the fan-out to the question. Agents ~= 1 + angles +
 // fetched + votes * verified + 1: light ~35, standard ~70, deep ~130 at
@@ -117,6 +119,7 @@ for (const k of Object.keys(DEPTH_PRESETS.standard)) {
 if (BUDGET.votes < 1 || BUDGET.refutationsRequired < 1 || BUDGET.refutationsRequired > BUDGET.votes) {
   return { error: "args.budget: need 1 <= refutationsRequired <= votes, got votes=" + BUDGET.votes + " refutationsRequired=" + BUDGET.refutationsRequired }
 }
+if (ARGS_OBJ.claims !== undefined && typeof ARGS_OBJ.claims !== "boolean") return { error: "args.claims must be true or false, got " + JSON.stringify(ARGS_OBJ.claims) }
 // An explicit maxVerifyClaims is a request, so it lifts the ceiling rather
 // than being clamped by it.
 if (ARGS_OBJ.budget && Object.prototype.hasOwnProperty.call(ARGS_OBJ.budget, "maxVerifyClaims")) {
@@ -162,7 +165,9 @@ const FETCH_BYPASS_REPLACEMENT = '      if (fetchSlots <= 0 && (relRank[r.releva
 // source quality and verifies the top N, so a couple of angles with strong
 // sources can take every slot and the rest go unverified (issue #139: all 15
 // standard slots went to two angles). The fork keeps that sort as the order
-// within each angle. A capped run verifies the claims the answer rests on
+// within each angle, with one key added (#1010): a claim's position among its
+// page's claims of the same importance, so equally ranked claims take one per
+// page before a second and one page cannot use up its angle's checks. A capped run verifies the claims the answer rests on
 // first (#355): the slots fill tier by tier in importance order (every
 // central claim, then supporting, then tangential), and inside a tier they are
 // dealt round-robin across angles. A claim's angle is its source's, the search
@@ -227,20 +232,26 @@ const SELECTION_REPLACEMENT = `${pickRoundRobin.toString()}
 ${verifyCap.toString()}
 ${verifyNote.toString()}
 const claimAngle = new Map(allSources.flatMap(s => s.claims.map(c => [c, s.angle])))
+const claimPosition = new Map(allSources.flatMap(s => s.claims.map((c, i) => [c, s.claims.slice(0, i).filter(p => p.importance === c.importance).length])))
 const anglesWithClaims = new Set(allClaims.map(c => claimAngle.get(c))).size
 const rankedClaims = pickRoundRobin([...allClaims]
-  .sort((a, b) => (impRank[a.importance] - impRank[b.importance]) || (qualRank[a.sourceQuality] - qualRank[b.sourceQuality])),
+  .sort((a, b) => (impRank[a.importance] - impRank[b.importance]) || (qualRank[a.sourceQuality] - qualRank[b.sourceQuality]) || (claimPosition.get(a) - claimPosition.get(b))),
   c => claimAngle.get(c), verifyCap(BUDGET, anglesWithClaims), c => impRank[c.importance])
 const VERIFY_NOTE = verifyNote({ verified: rankedClaims.length, total: allClaims.length, angles: anglesWithClaims, votes: VOTES_PER_CLAIM, deepCeiling: DEPTH_PRESETS.deep.maxVerifyCeiling })
 if (VERIFY_NOTE) log(VERIFY_NOTE)
+// Per issue #1008: args.claims returns the claims behind the report. It must change no agent's prompt or options, so a finished run resumed with it starts no agent.
+const claimsField = () => ARGS_OBJ.claims !== true ? {} : { claims: {
+  confirmed: confirmed.map(c => ({ claim: webText(c.claim), source: webText(c.sourceUrl), quote: webText(c.quote), vote: (c.verdicts.length - c.refutedVotes) + "-" + c.refutedVotes })),
+  unchecked: allClaims.filter(c => !rankedClaims.includes(c)).map(c => ({ claim: webText(c.claim), source: webText(c.sourceUrl), angle: claimAngle.get(c), importance: c.importance })),
+} }
 `;
 
-// Every result after verify carries the note: the two early returns (all
+// Every result after verify carries the note, and the claims when asked for: the two early returns (all
 // refuted or unverified, synthesis failed) and the final one.
 export const NOTE_EARLY_LINE = '    stats: { angles: scope.angles.length, sources: allSources.length, claims: allClaims.length, verified: voted.length,';
-const NOTE_EARLY_REPLACEMENT = '    ...(VERIFY_NOTE ? { verifyNote: VERIFY_NOTE } : {}),\n    ...(TIER_NOTE ? { tierNote: TIER_NOTE } : {}),\n' + NOTE_EARLY_LINE;
+const NOTE_EARLY_REPLACEMENT = '    ...(VERIFY_NOTE ? { verifyNote: VERIFY_NOTE } : {}),\n    ...(TIER_NOTE ? { tierNote: TIER_NOTE } : {}),\n    ...claimsField(),\n' + NOTE_EARLY_LINE;
 export const NOTE_FINAL_LINE = '  question: QUESTION,\n  ...report,\n';
-const NOTE_FINAL_REPLACEMENT = NOTE_FINAL_LINE + '  ...(VERIFY_NOTE ? { verifyNote: VERIFY_NOTE } : {}),\n  ...(TIER_NOTE ? { tierNote: TIER_NOTE } : {}),\n';
+const NOTE_FINAL_REPLACEMENT = NOTE_FINAL_LINE + '  ...(VERIFY_NOTE ? { verifyNote: VERIFY_NOTE } : {}),\n  ...(TIER_NOTE ? { tierNote: TIER_NOTE } : {}),\n  ...claimsField(),\n';
 
 // Source tier versus content (issue #295). Native tells a verifier to refute
 // for "low-quality source for strong claim / marketing fluff", so a faithfully
