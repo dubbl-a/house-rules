@@ -6,6 +6,8 @@ date: 2026-09-20
 # Branch policy enforced by git hooks, not command text
 
 > Amended by [0027](0027-the-floor-reads-the-policy-from-the-ref-it-governs-and-arms-under-any-policy.md) on 2026-12-20: "Policy is read from HEAD" below did not hold for `reference-transaction` and for `pre-push` when the remote's commit is missing, where a weaker policy on HEAD took effect before any PR. Each now reads the policy from the ref it governs, and the floor is armed whatever the branch policy.
+>
+> Amended by [0029](0029-the-guard-leaves-branch-moves-to-an-armed-floor-and-reads-strictly-without-one.md) on 2026-12-24: the guard asks nothing about branches where the floor is armed, arms one that is only unset, counts a floor that is merged on the remote's default branch as armed, and reads a command once. What this record says about how the guard reads a command, its limits and its false refusals is history; 0029 lists the ones that hold.
 
 ## Context and problem statement
 
@@ -118,7 +120,7 @@ unquoted `&`, `;`, `|`, `<` or `>`, after a quoted span too. A value holding a `
 that point, so a `cd` behind a separator inside a nested substitution cannot steer target
 resolution; a command glued behind such a value, such as `-m "$(cat msg)";git commit`, is still unseen by the text scan, as before this change (#154). A Bash command long enough to outlast
 the guard's 5 second hook timeout was not denied, because Claude Code did not block on a timed-out
-hook; the file-tool and MCP scans already deny past `SCAN_BUDGET_MS`, and the Bash scans do not.
+hook; the file-tool and MCP scans already deny past `SCAN_BUDGET_MS`, and the Bash scans do not. <!-- docs-drift-ignore: a point-in-time record; ADR 0029 removed that budget -->
 Since Claude Code 2.1.295 the guard's `onFailure: "block"` refuses such a command with no
 reason, in any repo (ADR 0018); a CLI older than that still runs it (#157). The floor reads
 `refs/remotes/*` as proof the remote has a commit, so a forged one, written by

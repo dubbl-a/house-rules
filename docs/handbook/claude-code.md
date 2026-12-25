@@ -1330,8 +1330,8 @@ direction a strip may fail in is what the episode teaches, and it still holds.)
 
 That asymmetry is the rule. Leaving text in can only add denials, because every scan is a match
 against more text than before. Removing text that a pattern needed is silent and unbounded. The
-same asymmetry is why `plugins/house/hooks/no-direct-master.sh` scans the union of two strip
-variants rather than one, and why both directions now have cases in `tests/hooks/run.sh`,
+same asymmetry is why `plugins/house/hooks/no-direct-master.sh` errs toward leaving text in when it
+prepares a command (`prepare_text`), and why both directions have cases in `tests/hooks/run.sh`,
 including the attached form the rejected variant would have exposed. It is also a fresh instance
 of what the guard's own issue history warns about: three consecutive review rounds on an earlier
 attempt each found bypasses introduced by the previous round's fix.
