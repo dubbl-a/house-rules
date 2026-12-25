@@ -1583,7 +1583,7 @@ function buildRenderPlan(repoRoot, houseData, modules, pluginVersion, forceManag
       const source = `modules/${m.dirName}/${rulePath}`;
       // The harness documents comment stripping for CLAUDE.md only, so this header may
       // be visible in a rule's context.
-      const header = `<!-- house-managed v${pluginVersion} module=${name} source=${source} body-sha256=${headerHash} DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->`;
+      const header = `<!-- house-managed v${pluginVersion} module=${name} source=${source} body-sha256=${headerHash} DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->`;
       const content = `${fm}${header}\n${sourceBody}`;
       const lockHash = sha256Hex(managedBody(content));
       plan.push(classify(repoRoot, { path: destPath, module: name, source, content, lockHash, kind: 'rule', globs: expanded }, priorLock, forceManagedPath, treatAsAbsent));
@@ -1948,7 +1948,7 @@ function printRenderPlan({ repoRoot, plan, skips, moduleWarnings, available, dro
     } else if (p.status === 'refuse' && p.target.kind === 'rules-list') {
       console.log(`  ${RULES_LIST} was edited by hand since the last render; it is generated from the rule files, so an edit there has no upstream. Exits: \`house render --force-managed ${RULES_LIST}\` to rewrite it, or set "rulesList": false in house.json and keep your text under another name.`);
     } else if (p.status === 'refuse') {
-      console.log(`  on-disk body no longer matches its managed source. Exits: propose the change upstream in house, record a deviation and unmanage this file, or \`house render --force-managed ${p.target.path}\`.`);
+      console.log(`  on-disk body no longer matches its managed source. Exits: copy your change into a file of your own (for a rule, a second file under .claude/rules/ with the same paths:), then run \`house render --apply --force-managed ${p.target.path}\`; or run that alone to drop the change. If every repo should have it, propose the change upstream in house.`);
     }
   }
   for (const rel of arr(editedOrphans)) {

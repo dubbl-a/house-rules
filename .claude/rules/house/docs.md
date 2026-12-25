@@ -8,7 +8,7 @@ paths:
   - ".claude/skills/**"
   - "docs/**"
 ---
-<!-- house-managed v0.33.1 module=docs source=modules/docs/rules/docs.md body-sha256=3291afb129c00d3c5bdab4a2155bfcc596ec589d190bb3cc971d0ca557c13e58 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.33.1 module=docs source=modules/docs/rules/docs.md body-sha256=3291afb129c00d3c5bdab4a2155bfcc596ec589d190bb3cc971d0ca557c13e58 DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Maintaining the docs
 

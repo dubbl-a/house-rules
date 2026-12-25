@@ -390,7 +390,7 @@ test('render --apply vendors a rule with paths: frontmatter, the managed header,
   // Managed header: one line, exact format, with a correct body-sha256.
   const header = lines[5];
   const expectedBodyHash = sha256Hex(ALPHA_BODY);
-  const expectedHeader = `<!-- house-managed v9.9.9 module=alpha source=modules/alpha/rules/alpha.md body-sha256=${expectedBodyHash} DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->`;
+  const expectedHeader = `<!-- house-managed v9.9.9 module=alpha source=modules/alpha/rules/alpha.md body-sha256=${expectedBodyHash} DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->`;
   assert.equal(header, expectedHeader);
 
   // Then the source body verbatim.
@@ -443,6 +443,37 @@ test('render: a hand-edited vendored body is refused (naming the path), and --fo
 
   exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply', '--force-managed', '.claude/rules/house/alpha.md']));
   assert.equal(readFileSync(ruleFile, 'utf8'), original);
+});
+
+// #1001: every exit the refusal prints has to let the next render finish.
+test('#1001 render: following the printed exit on an edited rule keeps the text and the next --apply finishes', () => {
+  const fx = buildFixturePlugin();
+  installRealChecker(fx.dir);
+  const repo = buildTargetRepo();
+  exits(0, runCli(fx.cliPath, ['init', '--repo', repo, '--apply']));
+  exits(0, runCli(fx.cliPath, ['render', '--repo', repo, '--apply']));
+
+  const rel = '.claude/rules/house/alpha.md';
+  const rendered = readFileSync(join(repo, rel), 'utf8');
+  writeFileSync(join(repo, rel), `${rendered}\n- Also ours\n`);
+
+  const refused = exits(1, runCli(fx.cliPath, ['render', '--repo', repo, '--apply']));
+  const checked = spawnSync(process.execPath, [join(repo, '.house', 'check.mjs'), '--repo', repo, '--only=tamper'], { encoding: 'utf8' });
+  assert.equal(checked.status, 1, checked.stdout);
+  let command;
+  for (const out of [refused.out, checked.stdout]) {
+    assert.match(out, /copy your change into a file of your own \(for a rule, a second file under \.claude\/rules\/ with the same paths:\)/);
+    assert.doesNotMatch(out, /unmanage|record a deviation/);
+    command = out.match(/`house (render --apply --force-managed [^`]+)`/)?.[1];
+    assert.equal(command, `render --apply --force-managed ${rel}`, out);
+  }
+
+  const own = `${rendered.slice(0, rendered.indexOf('<!-- house-managed'))}\n- Also ours\n`;
+  writeFileSync(join(repo, '.claude', 'rules', 'alpha-local.md'), own);
+  exits(0, runCli(fx.cliPath, [...command.split(' '), '--repo', repo]));
+  exits(0, runCli(fx.cliPath, ['render', '--repo', repo, '--apply']));
+  assert.equal(readFileSync(join(repo, rel), 'utf8'), rendered);
+  assert.equal(readFileSync(join(repo, '.claude', 'rules', 'alpha-local.md'), 'utf8'), own);
 });
 
 test('#910 render, enable and disable refuse a lock with conflict markers and write nothing; with no lock render adopts', () => {

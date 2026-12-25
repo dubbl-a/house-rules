@@ -39,18 +39,51 @@ test('cli: --only limits to the named families only', () => {
   assert.ok(!json.findings.some((f) => f.family === 'todo'));
 });
 
-test('cli: an unknown --only name is ignored (not a crash), warns on stderr', () => {
-  const dir = sandbox({ 'README.md': '# Hello\n' });
-  let stderr = '';
-  let code = 0;
-  try {
-    execFileSync('node', [CHECK_SRC, '--repo', dir, '--only=bogus,drift'], { encoding: 'utf8' });
-  } catch (e) {
-    stderr = e.stderr ?? '';
-    code = e.status;
-  }
-  // drift still ran (bogus was dropped, not fatal)
-  assert.notEqual(code, 2);
+// #1003: a run that would check less than the caller asked for must not pass.
+const todoRepo = () => sandbox({ 'CLAUDE.md': '# Repo\n\nTODO: fix this.\n', 'house.json': houseJson() });
+function refused(args, named) {
+  const { code, out } = run(todoRepo(), args);
+  assert.equal(code, 2, out);
+  assert.match(out, named);
+  assert.doesNotMatch(out, /Summary:|\[todo\]/, 'no family ran');
+  return out;
+}
+
+test('cli: an unknown --only family exits 2 and lists the families', () => {
+  const out = refused(['--only=bogus'], /unknown --only family: bogus/);
+  assert.match(out, /Families: drift, todo, tamper, /);
+});
+
+test('cli: an unknown --only family beside a valid one exits 2 and runs neither', () => {
+  refused(['--only=todo,bogus'], /unknown --only family: bogus/);
+  refused(['--only', 'bogus', '--only=todo'], /unknown --only family: bogus/);
+});
+
+test('cli: an unknown flag exits 2 and lists the flags', () => {
+  const out = refused(['--onyl=todo'], /unknown flag: --onyl=todo/);
+  assert.match(out, /Flags: --only=<families>, --json, --repo <path>, .*--accept-lengths, --help/);
+});
+
+test('cli: a stray positional argument exits 2', () => {
+  refused(['todo'], /unexpected argument: todo/);
+});
+
+test('cli: an --only that names no family exits 2', () => {
+  for (const args of [['--only='], ['--only=,'], ['--only']]) refused(args, /--only names no family/);
+});
+
+test('cli: --help prints the usage and runs no family', () => {
+  const { code, out } = run(todoRepo(), ['--help']);
+  assert.equal(code, 0, out);
+  assert.match(out, /^usage: node check\.mjs /);
+  assert.match(out, /Families: drift, todo, /);
+  assert.doesNotMatch(out, /Summary:|\[todo\]/);
+});
+
+test('cli: --accept-lengths is still accepted', () => {
+  const { code, out } = run(todoRepo(), ['--accept-lengths', '--only=todo']);
+  assert.equal(code, 1, out);
+  assert.match(out, /\[todo\]/);
 });
 
 test('cli: --json emits {findings, warnings, scannedDocs, coloadWorst}', () => {
