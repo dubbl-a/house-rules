@@ -18,7 +18,7 @@ That quarantine is one gate inside a larger shape, and the shape is worth record
 
 The concrete case is `repo-a`'s manual-update rule (2026-07-18, `feedback_manual_updates_claude_executes.md`). Two voter registrants shared the same full name in the file. Rather than pick one, Claude surfaced both full records and let the maintainer choose; only after the maintainer picked the correct registrant did Claude write the update, and the job was not done at that one row. The choice had to be fanned through every downstream stage: `propagate-voter-registrant-id` (push to child rows, denormalize `voter_status`), `collapse-people-by-registrant` if a twin existed, `publish:neon` (re-key via `entity_redirects`), repo-f's console build and sync, and finally the public-site build and deploy. A scoped hand-write is legitimate only when it mirrors the pipeline's own output fields exactly, so a later full run of the matcher is a no-op rather than a second, conflicting write.
 
-Moved from the rule text, 2026-12-25: auto mode is now the built-in starting mode of an interactive terminal or VS Code session.
+Moved from the rule text, 2026-12-25: auto mode is now the built-in starting mode of an interactive terminal or VS Code session. Also moved: the harness's approval on a write never outlives the session.
 
 ## Keep a deterministic backbone and let the model fill the slots
 
@@ -105,6 +105,8 @@ Printed runs, as of Claude Code 2.1.302: `claude -p` and Agent SDK sessions with
 `match-measurement.md` (line 26, enforced in `evidence-packets.mjs`) states the companion rule for blind panels: "an instruction is not a control." Blinding is enforced in the file written to disk, not in the panelist's instructions. The native comparison the rule extends belongs to the skill-creator plugin, installed from the official marketplace and not built into Claude Code: its version comparison "runs a blind A/B between two versions of the skill" (https://code.claude.com/docs/en/skills#run-evals-with-skill-creator, read at Claude Code 2.1.306).
 
 The case that shows why is dated 2026-08-16 (`feedback_blind_panel_derived_field_leak.md`). Person-subject review packets printed `public.people.name_aliases`. A first blind panel over 7 subjects came back 7/7 unanimous and confident, and all three panelists named the same deciding field: the alias. Those aliases had been manufactured by the link under test, `collapse-people-by-registrant.mjs` folds a dropped person's `canonical_name` into the keeper's aliases, and all 5 subjects checked carried an `entity_redirects` row reading `collapse: shared voter_registrant_id`. The panel had been confirming a link using a field the link itself had created, and the result was discarded. Re-run with aliases suppressed, the panel reached the same 7 answers, but now on genuinely independent evidence: ZIP, city, precinct, countywide uniqueness, and a donor `employer` field drawn from filing data. A parallel check on donor packets came back clean by contrast: of 270 donor aliases that matched the voter-file rendering of their linked registrant, 267 appeared verbatim in a raw filing field on the state's disclosure portal, confirming those aliases were filing-derived rather than manufactured by the matcher under test.
+
+Moved from the rule text, 2026-12-25: the packet builder strips model-authored fields before it writes a packet.
 
 ## Sources
 

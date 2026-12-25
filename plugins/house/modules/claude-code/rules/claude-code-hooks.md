@@ -20,7 +20,7 @@ Anchor: the repo's own hook test, which pipes real payloads into the hook script
 Commit an allowlist covering the repo's own script surface and read-side platform commands, nothing broader, and authorize deploy and egress verbs through a skill instead.
 Name the servers and services the project enables rather than inheriting whatever is installed, and allow network fetches per domain.
 Keep the wide accreted list in `settings.local.json`, gitignored and free of machine paths, and prune it on a cadence.
-Allow a tool broadly and deny its escape hatches, since hazards are few and stable per tool while safe invocations are unbounded. Run each deny against the invocation it must block and the innocent one it might catch.
+Allow a tool broadly and deny its escape hatches. Run each deny against the invocation it must block and the innocent one it might catch.
 Say in the file that this is not a boundary: only a hook, or a sandbox set to fail rather than run unsandboxed, enforces independent of command text, so never grow the deny list chasing completeness.
 Leave the allow half to the operator; an agent can tighten a settings file but cannot grant itself a permission in one.
 Anchor: `node .house/check.mjs --only=agent-config` fails on a committed API base URL override, approval of every project server, a bypass permission mode, or `sandbox.autoAllowBashIfSandboxed: true`.
