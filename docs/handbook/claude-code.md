@@ -983,7 +983,13 @@ instructions. A small live run of the fork followed the same day, in a throwaway
 sources and four claims: 19 agents of the type, all with an answer and no tool error, a median first
 request of 6,052 tokens and $0.055 an agent at list price. A code word in the repo's `CLAUDE.md` and one
 in the chat reached none of them. Every agent that made a second request got the instructions of the
-session's 14 connected servers with it, 17 KB, though it holds none of their tools. That the field also removes the memory index was observed on 2.1.305 (#325). The field
+session's 14 connected servers with it, 17 KB, though it holds none of their tools. A run at standard
+depth followed, on a real question, from an empty folder and with no connected server: 79 agents, all
+with an answer, a median first request of 7,413 tokens, $0.078 an agent, and every one of the 54 votes
+had checked a source. Its owner scored the report against 27 facts written down beforehand: 17 right, 3
+partly right, none wrong and 7 missing, 4 of those found and left unchecked (#1010). One question scored
+by one session shows that the agents work at full size, not that they do better than the old type.
+That the field also removes the memory index was observed on 2.1.305 (#325). The field
 itself is documented (https://code.claude.com/docs/en/sub-agents). All five stages now run as
 `house-rules:deep-research-stage`, with WebSearch, WebFetch, Read and Grep. Read and Grep stay
 because agents opened the PDFs and text files WebFetch saved. Bash, Edit and Write do not, since a
