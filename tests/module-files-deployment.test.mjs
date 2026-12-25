@@ -193,6 +193,27 @@ test('assert-main-at-origin: assertMainAtOrigin passes on the default branch at 
   assert.match(res.stdout, /OK/);
 });
 
+test('assert-main-at-origin: allowedDirty lets a listed file through, staged or not, and nothing else', () => {
+  const { work } = makeRepoWithOrigin('main');
+  writeFileSync(join(work, 'notes.txt'), 'one\n');
+  writeFileSync(join(work, 'other.txt'), 'one\n');
+  execFileSync('git', ['-C', work, 'add', 'notes.txt', 'other.txt']);
+  execFileSync('git', ['-C', work, 'commit', '-q', '-m', 'add']);
+  execFileSync('git', ['-C', work, 'push', '-q', 'origin', 'main']);
+  const run = () => runNode(
+    `import(${JSON.stringify(ASSERT_MAIN_URL)}).then((m) => { process.chdir(${JSON.stringify(work)}); m.assertMainAtOrigin('t', { allowedDirty: ['notes.txt'] }); console.log('OK'); });`,
+  );
+  writeFileSync(join(work, 'notes.txt'), 'two\n');
+  const unstaged = run();
+  assert.equal(unstaged.status, 0, unstaged.stderr);
+  execFileSync('git', ['-C', work, 'add', 'notes.txt']);
+  assert.equal(run().status, 0);
+  writeFileSync(join(work, 'other.txt'), 'two\n');
+  const other = run();
+  assert.equal(other.status, 1);
+  assert.match(other.stderr, /^ {3}M other\.txt$/m);
+});
+
 test('assert-main-at-origin: the wrong-branch refusal names the npm script, not a scripts/house path (#179)', () => {
   const { work } = makeRepoWithOrigin('main');
   execFileSync('git', ['-C', work, 'checkout', '-q', '-b', 'feature/x']);

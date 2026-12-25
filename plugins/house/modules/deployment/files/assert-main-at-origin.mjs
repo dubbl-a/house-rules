@@ -235,10 +235,10 @@ export function assertMainAtOrigin(scriptName, opts = {}) {
   }
 
   const allowed = new Set([...ALWAYS_ALLOWED_DIRTY, ...(opts.allowedDirty ?? [])]);
-  const status = git(['status', '--porcelain']);
+  // Not through git(), which trims: an unstaged edit's line starts with a space, and the path is at column 3.
+  const status = execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' });
   const dirty = status
     .split('\n')
-    .map((l) => l.trim())
     .filter((l) => l.length > 0)
     .filter((l) => !(opts.allowUntracked && l.startsWith('??')))
     .filter((l) => !allowed.has(l.slice(3)));
