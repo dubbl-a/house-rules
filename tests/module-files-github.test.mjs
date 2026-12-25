@@ -13,7 +13,7 @@
 import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, copyFileSync, rmSync, readFileSync, symlinkSync, statSync, existsSync, renameSync } from 'node:fs';
+import { mkdirSync, writeFileSync, copyFileSync, rmSync, readFileSync, symlinkSync, statSync, existsSync, renameSync, chmodSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { ROOT, mktemp, makeRepoWithOrigin } from './module-files-helpers.mjs';
@@ -624,6 +624,125 @@ test('scan-dist-secrets: dist mode is unchanged by the git modes (sk-ant- litera
   const res = spawnSync(process.execPath, [SCAN_SECRETS, `--dist-dir=${join(dir, 'dist')}`, `--vars-file=${join(dir, 'none')}`], { encoding: 'utf8' });
   assert.equal(res.status, 1);
   assert.match(res.stderr, /marker "sk-ant-"/);
+});
+
+// ---- named key formats and errors in dist mode (#1004) ----
+
+/**
+ * A repo with the scanner vendored where render puts it, so .house/secret-allow
+ * and waiver paths resolve from its root, and `files` written under it.
+ */
+function distRepo(files) {
+  const dir = mktemp('house-scan-dist-');
+  const script = join(dir, 'scripts', 'house', 'scan-dist-secrets.mjs');
+  mkdirSync(dirname(script), { recursive: true });
+  copyFileSync(SCAN_SECRETS, script);
+  for (const [path, body] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), body);
+  }
+  return { dir, scan: () => spawnSync(process.execPath, [script], { encoding: 'utf8' }) };
+}
+
+const PEM_BODY = 'MIIE' + 'vQ'.repeat(30);
+
+test('scan-dist-secrets: dist mode catches every named key format and never prints the value (#1004)', () => {
+  for (const [rule, canaries] of Object.entries(SECRET_CANARIES)) {
+    for (const canary of canaries) {
+      const planted = rule === 'private-key-header' ? `${canary}\n${PEM_BODY}` : canary;
+      const res = distRepo({ 'dist/js/app.js': `const k = "${planted}";` }).scan();
+      assert.equal(res.status, 1, `${rule}: ${res.stdout}`);
+      // The built-in sk-ant- marker sits inside an Anthropic key and is checked first.
+      if (rule !== 'anthropic-key') assert.match(res.stderr, new RegExp(`dist/js/app\\.js matches "${rule}"`));
+      assert.ok(!(res.stdout + res.stderr).includes(canary), `${rule}: value leaked`);
+    }
+  }
+});
+
+test('scan-dist-secrets: dist mode passes near-miss lookalikes, and the clean line counts the rules (#1004)', () => {
+  const lookalikes = SECRET_NEAR_MISSES.filter((s) => !s.startsWith('sk-' + 'ant-')); // the sk-ant- marker takes any length
+  const res = distRepo({ 'dist/app.js': lookalikes.join('\n') }).scan();
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /clean — 1 file\(s\), 8 rule\(s\)/);
+});
+
+test('scan-dist-secrets: dist mode passes a bare private key header and catches one with key material after it (#1004)', () => {
+  const header = SECRET_CANARIES['private-key-header'][0];
+  const pkcs8 = '-----BEGIN ' + 'PRIVATE' + ' KEY-----';
+  const bare = distRepo({ 'dist/jose.js': `if (pem.indexOf("${pkcs8}") !== 0) throw new TypeError('"pkcs8" must be PKCS#8 formatted string'); "${header}"` }).scan();
+  assert.equal(bare.status, 0, bare.stderr);
+  const far = distRepo({ 'dist/a.js': header + ' '.repeat(201) + PEM_BODY }).scan();
+  assert.equal(far.status, 0, far.stderr);
+  const bodies = {
+    'a newline': `\n${PEM_BODY}`,
+    'an escaped newline': `\\n${PEM_BODY}`,
+    'a Proc-Type line': `\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,${'0F'.repeat(16)}\n\n${PEM_BODY}`,
+    'the last allowed gap': ' '.repeat(200) + PEM_BODY,
+  };
+  for (const [what, body] of Object.entries(bodies)) {
+    const res = distRepo({ 'dist/a.js': header + body }).scan();
+    assert.equal(res.status, 1, what);
+    assert.match(res.stderr, /"private-key-header"/, what);
+  }
+});
+
+test('scan-dist-secrets: dist mode applies a waiver, prints it, and still reads the later files and rules (#1004)', () => {
+  const google = SECRET_CANARIES['google-api-key'][0];
+  const github = SECRET_CANARIES['github-token'][0];
+  const allow = 'dist/a/*.js google-api-key  # public browser key\n';
+  const waived = distRepo({ '.house/secret-allow': allow, 'dist/a/map.js': google }).scan();
+  assert.equal(waived.status, 0, waived.stderr);
+  assert.match(waived.stdout, /waived dist\/a\/map\.js google-api-key: public browser key/);
+  const cases = {
+    'a later file': { 'dist/a/map.js': google, 'dist/b.js': github },
+    'another rule in the waived file': { 'dist/a/map.js': `${google} ${github}` },
+    'the waived rule at another path': { 'dist/b.js': google },
+  };
+  for (const [what, files] of Object.entries(cases)) {
+    assert.equal(distRepo({ '.house/secret-allow': allow, ...files }).scan().status, 1, what);
+  }
+});
+
+test('scan-dist-secrets: dist mode exits 2 on a bad allowlist line (#1004)', () => {
+  const res = distRepo({ '.house/secret-allow': '# ok\ndist/** google-api-key\n', 'dist/a.js': 'fine' }).scan();
+  assert.equal(res.status, 2, res.stdout);
+  assert.match(res.stderr, /secret-allow:2.*reason/);
+});
+
+test('scan-dist-secrets: dist mode exits 2 on an entry it cannot read, naming it (#1004)', () => {
+  const { dir, scan } = distRepo({ 'dist/a.js': 'fine' });
+  symlinkSync(join(dir, 'gone'), join(dir, 'dist', 'dangling.js'));
+  const res = scan();
+  assert.equal(res.status, 2, res.stdout);
+  assert.match(res.stderr, /ERROR.*dangling\.js/);
+});
+
+test('scan-dist-secrets: dist mode exits 2 on a file with no read permission, naming it (#1004)', { skip: process.getuid?.() === 0 ? 'root reads any file; the unprivileged CI jobs run this' : false }, () => {
+  const { dir, scan } = distRepo({ 'dist/a.js': 'fine', 'dist/locked.js': 'fine' });
+  chmodSync(join(dir, 'dist', 'locked.js'), 0o000);
+  const res = scan();
+  assert.equal(res.status, 2, res.stdout);
+  assert.match(res.stderr, /ERROR.*cannot read .*locked\.js/);
+  assert.doesNotMatch(res.stdout, /clean/);
+});
+
+test('scan-dist-secrets: a URL password is also matched decoded, and a malformed escape does not throw (#1004)', () => {
+  const cases = { 'Zz9%40pass%21word': 'Zz9@pass!word', '50%off%21Zz9word': '50%off!Zz9word' };
+  for (const [encoded, decoded] of Object.entries(cases)) {
+    const vars = { '.dev.vars': `DB_URL=mysql://user:${encoded}@db.internal/app\n` };
+    for (const [what, value] of Object.entries({ decoded, encoded })) {
+      const res = distRepo({ ...vars, 'dist/a.js': `pw = "${value}"` }).scan();
+      assert.equal(res.status, 1, `${what} ${value}`);
+      assert.match(res.stderr, /marker "DB_URL:password"/, what);
+    }
+  }
+  const dir = newScanRepo();
+  writeFileSync(join(dir, '.dev.vars'), 'DB_URL=mysql://user:Zz9%40pass%21word@db.internal/app\n');
+  writeFileSync(join(dir, 'pw.txt'), 'Zz9@pass!word\n');
+  gitIn(dir, 'add', 'pw.txt');
+  const staged = scanGitMode(dir, '--staged');
+  assert.equal(staged.status, 1, staged.stdout);
+  assert.match(staged.stderr, /pw\.txt matches "DB_URL:password"/);
 });
 
 // ---------------------------------------------------------------------------

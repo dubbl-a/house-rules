@@ -119,7 +119,7 @@ Render's `Scaffolded` list is not managed, so the `[untracked]` warning cannot s
 
 ### 4c. Gitignore tool scratch
 
-Ensure the repo's `.gitignore` contains `.claude/worktrees/` and `.superpowers/`, appending whichever line is missing.
+Ensure the repo's `.gitignore` contains `.claude/worktrees/` and `.superpowers/`, and, with the data-pipelines module on, `.house/retro-snapshots.json` and `.house/retro-reports/`, appending whichever line is missing.
 
 ### 5. Confirm the pin
 
