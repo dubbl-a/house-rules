@@ -66,6 +66,8 @@ export function pct(n, d) { return d ? `${Math.round((n / d) * 100)}%` : 'n/a'; 
 // or where snapshots live. When `ctx.store` is omitted, everything falls
 // back to `jsonFileStore()`, which keeps every domain's latest snapshot in
 // one JSON file (default `.house/retro-snapshots.json`), keyed by run_kind.
+// That default is local to one machine and ignored by git, so a retro that runs
+// in CI needs its own `ctx.store`.
 
 const DEFAULT_SNAPSHOT_PATH = '.house/retro-snapshots.json';
 

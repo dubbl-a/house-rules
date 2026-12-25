@@ -735,6 +735,29 @@ test('doctor pointed at a subdirectory says to run it at the root, never to rest
   assert.ok(!lines.some((l) => l.next && /restore house\.json|bootstrap|package\.json/.test(l.next)));
 });
 
+test('doctor below the root says adopted when the root files are broken at HEAD and on disk, and names them', () => {
+  for (const [files, fault] of [
+    [{ 'house.json': '{ ', '.house/lock.json': null }, 'house.json there is not readable JSON'],
+    [{ 'house.json': '{ ' }, 'house.json there is not readable JSON'],
+    [{ 'house.json': '{ ', '.house/lock.json': '{ ' }, 'house.json and .house/lock.json there are not readable JSON'],
+    [{ 'house.json': null }, 'house.json is missing there'],
+  ]) {
+    const dir = rendered();
+    for (const [rel, body] of Object.entries(files)) {
+      if (body === null) rmSync(join(dir, rel));
+      else writeFileSync(join(dir, rel), body);
+    }
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'broken');
+    mkdirSync(join(dir, 'sub'));
+    const lines = paired('broken root, --repo <subdirectory>', 'stdout', runDoctor(join(dir, 'sub')).stdout);
+    const wiring = lines.find((l) => l.text.startsWith('npm wiring'));
+    assert.doesNotMatch(wiring.text, /has not adopted house/, fault);
+    assert.equal(wiring.next, `run doctor at the repo root, where house.json is read from; ${fault}`);
+    assert.ok(!lines.some((l) => l.next && /restore house\.json|bootstrap|package\.json/.test(l.next)), fault);
+  }
+});
+
 test('--json next holds the printed actions in order, and no other field gains one', () => {
   const dir = rendered({ version: '0.0.1' });
   const printed = paired('json', 'stdout', runDoctor(dir).stdout).map((l) => l.next).filter(Boolean);

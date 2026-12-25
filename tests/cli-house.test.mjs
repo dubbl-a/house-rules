@@ -5469,12 +5469,48 @@ test('#997 upgrade: at project scope the stay-unpinned commands carry the scope,
   assert.deepEqual(f.calls(), []);
 });
 
+// With no entry, Claude Code's own record says whether the install is pinned.
+for (const [name, known, follows, named] of [
+  ['no ref', { source: { source: 'github', repo: UPGRADE_REPO } }, 'the default branch', /This install is unpinned \(it follows the default branch\)/],
+  ['a branch ref', { source: { source: 'github', repo: UPGRADE_REPO, ref: 'main' } }, 'the ref "main"', /This install is unpinned \(its ref "main" is not a release tag\)/],
+  ['no record file', null, 'whatever it follows now', /record of it \(\S+known_marketplaces\.json\) could not be read/],
+  ['a record that is not JSON', '{ ', 'whatever it follows now', /record of it \(\S+known_marketplaces\.json\) could not be read/],
+]) {
+  test(`upgrade: with no settings entry and ${name}, the plan offers staying unpinned and --apply needs --pin`, () => {
+    const f = upgradeFixture();
+    if (known !== null) writeFileSync(join(f.cfg, 'plugins', 'known_marketplaces.json'), typeof known === 'string' ? known : JSON.stringify({ 'house-rules': known }));
+    const plan = exits(0, f.run([]));
+    assert.match(plan.out, named);
+    const refused = exits(2, f.run(['--apply']));
+    assert.doesNotMatch(refused.err, /the entry is/);
+    for (const out of [plan.out, refused.err]) {
+      assert.match(out, /To pin to v9\.9\.10: .*--apply --pin/);
+      assert.ok(out.includes(`They install the current state of ${follows}, which can be ahead of the latest release:\n  claude plugin marketplace update house-rules\n  claude plugin update house-rules@house-rules -s user\n`), out);
+    }
+    assert.deepEqual(f.calls(), []);
+    assert.equal(existsSync(f.file), false, 'nothing was written');
+    // The stub, unlike the command under test, cannot read past a broken record.
+    if (typeof known === 'string') rmSync(join(f.cfg, 'plugins', 'known_marketplaces.json'));
+    exits(0, f.run(['--apply', '--pin']));
+    assert.deepEqual(f.calls(), [ADD_V10, UPDATE_USER]);
+  });
+}
+
+test('upgrade: with no settings entry and a release tag in the record, the install is pinned and --apply needs no --pin', () => {
+  const f = upgradeFixture({ knownRef: 'v9.9.8' });
+  const plan = exits(0, f.run([]));
+  assert.match(plan.out, /Plan only; nothing changed\. Add --apply to run it\./);
+  assert.doesNotMatch(plan.out, /unpinned|marketplace update/);
+  exits(0, f.run(['--apply']));
+  assert.deepEqual(f.calls(), [ADD_V10, UPDATE_USER]);
+});
+
 test('#364 upgrade: with no settings entry it adds the marketplace at the tag and updates, at user scope', () => {
   const f = upgradeFixture();
   const plan = exits(0, f.run([]));
   assert.doesNotMatch(plan.out, /set extraKnownMarketplaces/);
   assert.deepEqual(f.calls(), []);
-  exits(0, f.run(['--apply']));
+  exits(0, f.run(['--apply', '--pin']));
   assert.deepEqual(f.calls(), [ADD_V10, UPDATE_USER]);
   assert.deepEqual(f.bakFiles(), []);
   assert.equal(f.installedVersion(), '9.9.10');
@@ -5679,7 +5715,7 @@ test('#364 upgrade: a branch ref is not a pin, so it needs --pin and its rollbac
 test('#364 upgrade: with no entry, user settings are backed up before the add and the failure prints state and backup', () => {
   const f = upgradeFixture({ settings: { theme: 'dark' } });
   const before = readFileSync(f.file, 'utf8');
-  const r = exits(1, f.run(['--apply'], { STUB_FAIL_UPDATE: '1' }));
+  const r = exits(1, f.run(['--apply', '--pin'], { STUB_FAIL_UPDATE: '1' }));
   const bak = join(dirname(realpathSync(f.file)), f.bakFiles()[0]);
   assert.equal(readFileSync(bak, 'utf8'), before);
   assert.notEqual(readFileSync(f.file, 'utf8'), before, 'the add wrote an entry');
@@ -5689,7 +5725,7 @@ test('#364 upgrade: with no entry, user settings are backed up before the add an
   assert.doesNotMatch(r.err, /\bcp \S|\brm \S/);
   // With no settings file at all, there is no backup to name, and the state line says so.
   const none = upgradeFixture();
-  const r2 = exits(1, none.run(['--apply'], { STUB_FAIL_UPDATE: '1' }));
+  const r2 = exits(1, none.run(['--apply', '--pin'], { STUB_FAIL_UPDATE: '1' }));
   assert.ok(r2.err.includes(`backup: none (${none.file} did not exist before)`), r2.err);
 });
 

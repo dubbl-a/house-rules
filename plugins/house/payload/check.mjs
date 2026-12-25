@@ -3219,6 +3219,7 @@ function extOf(p) {
   return dot > 0 ? base.slice(dot).toLowerCase() : '';
 }
 function hasNulByte(abs) {
+  if (specialFileKind(abs)) return false;
   let fd;
   try {
     fd = openSync(abs, 'r');
@@ -3789,7 +3790,7 @@ function checkTargets(ctx, d) {
 // `--floor-status` (#266): reads machine state (git config), so it is a
 // separate mode and never part of a family run (ADR 0008). It runs git through
 // child_process because the PreToolUse guard refuses some hooks-path reads typed
-// as commands. Always exits 0: CI is never armed. Byte identity is checked
+// as commands. Exits 0 armed or not: CI is never armed. Byte identity is checked
 // against the lock's hashes; the guard's own armed test uses the installed plugin's
 // copy or a merge instead (ADR 0029), so the two can differ until a sync.
 function floorStatus(repoRoot) {
@@ -3873,7 +3874,7 @@ function formatFloorStatus(s) {
   lines.push(`  floor files match the lock: ${s.filesMatchLock ? 'yes' : `NO: ${bad.join(', ')}`}`);
   lines.push(`  hooks dir matches HEAD: ${s.hooksDirMatchesHead ? 'yes' : s.hooksPathResolves ? `NO${s.dirExtra.length ? `; not tracked: ${s.dirExtra.join(', ')}` : ''}${s.dirAbsent.length ? `; absent on disk: ${s.dirAbsent.join(', ')}` : ''}` : 'not checked (hooks path is not this repo\'s floor)'}`);
   lines.push(`  git 2.28 or newer: ${s.gitVersionOk ? 'yes' : 'NO (reference-transaction cannot cover history)'}`);
-  lines.push('  Byte-identity is checked against the lock, not the installed plugin. A CI runner is never armed; this mode always exits 0, so CI must not gate on it.');
+  lines.push('  Byte-identity is checked against the lock, not the installed plugin. A CI runner is never armed; this mode exits 0 armed or not (2 on a bad argument), so CI must not gate on it.');
   if (!s.armed) lines.push('  To arm: `house render --apply`, or set the hooks path to this repo\'s .githooks from the main checkout.');
   return lines.join('\n');
 }

@@ -2,7 +2,7 @@ import '../tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { symlinkSync } from 'node:fs';
+import { rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { sandbox, run, houseJson, CHECK_SRC } from './helpers.mjs';
 import { spawnCpuSync } from '../spawn-cpu.mjs';
@@ -84,4 +84,17 @@ test('robust: a FIFO at GEMINI.md is named, not read as empty', () => {
   assert.equal(r.error, undefined, 'checker hung');
   assert.match(r.stdout, /GEMINI\.md.*not a regular file/s);
   assert.doesNotMatch(r.stdout, /nothing here points it at AGENTS\.md/);
+});
+
+test('robust: a FIFO at the tracked lock does not hang the binary scan in workflows', () => {
+  const dir = sandbox({ 'house.json': houseJson(), '.house/lock.json': '{"files":[]}', '.github/workflows/ci.yml': 'on: push\n' });
+  rmSync(join(dir, '.house/lock.json'));
+  execFileSync('mkfifo', [join(dir, '.house/lock.json')]);
+  for (const args of [['--only=workflows'], []]) {
+    const r = spawnSync('node', [CHECK_SRC, '--repo', dir, ...args], { encoding: 'utf8', timeout: 30_000 });
+    assert.equal(r.error, undefined, `checker hung (${args})`);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    // tamper names it; the workflows family just leaves it unread.
+    if (!args.length) assert.match(r.stdout, /lock is a FIFO, not a regular file/);
+  }
 });
