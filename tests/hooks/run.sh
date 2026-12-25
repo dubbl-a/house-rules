@@ -324,35 +324,31 @@ allow_cmds "another version, merged where origin/HEAD points" "$v" 'git commit -
 echo '# x' >>"$v/.githooks/pre-push"
 deny_cmds "another version, merged, then edited" "$v" "$INTACT" 'git commit -m x'
 
-# A floor whose core.hooksPath is only unset or dead is armed on the spot.
+# A floor whose core.hooksPath is only unset or dead: the guard names the command that
+# arms it and runs nothing itself.
 hooks_path_is() { # <label> <repo> <value>
   local got; got="$(git -C "$2" config --get core.hooksPath || echo unset)"
   if [[ "$got" == "$3" ]]; then row "$1" ''; else row "$1" "core.hooksPath is [$got], not [$3]"; fi
 }
 s="$T/spot"; new_repo "$s" "$PR"; add_floor "$s"
-allow_cmds "arming on the spot, nothing to arm for" "$s" 'git status'
-hooks_path_is "arming on the spot: a git status arms nothing" "$s" unset
-allow_cmds "arming on the spot, then git decides" "$s" 'git commit -m x'
-hooks_path_is "arming on the spot: a commit arms the floor" "$s" "$s/.githooks"
+ARM_CALL="bash \"${HOOK%/*}/arm-git-hooks.sh\" --repo \"$s\""
+deny_cmds "unset, on master: the refusal names the arming command" "$s" "$ARM_CALL" 'git commit -m x'
+hooks_path_is "unset: the guard arms nothing itself" "$s" unset
+allow_cmds "unset: the arming command passes the guard" "$s" "$ARM_CALL"
+( cd "$s" && eval "$ARM_CALL" ) >/dev/null 2>&1
+allow_cmds "once armed, git decides" "$s" 'git commit -m x'
 echo x >"$s/new"; git -C "$s" add new
 _out="$(git -C "$s" commit -m x 2>&1)" && _out="it went through"
 case "$_out" in *'needs a PR'*) _out='' ;; esac
-row "arming on the spot: git refuses the real commit on master" "$_out"
+row "once armed, git refuses the real commit on master" "$_out"
 s="$T/spot-dead"; new_repo "$s" "$PR"; add_floor "$s"; worktree "$s" "$T/spot-dead-wt" x; git -C "$s" config core.hooksPath "$T/gone/.githooks"
-allow_cmds "arming on the spot, the hooks path is dead, from a worktree" "$T/spot-dead-wt" 'git push origin master'
-hooks_path_is "arming on the spot: the main checkout's floor is the one armed" "$s" "$s/.githooks"
+deny_cmds "a dead hooks path, from a worktree: the main checkout is the one named" "$T/spot-dead-wt" "--repo \"$s\"" 'git push origin master'
 s="$T/spot-husky"; new_repo "$s" "$PR"; add_floor "$s"; other_hooks "$s"
 deny_cmds "not armed over another tool's hooks" "$s" "Where another tool owns core.hooksPath" 'git commit -m x'
 hooks_path_is "not armed over another tool's hooks: the setting stays" "$s" .husky
 s="$T/spot-own"; new_repo "$s" "$PR"; add_floor "$s"; printf '#!/bin/sh\n' >"$s/.git/hooks/pre-commit"; chmod +x "$s/.git/hooks/pre-commit"
 deny_cmds "not armed over a hook in .git/hooks" "$s" "$NEEDS_PR" 'git commit -m x'
 hooks_path_is "not armed over a hook in .git/hooks: still unset" "$s" unset
-hooks_path_is "not armed where the policy is direct" "$di" unset
-s="$T/spot-read"; new_repo "$s" "$PR"; add_floor "$s"
-deny_cmds "not armed where the command only reads" "$ar" "is not armed in this checkout" "git -C $s log -1; git commit -m x"
-deny_cmds "not armed where the command only reads, by cd" "$ar" "is not armed in this checkout" "cd $s && git log -1 && cd $ar && git commit -m x"
-hooks_path_is "not armed where the command only reads: still unset" "$s" unset
-
 # ── not armed: the strict reader ─────────────────────────────────────────
 deny "not armed, on master: a commit; the refusal names the way on" "$(bash_call 'git commit -m x' "$un")" "$NEEDS_PR" "worktree tool" "read-only" "house render --apply" "--body-file"
 for _v in merge rebase cherry-pick revert am commit-tree; do

@@ -6,6 +6,8 @@ date: 2026-12-16
 # Trim rule text in small reviewed steps, and keep notes on tool behaviour in the handbook
 
 > The test for dropping a rule ("every model in use follows it without the text") superseded by [0024](0024-keep-claude-code-setup-detail-in-a-skill.md) on 2026-12-16. Retained because the rest stands.
+>
+> The list of what a step may cut amended by [0031](0031-a-trim-step-may-cut-second-reasons-and-ordinary-advice.md) on 2026-12-25, which adds to it.
 
 ## Context and problem statement
 

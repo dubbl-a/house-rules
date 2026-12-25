@@ -694,18 +694,15 @@ floor_is_armed() {
   FLOOR_REASON='gitversion'
   git_version_ok
 }
-# Arms a checkout whose core.hooksPath is unset or names a .githooks that is gone, when
-# the command would move a branch and names no second checkout: a clone that is only read
-# must not get its hooks switched on. The script never overwrites another tool's hooks.
-floor_is_armed_now() {
-  if floor_is_armed; then return 0; fi
-  [[ "$FLOOR_REASON" == unset && "$MOVES" -eq 1 && "${#DIRS[@]}" -eq 1 && -f "$SELF_DIR/arm-git-hooks.sh" ]] || return 1
-  bash "$SELF_DIR/arm-git-hooks.sh" --repo "$MAIN_ROOT" </dev/null >/dev/null 2>&1 || true
-  floor_is_armed
-}
 set_arm_suffix() {
   local render="node ${SELF_DIR%/*}/scripts/house render --apply --repo \"$MAIN_ROOT\""
   arm_suffix=" If the command is for another checkout, run it as its own command from there."
+  # Named, not run: which repo a command works in is a guess from its text, and a clone
+  # that is only read must not get its hooks switched on.
+  if [[ "$FLOOR_REASON" == unset && -d "$MAIN_ROOT/.githooks" ]]; then
+    arm_suffix+=" The git-hook floor is not armed in this checkout. Arm it, then run the command again: bash \"$SELF_DIR/arm-git-hooks.sh\" --repo \"$MAIN_ROOT\"."
+    return 0
+  fi
   case "$FLOOR_REASON" in
     gitversion)
       arm_suffix+=" git $GIT_VER has no reference-transaction hook, so the git-hook floor cannot cover history; upgrade git to 2.28 or newer." ;;
@@ -890,7 +887,7 @@ run_branch_scans() {
   [[ "$SEND_PACK" -eq 0 ]] || send_pack_deny
   [[ "$1" == set ]] || return 0
   [[ "$MOVES" -eq 1 || "$VERB_UNREAD" -eq 1 || -n "$VERBS_UNKNOWN" ]] || return 0
-  if floor_is_armed_now; then return 0; fi
+  if floor_is_armed; then return 0; fi
   set_arm_suffix
   unarmed_scan
 }

@@ -576,6 +576,14 @@ else
   expect_refused "commit --amend --no-verify on master is refused" "no remote has" \
     "$r" commit --amend --no-verify -m "amended seed"
 
+  new_repo c15
+  git -C "$r" checkout -q -b feat/x
+  stage "$r" "src/p.js" "pick me"
+  git -C "$r" commit -q -m "pick me"
+  pick=$(git -C "$r" rev-parse HEAD)
+  git -C "$r" checkout -q master
+  expect_refused "a cherry-pick onto master is refused" "no remote has" "$r" cherry-pick "$pick"
+
   master_ahead c16
   expect_ok "reset --hard origin/master is allowed" "$r" reset --hard origin/master
 

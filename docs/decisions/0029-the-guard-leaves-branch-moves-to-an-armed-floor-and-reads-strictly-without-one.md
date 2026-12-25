@@ -31,8 +31,7 @@ the guard still read, and where?
 * **A. Keep patching the reader.**
 * **B. The plain-command test:** read a command of listed, simple words precisely and any other as before.
 * **C. Drop the reader:** with no floor armed, refuse every commit, push and history command.
-* **D. Ask nothing about branches where the floor is armed, arm it where that is safe, and keep one small
-  strict reader for the rest.**
+* **D. Ask nothing about branches where the floor is armed, and keep one small strict reader for the rest.**
 
 ## Decision outcome
 
@@ -49,13 +48,15 @@ do not workable.
   bytes are vouched for by the installed plugin's copy or by a merge. `floor_is_merged` is that second way: the
   same tree on `refs/remotes/origin/HEAD` (else `origin/main`, else `origin/master`). Without it every adopter
   read as unarmed between a plugin update and its sync.
-* **An unset floor is armed on the spot.** Where `core.hooksPath` is unset or names a `.githooks` folder that
-  is gone, and a branch-moving command names no second checkout, the guard runs the `arm-git-hooks.sh` beside
-  it, which refuses to overwrite another tool's hooks, and reads the floor once more.
-* **Otherwise a strict reader** (`unarmed_scan`) reads the command once, for a repo whose hooks another
-  manager owns, whose floor files are edited or not committed yet, or whose git is older than 2.28. The
-  checkouts a command may touch are a set, the working directory and every path after `cd`, `pushd` and
-  `git -C`, and no clause is matched to one of them. It refuses:
+* **The guard arms nothing.** The SessionStart hook arms the session's repo and the house repos under its
+  folder. For a clone made or reset later, the guard's refusal names the `arm-git-hooks.sh` command. An
+  earlier version of this change ran it on the first branch-moving command. Three reviews each found a
+  command that only read another clone and armed it, which switches on that clone's hooks, because the repo
+  a command works in was once more a guess from its text.
+* **Otherwise a strict reader** (`unarmed_scan`) reads the command once, for a clone whose floor is not
+  armed yet, a repo whose hooks another manager owns, whose floor files are edited or not committed yet, or
+  whose git is older than 2.28. The checkouts a command may touch are a set, the working directory and every
+  path after `cd`, `pushd` and `git -C`, and no clause is matched to one of them. It refuses:
   * a commit, push or history command beside a computed path, `cd -`, `popd` or a bare `cd`
   * a commit or history command when any checkout in the set is on a protected branch, or when the command
     also switches to one by name
@@ -79,7 +80,6 @@ It refuses some commands it allowed, so it is the breaking class under ADR 0011 
 * Good, because one reading of the text is left, and no later one can disagree with it.
 * Bad, because a commit on a protected branch is now refused by git, after the command before it in the same
   call has run, and with git's message instead of the guard's.
-* Bad, because the guard now writes one git setting, `core.hooksPath`, in the one clone a command works in.
 * Bad, because `floor_is_merged` trusts a remote-tracking ref, so a forged one vouches for a floor too. The
   guard still refuses the plumbing that writes one.
 
@@ -144,7 +144,7 @@ remote-tracking ref or a second clone, is unchanged. The remote's branch protect
 ### Confirmation
 
 `tests/hooks/run.sh` pins each part of the decision, with a `RESIDUE` row for a gap and an `ACCEPTED FALSE DENY`
-row for a false refusal, and runs a real `git commit` in a repo the guard has just armed. `tests/githooks/run.sh`
+row for a false refusal, and runs the arming command a refusal names, then a real `git commit`. `tests/githooks/run.sh`
 runs what the armed guard lets through against the floor. `tests/hooks/wall-clock.sh` holds the time and the
 number of processes.
 
