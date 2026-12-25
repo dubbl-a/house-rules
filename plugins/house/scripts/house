@@ -1026,7 +1026,7 @@ function buildAgentsBlock(plan, pluginVersion, floor) {
     body.push(`Full text: ${rules.map((r) => `\`${r.path}\``).join(', ')}`);
     for (const r of rules) for (const h of ruleHeadings(r.content)) body.push(`- ${h}`);
   }
-  const header = `<!-- house-managed:begin v${pluginVersion} DO NOT EDIT between these markers: house render rewrites it; text outside them is yours. Propose upstream, or house render --force-managed ${AGENTS_MD} -->`;
+  const header = `<!-- house-managed:begin v${pluginVersion} DO NOT EDIT between these markers: house render rewrites it; text outside them is yours. Propose upstream, or house render --apply --force-managed ${AGENTS_MD} -->`;
   return { lines: [header, ...body, BLOCK_END], body: body.join('\n') };
 }
 
@@ -1098,10 +1098,12 @@ function separatorStillThere(prefix, sep) {
 
 function reservedMarkerMessage(markerLines, repairable) {
   const where = markerLines.map((n) => `${AGENTS_MD}:${n}`).join(', ');
-  return `${where} ${markerLines.length === 1 ? 'is a house-managed marker line' : 'are house-managed marker lines'}, and they do not form one block render recorded. These lines are reserved for the house block and cannot appear elsewhere in ${AGENTS_MD}, including inside code examples; the file needs exactly one begin line followed by one end line. Remove or reword the extra marker lines (in an example, write house_managed instead of house-managed), then \`house render --apply\`${repairable ? `; if this is what is left of a house block whose other marker was deleted, \`house render --force-managed ${AGENTS_MD}\` removes it` : ''}.`;
+  return `${where} ${markerLines.length === 1 ? 'is a house-managed marker line' : 'are house-managed marker lines'}, and they do not form one block render recorded. These lines are reserved for the house block and cannot appear elsewhere in ${AGENTS_MD}, including inside code examples; the file needs exactly one begin line followed by one end line. Remove or reword the extra marker lines (in an example, write house_managed instead of house-managed), then \`house render --apply\`${repairable ? `; if this is what is left of a house block whose other marker was deleted, \`house render --apply --force-managed ${AGENTS_MD}\` removes it` : ''}.`;
 }
-function reservedRefusal(blk) {
-  return { reason: 'reserved', markerLines: blk.markers.map((m) => m.i + 1), repairable: blk.markers.length === 1 };
+// Repairable only as --force-managed can do it: one lone marker the lock can attribute.
+function reservedRefusal(blk, recordedHash) {
+  const repairable = blk.markers.length === 1 && Boolean(recordedHash) && attributeBlockRegions(blk, recordedHash).problems.length === 0;
+  return { reason: 'reserved', markerLines: blk.markers.map((m) => m.i + 1), repairable };
 }
 
 function markerProblemLines(problems) {
@@ -1127,7 +1129,7 @@ function planAgentsBlock(repoRoot, plan, pluginVersion, priorLock, forceManagedP
   }
   if (blk.status === 'malformed') {
     // --force-managed repairs only a single lone marker the lock can attribute.
-    if (!forced || blk.markers.length !== 1 || !priorEntry) return { status: 'refuse', target: { ...target, content: raw }, ...reservedRefusal(blk) };
+    if (!forced || blk.markers.length !== 1 || !priorEntry) return { status: 'refuse', target: { ...target, content: raw }, ...reservedRefusal(blk, priorEntry && priorEntry.bodySha256) };
     const { regions, problems } = attributeBlockRegions(blk, priorEntry && priorEntry.bodySha256);
     if (problems.length) return { status: 'refuse', target: { ...target, content: raw }, reason: 'unattributed', problems };
     return { status: 'clean-forced', target: { ...target, content: spliceRegions(raw, blk.lines, regions, blockText(blockLines)).text } };
@@ -1163,7 +1165,7 @@ function planAgentsBlockRemoval(repoRoot, priorLock, forceManagedPath) {
     const edited = !priorEntry || sha256Hex(blk.body) !== priorEntry.bodySha256;
     if (edited && !forced) return { status: 'refuse', path: AGENTS_MD };
   } else {
-    if (!forced || blk.markers.length !== 1 || !priorEntry) return { status: 'refuse', path: AGENTS_MD, ...reservedRefusal(blk) };
+    if (!forced || blk.markers.length !== 1 || !priorEntry) return { status: 'refuse', path: AGENTS_MD, ...reservedRefusal(blk, priorEntry && priorEntry.bodySha256) };
     const loc = attributeBlockRegions(blk, priorEntry && priorEntry.bodySha256);
     if (loc.problems.length) return { status: 'refuse', path: AGENTS_MD, problems: loc.problems };
     regions = loc.regions;
@@ -1815,7 +1817,7 @@ function floorHoldMessage(cmd, hold, tail) {
 function forgedHeaderNote(repoRoot, rel) {
   if (!rel.endsWith('.md')) return null;
   try { if (!readFileSync(path.join(repoRoot, rel), 'utf8').includes('<!-- house-managed')) return null; } catch { return null; }
-  return `  it carries a house-managed header the lock does not record, so the repo's checker reports it as a forged managed header: delete it, or \`house render --force-managed ${rel}\` if its module is on.`;
+  return `  it carries a house-managed header the lock does not record, so the repo's checker reports it as a forged managed header: delete it, or \`house render --apply --force-managed ${rel}\` if its module is on.`;
 }
 
 // #151: a lock entry can be forged, and a symlinked directory can take a
@@ -1942,18 +1944,18 @@ function printRenderPlan({ repoRoot, plan, skips, moduleWarnings, available, dro
     } else if (p.status === 'refuse' && p.reason === 'unattributed') {
       console.log(`  ${AGENTS_MD}'s house-managed markers are broken, and ${markerProblemLines(p.problems)} do not match the block the lock recorded, so they cannot be told apart from your own text. Delete the stale block lines there by hand (keep anything of yours), then \`house render --apply\`.`);
     } else if (p.status === 'refuse' && p.target.kind === 'block') {
-      console.log(`  the house-managed block in ${AGENTS_MD} was edited by hand since the last render (text outside the markers is never read). Exits: move your edit outside the markers and \`house render --force-managed ${AGENTS_MD}\`, or propose the change upstream in house.`);
+      console.log(`  the house-managed block in ${AGENTS_MD} was edited by hand since the last render (text outside the markers is never read). Exits: move your edit outside the markers, then run \`house render --apply --force-managed ${AGENTS_MD}\`; or run that alone to drop the edit. If every repo should have it, propose the change upstream in house.`);
     } else if (p.status === 'refuse' && p.target.kind === 'rules-list' && p.unrecorded) {
       console.log(`  this repo already has its own file at ${RULES_LIST}, which render did not write and will not overwrite. Exits: rename your file, or set "rulesList": false in house.json so render writes no list there (ADR 0021).`);
     } else if (p.status === 'refuse' && p.target.kind === 'rules-list') {
-      console.log(`  ${RULES_LIST} was edited by hand since the last render; it is generated from the rule files, so an edit there has no upstream. Exits: \`house render --force-managed ${RULES_LIST}\` to rewrite it, or set "rulesList": false in house.json and keep your text under another name.`);
+      console.log(`  ${RULES_LIST} was edited by hand since the last render; it is generated from the rule files, so an edit there has no upstream. Exits: \`house render --apply --force-managed ${RULES_LIST}\` to rewrite it, or set "rulesList": false in house.json and rename the file to keep your text.`);
     } else if (p.status === 'refuse') {
       console.log(`  on-disk body no longer matches its managed source. Exits: copy your change into a file of your own (for a rule, a second file under .claude/rules/ with the same paths:), then run \`house render --apply --force-managed ${p.target.path}\`; or run that alone to drop the change. If every repo should have it, propose the change upstream in house.`);
     }
   }
   for (const rel of arr(editedOrphans)) {
     console.log(`${'REFUSE'.padEnd(15)} ${rel}  (no longer in the plan, so render would remove it)`);
-    console.log(`  on-disk body no longer matches what render last wrote, so it is not removed silently. Exits: keep your edit somewhere that is yours, or \`house render --force-managed ${rel}\` to remove it anyway.`);
+    console.log(`  on-disk body no longer matches what render last wrote, so it is not removed silently. Exits: copy your edit somewhere that is yours, then run \`house render --apply --force-managed ${rel}\` to remove the file; or run that alone to drop the edit.`);
   }
   for (const u of arr(unsafeOrphans)) {
     console.log(`${'REFUSE'.padEnd(15)} ${u.path}  (${u.reason})`);
@@ -1978,7 +1980,7 @@ function printRenderPlan({ repoRoot, plan, skips, moduleWarnings, available, dro
     } else if (blockRemoval.status === 'refuse' && blockRemoval.problems) {
       console.log(`  the house-managed markers are broken, and ${markerProblemLines(blockRemoval.problems)} do not match the block the lock recorded, so they cannot be told apart from your own text. Delete the stale block lines there by hand, then \`house render --apply\`.`);
     } else if (blockRemoval.status === 'refuse') {
-      console.log(`  the house-managed block was edited by hand (or its markers are broken), so it is not removed silently. Exits: move your edit outside the markers, or \`house render --force-managed ${AGENTS_MD}\` to remove it anyway.`);
+      console.log(`  the house-managed block was edited by hand (or its markers are broken), so it is not removed silently. Exits: move your edit outside the markers, then run \`house render --apply --force-managed ${AGENTS_MD}\` to remove the block; or run that alone to drop the edit.`);
     }
   }
   printSettingsPlan(settingsEntry);
@@ -4737,8 +4739,8 @@ function cmdCheck(rawArgs) {
   const passthrough = [];
   for (let i = 0; i < rawArgs.length; i++) {
     const a = rawArgs[i];
-    if (a === '--repo') { repoArg = rawArgs[++i]; }
-    else if (a.startsWith('--repo=')) { repoArg = a.slice('--repo='.length); }
+    if (a === '--repo' && rawArgs[i + 1] !== undefined && !rawArgs[i + 1].startsWith('--')) { repoArg = rawArgs[++i]; }
+    else if (a.startsWith('--repo=') && a !== '--repo=') { repoArg = a.slice('--repo='.length); }
     else passthrough.push(a);
   }
   const repoRoot = resolveRepoRootFromValue(repoArg);

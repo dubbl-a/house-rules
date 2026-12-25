@@ -1351,6 +1351,15 @@ test('doctor: pools legacy worktree-keyed logs for the root, and ignores a sibli
 
 // ── check ────────────────────────────────────────────────────────────────
 
+test('#1003 check: a --repo with no value reaches the checker, which exits 2', () => {
+  const { cliPath, dir } = buildFixturePlugin();
+  installRealChecker(dir);
+  for (const args of [['--repo'], ['--repo='], ['--repo', '--only=todo']]) {
+    const r = exits(2, runCli(cliPath, ['check', ...args]), args.join(' '));
+    assert.match(r.err, /--repo needs a path/);
+  }
+});
+
 // `house check` runs the plugin's payload, never the repo's vendored copy, since a
 // sync uses it to preview the checker it is about to vendor (#32). The vendored
 // copy is CI's, run directly as `node .house/check.mjs`.
@@ -2511,6 +2520,53 @@ test('targets: a hand edit inside the block is refused and --force-managed AGENT
   assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), outside, 'block restored, outside edit kept');
 });
 
+// #1001: each message that prints a command about the block is followed as printed.
+function renderedBlockRepo() {
+  const { cliPath, dir, repo } = targetsFixture(['claude-code', 'codex'], { 'AGENTS.md': '# Ours\n' });
+  installRealChecker(dir);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  return { cliPath, repo, rendered: readFileSync(join(repo, 'AGENTS.md'), 'utf8') };
+}
+const PRINTED_BY = {
+  'the render refusal': (cliPath, repo) => runCli(cliPath, ['render', '--repo', repo, '--apply']).out,
+  'the checker finding': (cliPath, repo) => vendoredTamper(repo),
+  'the begin marker': (cliPath, repo) => readFileSync(join(repo, 'AGENTS.md'), 'utf8'),
+};
+for (const [damage, sources, edit] of [
+  ['an edit inside the block', ['the render refusal', 'the checker finding', 'the begin marker'],
+    (s) => s.replace('- Do the thing\n', '- Do the thing, locally reworded\n')],
+  ['a deleted end marker', ['the render refusal', 'the checker finding'], (s) => s.replace('<!-- house-managed:end -->\n', '')],
+]) {
+  for (const source of sources) {
+    test(`#1001 targets: ${damage} is repaired by the command ${source} prints`, () => {
+      const { cliPath, repo, rendered } = renderedBlockRepo();
+      assert.notEqual(edit(rendered), rendered);
+      writeFileSync(join(repo, 'AGENTS.md'), edit(rendered));
+      followPrinted(cliPath, repo, PRINTED_BY[source](cliPath, repo));
+      assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), rendered);
+    });
+  }
+}
+
+test('#1001 targets: the command for an edited block that is being removed takes it out, and the next --apply finishes', () => {
+  const { cliPath, repo, rendered } = renderedBlockRepo();
+  writeFileSync(join(repo, 'AGENTS.md'), rendered.replace('- Do the thing\n', '- Do the thing, locally reworded\n'));
+  writeHouseJson(repo, targetsHouse(null));
+  const r = exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  assert.match(r.out, /move your edit outside the markers, then run/);
+  followPrinted(cliPath, repo, r.out);
+  assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), '# Ours\n');
+});
+
+test('#1001 targets: a begin marker without --apply, as an older render wrote it, is still read and is brought up to date', () => {
+  const { cliPath, repo, rendered } = renderedBlockRepo();
+  const older = rendered.replace('house render --apply --force-managed', 'house render --force-managed');
+  writeFileSync(join(repo, 'AGENTS.md'), older);
+  assert.doesNotMatch(vendoredTamper(repo), /\[tamper\]/);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), rendered);
+});
+
 test('targets: gemini scaffolds GEMINI.md importing AGENTS.md, unless Gemini is already wired or GEMINI.md exists', () => {
   const { cliPath } = buildTargetsFixture();
   const bare = targetsRepo();
@@ -2585,6 +2641,8 @@ test('targets: marker lines quoted in an adopter code example refuse (exit 2) na
       for (const n of named) assert.match(r.out, new RegExp(`AGENTS\\.md:${n}\\b`));
       assert.match(r.out, /reserved for the house block/);
       assert.match(r.out, /code examples/);
+      // #1001: with no block in the lock, --force-managed cannot repair, so it is not offered.
+      if (!extra.length) assert.doesNotMatch(r.out, /house render [^`]*--force-managed/);
       assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), mine, 'file untouched');
     }
   }
@@ -2647,6 +2705,13 @@ test('targets: --force-managed refuses, naming the lines, when a broken block\'s
   const r = exits(2, runCli(cliPath, ['render', '--repo', repo, '--apply', '--force-managed', 'AGENTS.md']));
   assert.match(r.out, /AGENTS\.md:3-\d+/, 'names the unattributable lines');
   assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), broken, 'nothing written');
+
+  // #1001: without the flag it is not offered, and the printed instruction works.
+  const plain = exits(2, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  assert.doesNotMatch(plain.out, /house render [^`]*--force-managed/);
+  assert.match(plain.out, /Remove or reword the extra marker lines .*, then `house render --apply`/);
+  writeFileSync(join(repo, 'AGENTS.md'), broken.replace(/<!-- house-managed:begin .*\n/, ''));
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
 });
 
 test('targets: an invalid `targets` value makes render refuse instead of falling back and removing the block', () => {
@@ -2934,6 +2999,15 @@ console.log('old house check: ok');
 
 function runVendoredCheck(repo) {
   return spawnSync(process.execPath, [join(repo, '.house', 'check.mjs'), '--repo', repo], { encoding: 'utf8' });
+}
+const vendoredTamper = (repo) => spawnSync(process.execPath, [join(repo, '.house', 'check.mjs'), '--repo', repo, '--only=tamper'], { encoding: 'utf8' }).stdout;
+
+// #1001: runs the command a message printed, as printed, then shows the next --apply finishes.
+function followPrinted(cliPath, repo, text) {
+  const command = text.match(/house (render (?:--apply )?--force-managed [^\s`]+)/)?.[1];
+  assert.ok(command, text);
+  exits(0, runCli(cliPath, [...command.split(' '), '--repo', repo]), command);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']), `after \`house ${command}\``);
 }
 
 test('#135 confirm: refuses, writing nothing, while the vendored checker is not the plugin\'s; doctor says to sync first', () => {
@@ -3435,7 +3509,8 @@ test('#151 render refuses to delete a hand-edited managed file whose module was 
   assert.match(r.out, /^REFUSE\s+\.claude\/rules\/house\/gamma\.md/m);
   assert.ok(existsSync(gamma), 'the edited file stays');
   assert.equal(readFileSync(join(repo, '.house', 'lock.json'), 'utf8'), lockBefore, 'nothing rewritten');
-  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply', '--force-managed', '.claude/rules/house/gamma.md']));
+  assert.match(r.out, /copy your edit somewhere that is yours, then run/);
+  followPrinted(cliPath, repo, r.out);
   assert.ok(!existsSync(gamma), '--force-managed names the file, and render removes it');
 });
 
@@ -3995,7 +4070,7 @@ function unrecordedEditedGamma(cliPath) {
   return { repo, gamma: join(repo, rel) };
 }
 const UNRECORDED_LEFT = /^left\s+\.claude\/rules\/house\/gamma\.md\s+\(not recorded in the lock and differs from the rendered file, left in place\)/m;
-const FORGED_NOTE = /the repo's checker reports it as a forged managed header: delete it, or `house render --force-managed \.claude\/rules\/house\/(gamma|alpha)\.md` if its module is on/;
+const FORGED_NOTE = /the repo's checker reports it as a forged managed header: delete it, or `house render --apply --force-managed \.claude\/rules\/house\/(gamma|alpha)\.md` if its module is on/;
 
 test('#152 an unrecorded rule file that differs from the render is left by disable and by render', () => {
   const { cliPath } = buildEnableFixture();
@@ -4006,6 +4081,9 @@ test('#152 an unrecorded rule file that differs from the render is left by disab
     assert.match(r.out, UNRECORDED_LEFT, cmd[0]);
     assert.match(r.out, FORGED_NOTE, cmd[0]);
     assert.match(readFileSync(gamma, 'utf8'), /a line of the repo's own/, cmd[0]);
+    editJson(repo, 'house.json', (house) => { house.modules.gamma.enabled = true; });
+    followPrinted(cliPath, repo, r.out);
+    assert.doesNotMatch(readFileSync(gamma, 'utf8'), /a line of the repo's own/, cmd[0]);
   }
 });
 
@@ -6220,6 +6298,23 @@ test('ADR 0021 render: "rulesList": false writes no list, and turning it off rem
   const off = exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.ok(!existsSync(join(repo, RULES_LIST)), 'off again: swept');
   assert.match(off.out, /Removed[^\n]*\n(?: {2}\S+\n)* {2}\.claude\/rules\/house\/all-rules\.md/);
+});
+
+test('#1001 ADR 0021: each way out the hand-edited list refusal prints lets the next --apply finish', () => {
+  const { cliPath, repo } = fixtureAndRepo();
+  const on = { ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} } } };
+  writeHouseJson(repo, on);
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  const edit = () => writeFileSync(join(repo, RULES_LIST), `${readFileSync(join(repo, RULES_LIST), 'utf8')}- ours\n`);
+  edit();
+  followPrinted(cliPath, repo, exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply'])).out);
+
+  edit();
+  const r = exits(1, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+  assert.match(r.out, /set "rulesList": false in house\.json and rename the file to keep your text/);
+  renameSync(join(repo, RULES_LIST), join(repo, 'our-rules.md'));
+  writeHouseJson(repo, { ...on, rulesList: false });
+  exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
 });
 
 test('ADR 0021 disable: turning off the last rule-bearing module removes the list with the rules', () => {

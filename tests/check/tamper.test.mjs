@@ -245,7 +245,8 @@ test('tamper: an indented stray marker is reserved too; a single lone marker is 
   const b = run(lone, ['--only=tamper']);
   assert.equal(b.code, 1, b.out);
   assert.match(b.out, /AGENTS\.md:3\b/);
-  assert.match(b.out, /--force-managed AGENTS\.md/);
+  assert.match(b.out, /house render --apply --force-managed AGENTS\.md/);
+  assert.match(b.out, /if the block was also edited, delete what is left of it by hand/);
 });
 
 // The CLI writes the lock hash and the checker recomputes it, so the block

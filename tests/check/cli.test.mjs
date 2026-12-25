@@ -72,6 +72,17 @@ test('cli: an --only that names no family exits 2', () => {
   for (const args of [['--only='], ['--only=,'], ['--only']]) refused(args, /--only names no family/);
 });
 
+test('cli: --repo with no value exits 2', () => {
+  for (const args of [['--repo'], ['--repo='], ['--repo', '--json']]) refused(args, /--repo needs a path/);
+});
+
+test('cli: repeated --only flags add up, and a repeated name runs once', () => {
+  const { code, out } = run(todoRepo(), ['--only=todo', '--only=todo', '--only', 'drift']);
+  assert.equal(code, 1, out);
+  assert.match(out, /\[todo\]/);
+  assert.match(out, /Summary: 1 finding\(s\)/);
+});
+
 test('cli: --help prints the usage and runs no family', () => {
   const { code, out } = run(todoRepo(), ['--help']);
   assert.equal(code, 0, out);
