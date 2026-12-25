@@ -4,7 +4,7 @@ paths:
   - ".githooks/**"
   - ".env.example"
 ---
-<!-- house-managed v0.33.1 module=github source=modules/github/rules/github.md body-sha256=97cf2123fabf592cd44ce724f043a9fb85b2519d648c0371d39c10e7f50b38c6 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.33.1 module=github source=modules/github/rules/github.md body-sha256=4e749800d0033dc1ad107772e835129824f73da2377a7073ebc7ba7f8ff16dfb DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/github.md`. -->
 
 # GitHub, CI, and credentials
@@ -108,7 +108,7 @@ A session can read credential files and its subprocesses inherit its environment
 
 Scrub the build environment and hide the secrets file from disk during the build, since an adapter can read that file directly. A session-run build needs this too; the sandbox's credential deny or mask, once enabled, scrubs the environment for the commands it wraps.
 Scan the built output anyway, and fail the build on an embedded credential or personal data.
-In CI, before the build, write obviously fake credentials of at least 8 characters to the secrets file the build reads, and export the same values to the build step. After it, with that file back in place, run `scripts/house/scan-dist-secrets.mjs` (`--vars-file=` where that file is not `.dev.vars`, `--dist-dir=` where the output is not `dist`), then remove them, so a scrub regression fails the PR. This mode finds the values in that file, `--patterns` entries, and Postgres and Anthropic prefixes, not the eight formats above. Run it with `--self-test` as a CI step too.
+In CI, before the build, write obviously fake credentials of at least 8 characters, under the names the build reads, to its secrets file, and export the same values to the build step. After it, with that file back in place, run `node scripts/house/scan-dist-secrets.mjs` (`--vars-file=` where that file is not `.dev.vars`, `--dist-dir=` where the output is not `dist`), then remove them, so a scrub regression fails the PR. This mode finds the values in that file, `--patterns` entries, and Postgres and Anthropic prefixes, not the eight formats above. Run it with `--self-test` as a CI step too.
 <!-- Anchor: that scan and that self-test. -->
 
 ## Give a restricted key exactly one writable scope
@@ -120,7 +120,7 @@ Read the scopes off the vendor dashboard the day you issue the key, and cross-ch
 ## Treat a preview URL as production for exposure
 
 Cover every route of a preview URL with the auth policy, and write down any bypass as a decision.
-Send an unauthenticated request to every route on production and preview hosts, as the deploy script's post-deploy step and after any auth or routing change.
+Send an unauthenticated request to each route after any auth or routing change. Enforced by the deploy script's post-deploy step, sending an unauthenticated request to every route on production and preview hosts.
 <!-- Anchor: that post-deploy step. -->
 
 ## Label a non-secret as a non-secret

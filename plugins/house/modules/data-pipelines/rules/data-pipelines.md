@@ -7,7 +7,7 @@ These rules govern any script that acquires, transforms, or publishes data.
 ## End every pipeline run with a retro of invariants, deltas, and proposals
 
 End a run with three answers in descending loudness: are invariants coherent, what changed against the previous run, and what does labeled data propose. Print proposals; never adopt automatically.
-Keep a package script that passes each domain module to `evaluateDomain` from `scripts/house/retro.mjs` and exits with that file's `exitCode`, and run it before any publish or deploy. That file is a library; run as a command it checks nothing and exits 0.
+Enforced by the retro runner this module ships, `scripts/house/retro.mjs`, wired as a package script that exits non-zero on a hard invariant, before any publish or deploy.
 Ship a written report and a terminal digest carrying the fix line. Keep an all-domains form for pipelines too rare for a per-run hook, and narrow a retro's scope rather than skip the run.
 When parallel sessions share one store, trust an invariant line and read a delta sceptically: a mid-chain comparison of stored against live reads like data loss, and an absent key isn't one that fell to zero. Never quote a delta measured mid-chain.
 Where retro and pipeline compute the same thing, keep one implementation.

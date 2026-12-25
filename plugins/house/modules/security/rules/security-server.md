@@ -13,31 +13,31 @@ In the change that adds a sink, write a test that feeds it a quote, a tag, a new
 ## Never let a request choose what the server fetches, opens, loads, or runs
 
 Resolve a requested address, file path, upload, or serialized object against an allowlist after normalizing it. Store an upload outside the served root under a name the server chose, and check its type and size. Never deserialize untrusted data with a mechanism that can run code, and bind request fields to an explicit list.
-Write a test per entry point that sends an internal address, a parent-directory path, an oversized or mistyped file, and an extra field, and asserts each is refused.
+Enforced by a test per entry point that sends an internal address, a parent-directory path, an oversized or mistyped file, and an extra field, and asserts each is refused.
 <!-- Anchor: that test. -->
 
 ## Authenticate every non-public function, and authorize every object on the server
 
 Decide access on the server for every route and every object id a request names, check ownership and not only the login, deny by default, and make the check and the act one step.
-Write a test that requests each protected route unauthenticated and as the wrong user and asserts both fail.
+Enforced by a test that requests each protected route unauthenticated and as the wrong user and asserts both fail.
 <!-- Anchor: that test. -->
 
 ## Use vetted mechanisms for crypto, sessions, and transport
 
 Use the platform or a vetted library with its defaults for password hashing, tokens, and encryption, never a hand-rolled scheme, a fast general-purpose hash for a password, or a non-cryptographic random source for a secret.
-Keep a session or token short-lived and revocable, replace it at sign-in, and verify its signature, algorithm, and expiry on every use. Write a test that presents an expired, a tampered, and a wrong-algorithm token and asserts each is refused.
+Keep a session or token short-lived and revocable, replace it at sign-in, and verify its signature, algorithm, and expiry on every use. Enforced by a test that presents an expired, a tampered, and a wrong-algorithm token and asserts each is refused.
 Limit attempts on a credential, offer a second factor where the platform has one, send every connection over verified transport encryption, and never disable certificate checks, not even in a test helper.
 <!-- Anchor: that test. -->
 
 ## Fail closed, and tell an outside caller little
 
 Deny when a security decision errors, return a generic message to an untrusted caller, and log the detail on the server. engineering.md's teach-the-fix rule is for an operator reading a tool's output, not for a response crossing the trust boundary.
-Write a test that forces each error path and asserts a denial and a response body with no stack trace, file path, or query text.
+Enforced by a test that forces each error path and asserts a denial and a response body with no stack trace, file path, or query text.
 Log sign-ins, denials, and validation failures with who and when. Log ids, amounts, and outcomes, never a whole customer, charge, or row object. Keep secrets and personal data out of logs, addresses, caches, and responses, and collect and return only what the feature needs.
 <!-- Anchor: that test. -->
 
 ## Ship secure defaults, and bound what one caller can consume
 
 Ship with debug off, no default credential, nothing exposed that the feature does not need, and the framework's browser protections on (a content security policy, cookie flags, a cross-site request forgery defence). Limit request size, rate, and time per caller and any loop or allocation that input controls.
-Write a test that reads the production config and asserts each default, and one that exceeds each limit and asserts the refusal.
+Enforced by a test that reads the production config and asserts each default, and one that exceeds each limit and asserts the refusal.
 <!-- Anchor: those tests. -->

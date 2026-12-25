@@ -284,9 +284,15 @@ function isGlobPattern(pattern) {
 // A bare pattern with no `/` matches its basename at any depth, as Claude Code
 // matches `paths:` (ADR 0007). The test reads the pattern as written, so
 // `{a/b,c}` is anchored.
+const globRegExps = new Map();
 function globToRegExp(glob) {
-  const pat = glob.includes('/') ? glob : `**/${glob}`;
-  return new RegExp(`^${globSyntax(pat).src}$`);
+  let re = globRegExps.get(glob);
+  if (!re) {
+    const pat = glob.includes('/') ? glob : `**/${glob}`;
+    re = new RegExp(`^${globSyntax(pat).src}$`);
+    globRegExps.set(glob, re);
+  }
+  return re;
 }
 
 // Matcher for the config path lists: a wildcard-free entry means that file, or
@@ -865,7 +871,7 @@ function checkAnchorToken(tok, docPath, lineNo, o) {
   const idMatch = tok.match(/^#([a-z][a-z0-9-]+)$/);
   if (idMatch) {
     const id = idMatch[1];
-    if (!o.haystackText.includes(`id="${id}"`) && !o.haystackText.includes(`id='${id}'`)) {
+    if (!o.inHaystack(`id="${id}"`) && !o.inHaystack(`id='${id}'`)) {
       o.findings.push(mk('drift', docPath, lineNo, 'section id', tok));
     }
     return;
@@ -877,14 +883,14 @@ function checkAnchorToken(tok, docPath, lineNo, o) {
   if (/^[a-z][a-z0-9-]*$/.test(stripped)) {
     const prefix = o.classPrefixes.find((p) => stripped.startsWith(p));
     if (prefix) {
-      if (!o.haystackText.includes(stripped)) o.findings.push(mk('drift', docPath, lineNo, 'class', tok));
+      if (!o.inHaystack(stripped)) o.findings.push(mk('drift', docPath, lineNo, 'class', tok));
       return;
     }
   }
 
   // (f) ALL_CAPS_WITH_UNDERSCORES, >= 6 chars
   if (/^[A-Z][A-Z0-9_]{5,}$/.test(tok) && tok.includes('_')) {
-    if (!o.haystackText.includes(tok)) {
+    if (!o.inHaystack(tok)) {
       // With no haystackDirs no code is searched, so name that fix before the ignore
       // marker.
       const hint = o.haystackEmpty
@@ -1155,12 +1161,16 @@ function checkDrift(ctx) {
   };
 
   const haystackText = collectHaystack(ctx.repoRoot, ctx.allTracked, haystackDirs);
+  // Docs name the same constant many times, and the code can run to megabytes.
+  const found = new Map();
+  const inHaystack = (s) => { if (!found.has(s)) found.set(s, haystackText.includes(s)); return found.get(s); };
 
   for (const docPath of scanned) {
     const abs = join(ctx.repoRoot, docPath);
     if (!existsSync(abs) || specialFileKind(abs)) continue;
-    // The generated rules list names no anchor and has no `paths:` by design.
-    if (isRulesList(ctx, docPath)) continue;
+    // Both are generated from the rule files, each scanned itself. The index quotes
+    // their lines without the marker that spares a managed file.
+    if (isRulesList(ctx, docPath) || docPath === '.house/INDEX.md') continue;
     const raw = readFileSync(abs, 'utf8');
     const lines = raw.split('\n');
 
@@ -1236,7 +1246,7 @@ function checkDrift(ctx) {
       npmScripts: scriptsForRoot(docPkgRoot), scriptNamespaces: namespacesForRoot(docPkgRoot),
       bareScriptAllowlist, pathPrefixRe, pkgPathPrefixRe: docPkgRoot ? pkgPrefixReForRoot(docPkgRoot) : null,
       buildArtifactPrefixes, pathExists, componentAllowlist, componentSuffixes, componentBasenames,
-      componentExts, haystackText, haystackEmpty: !haystackDirs.length, classPrefixes, repoRoot: ctx.repoRoot, houseManaged,
+      componentExts, inHaystack, haystackEmpty: !haystackDirs.length, classPrefixes, repoRoot: ctx.repoRoot, houseManaged,
       findings: sink, docPkgRoot, untrackedSet,
     };
 

@@ -9,7 +9,7 @@ State in the repo whether a merge deploys, and name every surface where merged i
 
 ## Chain the deploy guards before building anything, and give them one named escape hatch
 
-As the deploy script's first step, before the build starts, call `assertMainAtOrigin`, `assertCiGreen` and `assertPrProvenance` from `scripts/house/deploy-guards.mjs`, each with the script's name: checkout clean and level with the remote, CI green on the tip, and the tip commit belonging to a merged pull request. That file is a library; run as a command it checks nothing and exits 0.
+As the deploy script's first step, before the build starts, run `git fetch origin`, since the guards read only the local copy of the remote branch, then call `assertMainAtOrigin`, `assertCiGreen` and `assertPrProvenance` from `scripts/house/deploy-guards.mjs`, each with the script's name: checkout clean and level with the remote, CI green on the tip, and the tip commit belonging to a merged pull request. That file is a library; run as a command it checks nothing and exits 0.
 Skip the pull request check, and say so, only where the remote plainly requires a pull request on the default branch. Protection that only requires status checks, or a ruleset that only blocks deletion or force-push, still allows a direct push, and a failed query proves nothing.
 Refuse a tip with no check runs unless the merged pull request whose merge commit is the tip had at least one check run on its head, all passing, on a tree equal to the tip's, and say which condition failed.
 Ask what else has written to the shared state the build reads, because a deploy publishes that store as it is now.
@@ -26,7 +26,7 @@ Write the test for the app-only fast path rather than leaving it to judgment: no
 
 Put the whole sequence in one script, print each step as it runs, and exit at the first failure naming the step.
 Never call the platform CLI by hand: a stray config file at the repo root can shadow the real one and ship an ungated service.
-In the committed Claude Code settings, deny the raw platform CLI, including its `npx` form, and add no allow rule for the named deploy script (`npm run deploy`), since an allow would skip auto mode's review of a production deploy. A `bash -c` wrapper or an absolute path gets past that deny, so the script's own guards remain the real gate.
+Enforced by the committed Claude Code settings permissions, which deny the raw platform CLI, including its `npx` form, and add no allow rule for the named deploy script (`npm run deploy`), since an allow would skip auto mode's review of a production deploy. A `bash -c` wrapper or an absolute path gets past that deny, so the script's own guards remain the real gate.
 Put the generators that produce what the build reads inside that script.
 Name that script as the canonical runbook and have other procedures point at it instead of inventing their own step list.
 <!-- Anchor: those settings, and the script's own guards. -->

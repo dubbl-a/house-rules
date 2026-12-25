@@ -48,6 +48,15 @@ test('drift: a path that does not exist is a finding inside an anchor comment, a
   assert.equal(other.code, 0, other.out);
 });
 
+// The index quotes each rule's first line, which is checked in the rule file.
+test('drift: a missing path in the generated .house/INDEX.md is no finding, and the same line in another doc is', () => {
+  const at = (doc) => run(sandbox({ 'src/real.ts': 'export const x = 1;\n', [doc]: '# Index\n\n- Do it\n  See `src/does-not-exist.ts` first.\n' }), ['--only=drift']);
+  const index = at('.house/INDEX.md');
+  assert.equal(index.code, 0, index.out);
+  const other = at('docs/INDEX.md');
+  assert.equal(other.code, 1, other.out);
+});
+
 test('drift: flags an npm script anchor that does not exist', () => {
   const dir = sandbox({
     'README.md': 'Run `npm run does-not-exist` first.\n',

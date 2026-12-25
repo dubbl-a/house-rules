@@ -8,7 +8,7 @@ paths:
   - ".claude/skills/**"
   - "docs/**"
 ---
-<!-- house-managed v0.33.1 module=docs source=modules/docs/rules/docs.md body-sha256=b1e5087d050c821c982b67ef24423b6e7d5de12eb885c408ba81d51d86970365 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.33.1 module=docs source=modules/docs/rules/docs.md body-sha256=8f9fb20d9e9217ede3fab048e1feb0cb1c61bf351f0b7437c95725f7945dc08b DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/docs.md`. -->
 # Maintaining the docs
 
@@ -38,7 +38,7 @@ Make each rule specific enough to act on and general enough to leave judgment op
 Keep em dashes out of prose. The scan always covers the README, and by default detects any website or knowledge base people read, public or internal to a team; `modules.docs.config.emDash.paths` adds more, `exclude` removes a file with its reason beside it, and `detect: false` turns detection off. Agent-facing files and verbatim records stay out.
 When a rule needs a date, a name, or a measured number to state itself, move that evidence to the archive and leave the rule.
 Keep tuned constants in code and reference them by name from the docs. A pinned figure is the one exception: its as-of date travels with the figure, never the rule.
-<!-- Anchor: `npm run check:house` (shape) fails a house rule file with a heading that is not imperative, a rule with no `Anchor:` line, an anchor comment that does not close on its own line, or a date-like or percent-like token in its prose, and fails an em dash in any file `modules.docs.config.emDash` puts in scope. It does not check the shape of a rule file the repo wrote itself; review does. -->
+<!-- Anchor: `npm run check:house` (shape) fails a house rule file with a heading that is not imperative, a rule with no anchor comment closed on its own line, or a date-like or percent-like token in its prose, and fails an em dash in any file `modules.docs.config.emDash` puts in scope. It does not check the shape of a rule file the repo wrote itself; review does. -->
 
 ## Keep files under budget: cut instead of appending, trim on a fixed cadence, split only to narrow what loads, and raise a ceiling only with a written reason
 
