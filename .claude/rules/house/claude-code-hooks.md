@@ -3,7 +3,7 @@ paths:
   - ".claude/settings*.json"
   - "plugins/*/hooks/**"
 ---
-<!-- house-managed v0.33.1 module=claude-code source=modules/claude-code/rules/claude-code-hooks.md body-sha256=36df9bdbd551885b1907be83bbd75ff0e975f8826cf4de5c85e901db928d46a4 DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
+<!-- house-managed v0.34.0 module=claude-code source=modules/claude-code/rules/claude-code-hooks.md body-sha256=36df9bdbd551885b1907be83bbd75ff0e975f8826cf4de5c85e901db928d46a4 DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`. -->
 # Claude Code: hooks and settings
 

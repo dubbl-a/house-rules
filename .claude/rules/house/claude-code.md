@@ -4,7 +4,7 @@ paths:
   - "CLAUDE.md"
   - "AGENTS.md"
 ---
-<!-- house-managed v0.33.1 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=21b92ec981c0a94e2780b6e395d75564a470789a92f83c6577871107dd3aadfb DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
+<!-- house-managed v0.34.0 module=claude-code source=modules/claude-code/rules/claude-code.md body-sha256=21b92ec981c0a94e2780b6e395d75564a470789a92f83c6577871107dd3aadfb DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`. -->
 # Claude Code: authoring
 
