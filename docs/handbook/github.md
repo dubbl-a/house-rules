@@ -160,6 +160,8 @@ Moved from the rule text, 2026-12-25: a fan-out command such as `/batch` opens e
 
 Native floor, as of 2026-09-02: Bash permission-rule matching, where a rule broad enough to allow a staging command allows the sweep-everything form of it too, so the approval prompt filters nothing about what one add pulls in (https://code.claude.com/docs/en/permissions.md).
 
+Moved from the rule text, 2026-12-25: auto mode's classifier blocks a secret-bearing commit by default, and a deny or ask rule on the sweep forms stops the invocation Claude usually writes in every mode, though the harness documents text-matched rules as no boundary.
+
 ## Classify a merged branch by its PR state, and never delete it from its own worktree
 
 **repo-a squash-merges, and both of Git's local signals lie because of it.** `git branch --no-merged master` reports squash-merged branches as still unmerged, because the squash commit has a different SHA and patch-id than the branch's own granular commits; `git cherry` (which compares by patch-id) over-reports for the same reason when many granular commits map to one squash. Neither is a reliable "is this branch's work already in master" signal. The reliable check is `gh pr list --head <branch> --state all --json number,state,mergedAt`: `MERGED` means the work is in master via squash and the branch is safe to delete. A second cross-check works even for a branch with no PR of its own: its unique commits carry `(#NNN)` squash-title suffixes, and if every `#NNN` they reference appears in `git log master`, the branch is an old pre-squash accumulation and still safe. A closed-but-unmerged PR is not automatically dead work either: PR #284 was closed as a duplicate of merged PR #285, fully superseded, and the closing comment is what tells you that rather than the branch state alone. Deletion mechanics matter too: a squash-merged branch needs `git branch -D` (force), because the safe `-d` refuses it on patch-id grounds and that refusal is not evidence the branch is unsafe to delete; the remote side goes through `gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/<branch>` because `git push origin --delete` is blocked from the master checkout by the `no-direct-master.sh` hook.
@@ -284,7 +286,7 @@ Decision records: [ADR 0013](../decisions/0013-branch-policy-enforced-by-git-hoo
 
 **The sandbox is a layer under this, not a replacement.** Where it is on it write-denies `.git/config` and `.git/hooks` for the commands it wraps. It is off by default, leaves the vendored `.githooks/` writable, and lets an unsandboxed retry through unless strict mode is set.
 
-Moved from the rule text, 2026-12-25: `house render` and arming keep `.githooks/pre-commit` and `.githooks/pre-push` executable.
+Moved from the rule text, 2026-12-25: `house render` and arming keep `.githooks/pre-commit` and `.githooks/pre-push` executable. A bare or safe-mode session loads no project hooks, while git still runs its own.
 
 ## Merging Dependabot action bumps in the adopters, #199
 
