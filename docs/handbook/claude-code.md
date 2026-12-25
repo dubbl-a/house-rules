@@ -970,21 +970,22 @@ The rebuild refuses unless each new anchor matches once.
 The fork's stages run as their own agent, 2026-12-25: the fork named no `agentType`, so every agent
 ran as the harness's default workflow agent. Observed in one account's transcripts since 2026-12-15,
 across 12 runs and 2,532 agents: the 2,058 of the default type had a median first request of about
-46,000 tokens. The text delivered at start was, by median, tool definitions 53 KB, the skill list
-30 KB, names of loadable tools 20 KB, instruction and memory files 16 KB and server instructions
-16 KB; at list price, assuming 3.8 bytes a token and no sharing between agents, that was about $210
-of the $268 those agents cost. In one of the runs, on Claude Code 2.1.358, the search, fetch and
-verify stages ran as `house-rules:researcher`: all 476 agents returned a structured answer, all 432
-votes had checked a source, and the median first request was about 26,700 tokens, about 9,700 of
-them instruction and memory files. An agent with `omitClaudeMd: true` and four tools, probed on
-2.1.358 through the Agent tool rather than the Workflow tool, got no instruction, rule or memory
-file and started at 5,337 tokens in a headless session with no server instructions. Documented:
-`omitClaudeMd` is a subagent frontmatter field (https://code.claude.com/docs/en/sub-agents); what
-the workflow agents carried is observed. All five stages now run as
+46,000 tokens. What each got at start was, by median, tool definitions 53 KB, the skill list 30 KB,
+names of loadable tools 20 KB, instruction and memory files 16 KB, server instructions 16 KB and
+forwarded messages 2 KB; at list price, assuming 3.8 bytes a token and no sharing between agents,
+that was about $210 of the $268 those agents cost. In one of the runs, on Claude Code 2.1.358, the
+search, fetch and verify stages ran as `house-rules:researcher`: all 476 agents returned a
+structured answer, all 432 votes had checked a source, and the median first request was about 26,700
+tokens, about 9,700 of them instruction and memory files. An agent with `omitClaudeMd: true` and the
+four tools, probed on 2.1.358 through the Agent tool rather than the Workflow tool, got no
+instruction or rule file and started at 5,337 tokens in a headless session with no server
+instructions. That the field also removes the memory index was observed on 2.1.305 (#325). The field
+itself is documented (https://code.claude.com/docs/en/sub-agents). All five stages now run as
 `house-rules:deep-research-stage`, with WebSearch, WebFetch, Read and Grep. Read and Grep stay
 because agents opened the PDFs and text files WebFetch saved. Bash, Edit and Write do not, since a
-page an agent reads can try to give it orders. There is no fallback to the default type, which
-would hand those tools and files back without saying so. The fork's own entry in the skill list,
+page an agent reads can try to give it orders; such a page can still ask for a local file to be read
+and put in a URL. There is no fallback to the default type, which would hand those tools and files
+back without saying so. The fork's own entry in the skill list,
 which every session on the machine loads, also shrank: its `whenToUse` had repeated the args and the
 launch rules that the `run-deep-research` skill holds, and now points at the skill.
 
