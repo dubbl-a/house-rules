@@ -1,4 +1,4 @@
-<!-- house-managed v0.32.0 generated=rules-list DO NOT EDIT: house render writes this list from the rule files beside it; "rulesList": false in house.json turns it off -->
+<!-- house-managed v0.33.0 generated=rules-list DO NOT EDIT: house render writes this list from the rule files beside it; "rulesList": false in house.json turns it off -->
 Each line is a rule this repo follows that `AGENTS.md` does not list; that file names the rest. The full text is in `.claude/rules/house/`.
 
 ### claude-code.md
