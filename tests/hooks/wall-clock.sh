@@ -4,19 +4,12 @@
 # for it. When the timeout fires the harness ends the hook with no decision, and
 # everything the guard denies is then only as good as `onFailure`.
 #
-# This is the one place the guard's time is checked: a scan that turned quadratic, a
-# sleep, a lock wait and a read that blocks all show here. It measures wall time, so it
-# must run ALONE, after the parallel suites have finished (the `verify` script in
-# package.json, and its own step in ci.yml). Beside anything else it would fail on load
-# alone.
+# It measures wall time, so it must run ALONE, after the parallel suites have finished
+# (the `verify` script in package.json, and its own step in ci.yml): beside anything
+# else it would fail on load alone.
 #
-# The inputs are the shapes that once ran past the timeout: a file written by heredoc
-# (many clauses), one very long clause, many short, redirected or escaped words, and an
-# MCP call of thousands of strings. Most end in a command that is refused, so the text
-# in front of it was read and not cut short.
-#
-# The bound is the registered timeout less MARGIN_MS. A hook that never returns is killed
-# a little past the timeout and fails on time, rather than hanging.
+# The inputs are the shapes that once ran past the timeout. Most end in a command that
+# is refused, so the text in front of it was read and not cut short.
 #
 # Run:  bash tests/hooks/wall-clock.sh   (also `npm run test:hooks:wall`)
 # Exits non-zero if any case fails.
@@ -55,29 +48,26 @@ TOTAL=0
 
 now_ms() { perl -MTime::HiRes=time -e 'printf "%d", time()*1000'; }
 
+# new_repo <dir> <branch> <hooks path> -- house.json and the vendored floor committed
+# on master, then <branch> checked out.
 new_repo() {
-  mkdir -p "$1"
-  git -C "$1" init -q
-  git -C "$1" config user.email test@example.com
-  git -C "$1" config user.name "House Test"
-  git -C "$1" config commit.gpgsign false
-  git -C "$1" checkout -q -b master
-  echo seed >"$1/.seed"
-  git -C "$1" add .seed
-  git -C "$1" commit -q -m seed
-}
-
-# adopt <dir> -> house.json and the vendored floor, committed, as run.sh does.
-adopt() {
   local dir="$1" rel
+  mkdir -p "$dir"
+  git -C "$dir" init -q
+  git -C "$dir" config user.email test@example.com
+  git -C "$dir" config user.name "House Test"
+  git -C "$dir" config commit.gpgsign false
+  git -C "$dir" checkout -q -b master
   printf '%s' '{"branchPolicy":"pr"}' >"$dir/house.json"
-  mkdir -p "$dir/.githooks/pre-commit.d" "$dir/.githooks/pre-push.d" "$dir/.githooks/reference-transaction.d"
+  mkdir -p "$dir/.husky" "$dir/.githooks/pre-commit.d" "$dir/.githooks/pre-push.d" "$dir/.githooks/reference-transaction.d"
   for rel in $FLOOR_PATHS; do
     cp "$FLOOR_SRC/$rel" "$dir/.githooks/$rel"
     chmod +x "$dir/.githooks/$rel"
   done
   git -C "$dir" add house.json .githooks
   git -C "$dir" commit -q -m house
+  git -C "$dir" checkout -q -b "$2"
+  git -C "$dir" config core.hooksPath "$3"
 }
 
 # What can be large goes in on stdin: one argv string on Linux ends at 128 KB.
@@ -94,11 +84,19 @@ mk_mcp_payload() {
     '{tool_name: "mcp__fs__write_file", tool_input: ., cwd: $cwd, hook_event_name: "PreToolUse"}'
 }
 
+pass() { TOTAL=$((TOTAL + 1)); printf '  ok    %s\n' "$1"; }
+fail() { TOTAL=$((TOTAL + 1)); FAILED=$((FAILED + 1)); printf '  FAIL  %s\n' "$1"; }
+# decided <want> <exit code> <output> -- true when the hook exited 0 and its output is
+# a deny (want "deny") or empty (want "allow"). Sets `decision`.
+decided() {
+  decision=$(printf '%s' "$3" | jq -r '.hookSpecificOutput.permissionDecision // ""' 2>/dev/null)
+  [[ "$2" -eq 0 ]] || return 1
+  if [[ "$1" == deny ]]; then [[ "$decision" == deny ]]; else [[ -z "$3" ]]; fi
+}
+
 # timed <label> <want> <payload>
-#   want: "deny" (the output must be a deny) or "allow" (no output). The hook must
-#   exit 0.
 timed() {
-  local label="$1" want="$2" payload="$3" start end ms out code decision
+  local label="$1" want="$2" payload="$3" start end ms out code decision=""
   start=$(now_ms)
   # A hook that blocks forever is killed past the timeout with its whole process
   # group: killing bash alone leaves a child (a sleep) holding the pipe open.
@@ -111,64 +109,46 @@ timed() {
   code=$?
   end=$(now_ms)
   ms=$((end - start))
-  decision=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // ""' 2>/dev/null)
-  TOTAL=$((TOTAL + 1))
   if [[ "$ms" -ge "$LIMIT_MS" ]]; then
-    FAILED=$((FAILED + 1))
-    printf '  FAIL  %s -- took %s ms of wall time, limit %s ms (the %s s hook timeout less %s ms)\n' \
-      "$label" "$ms" "$LIMIT_MS" "$_timeout_s" "$MARGIN_MS"
-  elif [[ "$code" -ne 0 || ( "$want" == deny && "$decision" != deny ) || ( "$want" == allow && -n "$out" ) ]]; then
-    FAILED=$((FAILED + 1))
-    printf '  FAIL  %s -- decided in %s ms but wrongly: code=%s decision=[%s]\n' "$label" "$ms" "$code" "$decision"
+    fail "$label -- took $ms ms of wall time, limit $LIMIT_MS ms (the $_timeout_s s hook timeout less $MARGIN_MS ms)"
+  elif ! decided "$want" "$code" "$out"; then
+    fail "$label -- decided in $ms ms but wrongly: code=$code decision=[$decision]"
   else
-    printf '  ok    %s in %s ms (limit %s)\n' "$label" "$ms" "$LIMIT_MS"
+    pass "$label in $ms ms (limit $LIMIT_MS)"
   fi
 }
 
-# exec_counted <label> <min> <max> <want> <payload>: the guard is allowed at most <max>
-# process starts (counted by PATH shims for the tools it runs) on this payload.
-# Wall time cannot show the cost of a process start that only an endpoint
-# security agent makes expensive: on 2026-10-22 (#460) a machine at load 140,
-# with such an agent scanning every exec, spent the whole 5 s on short git
-# commands. Each start there cost tens of milliseconds, so the count is the
-# measurable thing. The limits sit a little above today's counts, so a few more
-# processes on the common path fail here, not as a timeout on somebody's busy
-# machine. A command that moves no branch does not read the floor (ADR 0029).
+# exec_counted <label> <min> <max> <want> <payload>: the process starts of the guard on
+# this payload, counted by PATH shims for the tools it runs. Wall time cannot show
+# them: under an endpoint security agent that scans every exec, each costs tens of
+# milliseconds (#460). The limits sit a little above today's counts. <min> is there so
+# that a hook that exits early cannot pass on a low count.
 SHIM_DIR="$TMP_ROOT/shims"; mkdir -p "$SHIM_DIR"
 for _tool in git jq sed tr cat cmp head readlink dirname basename grep awk find uname; do
   _real=$(command -v "$_tool") || continue
   printf '#!/bin/sh\necho %s >> "$EXEC_LOG"\nexec %s "$@"\n' "$_tool" "$_real" >"$SHIM_DIR/$_tool"
   chmod +x "$SHIM_DIR/$_tool"
 done
-# <want> is "allow" or "deny": the hook must exit 0 and decide that way, and it
-# must have started at least <min>, so a hook that exits early on a payload it
-# should have read cannot pass on a low count.
 exec_counted() {
-  local label="$1" min="$2" max="$3" want="$4" payload="$5" n out code decision
+  local label="$1" min="$2" max="$3" want="$4" payload="$5" n out code decision=""
   EXEC_LOG="$TMP_ROOT/exec.log"; : >"$EXEC_LOG"; export EXEC_LOG
   out=$(printf '%s' "$payload" | PATH="$SHIM_DIR:$PATH" bash "$HOOK" 2>/dev/null)
   code=$?
   n=$(wc -l <"$EXEC_LOG" | tr -d ' ')
-  decision=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // ""' 2>/dev/null)
-  TOTAL=$((TOTAL + 1))
-  if [[ "$code" -ne 0 || ( "$want" == deny && "$decision" != deny ) || ( "$want" == allow && -n "$out" ) ]]; then
-    FAILED=$((FAILED + 1))
-    printf '  FAIL  %s -- wanted %s, got code=%s decision=[%s] out=[%s]\n' "$label" "$want" "$code" "$decision" "${out:0:120}"
+  if ! decided "$want" "$code" "$out"; then
+    fail "$label -- wanted $want, got code=$code decision=[$decision] out=[${out:0:120}]"
   elif [[ "$n" -gt "$max" ]]; then
-    FAILED=$((FAILED + 1))
-    printf '  FAIL  %s -- started %s processes, limit %s\n' "$label" "$n" "$max"
+    fail "$label -- started $n processes, limit $max"
   elif [[ "$n" -lt "$min" ]]; then
-    FAILED=$((FAILED + 1))
-    printf '  FAIL  %s -- started only %s processes, at least %s expected: the hook did not run the path this row is for\n' "$label" "$n" "$min"
+    fail "$label -- started only $n processes, at least $min expected: the hook did not run the path this row is for"
   else
-    printf '  ok    %s started %s processes (limit %s), %s\n' "$label" "$n" "$max" "$want"
+    pass "$label started $n processes (limit $max), $want"
   fi
 }
 
 echo "=== guard wall-clock: decides inside ${_timeout_s} s less ${MARGIN_MS} ms (serial, never beside another suite) ==="
 
-ex="$TMP_ROOT/execs"; new_repo "$ex"; adopt "$ex"; git -C "$ex" checkout -q -b feat/ex
-git -C "$ex" config core.hooksPath "$ex/.githooks"
+ex="$TMP_ROOT/execs"; new_repo "$ex" feat/ex "$ex/.githooks"
 exec_counted "an Edit of an ordinary file: process starts" 1 3 allow "$(mk_file_payload "$ex/README.md" "$ex")"
 exec_counted "an MCP write of an ordinary file: process starts" 1 3 allow "$(mk_mcp_payload '{"path":"README.md"}' "$ex")"
 exec_counted "git status on a feature branch, floor armed: process starts" 5 14 allow \
@@ -180,15 +160,12 @@ exec_counted "git commit on a feature branch, floor armed: process starts" 15 30
 git -C "$ex" checkout -q master
 exec_counted "git commit on master, floor armed, git's to refuse: process starts" 15 30 allow \
   "$(mk_payload "git commit -m x" "$ex")"
-git -C "$ex" config core.hooksPath .husky; mkdir -p "$ex/.husky"
+git -C "$ex" config core.hooksPath .husky
 exec_counted "git commit on master, floor not armed: process starts" 6 18 deny \
   "$(mk_payload "git commit -m x" "$ex")"
-git -C "$ex" config core.hooksPath "$ex/.githooks"
-git -C "$ex" checkout -q feat/ex
 
 # Another tool's hooks keep this one unarmed, so the strict reader runs too.
-sc="$TMP_ROOT/split"; new_repo "$sc"; adopt "$sc"; git -C "$sc" checkout -q -b feat/sc
-mkdir -p "$sc/.husky"; git -C "$sc" config core.hooksPath .husky
+sc="$TMP_ROOT/split"; new_repo "$sc" feat/sc .husky
 
 _g="gi""t"; _hp="hooks""Path"
 heredoc_cmd() {

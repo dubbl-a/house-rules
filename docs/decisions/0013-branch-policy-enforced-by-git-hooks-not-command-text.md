@@ -7,7 +7,7 @@ date: 2026-09-20
 
 > Amended by [0027](0027-the-floor-reads-the-policy-from-the-ref-it-governs-and-arms-under-any-policy.md) on 2026-12-20: "Policy is read from HEAD" below did not hold for `reference-transaction` and for `pre-push` when the remote's commit is missing, where a weaker policy on HEAD took effect before any PR. Each now reads the policy from the ref it governs, and the floor is armed whatever the branch policy.
 >
-> Amended by [0029](0029-the-guard-leaves-branch-moves-to-an-armed-floor-and-reads-strictly-without-one.md) on 2026-12-24: the guard asks nothing about branches where the floor is armed, arms one that is only unset, counts a floor that is merged on the remote's default branch as armed, and reads a command once. What this record says about how the guard reads a command, its limits and its false refusals is history; 0029 lists the ones that hold.
+> Amended by [0029](0029-the-guard-leaves-branch-moves-to-an-armed-floor-and-reads-strictly-without-one.md) on 2026-12-24: what this record says about how the guard reads a command, its limits and its false refusals is history. 0029 lists the ones that hold.
 
 ## Context and problem statement
 
@@ -143,11 +143,6 @@ typed, so a push naming a local symbolic ref under `refs/heads` that points at a
 is allowed and git moves the protected branch (#875). Armed, `pre-push` sees the resolved
 destination.
 
-Setting `core.ignorecase` to false, which turns off the case folding of protected names in the floor
-and the guard, is not on the disable list by decision: it is a deliberate act, and the guard exists to
-stop accidents (#982). Only the branch name is folded, not the folders before it, so `refs/Heads/main`
-is not read as `main` on such a disk; no ordinary command spells it so.
-
 Two more, each reproduced against the hook. The clause split frees the words of a `$(...)` after
 `-C`, so the verb behind it is not read as that command's verb: unarmed the guard refuses on one of
 the substitution's words, unless that word is a git command, as in
@@ -169,10 +164,10 @@ parsing that other spellings slipped a branch push past (#899).
 
 One slow shape is left. A clause holding many `git` words was listed once per word and each listing
 read them all again: 200 took 19 s, and take 0.3 s since each clause is listed once per directory
-(#913). A clause whose `git` words each name a different directory still costs a decision per
-directory: 25 take 1.1 s, 50 take 3.7 s and 100 take 15 s on a quiet 4-core machine, so somewhat more
-than 50 outlast the guard's timeout, where `onFailure: "block"` is expected to refuse the call as
-above. Listed, not fixed: each directory needs its own decision, and no ordinary command has that shape.
+(#913). A clause whose `git` words each name a different directory still costs a full reading per
+directory: 25 took 2 s, 50 took 7 s and 100 took 23 s on one laptop under load, so about 40 outlast
+the guard's timeout, where `onFailure: "block"` is expected to refuse the call as above. Listed,
+not fixed: each directory needs its own decision, and no ordinary command has that shape.
 
 A floor that is complete and committed but differs from the installed plugin's copy, as in a clone
 whose hooks are newer than the plugin, still reads as unarmed, since nothing vouches for its bytes.
@@ -233,64 +228,19 @@ or stands behind another program (`$SHELL -c`, `su -c`); a versioned shell name,
 blanks as `\x20`; `send-pack` behind a separator that is escaped or inside a `${...}`, as in
 `git -C a\;b send-pack`; unarmed, a push that names no ref and redirects to a file such as `"my log"`,
 behind a quoted string that holds a `>`, as in `echo "a > b"; git push origin > "my log"`;
-and the `git-send-pack` program run by its own path.
+a line that starts with `#` inside a
+heredoc that also holds a `$(...)`, or inside a `${...}` opened on an earlier line; the line below a
+comment that ends in a backslash, which is read as more of the comment; a configured alias whose body is
+`send-pack`; an option value with a git verb as its second word, as in `git -C "a log" commit`; a
+redirection glued to `git` itself, as in `git>log commit`, except before `send-pack`; and the
+`git-send-pack` program run by its own path.
 
 The later readings cost time on a very long command that the first one allows. `sh` followed by 3,000
-`-o x > l` took 1 to 4 s, and up to twice that unarmed with a quoted redirection target behind it. Both
-take under 0.3 s now, as does a script of 1,000 lines with a quoted target on each, since a clause that
-names nothing the scans act on is passed over (below).
-
-Two more readings close what still hid a refused command where the floor is armed (#961). `note` ends a
-comment at its newline when a backslash stands before it, and reads a `#` as text beside a heredoc the
-shell expands, in a line that holds a substitution, and in a command where a `${` is still open at a
-newline. `split` divides the words around `git` as the shell does: `git>log replace` is a `git replace`,
-a value such as `"a log"` or `"$(pwd)"` after one of git's own options is one word, read as `.`, and the
-`$` of a `$'...'` string is no part of it. In an armed repo `split` reads only what is refused in every
-floor state, so a commit behind `git -C "$(pwd)"` is still the floor's. A configured alias whose body
-names `send-pack` is refused there too.
-
-In a plain command a `cd` inside a subshell now ends with it (#963). It used to count for the rest of
-every command, which refused a commit in a worktree after `(cd <main> && git status)` and, unarmed,
-allowed one in the main checkout after `(cd <worktree> && ls)`. This is the one correction that can also
-take a refusal away. A first version made it for nearly every command and lost correct refusals, since a
-directory leaves a subshell in more ways than a text scan can list: through a value, as in
-`ROOT="$(cd <main> && pwd)"; git -C "$ROOT" merge`, a function, a here-string or an `eval`. So the test is
-now a list of what is allowed, not of what is not, and a command that fails it is read as before.
-
-A command is plain when it holds no `$`, no backtick and no `<<`, `<(` or `>(` anywhere, a message
-included; no `eval` and no computed path after `cd`, `pushd` or `-C`; when every parenthesis is paired and
-opens where a command starts; and when its clauses are the same in both readings, which a separator, a
-`#` or a newline inside quotes breaks, except in a one-line message. Beyond that, each clause starts with
-a command from a short list (`git`, `cd`, `ls`, `echo` and a few more that neither run another command
-nor move the shell unseen), and a `cd` takes one path and no option and is in no pipeline, not in the
-background and not behind a `||`. Those last tests are not made inside a first subshell that holds no
-other: up to its end both readings agree, and nothing run there can move the shell around it. That covers
-`case`, `if`, functions, `coproc`, `env -C`, `xargs`, `popd`, `source` and aliases without naming one.
-
-False refusals that stay: `out=$(cd <main> && ls); git commit`, `(cd <main> && ls); npm test; git commit`
-and a commit message of several lines after such a subshell. What stays let through while the floor is not
-armed: `(cd <worktree> && echo "$x"); git commit` on a protected branch. `tests/hooks/run.sh` pins both
-kinds. Running the subshell in a separate call avoids either.
-
-False refusals this adds: a comment that mentions a refused command and holds a `$(...)` or a backtick,
-in a command with a heredoc the shell expands above it; and, unarmed, text that glues a redirection
-to the word git, as in `--body "git>log is odd"`.
-
-Still not read, found while closing these: a `cd` that a `|` or a `&` puts in a subshell, one inside
-backticks, and one in a subshell inside a quoted string, as in `bash -c "(cd <dir>); git commit"`, which
-all still count for the rest of the command; the line below one that ends in two backslashes, which is
-joined to it; armed, an option value whose substitutions nest four deep; and an option value that
-`split` reads as `.` is decided in the payload's directory, so a repository that only such a value
-names, from outside any adopted one, is not seen.
-
-These readings run on more commands, and a command can be read a dozen times. When each reading put
-every clause through every scan, a file of 400 ordinary lines written by heredoc took 5 to 8 s, past the
-guard's timeout, where it had taken 2 to 3 s. Two things keep that down, and neither looks at a
-command's length. A loop over the clauses passes over one that holds none of the text its scans act on,
-which in a source file is nearly all of them; the test in the loop has to stay wider than the scans. And
-the scans over the whole command, which do not depend on the directory, run once per checkout in a
-reading. The same files take 2 to 3 s again, and ordinary short commands are not slower.
-`tests/hooks/wall-clock.sh` holds such a file under its limit.
+`-o x > l` takes about 4 s, and 8 s unarmed with a quoted redirection target behind it, past the
+guard's timeout; the first reading takes 0.1 s. A command the first reading refuses is still refused as
+fast as before, so the timeout can only stop one that `main` allowed before this change. Listed, not
+fixed: no ordinary command has that shape, and a script of 1,000 lines with a quoted target on each
+takes about 3 s.
 
 ### Confirmation
 
