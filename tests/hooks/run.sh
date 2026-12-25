@@ -463,7 +463,9 @@ for _i in "{\"path\":\"$ar/.githooks/pre-push\"}" '{"edits":[{"file":".GITHOOKS/
 done
 deny "MCP: git's per-user config" "$(mcp_call mcp__fs__write_file '{"path":"~/.gitconfig"}' "$ar")" "per-user config"
 deny "MCP: a path into an adopted repo's floor, from elsewhere" "$(mcp_call mcp__fs__write_file "{\"path\":\"$ar/.git/config\"}" "$na")" "$HOOKS_FILE"
-deny "MCP: a source and a destination, the second in an adopted repo" "$(mcp_call mcp__fs__copy_file "{\"from\":\"$na/.git/config\",\"to\":\"$ar/.git/config\"}" "$na")" "$HOOKS_FILE"
+# Built first: bash 3.2 expands the braces of a two-field object inside "$(...)".
+_i="{\"from\":\"$na/.git/config\",\"to\":\"$ar/.git/config\"}"
+deny "MCP: a source and a destination, the second in an adopted repo" "$(mcp_call mcp__fs__copy_file "$_i" "$na")" "$HOOKS_FILE"
 allow "MCP: a path into the hooks of a repo that never adopted house" "$(mcp_call mcp__fs__write_file '{"path":".git/config"}' "$na")"
 allow "MCP: a web link that names such a path" "$(mcp_call mcp__github__create_comment '{"body":"https://example.com/blob/main/.githooks/pre-push"}' "$ar")"
 deny "ACCEPTED FALSE DENY, MCP: a one-line text that names such a path" "$(mcp_call mcp__github__create_comment '{"body":"see repo/.githooks/pre-push"}' "$ar")" "word it without the path"
