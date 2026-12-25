@@ -30,7 +30,7 @@ Anchor: a unit test running the writer twice over unchanged input, asserting the
 
 ## Default to a dry run and require an explicit flag to write
 
-Make the dry run the default and `--apply` the opt-in: neither the harness nor its sandbox judges what a running script writes to a store, and rewind cannot undo it.
+Make the dry run the default and `--apply` the opt-in: neither the harness nor its sandbox judges what a running script writes to a store, and rewind cannot undo it. A new script's first run is a plan a human reads.
 Plan, validate, execute: emit a machine-verifiable diff, check it, then write, and leave an audit row per write. Gate deletion behind one script, one call site, its own breadcrumb.
 Roll out in tiers, small push before full, and head a script whose dry run would itself surface regressions with a do-not-run note.
 Review a rule that deletes text by reading what it removes on a full copy of real data, behind structural guards (headings removed only where the rule declares it, code fences still paired, answer-key passages still present, a second run removing nothing), since such a rule can pass its tests while removing neighbouring content.
