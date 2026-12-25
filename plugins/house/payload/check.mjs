@@ -1283,6 +1283,7 @@ function checkDrift(ctx) {
     let inFence = false;
     let fenceStart = -1;
     const comment = { open: false };
+    let commentStart = -1;
     let pendingIgnore = false;
     // ADR 0015: a locked AGENTS.md block is generated and skipped, but only while
     // its body matches the lock; a hand-edited block is gated like any text.
@@ -1298,6 +1299,7 @@ function checkDrift(ctx) {
 
       const scan = withoutComments(line, comment);
       if (scan === null) return;
+      if (comment.open) commentStart = lineNo;
 
       // The marker suppresses only the line immediately below it, blank or not, so a
       // stray marker cannot cover a later claim.
@@ -1310,6 +1312,7 @@ function checkDrift(ctx) {
       }
     });
     if (inFence) sink.push(mk('drift', docPath, fenceStart, 'unclosed fence', '```'));
+    if (comment.open) sink.push(mk('drift', docPath, commentStart, 'unclosed comment', '<!--'));
   }
 
   // A pass resting on an uncommitted ignore rule will not reproduce elsewhere.

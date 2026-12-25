@@ -54,9 +54,10 @@ Tested on 2.1.358, on a rule file with `paths:` and on an `AGENTS.md` that `CLAU
 |---|---|
 | Starts at the left margin and closes on its line: under a paragraph, under a list, after a blank line, with `<x>` or `--` inside | Nothing |
 | Starts at the left margin and closes on a later line | Nothing, and nothing of a heading inside it |
-| Indented by up to three spaces, after a blank line and outside a list | Nothing |
+| Indented by two or three spaces, after a blank line and outside a list | Nothing |
+| Two on a line that starts with one | Nothing, and the text between them arrives |
 | Indented, right under a paragraph or inside a list item | The comment |
-| Is itself a list item, sits in a quote, or follows text on the same line | The comment |
+| Is itself a list item, sits in a quote, or stands on a line that starts with text | The comment |
 | Inside a code fence | The comment |
 | Never closes | The comment and what follows it |
 | Opens in the middle of a line and does not close there | The line and what follows it |

@@ -53,6 +53,7 @@ test('drift: a line that closes its comments, or holds an opener inside its text
     '<!-- Anchor: a --> <!-- b -->',
     '<!-- Anchor: the `<!--` test -->',
     '<!-- a --> <!-- b',
+    '<!-- a --> text <!-- `src/gone-three.ts` -->',
     'Write `<!--` to open a comment.',
   ]) {
     const { code, out } = run(sandbox({
@@ -62,17 +63,19 @@ test('drift: a line that closes its comments, or holds an opener inside its text
     assert.equal(code, 1, `${first}\n${out}`);
     assert.match(out, /README\.md:2 \[file path\] src\/gone-one\.ts/, first);
     assert.match(out, /README\.md:3 \[file path\] src\/gone-two\.ts/, first);
+    assert.doesNotMatch(out, /gone-three/, first);
   }
 });
 
 test('drift: a comment that starts a line and closes further down is not read, and the text after it is', () => {
   const { code, out } = run(sandbox({
     'src/real.ts': 'export const x = 1;\n',
-    'README.md': '<!-- a note\nSee `src/gone-one.ts`.\n--> See `src/gone-two.ts`.\n',
+    'README.md': '<!-- a note\nSee `src/gone-one.ts`.\n--> See `src/gone-two.ts`.\nSee `src/gone-three.ts`.\n',
   }), ['--only=drift']);
   assert.equal(code, 1, out);
   assert.doesNotMatch(out, /gone-one/);
   assert.match(out, /README\.md:3 \[file path\] src\/gone-two\.ts/);
+  assert.match(out, /README\.md:4 \[file path\] src\/gone-three\.ts/);
 });
 
 // The index quotes each rule's first line, which is checked in the rule file.
@@ -291,6 +294,12 @@ test('drift: an anchor inside a fenced code block is not enforced', () => {
   const dir = sandbox({ 'README.md': '```\nSee `src/missing.ts`.\n```\n' });
   const { code } = run(dir, ['--only=drift']);
   assert.equal(code, 0);
+});
+
+test('drift: a comment that never closes is its own finding, at the line that opens it', () => {
+  const { code, out } = run(sandbox({ 'README.md': '# Guide\n\n<!-- a note ->\nSee `src/gone.ts`.\n' }), ['--only=drift']);
+  assert.equal(code, 1, out);
+  assert.match(out, /README\.md:3 \[unclosed comment\]/);
 });
 
 test('drift: an unclosed fence is its own finding', () => {
