@@ -346,6 +346,8 @@ deny_cmds "a dead hooks path, from a worktree: the main checkout is the one name
 s="$T/spot-husky"; new_repo "$s" "$PR"; add_floor "$s"; other_hooks "$s"
 deny_cmds "not armed over another tool's hooks" "$s" "Where another tool owns core.hooksPath" 'git commit -m x'
 hooks_path_is "not armed over another tool's hooks: the setting stays" "$s" .husky
+worktree "$s" "$T/spot-husky-wt" x
+deny_cmds "another tool's hooks folder, missing from a worktree" "$T/spot-husky-wt" "Where another tool owns core.hooksPath" 'git push'
 s="$T/spot-own"; new_repo "$s" "$PR"; add_floor "$s"; printf '#!/bin/sh\n' >"$s/.git/hooks/pre-commit"; chmod +x "$s/.git/hooks/pre-commit"
 deny_cmds "not armed over a hook in .git/hooks" "$s" "$NEEDS_PR" 'git commit -m x'
 hooks_path_is "not armed over a hook in .git/hooks: still unset" "$s" unset

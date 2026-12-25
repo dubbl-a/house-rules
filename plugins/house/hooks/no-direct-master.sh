@@ -667,8 +667,9 @@ floor_is_armed() {
   if ! [[ "$resolved" -ef "$owner/.githooks" ]]; then
     owner="$MAIN_ROOT"
     if ! [[ "$resolved" -ef "$owner/.githooks" ]]; then
-      # A directory that is gone runs no hooks; one that is there is another tool's.
-      [[ ! -d "$resolved" ]] || FLOOR_REASON='hookspath'
+      # A .githooks that is gone reads as unset; any other path is another tool's, there
+      # or not (husky's folder is missing from a new worktree).
+      [[ ! -d "$resolved" && "$hp" == *.githooks ]] || FLOOR_REASON='hookspath'
       return 1
     fi
   fi
