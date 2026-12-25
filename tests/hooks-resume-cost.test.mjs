@@ -140,7 +140,7 @@ test('names a live CURRENT.md and the line to give a fresh session, keeping the 
   const file = join(realpathSync(dir), 'handoffs', 'export', 'CURRENT.md');
   const msg = JSON.parse(runPayload({ cwd: dir }).stdout).systemMessage;
   assert.ok(msg.includes(`A handoff is in ${file}; after /clear, tell the new session "Continue from the handoff in ${file}; read it and run its resume checks first."`), msg);
-  assert.ok(msg.includes('a /compact now would pay the same rewrite first.'), msg);
+  assert.ok(msg.includes('if you need only the gist of it, run /compact first: that costs less than this rewrite and makes each later message cheaper, but loses some exact details.'), msg);
 });
 
 test('points at the pull request lookup when the repo has no live CURRENT.md', () => {
