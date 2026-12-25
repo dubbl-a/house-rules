@@ -8,7 +8,13 @@
 // Dist mode (default): second, independent layer against a secret reaching a
 // published static build output. Scans the built output directory for secret
 // material and fails if it finds any, regardless of whether env-stripping
-// earlier in the build missed something.
+// earlier in the build missed something. Looks for RULES (named key formats)
+// and the dist-mode markers below. A file it cannot read is an error.
+//   A RULES hit can be waived in the allowlist described below, read from the
+//   checkout, with the path relative to the repo root (dist/app.js). A marker
+//   hit cannot, so a waived anthropic-key still trips the sk-ant- marker.
+//   private-key-header needs key material after the header here, because
+//   browser crypto libraries carry the bare header string in their code.
 //
 // Git modes, the fallback where the plan refuses push protection:
 //   --staged   scan the index content of staged added/modified files; meant
@@ -43,9 +49,10 @@
 // Dist-mode markers:
 //   - every value in a vars file (--vars-file=<path>, default .dev.vars) that
 //     is at least MIN_MARKER_LENGTH characters. Values that parse as a URL
-//     (a connection string) also contribute their password and hostname as
-//     separate markers, so a reformatted or partially interpolated
-//     connection string still trips the scan.
+//     (a connection string) also contribute their password (as written and
+//     URL-decoded, in the git modes too) and hostname as separate markers, so
+//     a reformatted or partially interpolated connection string still trips
+//     the scan.
 //   - unconditional patterns that need no vars file at all, so the scan
 //     still means something with no secrets configured (a fresh worktree,
 //     most of CI): postgres://, postgresql://, sk-ant-.
@@ -61,8 +68,8 @@
 //   node scan-dist-secrets.mjs --self-test
 //
 // Exit: 0 clean, 1 a hit (in dist mode also a dist directory that is missing or
-// holds no files), 2 an error (git failure, unreadable blob, bad allowlist
-// line).
+// holds no files), 2 an error (git failure, unreadable file or blob, bad
+// allowlist line).
 //
 // Extra patterns, two ways (composable, both optional):
 //   --patterns=<path>            JSON file: an array of either plain strings
@@ -89,7 +96,7 @@ import {
 import { spawn, spawnSync } from 'node:child_process';
 import { parseEnv } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { join, dirname, resolve } from 'node:path';
+import { join, dirname, resolve, relative, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 
 // This file is vendored to <repo>/scripts/house/scan-dist-secrets.mjs, two
@@ -105,7 +112,7 @@ const UNCONDITIONAL_PATTERNS = [
   { name: 'sk-ant-', value: 'sk-ant-' },
 ];
 
-// Named key formats for the git modes. Each anchors on a vendor prefix and a
+// Named key formats, for every mode. Each anchors on a vendor prefix and a
 // length so ordinary prose and hashes do not trip it. Each starts on START
 // rather than \b, which an underscore defeats: a token may follow a non-
 // alphanumeric (token_<key>), a %XX URL-encoded byte (token%3D<key>), or a
@@ -113,6 +120,7 @@ const UNCONDITIONAL_PATTERNS = [
 // canary to CANARIES below; --self-test fails for a rule with no canary.
 const START = String.raw`(?:(?<![A-Za-z0-9])|(?<=%[0-9A-Fa-f]{2})|(?<=\\[nrt]))`;
 const rule = (name, source) => ({ name, re: new RegExp(source.replaceAll('<S>', START)) });
+const PEM_HEADER = String.raw`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`;
 export const RULES = [
   rule('aws-access-key-id', String.raw`<S>(?:AKIA|ASIA)(?!IOSFODNN7EXAMPLE)[0-9A-Z]{16}(?![A-Za-z0-9])`),
   rule('github-token', String.raw`<S>(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{70,})`),
@@ -121,12 +129,30 @@ export const RULES = [
   rule('slack-token', String.raw`<S>xox[abposre]-(?:\d{8,}(?:-\d+){0,2}|\d-\d{8,}(?:-\d+){0,2}|\d(?=-[A-Za-z0-9]{40,}))-[A-Za-z0-9]{10,}`),
   rule('stripe-live-key', String.raw`<S>[sr]k_live_[0-9A-Za-z]{24,}`),
   rule('google-api-key', String.raw`<S>AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])`),
-  rule('private-key-header', String.raw`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`),
+  rule('private-key-header', PEM_HEADER),
   rule('anthropic-key', String.raw`<S>sk-ant-[a-z]{2,6}\d{2}-[A-Za-z0-9_-]{40,}`),
   rule('openai-key', String.raw`<S>sk-proj-[A-Za-z0-9_-]{40,}`),
 ];
 
+// The 200 characters leave room for an escaped newline or a Proc-Type line
+// between the header and the key.
+const DIST_RULES = RULES.map((r) => (r.name === 'private-key-header'
+  ? rule(r.name, String.raw`${PEM_HEADER}[\s\S]{0,200}?[A-Za-z0-9+/]{40}`)
+  : r));
+
 class ScanError extends Error {}
+
+// Decodes each run of %-escapes on its own, so a malformed one stays as written
+// instead of throwing.
+function percentDecode(text) {
+  return text.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run;
+    }
+  });
+}
 
 // Build {name, value} markers from a .dev.vars-style file. Values under the
 // length floor are skipped — they're too short to be a real credential and
@@ -157,8 +183,9 @@ function markersFromVarsFile(varsPath, gitModes = false) {
       // Same length floor as the raw value — a one- or two-character
       // password/hostname isn't a usable marker, it's a false-positive
       // generator (it'll match arbitrary built output by coincidence).
-      if (url.password && url.password.length >= MIN_MARKER_LENGTH) {
-        markers.push({ name: `${name}:password`, value: url.password });
+      // A Set, because the decoded form is often the same string.
+      for (const password of new Set([url.password, percentDecode(url.password)])) {
+        if (password.length >= MIN_MARKER_LENGTH) markers.push({ name: `${name}:password`, value: password });
       }
       if (!gitModes && url.hostname && url.hostname.length >= MIN_MARKER_LENGTH) {
         markers.push({ name: `${name}:hostname`, value: url.hostname });
@@ -215,26 +242,40 @@ function walk(dir) {
   return out;
 }
 
-// Returns { hit: boolean, files: number }. Stops at the first hit — one leak
-// is enough to fail the build, and we never want to accumulate matched
-// values in memory or output.
-export function scan(distDir, markers) {
+// Returns { hit: {file, path, name, isMarker} | null, files, waived: Map<"path rule", reason> }.
+// `root` is what an allowlist path is relative to. Stops at the first hit that
+// is not waived — one leak is enough to fail the build, and we never want to
+// accumulate matched values in memory or output.
+function scanDist(distDir, markers, allow, root) {
   const files = walk(distDir);
+  const waived = new Map();
   for (const file of files) {
     let text;
     try {
       text = readFileSync(file, 'utf8');
-    } catch {
-      continue; // unreadable as text — skip rather than crash the scan
+    } catch (e) {
+      throw new ScanError(`cannot read ${file}: ${e.message}`);
     }
-    for (const marker of markers) {
-      if (text.includes(marker.value)) {
-        console.error(`scan-dist-secrets: LEAK — ${file} contains marker "${marker.name}"`);
-        return { hit: true, files: files.length };
-      }
+    const path = relative(root, file).split(sep).join('/');
+    const marker = markers.find((m) => text.includes(m.value));
+    if (marker) return { hit: { file, path, name: marker.name, isMarker: true }, files: files.length, waived };
+    for (const { name, re } of DIST_RULES) {
+      if (!re.test(text)) continue;
+      const waiver = waiverFor(allow, path, name);
+      if (!waiver) return { hit: { file, path, name, isMarker: false }, files: files.length, waived };
+      waived.set(`${path} ${name}`, waiver.reason);
     }
   }
-  return { hit: false, files: files.length };
+  return { hit: null, files: files.length, waived };
+}
+
+// Returns { hit: boolean, files: number }, and prints the hit and each waiver.
+export function scan(distDir, markers) {
+  const { hit, files, waived } = scanDist(distDir, markers, loadAllowlist('dist', ROOT), ROOT);
+  reportWaived(waived);
+  if (hit?.isMarker) console.error(`scan-dist-secrets: LEAK — ${hit.file} contains marker "${hit.name}"`);
+  else if (hit) reportHits([{ path: hit.path, commit: null, time: null, name: hit.name }]);
+  return { hit: hit !== null, files };
 }
 
 // ---------------------------------------------------------------------------
@@ -270,7 +311,7 @@ function parseAllowlist(text) {
 
 // --staged reads the allowlist from the index, so a waiver counts only once it
 // is staged (an unstaged edit is not what the commit will hold); --history
-// reads the checked-out file. A missing file is no waivers.
+// and dist mode read the checked-out file. A missing file is no waivers.
 function loadAllowlist(mode, root) {
   if (mode === 'staged') {
     const r = spawnSync('git', ['-C', root, 'show', `:${ALLOW_FILE}`], { maxBuffer: 1 << 26 });
@@ -278,6 +319,12 @@ function loadAllowlist(mode, root) {
   }
   const file = join(root, ALLOW_FILE);
   return existsSync(file) ? parseAllowlist(readFileSync(file, 'utf8')) : [];
+}
+
+const waiverFor = (allow, path, name) => allow.find((a) => a.rule === name && a.re.test(path));
+
+function reportWaived(waived) {
+  for (const [what, reason] of waived) console.log(`scan-dist-secrets: waived ${what}: ${reason}`);
 }
 
 // A glob with no slash matches the basename at any depth; `**` crosses
@@ -465,7 +512,7 @@ async function scanGit(mode, root, markers, rev = null) {
     const names = matchNames(body.toString('utf8'), markers);
     for (const e of where.get(oid)) {
       for (const name of names) {
-        const waiver = allow.find((a) => a.rule === name && a.re.test(e.path));
+        const waiver = waiverFor(allow, e.path, name);
         if (waiver) { waived.set(`${e.path} ${name}`, waiver.reason); continue; }
         const key = `${e.commit}\0${e.path}\0${name}`;
         if (seen.has(key)) continue;
@@ -543,8 +590,13 @@ async function runSelfTest() {
   try {
     // Dist mode.
     const marker = { name: 'SELF_TEST_CANARY', value: 'zz_self_test_canary_0000000000' };
-    writeFileSync(join(dir, 'index.html'), `<html>${marker.value}</html>`);
-    if (!scan(dir, [marker]).hit) selfTestFail('planted canary was not detected');
+    const dist = join(dir, 'dist');
+    mkdirSync(dist);
+    const scanPage = (text, markers = [], allow = []) => {
+      writeFileSync(join(dist, 'index.html'), `<html>${text}</html>`);
+      return scanDist(dist, markers, allow, dir);
+    };
+    if (!scanPage(marker.value, [marker]).hit) selfTestFail('planted canary was not detected');
 
     // Every rule fires on its canaries, and none on plain text.
     for (const rule of RULES) {
@@ -556,6 +608,18 @@ async function runSelfTest() {
     if (matchNames('nothing secret here, just prose and a sha ' + 'a'.repeat(40), []).length) {
       selfTestFail('a rule matched plain text');
     }
+
+    // The same in dist mode, where a private key needs its body, plus a waiver.
+    for (const rule of RULES) {
+      for (const c of CANARIES[rule.name]) {
+        const planted = rule.name === 'private-key-header' ? `${c}\\n${'M'.repeat(64)}` : c;
+        if (scanPage(planted).hit?.name !== rule.name) selfTestFail(`dist mode missed ${rule.name}`);
+      }
+    }
+    if (scanPage(CANARIES['private-key-header'][0]).hit) selfTestFail('dist mode flagged a private key header with no key');
+    const allow = parseAllowlist('dist/** github-token  # planted on purpose');
+    if (scanPage(CANARIES['github-token'][0], [], allow).hit) selfTestFail('dist mode did not apply a waiver');
+    if (!scanPage(CANARIES['openai-key'][0], [], allow).hit) selfTestFail('dist mode waived more than its entry');
 
     // Git modes against a throwaway repo, isolated from the caller's git
     // environment (a hook sets GIT_INDEX_FILE and friends).
@@ -640,7 +704,7 @@ async function runGitMode(mode, args) {
       ...markersFromConfig(patternsFile, process.env.SCAN_DIST_SECRETS_PATTERNS),
     ];
     const result = await scanGit(mode, top, markers, rev);
-    for (const [what, reason] of result.waived) console.log(`scan-dist-secrets: waived ${what}: ${reason}`);
+    reportWaived(result.waived);
     if (result.hits.length) {
       reportHits(result.hits);
       process.exit(1);
@@ -685,7 +749,13 @@ if (args.includes('--self-test')) {
     ...markersFromConfig(patternsFile, process.env.SCAN_DIST_SECRETS_PATTERNS),
     ...UNCONDITIONAL_PATTERNS,
   ];
-  const result = scan(distDir, markers);
+  let result;
+  try {
+    result = scan(distDir, markers);
+  } catch (e) {
+    console.error(`scan-dist-secrets: ERROR — ${e.message}`);
+    process.exit(2);
+  }
   if (result.hit) process.exit(1);
   // Nothing read is not clean: a build that moved its output can leave the old
   // directory behind, empty.
@@ -693,6 +763,6 @@ if (args.includes('--self-test')) {
     console.error(`scan-dist-secrets: ${distDir} holds no files, so nothing was scanned — the build may have moved its output; point --dist-dir at it`);
     process.exit(1);
   }
-  console.log(`scan-dist-secrets: clean — ${result.files} file(s), ${markers.length} marker(s) checked`);
+  console.log(`scan-dist-secrets: clean — ${result.files} file(s), ${RULES.length} rule(s), ${markers.length} marker(s) checked`);
   process.exit(0);
 }
