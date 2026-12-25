@@ -14,10 +14,10 @@ finding.
 ## Workspace
 
 - Enter a worktree before the first edit or branch through the harness's worktree tool. A manual
-  `git worktree add -b <branch> <path> origin/<default>` skips the tool's defaults and fails
-  read-only in the Bash sandbox on macOS and Linux; use it only when the tool cannot reach the
-  branch. Once pushed and clean, `git fetch`, then `git switch -c <branch> origin/<default>` in the
-  same worktree. If refused, use the tool; never retry another way.
+  `git worktree add -b <branch> <path> origin/<default>` fails read-only in the Bash sandbox; use it
+  only when the tool cannot reach the branch. Once pushed and clean, `git fetch`, then
+  `git switch -c <branch> origin/<default>` in the same worktree. If refused, use the tool; never
+  retry another way.
   Keep the main checkout for reading, merging, and cleanup; never branch there.
 - Before handing the user a command, put the session where it must run (leave the worktree) and
   name the directory; one that writes shared state names its expected output. Anything to copy
@@ -33,9 +33,8 @@ Each plugin agent (`house-rules:<name>`) pins its model, effort, and tools: `sco
 - The ladder, by capability and cost: Fable, Opus, Sonnet, Haiku. Opus is the default
   session for most work; reach for Fable for demanding reasoning, long-horizon agentic work,
   or where Opus at higher effort still falls short.
-- The harness runs a subagent, teammate, or workflow agent with no assigned model on the session's model
-  unless `CLAUDE_CODE_SUBAGENT_MODEL` says otherwise, so every off-roster call names a `model` and an
-  `effort` below the session unless the task needs the session's tier. Unset `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`
+- Every off-roster call, for a subagent, teammate, or workflow agent, names a `model` and an `effort`
+  below the session unless the task needs the session's tier. Unset `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`
   for any tiered run and `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` for `/deep-research`; each overrides named models.
 - Fable never runs on a subagent unless the user asks for it.
 - Judgment runs on Opus even on an Opus session: the refuter, the debugger, and any adjudication
@@ -44,11 +43,11 @@ Each plugin agent (`house-rules:<name>`) pins its model, effort, and tools: `sco
   edge cases are likely (a bug fix) or work is harder or longer, and Opus (explicit `model`) for complex
   agentic coding (big refactor, multi-hour build), cross-module invariants, or a Sonnet attempt that
   failed on reasoning. No design: plan first. If the debugger finds no root cause, offer Fable.
-- On `/deep-research`, never `Workflow({name: "deep-research"})`, which pins no model. Load the
+- On `/deep-research`, never `Workflow({name: "deep-research"})`. Load the
   `house-rules:run-deep-research` skill first and follow it: it asks the user the
   depth and the verify setting, with the cost of each, before launch.
-- Subagents report back and never spawn subagents. Roster agents cannot; any other, forks and
-  built-in general-purpose included, can by default, so its brief forbids it under DO NOT.
+- Subagents report back and never spawn subagents. An off-roster agent, forks and built-in
+  general-purpose included, can by default, so its brief forbids it under DO NOT.
 
 ## Delegation
 
