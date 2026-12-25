@@ -6,10 +6,17 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **`/house-rules:wrap-up` names the session on the read-only stop too.** A session that wrote nothing got one line and no name, so it kept the name of its first prompt in the resume list. It now also gets the `/rename` command, on the clipboard and in a fenced block, as a full wrap-up does. The checks that decide which path a session takes are unchanged. It comes with the plugin update.
+
 ### Fixed
 
 - **The advice on `/compact` after an idle gap is corrected (#898).** The sessions rule and the messages of `resume-cost.mjs` and `idle-cache-hold.mjs` said not to compact a stale session, because it would pay the same cache rewrite as resuming. It does not: in a trial on two stale sessions, a cold `/compact` cost about half of a plain resume's first message, and each later turn about a third, for one or two of ten questions about the history it could no longer answer. All three now say to compact first when you go back only for the gist of the history. Starting fresh from a handoff is still the first advice. The hook messages come with the plugin update and the rule with the next `/house-rules:sync`.
 - **`/house-rules:run-deep-research` says what to do when a run stops with `not found. Available agents:`.** A session opened before the plugin was updated does not have the fork's agent; `/reload-plugins` or a new session gets it. It comes with the plugin update.
+- **The settings template's deny rule for inline git config no longer refuses a branch switch or a count flag (#1020).** The old pattern also refused `git switch -c`, `git grep -c` and some compound commands that start with `git` and hold another program's `-c`. Change your `.claude/settings.json` by hand, since render never writes it: in `permissions.deny`, replace `"Bash(git * -c *)"` with `"Bash(git * -c *=*)"`, and keep `"Bash(git -c *)"`. In live runs on Claude Code 2.1.358 the new pattern still refused the inline-config calls tried. A command with `-c` and a `=` further on can still be refused.
+- **The docs rule no longer says the docs check resolves every backticked name (#1022).** The check reports some kinds of name and passes the rest without a word, so a doc could name a function or a flag that does not exist and pass. The rule now says so and tells the writer to grep for a function, a table, a flag or a bare file name, and its anchor comment lists the kinds. The check itself is unchanged. It reaches a repo on its next `/house-rules:sync`.
+- **The branch guard lets a command that names `.githooks`, `.git/hooks` or `.git/config` send its output to the null device (#1021).** A read such as `ls .githooks 2>/dev/null` was refused as a change to the git-hook floor. The whole words `2>/dev/null`, `>/dev/null` and `&>/dev/null` now pass, as `2>&1` does. Every other redirection in such a command is refused as before, with a space after the `>` or with anything glued on. It comes with the plugin update.
 
 ## [0.34.0] - 2026-12-25
 
