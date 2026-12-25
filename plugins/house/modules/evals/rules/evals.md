@@ -6,7 +6,7 @@ Background and evidence: the same heading in the house-rules package's `docs/han
 ## Split deterministic tests from model-behavior evals, and give each its own budget and cadence
 
 Keep the free, deterministic tests in the merge gate and run the paid, nondeterministic eval tier nightly or on demand under the runner's own cost ceiling and score threshold, on a cadence a person can pause, because a paid tier that can block a merge gets switched off the first week it is wrong.
-Anchor: the repo's eval suite, run on demand under its own ceiling, apart from the tests the gate runs on every pull request.
+Anchor: the repo's eval suite.
 
 ## Prove an eval can fail, then grade it with the cheapest grader that can
 
@@ -42,7 +42,7 @@ Anchor: the measurement harness prints n beside every rate and refuses to combin
 
 Seed the sampling so two initializing runs are byte-identical, since an unreproducible baseline fingerprint means nothing.
 Compute and validate everything a spending instrument will record (counts, fingerprints, config, output paths) before its first paid call, since a failure after the spend loses the run.
-Regenerate a sampled fixture from its source under a seed instead of curating it, and commit a hand-authored case set with a header saying how its cases were chosen and from what sources, since nothing in it is sampled and a generated key would grade the system against itself; treat a holdout as spent once validated against, require a byte-identical parity diff when a formula changes, log every assumption behind a modelled number with its re-pull command, move the baseline in the change that moves the numbers with the why in the PR, and read growth in reviewer-corrected labels as decay of the key rather than improvement.
+Regenerate a sampled fixture from its source under a seed instead of curating it, and commit a hand-authored case set with a header saying how its cases were chosen and from what sources; treat a holdout as spent once validated against, require a byte-identical parity diff when a formula changes, log every assumption behind a modelled number with its re-pull command, move the baseline in the change that moves the numbers with the why in the PR, and read growth in reviewer-corrected labels as decay of the key rather than improvement.
 When the instrument drives an agent, pin the bare non-interactive invocation that skips ambient discovery, or where bare mode cannot authenticate the leanest invocation the login allows (the strict server-config flag, project-only setting sources, auto memory turned off since setting sources do not exclude it, an explicit tool list, and the deny-by-default permission mode with an allowlist), pin a turn cap and a spend cap, since print mode sets no turn limit by default, and record the pricing basis beside any reported cost, since a pricing table, rate, or residency multiplier can move that figure without moving the bill and a resumed run's reported cost includes its earlier runs.
 Anchor: seeded regeneration asserted byte-identical in `tests/`.
 
@@ -54,7 +54,7 @@ Anchor: none (because which path is in use is read from session logs and habit, 
 
 ## Deny the eval session what the project allows, and fail a run whose results contain the key
 
-Pass every project allow, project skill tool grant, and project server the eval does not itself grant as a command-line deny, and turn off from the command line any project hook the eval does not measure, since a print-mode run uses a project's skill grants, servers, hooks, and env block even in a folder it never trusted, a trusted folder adds its allows, and a broad allow written for daily work is an open door in a measurement.
+Pass every project allow, project skill tool grant, and project server the eval does not itself grant as a command-line deny, and turn off from the command line any project hook the eval does not measure, since a print-mode run uses a project's skill grants, servers, hooks, and env block even in a folder it never trusted, and a trusted folder adds its allows.
 Detect answer-key contamination from tool results, not only tool inputs: a search that names no path gets past every path deny, so a run whose tool output contains the key fails, closed.
 Make it impossible for a test of the instrument to start a real session, by replacing the spawn with one that throws, since a test that takes the normal path by mistake spends money and leaves transcripts that read as measurements.
 Keep every transcript and re-score from the saved ones when scoring changes, writing beside the original report and never over it, so a scoring fix costs no sessions and the earlier number stays comparable.
@@ -74,7 +74,7 @@ Anchor: none (because estimating causes from transcripts is reading, which no ch
 ## Fingerprint what two arms compare, and print every field that differs
 
 Tell two corpora apart by a fingerprint of their content, never by a count, since an edit that keeps the count passes a count guard; where a side has no fingerprint, fall back and say a same-count change cannot be ruled out.
-Record the harness version, the model, tool, server, and plugin lists and the server and plugin error lists the session reports at start, and a fingerprint of the labels in force with each report, compare them between arms, and print one line naming every compared field that differs, since print mode skips a bad settings file or server entry without failing, and one changed value among many on a long line is easy to miss.
+Record the harness version, the model, tool, server, and plugin lists and the server and plugin error lists the session reports at start, and a fingerprint of the labels in force with each report, compare them between arms, and print one line naming every compared field that differs, since print mode skips a bad settings file or server entry without failing.
 When a label declares files interchangeable, count the group once in every measure that reads it.
 Anchor: tests of this repo's own comparison code that feed it a same-count content edit, a changed label set, and a citation of two members of one group, and assert the first two are flagged and the group scores at most one.
 

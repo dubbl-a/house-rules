@@ -152,6 +152,8 @@ Two steps apply to every repo. A session that wrote nothing says so in one line 
 
 **Matcher-consolidation arc, May 2026: PR #92 and the stack behind it.** A three-deep stack, PR K targeting PR J's branch and PR L targeting PR K's branch, ran into GitHub's inconsistent auto-rebase behavior. Merging PR J (`gh pr merge 92`) landed cleanly on master. But PR K's base was still PR J's now-merged branch on origin, so merging PR K succeeded and landed on `fix/apply-llm-enrichment-all-types`, not master; PR L had the same problem and landed on `feat/self-employed-flag`. Master ended up with only PR J's content, and PR K and PR L's commits were stuck on feature branches nobody was watching. The fix was a single leaf-branch catch-up PR, opened from the tip of the stack (which already carried the full chain of merges) targeting master directly, bringing every missing commit across at once. The standing check now: after merging a stack's parent, confirm each child PR's base actually re-targeted to master (`gh pr view <child> --json baseRefName`) before assuming the merge landed where it looks like it did.
 
+Moved from the rule text, 2026-12-25: a fan-out command such as `/batch` opens each unit's PR from that unit's own worktree.
+
 ## Stage explicit paths, never everything at once
 
 **repo-a, 2026-06-10, PR #350.** A `git add -A` while committing an unrelated results KV-put-throttle fix swept a 541-line, intentionally-untracked local file (`docs/tech-debt-primer.html`) into the commit and pushed it to `origin/master`. It was not site-served, since it lived under `docs/` rather than `src/pages/`, but it was meant to stay out of git entirely. It took a follow-up PR (#351) to `git rm --cached` it and add it to `.gitignore`. The repo carries other intentionally-untracked, local-only files the same way, so the fix is staging by explicit path (`git add <path1> <path2>`) and checking `git status --short` before every commit, not trusting a wide add to sort itself out.
@@ -181,6 +183,8 @@ Native floor, as of 2026-09-02: the periodic sweep of subagent and background-se
 **Worktree mechanics that keep the fixtures alive.** Each worktree needs its own `npm install`, its own dev-server port off a ladder (master at 4321, worktrees at 4322 and up), and symlinks, never copies, for shared gitignored fixtures. `entity-gold.csv` is named explicitly as the case that bites: it accumulates hand labels over time, so a worktree that copies it instead of symlinking it loses every label written there the moment the worktree is torn down. The same repo runs the heavier version of that arrangement for a bulk artifact: a roughly 8 GB gitignored council `meeting_archive/` is homed in exactly one checkout and symlinked into every other one, because two copies of it will not fit and a second crawl to rebuild it means hours of polite fetching against a host that disallows it (MEM-073). That makes the teardown step load-bearing rather than cosmetic: `git worktree remove --force` deletes gitignored files, which is the whole reason force is required, so the check before running it is `ls -l` and not `ls`, confirming the path in this worktree is the symlink and not the real directory. `ls` cannot tell them apart, and the run that gets it wrong is not recoverable from git.
 
 Native floor, as of 2026-09-02: worktree cleanup on session exit, which removes a clean worktree and its branch as the session ends, and so sequences nothing for a deletion ordered before that (https://code.claude.com/docs/en/worktrees.md#clean-up-worktrees).
+
+Moved from the rule text, 2026-12-25: `scripts/house/cleanup-worktree.sh` prints the command to run by hand when the remote delete fails.
 
 ## Keep credentials out of the repo, the commit, and the chat
 
@@ -279,6 +283,8 @@ Decision records: [ADR 0013](../decisions/0013-branch-policy-enforced-by-git-hoo
 **Known limit: a worktree created under a narrower PATH, 2026-11-17.** Claude Code 2.1.326 "Changed worktree creation, `/teleport` and IDE checkouts to run git with a stricter `PATH`" (https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md). A new worktree branch runs `reference-transaction`, which reads `house.json` with `jq`, or `node` when `jq` is absent, and refuses when `PATH` holds neither. That is the floor failing closed. The refusal prints the `PATH` the hook saw, so put `jq` or `node` in one of those folders, or run the git command from your own shell. `tests/githooks/run.sh` covers the commit and the worktree add; the harness's own worktree tool was not run.
 
 **The sandbox is a layer under this, not a replacement.** Where it is on it write-denies `.git/config` and `.git/hooks` for the commands it wraps. It is off by default, leaves the vendored `.githooks/` writable, and lets an unsandboxed retry through unless strict mode is set.
+
+Moved from the rule text, 2026-12-25: `house render` and arming keep `.githooks/pre-commit` and `.githooks/pre-push` executable.
 
 ## Merging Dependabot action bumps in the adopters, #199
 

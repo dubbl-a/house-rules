@@ -23,6 +23,8 @@ No incident recorded from inside the fleet; the rule is external, widely-held gu
 
 Slow-gate evidence (#569, an adopter repo): a gated suite on a 2-core runner hit its timeout with every test passing. Raising test concurrency changed nothing, because the suite was CPU-bound: summed test time rose while wall time held. Most of the time was database tests that each replayed every migration. Sharding across parallel jobs, each with its own throwaway database, cut wall time at a stated rise in runner minutes (the trade-off `github.md` asks to be named). Building the migrated schema once per run or per process removes the per-test replay.
 
+Moved from the rule text, 2026-12-25: the pr-checks template's steps need no credential, and its header names what is deliberately left ungated.
+
 ## Size the local gate for several sessions on one machine, and queue overlapping runs
 
 This package's own gate is the incident (#703, #710): several agent sessions each ran `npm run verify` on one 18-core laptop. The measured overlap is in the CHANGELOG's Unreleased entry "`npm run verify` admits a machine-sized number of runs at once": at a cap of six test files, one run took 107 s, two overlapping took 141 s at a peak 1-minute load of 15.3, and three overlapping took 175 s at a peak load of 24.5, over the core count. One machine, one run per scenario, memory not measured.
@@ -36,6 +38,8 @@ Measure before capping. The same section records that this package's suite, wher
 For adopters this is headroom, not a fix. No committed note measures an adopter's suite cost; the owner's reading when the gate shipped (2026-12-11) was that adopter suites are cheap today, and the rule asks for the gate only once overlapping runs load the machine, so a repo with a cheap suite wires nothing.
 
 The workspace-removal sentence in the fixture rule below comes from the same measurement. `research/test-concurrency/2026-12-11.md`, "Measurement: what the system daemons cost during `npm test`": the temp folder held 91,805 entries and 13 GB, nearly all with this package's test prefixes (#708). `research/test-reduction/2026-12-12.md`, "C. Fixture reuse", finding 17 (low) found no source showing leaked temp files slow a machine, so disk space is the reason; finding 16 (high) notes both runners clean up after a failed test and neither after a killed process.
+
+Moved from the rule text, 2026-12-25: the testing module ships `scripts/house/gate-slot.mjs`.
 
 ## Test the guard itself, as its own CI step
 
@@ -118,6 +122,8 @@ The same `vitest.config.mjs` carries a 15-line comment on its `oxc: { jsx: ... }
 ## Keep a demoted check running, reported, and counted
 
 No incident recorded inside the fleet; the rule is external, widely-held guidance drawn from the general alert-fatigue literature around continuous integration: demote a suite check that has produced a false positive to advisory rather than deleting it, and print its false-positive tally in the run output, because a red that is usually wrong trains the reader to skip every red, the true ones included (EXT-084, widely-held, no single canonical source pinned by this sweep). Deciding when a check has earned demotion, and how a checker carries its own tally, are `engineering.md`-level calls; this rule is narrower, the suite-level obligation to keep a demoted check running, reported, and counted rather than quietly dropped.
+
+Moved from the rule text, 2026-12-25: this package's checker counts findings and warnings separately in its run summary, so its own advisory checks still print and still count without failing the run.
 
 ## Rejected alternatives
 

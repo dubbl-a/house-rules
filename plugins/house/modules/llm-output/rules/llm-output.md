@@ -2,31 +2,30 @@
 # LLM output
 
 These rules cover any path where a model writes text or records that a person, a page, or a downstream system acts on.
-Output that reads as finished is not output that has been checked.
 Background and evidence: the same heading in the house-rules package's `docs/handbook/llm-output.md`.
 
 ## Quarantine model output until a human moves it
 
-The harness floor is its approval prompt on a write, which auto mode, now the built-in starting mode of an interactive terminal or VS Code session, and accept-edits both waive for edits inside the working directory, and which never outlives the session, so the durable gate must be structural: generate into an untracked directory and let a person move each file into the tracked one; that move is the sign-off, and unlike a review, cannot be skipped.
+The harness floor is its approval prompt on a write, which auto mode and accept-edits both waive for edits inside the working directory, and which never outlives the session, so the durable gate must be structural: generate into an untracked directory and let a person move each file into the tracked one; that move is the sign-off, and unlike a review, cannot be skipped.
 The machine may not vouch for its own guess: a queued row stays pending until a person promotes it, a dry run may admit nobody, and a hand-edited review file is never overwritten.
-Surface the real records for a person to direct, then execute the write and carry it through every downstream stage yourself: the decision is theirs, the bookkeeping is yours.
+Surface the real records for a person to direct, then execute the write and carry it through every downstream stage yourself.
 This governs an artifact heading for the tracked tree or published output, content a user or future session reads as finished; a status-tagged row scoped for auto-approval is a different surface below.
-Anchor: hook. The pre-commit hook refuses to stage the gitignored drafts directory, so promotion happens only by a human's move.
+Anchor: hook. The pre-commit hook refuses to stage the gitignored drafts directory.
 
 ## Keep a deterministic backbone and let the model fill the slots
 
 Put the process in data, the constants in config, the arithmetic in code, then let the model supply only judgment; anything re-derived from memory drifts between runs.
 Prefer a fixed code path whenever steps are knowable in advance, and reserve the model for work whose steps you cannot predict.
-Anchor a printed run or a workflow agent on a supplied output schema where one applies, since a printed run with an output schema returns its answer in a structured result field and refuses a schema that is not valid JSON Schema, and the harness validates a workflow agent's output against its schema, retries, and fails the call when the output cannot conform; a schema fixes shape, not footing, and not every keyword either: a printed run and an Agent SDK run both pass a format annotation unenforced, and a run of either kind that ends with no structured result, as when the model declines, is a failure to handle, not an answer.
+Anchor a printed run or a workflow agent on a supplied output schema where one applies, since a printed run with an output schema returns its answer in a structured result field, and the harness validates a workflow agent's output against its schema, retries, and fails the call when the output cannot conform; a schema fixes shape, not footing, and not every keyword either: a printed run and an Agent SDK run both pass a format annotation unenforced, and a run of either kind that ends with no structured result, as when the model declines, is a failure to handle, not an answer.
 Label which output parts were computed and which were judged, and carry review context inline with the row so a review step never has to resolve a path to know what it sees.
 Anchor: test. The deterministic half carries unit tests under `npm test`; an untested figure is a judgment call and must say so in the output.
 
 ## Report no finding rather than manufacture one
 
-Hold a high bar for a finding: review surfaces treat a run reporting nothing as normal, and this extends that floor to every report, so a real finding is a named edit with exact text, shipped as a pull request, not accumulated.
-Report an unmet requirement in a gap report instead of papering over it with the nearest substitute; that is the shape fabrication takes when a slot has to be filled.
+Hold a high bar for a finding in every report, so a real finding is a named edit with exact text, shipped as a pull request, not accumulated.
+Report an unmet requirement in a gap report instead of papering over it with the nearest substitute.
 Close every report with a limitations section naming what was not checked, so a thin pass never reads thorough.
-Anchor: schema. The report schema accepts an empty findings list and rejects a missing limitations section: silence validates, a hollow finding does not; never require a non-empty findings list, since the harness re-prompts a schema-bound run up to its retry limit and would press a finding out of nothing.
+Anchor: schema. The report schema accepts an empty findings list and rejects a missing limitations section; never require a non-empty findings list, since the harness re-prompts a schema-bound run up to its retry limit and would press a finding out of nothing.
 
 ## Refute with named lenses, drop by default, and log the drops
 
