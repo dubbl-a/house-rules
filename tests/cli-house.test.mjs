@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import nodePath, { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { NOT_ROOT } from './not-root.mjs';
 import { buildFacts, renderBlock, splice } from '../scripts/gen-module-facts.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -4006,7 +4007,7 @@ for (const [name, damage, says] of [
 
 // Preflight: everything that could stop a removal is checked before the first
 // write, so a refusal leaves the hooks path set and every file in place.
-for (const [name, damage, refused, alsoStay = []] of [
+for (const [name, damage, refused, alsoStay = [], options = {}] of [
   ['a hand-edited managed file', (repo) => { writeFileSync(join(repo, ALPHA_RULE), `${readFileSync(join(repo, ALPHA_RULE), 'utf8')}hand edit\n`); commitAll(repo); },
     [/^REFUSE\s+\.claude\/rules\/house\/alpha\.md/m]],
   ['a rule file the lock does not record whose body differs from the render', (repo) => unrecordInLock(repo, (p) => p === ALPHA_RULE, { path: ALPHA_RULE, to: (s) => olderHeader(s).replace('Body text for alpha.', 'An older body.') }),
@@ -4014,13 +4015,13 @@ for (const [name, damage, refused, alsoStay = []] of [
   ['a hook the lock does not record that differs from the render', (repo) => unrecordInLock(repo, (p) => p.startsWith('.githooks/'), { path: '.githooks/pre-push', to: (s) => `${s}# mine\n` }),
     [/^REFUSE\s+\.githooks\/pre-push\s+\(not recorded in the lock and differs from the rendered file/m]],
   ['a managed directory it cannot write', (repo, t) => { const dir = join(repo, dirname(ALPHA_RULE)); chmodSync(dir, 0o555); t.after(() => chmodSync(dir, 0o755)); },
-    [/^REFUSE\s+\.claude\/rules\/house\/alpha\.md\s+\(its directory cannot be written/m]],
+    [/^REFUSE\s+\.claude\/rules\/house\/alpha\.md\s+\(its directory cannot be written/m], [], NOT_ROOT],
   ['a lock entry naming a directory', (repo) => { editJson(repo, '.house/lock.json', (lock) => { lock.files.push({ path: 'src', module: 'alpha', source: 'x', bodySha256: 'x' }); }); commitAll(repo); },
     [/^REFUSE\s+src\s+\(a directory, not a file\)/m], ['src/a.js']],
   ['forged lock entries outside the repo and in .git', (repo) => forgeLockEntries(repo),
     [/^REFUSE\s+linkdir\/f\.txt\s+\(lock entry resolves outside this repo/m, /^REFUSE\s+\.git\/description\s+\(lock entry resolves inside \.git/m], ['linkdir/f.txt', '.git/description']],
 ]) {
-  test(`#152 uninstall refuses ${name} before anything is deleted or unset`, (t) => {
+  test(`#152 uninstall refuses ${name} before anything is deleted or unset`, options, (t) => {
     const { cliPath, env, repo } = uninstallFixture();
     damage(repo, t);
     const state = () => [gitStatusShort(repo), ...alsoStay.map((rel) => readFileSync(join(repo, rel), 'utf8'))];
@@ -5631,8 +5632,6 @@ test('#406 render --apply: a symlinked directory that stays inside the repo is s
 // by the exact command string; every other key and hook is the adopter's and
 // stays byte for byte.
 
-// Mode bits do not stop root, so these cannot fail there.
-const NOT_ROOT = { skip: process.getuid && process.getuid() === 0 ? 'running as root: chmod does not block it' : false };
 const stringifyJson = (obj) => `${JSON.stringify(obj, null, 2)}\n`;
 const ARM_COMMAND = 'bash "$CLAUDE_PROJECT_DIR/scripts/house/arm-git-hooks.sh" --repo "$CLAUDE_PROJECT_DIR"';
 const ARM_HOOK = { type: 'command', command: ARM_COMMAND, timeout: 10 };
@@ -5932,12 +5931,12 @@ function assertRuleNoted(out, why) {
   assert.doesNotMatch(note, /house render --apply/, 'render would add the rule back');
 }
 
-for (const [why, body, mode = 0o644] of [
-  ['cannot be written', stringifyJson({ permissions: { ask: [ASK_RULE] } }), 0o444],
+for (const [why, body, mode = 0o644, options = {}] of [
+  ['cannot be written', stringifyJson({ permissions: { ask: [ASK_RULE] } }), 0o444, NOT_ROOT],
   ['is not valid JSON', `{ "permissions": { "ask": [${JSON.stringify(ASK_RULE)}] },`],
   ['is not in the 2-space JSON form', `${JSON.stringify({ permissions: { ask: [ASK_RULE] } }, null, 4)}\n`],
 ]) {
-  test(`#163 uninstall --apply: a settings file that holds only the rule and ${why} is noted, not refused, and left as it is`, () => {
+  test(`#163 uninstall --apply: a settings file that holds only the rule and ${why} is noted, not refused, and left as it is`, options, () => {
     const { cliPath, env, repo } = armedUninstallFixture();
     writeFileSync(settingsPath(repo), body);
     commitAll(repo, 'rule only');

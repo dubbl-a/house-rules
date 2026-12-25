@@ -5,7 +5,7 @@ import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, utimesSync, symlinkSync, chmodSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, utimesSync, symlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -1105,8 +1105,7 @@ test('house cost forwards its arguments and the exit code to cost-report', () =>
 
 test('hook: a scan that dies is respawned once its lock is over an hour old, and a finished result stays due a week out', () => {
   const cfg = tmp();
-  const bad = put(join(cfg, 'projects'), 'p/s.jsonl', [entry({ ts: ago(60), inTok: 1e6 })]);
-  chmodSync(bad, 0); // the scan cannot read it and exits non-zero without writing a result
+  mkdirSync(stateFile(cfg), { recursive: true }); // a directory where the result goes: the scan cannot write it and exits non-zero, as root too
   const log = join(cfg, 'spawns.log');
   const env = { HOUSE_COST_CHECK_SPAWN_LOG: log };
   const spawns = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').length : 0);
