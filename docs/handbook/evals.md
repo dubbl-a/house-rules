@@ -81,6 +81,8 @@ Moved from the rule text, 2026-12-16: The harness advises pinning the model, can
 
 Cut from the rule on 2026-12-16, kept here as a note on tool behaviour: the bare non-interactive invocation is the harness's recommended mode for scripted calls.
 
+Moved from the rule text, 2026-12-25: print mode sets no turn limit by default.
+
 ## Evaluate the path a session actually takes
 
 A consuming repo's eval (2026-09-30) scored a tuned single-shot pipeline while everyday sessions went through a different, untuned tool that nothing measured; the strong score described a path nobody took. The same run showed the second half of the rule: a skill instruction that was right for normal sessions sent the eval session to another checkout, and the first fix tried was to edit the skill under test, which would have measured a skill nobody ships. The eval now tells its session about its environment in a system note and leaves the skill alone.
@@ -92,6 +94,8 @@ Moved from the rule text, 2026-12-16: The harness's eval runner carries the envi
 Four failures or measurements from the same consuming repo's run (2026-09-30), each the origin of one sentence of the rule. With project settings loaded, the project's own allow rules reached the eval session, so every project allow the eval does not itself grant is now passed as a deny. A search that named no path got past every Read deny and returned lines from the answer-key directory (the observed rows in `docs/handbook/sources/harness-survey.md`), so a run whose tool output contains the key path now fails, closed, which is detection from results rather than from inputs. A test of the command's rescore path ran the normal path instead and started two real sessions; the test file now replaces the spawn function with one that throws. And a scoring change is re-applied to saved transcripts without re-running sessions, writing beside the original report and never over it, so the earlier number stays comparable and the fix costs nothing.
 
 Moved from the rule text, 2026-12-16: The harness denies by path and tool input only and keeps run output without a re-score path, so the result check and the re-score are this repo's addition.
+
+Moved from the rule text, 2026-12-25: in a folder that has been trusted, the project's allow rules reach the eval session as well.
 
 ## Count what the agent did, not only whether it passed
 
@@ -112,6 +116,8 @@ Moved from the rule text, 2026-12-16: The harness's eval report shows each run's
 From the same work (issue #111, comment item 5). A guard that tells two corpora apart by counting items misses an edit that keeps the count, and two arms scored with different labels need flagging; one value among ten on a long line is easy to miss, so one line names every compared field that differs. Receipts: a text-cleaning pass changed 150 items at an unchanged count and passed the count guard; a reviewer found a grouped measure scoring 2.0 out of 1 when both members of a group were cited, because one call site was fed the per-file count.
 
 Moved from the rule text, 2026-12-16: The harness's eval runner records its version in each result document but compares nothing across reports, so the guard and its tests are this repo's addition.
+
+Moved from the rule text, 2026-12-25: print mode skips a bad settings file or server entry without failing.
 
 ## Sources
 

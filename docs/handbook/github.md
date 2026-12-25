@@ -35,6 +35,8 @@ The rule text until 2026-12-16, before its notes on tool behaviour were cut: Anc
 
 The rule text until 2026-12-16, before its notes on tool behaviour were cut: Anchor: `node .house/check.mjs --only=workflows` fails on a `uses:` not pinned by SHA, a workflow with no top-level `permissions:`, event data in a `run:` block or an agent's prompt input, and a `pull_request_target` checkout of the pull request head; the rendered `.github/workflows/pr-checks.yml` ships the read-only default and SHA pins to copy. A workflow the agent platform's setup installs counts too: same permissions, same pins, though its documented workflows pin the action by version tag; its shared app takes a permission set GitHub will not let you narrow, so where only the action needs an app, a custom one is the least-privilege route.
 
+Moved from the rule text, 2026-12-25: a print-mode run skips the trust dialog.
+
 ## Budget Actions minutes as account-wide money
 
 **The pool ran out, 2026-08-23.** GitHub's Actions allowance (2,000 minutes/month) is per account, not per repo, and every private repo on the account draws on the same pool at a 1-minute-per-job minimum, so run count costs as much as run duration. From 2026-08-23 until the pool cleared, every job in every private repo failed in about 4 seconds before its first step, with "The job was not started because recent account payments have failed or your spending limit needs to be increased." That message carries no logs and looks nothing like a code failure; the evidence lives in the check-run annotation, not the run log.
@@ -53,6 +55,8 @@ Native floor, as of 2026-09-02: the GitHub Action's own cost levers, `--max-turn
 
 **A hung job bills 360 minutes, 2026-10-19 (#298).** GitHub's default job timeout is 360 minutes, so a hung job on the account whose 2,000-minute shared budget ran out on 2026-08-23 would have spent most of a month's pool in one run. `plugins/house/templates/pr-checks.yml` already sets `timeout-minutes: 5`; the rule asks every job to carry a cap of that kind.
 
+Moved from the rule text, 2026-12-25: `--max-turns` and `--max-budget-usd` do not bound wall time, and a print-mode run waits on background work after its last turn.
+
 ## Open an issue instead of failing a scheduled run, and comment out a cron with its reason
 
 **repo-a, `.github/workflows/link-check.yml`.** Runs monthly (`0 9 1 * *`) and opens an issue on a broken external link rather than failing the run: "A 503 on someone else's campaign site is not a broken build, and a red X every month would train us to ignore it. The issue is the signal."
@@ -65,6 +69,8 @@ Native floor, as of 2026-09-02: the GitHub Action's own cost levers, `--max-turn
 
 Local scheduled jobs (#563, an adopter repo): two launchd jobs on one Mac broke silently after Homebrew auto-upgrades. One plist named Node by its versioned Cellar path, which an upgrade removed, so launchd could not start the job and no alert fired. In the other, an extension upgrade dropped support for the installed database major, so a nightly dump failed into a log nobody reads. A job that cannot start cannot report that, so the watcher has to sit outside it: a missed-run check that reads the expected output, or the scheduler's last exit status. The CI-schedule rule above covers only runs GitHub starts.
 Claude Code 2.1.333 "Changed `--allowedTools` and `--tools` to stop the launch on some lists given as several values; put the list in one value, such as `--allowedTools "Read,Edit,Write"`" (changelog, https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md, fetched 2026-12-01). The CLI reference (https://code.claude.com/docs/en/cli-reference, fetched 2026-12-01) still shows the flag's example as several quoted values, so the Anchor of this rule now says to give a scheduled run's list in one quoted value: a run that cannot launch posts no issue either.
+
+Moved from the rule text, 2026-12-25: a print-mode run denies any call that would need approval.
 
 ## Turn on push protection, head-branch deletion, and grouped dependency updates
 
