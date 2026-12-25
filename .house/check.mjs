@@ -1,165 +1,91 @@
 #!/usr/bin/env node
 // House self-contained checker.
 //
-// Vendored BYTE-IDENTICAL into every consuming repo as `.house/check.mjs`.
-// Runs on node:20+ builtins plus the `git` binary only: no npm dependencies,
-// no assumption that a package.json exists in the checker's OWN directory
-// (the target repo being checked may or may not have one; see per-check
-// notes below). Do not import anything from this repo's other files.
+// Vendored byte for byte into every consuming repo as `.house/check.mjs`, so it
+// runs on node:20+ builtins and `git` only: no npm dependencies, no package.json
+// assumed beside it, no imports from this repo's other files.
 //
 // Usage:
 //   node check.mjs [--only=fam,fam,...] [--json] [--repo <path>]
 //   node check.mjs --coload-floor=<n> [--only=coload] [--json]   (also list every co-load set of n lines or more; --json adds coloadSets)
 //   node check.mjs --coload-for=<path> [--json]   (the rules that load on one repo-relative path, each with its lines, and their sum against the ceiling; runs no family)
 //   node check.mjs --floor-status [--json] [--repo <path>]   (is this machine's git-hook floor armed; always exits 0)
-//   (--accept-lengths is still accepted and does nothing; see ratchetRaises)
+//   (--accept-lengths is still accepted and does nothing)
 //   (--json always carries coloadBytes, the worst co-load set by rule bytes, or null when no rule loads)
 //
 // Families (default: all): drift, todo, tamper, behind, shape, lengths,
-// coload, manifest, minutes, guard, workflows, agent-config.
+// coload, manifest, minutes, guard, workflows, agent-config, lockfile.
 //
 // Repo root: `git rev-parse --show-toplevel` from cwd, or the literal path
 // given to --repo (used as-is, not re-resolved through git).
 //
-// Config is read from <repoRoot>/house.json (schema:
-// plugins/house/schema/house.schema.json in the house package repo) and the
-// lock from <repoRoot>/.house/lock.json when present. Every knob a specific
-// consuming repo might need is a config key, not a hardcoded namespace; the
-// full list this file reads, and where each one lives in house.json:
+// Config is <repoRoot>/house.json and, when present, <repoRoot>/.house/lock.json.
+// Top-level house.json keys are described in the house package's
+// plugins/house/schema/house.schema.json. It does not describe a module's
+// `config`; the keys read there are below (rule path slots come from
+// MODULE_FACTS).
 //
-//   modules.docs.config.excludeFiles         array<glob|path|{path,why}>   drift doc-set exclusion;
-//                                              an object entry records why the exclusion is
-//                                              deliberate (ADR 0009) and satisfies the P9 nudge
-//   modules.docs.config.archiveDirs          array<glob|path|{path,why}>   drift archive exclusion
-//                                              (see scanArchive; object form as excludeFiles)
-//   modules.docs.config.scanArchive          boolean, default false
-//   modules.docs.config.roots                array<glob|path>   drift self-consistency: each must
-//                                                                resolve to >=1 tracked .md, and every
-//                                                                tracked .md under it must land in the
-//                                                                scanned set (catches an exclude/archive
-//                                                                glob that over-matches a root you meant
-//                                                                to always cover)
-//   modules.docs.config.bareScriptAllowlist  array<string|{token,kind,why}>   drift anchor kind (b)
-//                                              exemptions; an object entry records a token that is
-//                                              deliberately not a script (ADR 0009) and satisfies
-//                                              the P3 stale-allowlist warning
-//   modules.docs.config.extraPathRoots       array<string>      drift anchor kind (c) extra top dirs
-//   modules.docs.config.packageRoots         array<dir|{dir}>   drift: a doc under a listed dir
-//                                              resolves npm-script anchors (kinds (a)(b)) against
-//                                              that dir's package.json (unioned with the root's)
-//                                              and path anchors (kind (c)) against that dir first,
-//                                              then the repo root; the P3 allowlist check consults
-//                                              every listed dir's scripts too
-//   modules.docs.config.buildArtifactPrefixes array<string>     drift anchor kind (c) existence-exempt
-//   modules.docs.config.haystackDirs         array<glob|path>   drift anchor kinds (d)(e)(f)(h) haystack
-//   modules.docs.config.classPrefixes        array<string>      drift anchor kind (e)
-//   modules.docs.config.componentSuffixes    array<string>      drift anchor kind (h)
-//   modules.docs.config.componentAllowlist   array<string>      drift anchor kind (h) exemptions
-//   modules.docs.config.componentRoots       array<dir>, default ["src"]   drift anchor kind (h)
-//                                                                basename set: the dirs whose
-//                                                                component files name the tokens
-//                                                                a doc is allowed to cite
-//   modules.docs.config.componentExts        array<ext>, default
-//                                                [".astro",".jsx",".tsx",".vue",".svelte"]
-//   modules.docs.config.lengthLimits         object<glob|path, int|{lines,bytes}>   lengths family
-//                                              The lengths family ALSO warns on the auto-memory
-//                                              index, which has no config slot at all: it lives at
-//                                              <CLAUDE_CONFIG_DIR|~/.claude>/projects/<repo root
-//                                              with "/" turned into "-", or the name given by
-//                                              CLAUDE_CODE_PROJECT_DIR_NAME when that is set beside
-//                                              CLAUDE_CONFIG_DIR, as the harness requires
-//                                              >/memory/MEMORY.md,
-//                                              loads every session, and is cut at 200 lines or
-//                                              25KB. Warning only, never a
-//                                              finding, and silent when the file is absent,
-//                                              because it is machine-local and outside git.
-//                                              See ADR 0008.
-//   modules.docs.config.maxCoLoadLines       integer, default 400                   coload family
-//                                                (above 400 needs a `coload-ceiling` deviation: manifest family)
-//   ratchet["coload:bytes"]                  positive integer, written by render     coload family
-//                                                (the worst set's rule bytes, frontmatter excluded; read
-//                                                only, never written here. Over it fails unless a
-//                                                ratchetRaises entry covers it; missing or invalid
-//                                                fails once .house/lock.json exists)
-//   modules.docs.config.emDash               object, default                        shape family
-//                                              {"mode":"public","paths":["README.md"],
-//                                              "exclude":[],"detect":true}
-//                                              Which surfaces the em-dash ban covers. Unless
-//                                              `detect` is false, the markdown of any detected
-//                                              site or knowledge base (mkdocs, docusaurus,
-//                                              vitepress, astro, hugo, or a `site`, `website`,
-//                                              `wiki`, `handbook`, `kb` directory) is added to
-//                                              `paths`, and each root prints an info line. Dot
-//                                              directories, node_modules, vendor and
-//                                              third_party are never claimed. `mode: "off"`,
-//                                              `detect: false`, or `"paths": []` turn it off. `mode`
-//                                              "public" scans `paths`; "all" scans `paths` plus
-//                                              every rule file; "off" scans nothing, and an
-//                                              explicit `"paths": []` is a second off switch
-//                                              (an empty array wins over the default and is not
-//                                              a manifest finding). `paths` and `exclude`
-//                                              entries are a glob/path string or the
-//                                              {path, why} object form, matched exactly like
-//                                              every other docs path slot (a wildcard-free entry
-//                                              means that file, or that directory and everything
-//                                              under it). `exclude` narrows `paths` only: under
-//                                              "all" it can never drop a rule file. A malformed
-//                                              field is a manifest finding and falls back to its
-//                                              own default here, so a typo reverts that field to
-//                                              the default set rather than turning the scan off,
-//                                              and the manifest family names it.
-//   modules.github.config.actionsBudgetMinutes   integer, default 2000                  minutes family
-//                                                (explicit `null` means unmetered, e.g. a public
-//                                                repo's included Actions minutes; the minutes
-//                                                family then prints why it is not gated instead
-//                                                of estimating against a budget. Absent stays
-//                                                the default 2000, never treated as null.)
-//   modules.github.config.waivers            array<{check,path?,why}>, default []   workflows family
-//                                              ADR 0009 recorded reasons: each clears one check id,
-//                                              narrowed to a file or directory prefix by `path`;
-//                                              a `binary` entry's path is the binary allowlist.
-//                                              A malformed entry clears nothing and warns.
-//   modules.claude-code.config.waivers       array<{check,path?,why}>, default []   agent-config family
-//                                              (check "agent-settings"), same shape and rules
+// modules.docs.config:
+//   excludeFiles          array<glob|path|{path,why}>   left out of the drift scan; a `why`
+//                         records a deliberate exclusion (ADR 0009) and clears the warning
+//   archiveDirs           array<glob|path|{path,why}>   as excludeFiles, unless scanArchive
+//   scanArchive           boolean, default false
+//   roots                 array<glob|path>   each must match a tracked .md, and every tracked
+//                         .md under it must be scanned
+//   bareScriptAllowlist   array<string|{token,kind,why}>   tokens drift does not read as
+//                         scripts; the object form records a deliberate non-script
+//   extraPathRoots        array<string>   extra top dirs for path anchors
+//   packageRoots          array<dir|{dir}>   a doc under one resolves script and path
+//                         anchors against that dir as well as the repo root
+//   buildArtifactPrefixes array<string>   paths exempt from existence
+//   haystackDirs          array<glob|path>   code searched for ids, classes and constants
+//   classPrefixes         array<string>   a cited token with one of these prefixes must be
+//                         found in haystackDirs
+//   componentSuffixes     array<string>   a cited CamelCase name with one of these endings
+//                         must name a component file; empty turns that check off
+//   componentAllowlist    array<string>   component names exempt from that check
+//   componentRoots        array<dir>, default ["src"]   dirs whose component files name the
+//                         components a doc may cite
+//   componentExts         array<ext>, default [".astro",".jsx",".tsx",".vue",".svelte"]
+//   lengthLimits          object<glob|path, int|{lines,bytes}>   int = lines. The family also
+//                         warns on the auto-memory index (no config slot; ADR 0008).
+//   maxCoLoadLines        integer, default 400   most rule lines that may load on one path;
+//                         above 400 needs a `coload-ceiling` deviation
+//   emDash                object, default {"mode":"public","paths":["README.md"],
+//                         "exclude":[],"detect":true}   mode "public" scans `paths`,
+//                         "all" adds every rule file, "off" scans nothing. `detect` adds
+//                         the markdown of detected sites and knowledge bases.
+//                         `detect: false` stops that; mode "off", or `"paths": []` under
+//                         "public", turns the scan off. `paths` and `exclude` match like other docs path
+//                         slots; `exclude` never drops a rule file under "all".
 //
-// Plus the schema's own top-level keys as already defined: version,
-// defaultBranch, branchPolicy, protectedBranches, carveOuts, guard, targets,
-// rulesList, modules, deviations, ratchet, ratchetRaises. `manifest` hand-validates house.json
-// against those; every config key above lives inside a module's `config`
-// object, which the schema already leaves open (`{"type":"object"}`, no
-// additionalProperties restriction), so none of this needs a schema change
-// to be valid today. Root-level additionalProperties is false, so a new
-// top-level key needs a schema update first (`guard`, added for ADR 0009,
-// is the precedent).
+// modules.github.config:
+//   actionsBudgetMinutes  integer, default 2000; explicit null means unmetered
+//   waivers               array<{check,path?,why}>, default []   workflows family; each clears
+//                         one check id, narrowed by a file or directory `path`. A `binary`
+//                         entry's path is the binary allowlist.
+//
+// modules.claude-code.config:
+//   waivers               as above, for check "agent-settings"
+//
+// house.json's root is additionalProperties: false, so a new top-level key needs
+// a schema update first.
 //
 // Exit codes: 0 clean (warnings allowed), 1 findings, 2 unusable house.json
 // (only when a requested family that needs it -- tamper, manifest, coload,
 // guard -- can't get one; drift/todo/behind/shape/lengths/minutes degrade
 // gracefully with defaults instead of failing the whole run).
 //
-// House-managed files (a rule or payload file whose first line after any
-// frontmatter is the `<!-- house-managed ... -->` header) are scanned, but
-// their prose describes the PACKAGE, not the repo it was vendored into. A
-// consuming repo cannot edit them and cannot create the package's handbook,
-// its tests tree, or its npm scripts, so a token that fails to resolve there
-// is not a defect that repo can fix. Two rules follow from that, and both
-// exist because the package's own dogfood run is a false negative for every
-// consumer (the package repo has all of those files, so it never sees the
-// failure):
-//   - a script anchor (kinds (a) and (b)) on a managed file names the
-//     adopting repo's script surface, which the package cannot know, so an
-//     absent script there is skipped outright;
-//   - a token naming the package's own surface (see PACKAGE_SURFACE_PREFIXES)
-//     is dropped OUTRIGHT in a consumer rather than downgraded: no PR there
-//     can ever resolve it, and it stays a finding in the package repo, which
-//     is the run that gates it (ADR 0010);
-//   - every other unresolved token on a managed file is a FINDING when this
-//     repo is the package repo itself (plugins/house/modules/ is present, so
-//     the prose and its referents are both editable here) and a WARNING
-//     anywhere else.
-// Frontmatter `paths:` validation is NOT downgraded: a vendored rule scoped
-// to a glob that matches nothing in THIS repo loads nowhere, which is a
-// defect of this repo's house.json and is fixed by re-rendering.
+// House-managed files (first line after any frontmatter is the
+// `<!-- house-managed ... -->` header) describe the PACKAGE, and a consuming repo
+// can neither edit them nor create what they name. The package repo has all of it,
+// so its own run never shows a consumer's failure. Hence, on a managed file:
+//   - script anchors are skipped;
+//   - in a consumer, a token naming the package's own surface is dropped (ADR 0010);
+//   - any other unresolved token is a finding in the package repo (it has
+//     plugins/house/modules/) and at most a warning elsewhere.
+// A vendored rule's `paths:` that matches nothing is NOT downgraded: the rule
+// loads nowhere, and re-rendering fixes it.
 
 import { readFileSync, existsSync, writeFileSync, readdirSync, statSync, openSync, readSync, closeSync, realpathSync, accessSync, constants as fsConstants } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -173,9 +99,8 @@ const NEEDS_HOUSE_JSON = new Set(['tamper', 'manifest', 'coload', 'guard']);
 // ── generic helpers ─────────────────────────────────────────────────────
 
 function arr(x) { return Array.isArray(x) ? x : []; }
-// A FIFO, socket, or device blocks or never ends when opened for reading, so no
-// path the checker reads may be opened before this says it is safe (#165).
-// Follows symlinks: a link to a FIFO is as dangerous as the FIFO.
+// A FIFO, socket, or device blocks or never ends when read, so no path the
+// checker reads may be opened before this clears it (#165). Follows symlinks.
 function specialFileKind(p) {
   try {
     const st = statSync(p);
@@ -188,10 +113,8 @@ function safeRead(p) {
   try { return readFileSync(p, 'utf8'); } catch { return ''; }
 }
 
-// #165: the docs-drift-ignore markers, matched without a regex whose
-// `(?:(?!-->)[\s\S])*` tail rescans the line from every unclosed `<!--`
-// head (quadratic). A head qualifies with `:` plus any later `-->`, or with
-// only whitespace before `-->`; a marker with no closing `-->` matches nothing.
+// The docs-drift-ignore markers, matched without the obvious regex, which is
+// quadratic on a line with many unclosed `<!--` (#165).
 // Returns null, or {reason} (reason null for the colonless form).
 function docsMarker(line, kind) {
   const head = kind === 'file' ? /<!--\s*docs-drift-ignore-file/g : /<!--\s*docs-drift-ignore(?!-file)\b/g;
@@ -224,10 +147,8 @@ function gitLsFilesZ(repoRoot, extraArgs = []) {
   try { out = git(repoRoot, ['ls-files', '-z', ...extraArgs]); } catch { return []; }
   return out.split('\0').filter(Boolean);
 }
-// The INDEX mode of each of `paths`, as Map<path, '100644'|'100755'|...>. A
-// path the index does not hold is simply absent from the map. The index is
-// what a fresh clone gets, so it is the only place a file's executable bit is
-// a property of the REPO rather than of one machine's checkout.
+// Map<path, INDEX mode> for the `paths` the index holds. The index, not this
+// checkout, is what carries a file's executable bit to a fresh clone.
 function gitIndexModes(repoRoot, paths) {
   if (!paths.length) return new Map();
   let out;
@@ -240,12 +161,10 @@ function gitIndexModes(repoRoot, paths) {
   }
   return map;
 }
-// #18: which of `paths` do git's ignore rules swallow? Asked of git itself
-// (every .gitignore, info/exclude, core.excludesFile), never parsed by hand.
-// --no-index evaluates a path even if it is tracked; paths need not exist.
-// Returns Map<path, 'source:line "pattern"'> (empty when none is ignored) or
-// null when git could not answer, so the caller can say "unknown" instead of
-// printing a pass it did not earn.
+// Which of `paths` git's ignore rules swallow, asked of git itself. Returns
+// Map<path, 'source:line "pattern"'>, or null when git could not answer, so the
+// caller says "unknown" rather than printing a pass (#18). `--no-index` answers for a
+// tracked path too.
 function gitIgnoredMap(repoRoot, paths) {
   if (!paths.length) return new Map();
   const res = spawnSync('git', ['check-ignore', '--no-index', '--stdin', '-z', '-v'], {
@@ -263,13 +182,10 @@ function gitIgnoredMap(repoRoot, paths) {
   return out;
 }
 
-// One pass over a glob: its regular expression source, how many alternatives
-// its braces expand to, and whether it holds brace alternation or a bracket
-// class at all. `{a,b}` is alternation (it nests, takes an empty alternative,
-// and may hold `*` and `/`) and compiles to one non-capturing group; `[abc]`,
-// `[a-z]`, `[!a]` and `[^a]` match one non-slash character. A `{...}` with no
-// top-level comma, an unbalanced brace, an unclosed or uncompilable `[`, and a
-// backslash-escaped `{` or `[` stay literal (#729).
+// One pass over a glob: regex source, how many alternatives its braces expand
+// to, and whether it holds brace alternation or a bracket class. A `{...}` with
+// no top-level comma, an unbalanced brace, an unclosed or uncompilable `[`, and
+// an escaped `{` or `[` stay literal (#729).
 // plugins/house/scripts/house keeps a copy of this; change both together.
 function globSyntax(pat) {
   const groups = new Map(); // index of a `{` -> its group, or null when it is literal
@@ -351,35 +267,25 @@ function globSyntax(pat) {
   return { src: top.src, count: top.count, special, unclosed };
 }
 
-// Claude Code gives a rule's whole `paths:` list one budget of 1,000 expanded
-// patterns and uses a pattern that would pass it unexpanded, so its literal
-// braces match no file. The matcher still expands in full; validateRulesFrontmatter
-// reports a rule past the budget (#729).
+// Claude Code gives a rule's whole `paths:` list 1,000 expanded patterns and
+// uses a pattern that would pass that unexpanded, so it matches no file. The
+// matcher here expands in full; validateRulesFrontmatter reports the excess.
 const GLOB_MAX_ALTERNATIVES = 1000;
 
-// Is `pattern` a glob rather than a literal path: a wildcard, brace
-// alternation, or a closed bracket class.
 function isGlobPattern(pattern) {
   return /[*?]/.test(pattern) || globSyntax(pattern).special;
 }
 
-// `**` crosses `/`, `*` does not, `?` matches one non-slash char, and a bare
-// pattern with no `/` at all matches its basename at any depth (mirrors how
-// Claude Code matches a bare filename glob in `paths:` frontmatter -- see
-// docs/decisions/0007-path-scoped-rules-load-on-read.md in the house repo).
-// The bare test reads the pattern as written, so `{a/b,c}` (a `/` inside the
-// braces) is anchored, not given the `**/` prefix.
+// A bare pattern with no `/` matches its basename at any depth, as Claude Code
+// matches `paths:` (ADR 0007). The test reads the pattern as written, so
+// `{a/b,c}` is anchored.
 function globToRegExp(glob) {
   const pat = glob.includes('/') ? glob : `**/${glob}`;
   return new RegExp(`^${globSyntax(pat).src}$`);
 }
 
-// Looser matcher used for the convenience config lists (excludeFiles,
-// archiveDirs, roots, haystackDirs, lengthLimits keys): a literal path with
-// no wildcard char is treated as "this file, or this directory and
-// everything under it" (matching repo-b's EXCLUDES prefix convention);
-// anything with `*`, `?`, brace alternation or a bracket class goes through
-// the real glob engine above.
+// Matcher for the config path lists: a wildcard-free entry means that file, or
+// that directory and everything under it.
 function matchesConfigPath(file, pattern) {
   if (isGlobPattern(pattern)) return globToRegExp(pattern).test(file);
   const trimmed = pattern.replace(/\/+$/, '');
@@ -400,19 +306,9 @@ function countLinesExcludingFrontmatter(raw) {
   return (stripFrontmatter(raw).match(/\n/g) || []).length;
 }
 
-// The head window a file-level marker must sit in: the first `n` lines, or,
-// when the file opens with YAML frontmatter, the first `n` lines after the
-// closing fence (nothing can sit above the fence without breaking whatever
-// parses the frontmatter, which is what made the fixed window unusable for
-// frontmatter-carrying docs). An unterminated fence leaves the window at the
-// top of the file; those lines sit inside the broken fence, which is the
-// file's own defect to fix.
-// The top-of-file window is always included, not replaced: a doc whose first
-// line is a Markdown thematic-break `---` (with another `---` further down)
-// LOOKS like frontmatter to frontmatterCloseIndex, and relocating the window
-// wholesale would silently un-honour a marker that sat in the old fixed
-// window. The union keeps every marker the fixed window accepted and adds the
-// after-the-fence position frontmatter files need.
+// Where a file-level marker may sit: the first `n` lines, plus the first `n`
+// after YAML frontmatter. Both, because a doc opening with a thematic-break
+// `---` looks like frontmatter and must not lose its top-of-file marker.
 function headWindow(lines, n = 3) {
   const top = lines.slice(0, n);
   const closeIdx = frontmatterCloseIndex(lines);
@@ -420,13 +316,9 @@ function headWindow(lines, n = 3) {
   return top;
 }
 
-// A `paths:` list item as YAML reads it. This is the subset render writes and
-// an adopter hand-writes, not a YAML parser: a plain scalar, a double-quoted
-// scalar (JSON escapes, which is what render emits), or a single-quoted one
-// ('' for a quote). Returns {value} or {problem}. A plain scalar that opens
-// with a YAML indicator (`*`, `&`, `!`, `{`, `[`, `|`, `>`, `%`, `@`, a
-// backtick, or `#` / `?` / `:` / `-` before a space) or holds `: ` is invalid
-// YAML, so the harness drops the whole `paths:` and loads the rule unscoped.
+// A `paths:` list item as YAML reads it (the subset render writes and adopters
+// hand-write). Returns {value} or {problem}. YAML rejecting one item makes the
+// harness drop the whole `paths:` and load the rule unscoped.
 // plugins/house/scripts/house keeps a copy of this; change both together.
 function parseYamlListScalar(v) {
   const tail = (rest) => /^\s*(#.*)?$/.test(rest);
@@ -451,9 +343,7 @@ function parseYamlListScalar(v) {
   return { value: plain };
 }
 
-// The `paths:` YAML-list mini-parser shared by drift's frontmatter validator
-// and coload's rule-file glob extraction. `problems` lists each list item
-// YAML would reject, with its 1-based line, for validateRulesFrontmatter.
+// `problems` lists each item YAML would reject, with its 1-based line.
 function parseRuleFrontmatterPaths(raw) {
   const lines = raw.split('\n');
   const closeIdx = frontmatterCloseIndex(lines);
@@ -488,9 +378,8 @@ function extractHeadings(raw) {
   return out;
 }
 
-// GitHub-slug simplification exactly as specced: lowercase, spaces to
-// hyphens, strip punctuation. Not the full GitHub algorithm (no de-dup
-// counter suffixes) -- deliberately, so this stays predictable to test.
+// Deliberately not GitHub's full slug algorithm (no de-dup counter suffixes),
+// so it stays predictable to test.
 function githubSlug(text) {
   return text.toLowerCase().replace(/[^a-z0-9 -]/g, '').trim().replace(/\s+/g, '-');
 }
@@ -503,20 +392,10 @@ function semverGt(a, b) {
   return false;
 }
 
-// Paths in the house PACKAGE repo's own tree. Managed prose names them as its
-// receipts (docs/handbook/), its decision records (docs/decisions/), its
-// module sources (plugins/house/), and its own test controls (tests/). None
-// is a render destination, so no consumer can create one and no PR in a
-// consuming repo can fix a reference to one. Unlike scripts/house/* and
-// .house/*, which ARE destinations whose absence signals a per-repo
-// enablement choice worth a warning, these are dropped outright in consumers
-// (ADR 0010): two adopters each printed ~119 identical, permanently
-// unactionable warnings per run, which is the train-to-ignore-warnings
-// failure the P9 comment below argues against. The control is the package
-// repo's own run, where each of these tokens stays a FINDING, plus the
-// stale-prefix self-check in checkDrift. `.github/` must never join this
-// list: .github files are real render destinations in consumers, so their
-// drift is actionable there.
+// Paths in the house package repo's own tree, which managed prose cites. No
+// render writes there, so a consumer can never resolve one and drops it
+// (ADR 0010); the package repo still fails on it. Never add `.github/`: those
+// files are real render destinations.
 const PACKAGE_SURFACE_PREFIXES = ['docs/handbook/', 'docs/decisions/', 'plugins/house/', 'tests/'];
 
 const LIFECYCLE_NAMES = new Set(['prebuild', 'postbuild', 'predev', 'prepare', 'preinstall']);
@@ -524,12 +403,8 @@ function isBareScriptToken(tok) {
   return LIFECYCLE_NAMES.has(tok) || /^[a-z][a-z0-9-]*(:[a-z0-9-]+)+$/.test(tok);
 }
 
-// The namespace ("first segment") of every script name that is ITSELF
-// colon-namespaced, e.g. {build, check, results} from {build:cards,
-// check:docs, results:call}. A bare, colonless script (`"astro": "astro"`)
-// contributes nothing here: its own name is not evidence the repo treats
-// that word as a namespace, so it must not make `astro:assets` (the Astro
-// built-in module import, not a script) look script-shaped.
+// Namespaces of the colon-named scripts only: a bare `astro` script must not
+// make `astro:assets` look like a script.
 function scriptNamespaces(npmScripts) {
   const out = new Set();
   if (!npmScripts) return out;
@@ -542,9 +417,8 @@ function scriptNamespaces(npmScripts) {
 
 function sha256Hex(str) { return createHash('sha256').update(str, 'utf8').digest('hex'); }
 
-// A managed file's "body" is everything after its first line when that
-// first line is a whole-line HTML comment (the managed-header convention);
-// otherwise the body is the whole file.
+// A managed file's body: everything after a first line that is a whole-line
+// HTML comment, else the whole file.
 function managedBody(raw) {
   const nl = raw.indexOf('\n');
   const firstLine = nl === -1 ? raw : raw.slice(0, nl);
@@ -552,15 +426,10 @@ function managedBody(raw) {
   return raw;
 }
 
-// ADR 0015: where the house-managed block sits in AGENTS.md. The two marker
-// lines are reserved for the block: a line matching either is a marker
-// wherever it appears, a code example included. Zero markers is `absent`;
-// exactly one begin followed by exactly one end is `ok`; anything else is
-// `malformed`, with every marker line in `markers`. The body is the lines
-// strictly between the markers, the begin line (which carries the version)
-// excluded the way managedBody excludes a header. Verbatim copy of the house
-// CLI's agentsBlock(), so tamper recomputes exactly the hash render locked;
-// tests/check/tamper.test.mjs pins the two copies.
+// ADR 0015: the house-managed block in AGENTS.md. A line matching either marker
+// counts wherever it appears, code examples included. The body is strictly
+// between the markers. plugins/house/scripts/house keeps a verbatim copy
+// (agentsBlock) so tamper recomputes the hash render locked; a test pins them.
 const BLOCK_BEGIN_RE = /^\s*<!--\s*house-managed:begin\b.*-->\s*$/;
 const BLOCK_END_RE = /^\s*<!--\s*house-managed:end\s*-->\s*$/;
 function agentsBlock(raw) {
@@ -577,13 +446,9 @@ function agentsBlock(raw) {
   return { status: 'ok', lines, markers, begin: begins[0], end: ends[0], body: lines.slice(begins[0] + 1, ends[0]).join('\n') };
 }
 
-// ADR 0026: a repo that targets another agent keeps its instructions in
-// AGENTS.md, and root CLAUDE.md is a wrapper whose `@AGENTS.md` line imports
-// them. True when CLAUDE.md has such a line outside fenced code blocks and code
-// spans, the two places Claude Code skips when it expands an import. The
-// checks that read the root file by the name CLAUDE.md (the rules table, the
-// TODO scan, the length budget) all ask this one question, so none goes silent
-// when the content moves.
+// ADR 0026: true when CLAUDE.md imports AGENTS.md outside fenced blocks and code
+// spans, which Claude Code skips. Every check that reads CLAUDE.md by name must
+// ask this.
 function claudeImportsAgents(repoRoot) {
   let inFence = false;
   for (const line of safeRead(join(repoRoot, 'CLAUDE.md')).split('\n')) {
@@ -594,11 +459,8 @@ function claudeImportsAgents(repoRoot) {
   return false;
 }
 
-// One file's lines as {n, text}, n being the 1-based line number in the file,
-// with a trailing empty element from a final newline dropped and, when `skip`
-// is an agentsBlock() result with status ok, the managed block (markers
-// included) left out: it is generated, so it is not the repo's text to scan or
-// trim.
+// {n, text} per line, n 1-based in the file. `skip` (an ok agentsBlock result)
+// leaves out the generated managed block, markers included.
 function numberedLines(raw, skip) {
   const lines = raw.split('\n');
   if (lines.length && lines[lines.length - 1] === '') lines.pop();
@@ -615,8 +477,6 @@ function importedAgentsLines(repoRoot) {
   return numberedLines(raw, blk.status === 'ok' ? blk : null);
 }
 
-// The root instruction text the CLAUDE.md-named checks scan: CLAUDE.md, plus
-// AGENTS.md outside the managed block when CLAUDE.md imports it.
 function rootInstructionSources(repoRoot) {
   const sources = [{ path: 'CLAUDE.md', lines: numberedLines(safeRead(join(repoRoot, 'CLAUDE.md')), null) }];
   const agents = importedAgentsLines(repoRoot);
@@ -624,11 +484,8 @@ function rootInstructionSources(repoRoot) {
   return sources;
 }
 
-// True when this document carries the managed header render writes: the
-// first line, or the first line after a closing frontmatter fence, is an
-// HTML comment opening with `house-managed`. This is the only marker a
-// consuming repo can read without the lock, and the lock is not consulted
-// here on purpose -- a file the lock forgot is still not the adopter's prose.
+// True when the document carries render's managed header. The lock is
+// deliberately not consulted: a file it forgot is still not the adopter's prose.
 function isHouseManagedDoc(raw) {
   const lines = raw.split('\n');
   const closeIdx = frontmatterCloseIndex(lines);
@@ -636,47 +493,34 @@ function isHouseManagedDoc(raw) {
   for (let i = start; i < Math.min(start + 3, lines.length); i++) {
     const t = lines[i].trim();
     if (!t) continue;
-    // `house-managed:begin` opens an AGENTS.md block (ADR 0015), which makes
-    // only the lines inside it house's, never the file it sits in.
+    // Not `house-managed:begin`: that opens an AGENTS.md block (ADR 0015), and the
+    // file around it is not house's.
     return /^<!--\s*house-managed\b(?!:)/.test(t);
   }
   return false;
 }
 
-// A repo-relative path from tracked config (a lock entry, a module dest, a
-// docs exclude glob) must stay inside the repo it claims to describe.
-// `path.relative` is the only reliable test: a plain string check misses
-// `a/../../b`, and an absolute path resolves outside without ever spelling
-// `..`. Returns true when `rel` resolves to something at or under `root`.
+// True when `rel` from tracked config resolves to `root` or under it. Only
+// path.relative catches `a/../../b` and absolute paths.
 function isInsideRoot(root, rel) {
   if (typeof rel !== 'string' || rel === '') return false;
   const r = relative(root, resolve(root, rel));
   return r !== '..' && !r.startsWith(`..${sep}`) && !r.startsWith('../') && !/^([A-Za-z]:)?[\\/]/.test(r);
 }
 
-// Whether resolved path `real` lies strictly under resolved root `realRoot`,
-// compared exactly and by path segment: the root itself is not inside, and
-// neither is a sibling sharing its prefix (`repo-x`) or differing only by case
-// (on a case-sensitive filesystem `Proj` and `proj` are different directories,
-// so folding here would be a false pass). Pure, so a test runs it with no
-// filesystem.
+// Strictly under `realRoot`, by segment and case-exactly: folding case would be
+// a false pass on a case-sensitive filesystem. Pure; a test evaluates its text.
 function resolvedIsInside(realRoot, real) {
   const root = realRoot.endsWith(sep) ? realRoot : `${realRoot}${sep}`;
   return real.startsWith(root) && real.length > root.length;
 }
 
-// Why a lock path must not be read, or null when it is safe. Text alone
-// (isInsideRoot) misses a committed symlinked directory or file that points
-// out of the repo, so this resolves the path: the whole path through realpath
-// when it exists (a managed file is READ, so a symlink leaf is followed), else
-// the deepest existing parent with the missing rest appended. A `.git`
-// segment is matched case-insensitively (on a case-insensitive filesystem
-// `.GIT/config` IS .git/config; on a case-sensitive one the fold only flags a
-// `.GIT` nobody has); the inside-the-repo test is NOT folded. The path is
-// normalised first, so `./`, `evals/.` and `a//b` mean what they say; the repo
-// root itself is inside for a detect path (`rootOk`) and not a file for a lock
-// entry. `real` is realpathSync.native, a parameter only so a test can hand it
-// a filesystem this machine cannot mount.
+// Why a lock path must not be read, or null when safe. isInsideRoot alone
+// misses a committed symlink pointing out of the repo, so this resolves it (the
+// deepest existing parent when the path is absent). `.git` is matched
+// case-insensitively, for case-insensitive filesystems; containment is not.
+// `rootOk` lets a detect path name the repo root. `real` is a parameter for
+// tests.
 function unsafeLockPathReason(repoRoot, rel, { rootOk = false, real = realpathSync.native } = {}) {
   if (typeof rel !== 'string' || rel === '') return 'is not a non-empty string';
   if (isAbsolute(rel)) return 'is an absolute path';
@@ -708,12 +552,8 @@ function unsafeLockPathReason(repoRoot, rel, { rootOk = false, real = realpathSy
 
 // ── house.json / lock.json / installed_plugins.json ────────────────────
 
-// P2 helper: the set of repo-relative paths the lock records as managed. Used
-// to authenticate the house-managed downgrade so a forged marker cannot dodge
-// the gate. Returns an empty Set when no lock is present or parseable.
-// One reader for .house/lock.json's entry list (bare array or {files: []}).
-// null when the lock is absent or unparseable; the tamper family reports the
-// unparseable case, every other caller treats null as "nothing recorded".
+// null when the lock is absent or unparseable: tamper reports the latter, other
+// callers read it as "nothing recorded".
 function readLockEntries(repoRoot) {
   const p = join(repoRoot, '.house', 'lock.json');
   if (!existsSync(p) || specialFileKind(p)) return null;
@@ -722,9 +562,7 @@ function readLockEntries(repoRoot) {
     return Array.isArray(j) ? j : (Array.isArray(j.files) ? j.files : []);
   } catch { return null; }
 }
-// The lock's per-module record ({name: {default, rules, config?, pathSlots?,
-// globs?}}), or null when the lock is absent, unparseable, or has none. Advisory
-// only: no verdict reads it (#258).
+// The lock's per-module record. Advisory only: no verdict reads it (#258).
 function readLockModules(repoRoot) {
   const p = join(repoRoot, '.house', 'lock.json');
   if (!existsSync(p) || specialFileKind(p)) return null;
@@ -744,8 +582,6 @@ function loadLockManagedPaths(repoRoot) {
   for (const e of readLockEntries(repoRoot) || []) if (isPlainObject(e) && typeof e.path === 'string') set.add(e.path);
   return set;
 }
-// path -> bodySha256, for the callers that must know not only that the lock
-// records a file but that the on-disk body is still the one it recorded.
 function loadLockManagedHashes(repoRoot) {
   const map = new Map();
   for (const e of readLockEntries(repoRoot) || []) {
@@ -754,23 +590,17 @@ function loadLockManagedHashes(repoRoot) {
   return map;
 }
 
-// ADR 0021: render writes a list of the rule headings beside the vendored
-// rules, with no `paths:` so it loads in every session. It is not a rule, so
-// drift (paths: and anchors), shape and coload leave it out, but only where the
-// lock records an entry of kind "rules-list" at this path: the name alone
-// exempts nothing, so a hand-written file there is a rule like any other, and
-// tamper holds the recorded file to its hash.
+// ADR 0021: render's list of rule headings is not a rule, so drift, shape and
+// coload leave it out, but only when the lock records it as "rules-list": the
+// name alone exempts nothing.
 const RULES_LIST = '.claude/rules/house/all-rules.md';
 function lockRecordsRulesList(repoRoot) {
   return (readLockEntries(repoRoot) || []).some((e) => isPlainObject(e) && e.path === RULES_LIST && e.kind === 'rules-list');
 }
 function isRulesList(ctx, f) { return ctx.rulesListLocked && f === RULES_LIST; }
 
-// P1 helper: signs that a render has run and integrity checking should be on.
-// A repo with vendored house rules or a file-vendoring module enabled but NO
-// lock has its whole tamper family silently disabled, so that absence is a
-// finding, not a skip. A never-adopted repo (no rules/house, no such module)
-// legitimately has no lock and is left alone.
+// Signs a render has run. Such a repo with no lock has the whole tamper family
+// off, which is a finding; a never-adopted repo is left alone.
 function renderLooksComplete(repoRoot, house) {
   if (existsSync(join(repoRoot, '.claude', 'rules', 'house'))) return true;
   const mods = isPlainObject(house?.data?.modules) ? house.data.modules : {};
@@ -798,8 +628,7 @@ function readInstalledPlugins() {
   if (!existsSync(p)) return null;
   try { return JSON.parse(readFileSync(p, 'utf8')); } catch { return null; }
 }
-// version-2 shape: .plugins["house-rules@house-rules"] is an array of per-install
-// records; prefer the scope=="user" one, else the first available.
+// version-2 shape: .plugins["house-rules@house-rules"] is an array of installs.
 function resolveHousePluginRecord(installed) {
   if (!installed || !isPlainObject(installed.plugins)) return null;
   const list = installed.plugins['house-rules@house-rules'];
@@ -809,18 +638,11 @@ function resolveHousePluginRecord(installed) {
 
 // ── drift ────────────────────────────────────────────────────────────────
 
-// Native floor: /doctor prompt-audit reports references to files or commands
-// that do not exist when someone asks for it, and the hosted reviewer flags a
-// documented claim that a pull request makes outdated, at nit severity, only
-// for a newly introduced violation, and only where it runs; drift makes that
-// class a gate that runs on every check, resolving every anchor token in every
-// scanned doc before the push.
+// Native floor: /doctor prompt-audit and the hosted reviewer catch stale
+// references on request or on a PR; drift gates them on every run.
 
-// ADR 0009 object forms. Both normalizers drop a malformed entry so the drift
-// family degrades gracefully; the manifest family validates the same entries
-// loudly, so the defect is reported exactly once and never hides a scan.
-// bareScriptAllowlist: a plain string, or {token, kind, why} for a token that
-// is deliberately not a script and never will be.
+// ADR 0009 object forms. The normalizers drop a malformed entry so drift still
+// runs; the manifest family reports it.
 function normalizeAllowlistEntry(e) {
   if (isNonEmptyString(e)) return { token: e.trim(), why: null };
   if (isPlainObject(e) && isNonEmptyString(e.token)) {
@@ -828,9 +650,6 @@ function normalizeAllowlistEntry(e) {
   }
   return null;
 }
-// excludeFiles/archiveDirs: a plain glob/path string, or {path, why} when the
-// exclusion is deliberate and its reason belongs in config rather than as an
-// in-file point-in-time marker.
 function normalizePathEntry(e) {
   if (isNonEmptyString(e)) return { path: e.trim(), why: null };
   if (isPlainObject(e) && isNonEmptyString(e.path)) {
@@ -868,19 +687,10 @@ function validateRulesFrontmatter(docPath, raw, repoRoot, findings, allTracked) 
       findings.push(mk('drift', docPath, null, 'paths frontmatter', `the \`paths:\` glob ${glob} has an unclosed \`[\`; Claude Code treats the pattern as invalid and it matches nothing. Write a literal bracket as \`\\[\``));
     }
     const firstGlob = glob.search(/[*[{]/);
-    // The probe is the glob's LITERAL PARENT DIRECTORY, or the repo root
-    // when the glob has no `/` before its first wildcard. Probing the raw
-    // glob instead (what this did until the repo-d trial) made every
-    // bare `name-*.ext` pattern fail on `existsSync("<root>/name-*.ext")`
-    // no matter how many tracked files it really matched -- and a bare
-    // pattern is exactly the shape Claude Code matches at any depth.
-    // The parent-dir probe is a fast fail for a glob whose LITERAL PARENT
-    // does not exist. It applies only when the glob actually has a wildcard:
-    // a pure literal path (no wildcard, e.g. `.env.example`) has no parent to
-    // probe separately from itself, so probing it here checked it more
-    // strictly than a bare wildcard glob and disagreed with render's own
-    // any-depth drop logic (the repo-d trial hit this). Let the unified
-    // tracked-set check below decide the literal case.
+    // Fast fail on the glob's literal parent directory (the root when no `/`
+    // precedes the first wildcard). Probing the raw glob fails every bare
+    // `name-*.ext`. A literal path has no parent to probe: the tracked-set check
+    // below decides it.
     let probe = '';
     if (firstGlob !== -1) {
       const lastSlash = glob.lastIndexOf('/', firstGlob);
@@ -890,78 +700,47 @@ function validateRulesFrontmatter(docPath, raw, repoRoot, findings, allTracked) 
       findings.push(mk('drift', docPath, null, 'paths glob', glob));
       continue;
     }
-    // Borrowed from ctxlint: the root-dir probe above only proves the glob's
-    // literal prefix exists on disk, not that the glob actually selects
-    // anything -- `src/pages/services*` passes the probe (`src/pages/`
-    // exists) even when nothing under it starts with `services`. Re-check
-    // against the real glob engine over the tracked set.
+    // The parent existing does not mean the glob selects anything.
     if (!allTracked.some((f) => globToRegExp(glob).test(f))) {
       findings.push(mk('drift', docPath, null, 'paths glob', glob));
     }
   }
 }
 
-// A path inside a SKILL.md is conventionally relative to that skill's own
-// folder (scripts/, references/, assets/ per .claude/skills/README.md), not
-// the repo root. Ported from repo-b's checker, which has this fallback;
-// ours lost it. Matches at any depth, not only the repo root, so a nested
-// package's skills re-root the same way (#33).
+// A path in a SKILL.md is relative to the skill's own folder, at any depth
+// (#33).
 function skillDirFor(docPath) {
   const m = docPath.match(/^((?:[^/]+\/)*\.(?:claude|agents)\/skills\/[^/]+)\//);
   return m ? m[1] : null;
 }
 
-// Second chance for kind-(c) path anchors: some repos have real, useful
-// directories that are gitignored (build reports, gold-set exports) and so
-// never appear in `git ls-files`. The tracked set stays the primary check --
-// it is also what gives kind (c) case-exactness on a case-insensitive
-// filesystem like macOS's default APFS, where a bare `existsSync` would
-// happily accept the wrong case.
-//
-// #21: this used to be a DISK probe, which made existence a property of the
-// machine rather than of the repo. A gitignored path exists on the developer's
-// checkout and never on a runner's, so `check:house` passed locally and the
-// identical run failed in CI -- the pathology that hid in repo-d for a
-// week while its `pull_request` trigger was off (`repo-g/.env`,
-// `app/node_modules`, `.claude/worktrees/*`; all three correct, two of which
-// must never be committed). A check that only passes where the untracked files
-// happen to be is not a check.
-//
-// So ask git what it IGNORES instead of asking the filesystem what is there.
-// Ignore rules are committed, so the answer is the same on every checkout, and
-// "git deliberately keeps this out of the tree" is a far better reason to
-// exempt a path than "it happens to be on this disk".
-//
-// Returns 'ignored' | 'local-only' | null. 'local-only' means the rule that
-// hid it does NOT travel with the repo (.git/info/exclude, or a global
-// core.excludesFile), so it resolves here and nowhere else -- the same
-// divergence in a quieter form. That still passes, but it warns.
+// For path anchors into gitignored directories, ask what git IGNORES, never
+// whether the path is on disk: a disk probe passes locally and fails in CI (#21).
+// Returns 'ignored' | 'local-only' | null; 'local-only' (.git/info/exclude or
+// core.excludesFile) does not travel with the repo, so it passes with a
+// warning.
 function ignoreStatus(repoRoot, relPath, cache) {
   if (cache.has(relPath)) return cache.get(relPath);
-  // Probe BOTH spellings. A `dir/` pattern matches only a directory, and git
-  // cannot tell that a path it can't see is one, so `.claude/worktrees` misses
-  // a `.claude/worktrees/` rule while `.claude/worktrees/` hits it. Asking for
-  // both in one call costs nothing and covers the file and directory forms.
+  // Probe both spellings: git cannot tell that a path it can't see is a
+  // directory, so `x` misses an `x/` ignore rule.
   const withSlash = `${relPath}/`;
   const m = gitIgnoredMap(repoRoot, [relPath, withSlash]);
-  // A null map means git could not answer (not a repo, no git on PATH). Say
-  // nothing rather than print a pass we did not earn.
+  // A null map means git could not answer: do not claim a pass.
   const source = m === null ? null : m.get(relPath) ?? m.get(withSlash) ?? null;
   const status = source === null ? null : (/(^|\/)\.gitignore:/.test(source) ? 'ignored' : 'local-only');
   cache.set(relPath, status);
   return status;
 }
 
-// The flags of a runner that are known to take no separate word. Any other flag
-// may take the next word as its value (`bash -o pipefail`) or mean that no
-// script runs (`node -e`, `bash -c`, `python3 -m`).
+// Flags known to take no separate word. Any other may consume the next word
+// (`bash -o pipefail`) or mean no script runs (`node -e`, `python3 -m`).
 const NODE_BARE_FLAG_RE = /^(?:--(?:test|test-only|watch|check|no-warnings|experimental-strip-types|experimental-transform-types|enable-source-maps)|--(?!eval=|print=|run=)[a-z-]+=.*)$/;
 const NODE_VALUE_FLAG_RE = /^(?:-r|--require|--import|--loader|--env-file)$/;
 const PYTHON_BARE_FLAG_RE = /^-[BEIOSsu]+$/;
 const SHELL_BARE_FLAG_RE = /^-[euxnvl]+$/;
 
-// The script a runner command names, or null: no runner word, or which word is
-// the script cannot be told. Silence is the safe answer (#974).
+// The script a runner command names, or null when that cannot be told: silence
+// is the safe answer (#974).
 function runnerScript(tok) {
   const m = tok.match(/^(node|bash|sh|python3|tsx|npx tsx)\s+(.+)$/);
   if (!m) return null;
@@ -980,8 +759,7 @@ function runnerScript(tok) {
   return script;
 }
 
-// The other files node or tsx would run for that script (#983). node adds .js to
-// a name it cannot find; tsx adds .ts too, and runs x.ts for a missing x.js.
+// Other files node or tsx would run for that script name (#983).
 function runnerAlternates(tok, script) {
   if (/^node\s/.test(tok)) return [`${script}.js`];
   if (!/^(?:npx )?tsx\s/.test(tok)) return [];
@@ -990,15 +768,11 @@ function runnerAlternates(tok, script) {
 }
 
 function checkAnchorToken(tok, docPath, lineNo, o) {
-  // (g) heading link path/to/file.md#slug -- checked first since it also
-  // contains `.md` and would otherwise never match kind (c)'s charset (no
-  // `#` allowed there), but keeping it first avoids relying on that.
+  // (g) heading link path/to/file.md#slug
   const headingLinkMatch = tok.match(/^([^\s#`]+\.md)#([a-z0-9][a-z0-9-]*)$/);
   if (headingLinkMatch) {
     const [, relPath, slug] = headingLinkMatch;
-    // Same re-rooting order as kind (c): repo root, then this doc's package
-    // root (#33), then its skill dir. Without it a doc under a package root
-    // linking a sibling .md#slug relative to that root is a false finding.
+    // Same re-rooting order as kind (c): repo root, package root (#33), skill dir.
     const skillDir = skillDirFor(docPath);
     const candidates = [relPath];
     if (o.docPkgRoot) candidates.push(`${o.docPkgRoot}/${relPath}`);
@@ -1021,12 +795,9 @@ function checkAnchorToken(tok, docPath, lineNo, o) {
     return;
   }
 
-  // (b) bare script name: a lifecycle name, or a colon-namespaced token
-  // whose first segment matches the namespace of at least one existing
-  // package.json script. That extra gate is what keeps this kind from
-  // firing on every `key:value`-shaped prose token (`og:description`,
-  // `astro:assets`, `stale:true`, `limit:1`, ...) -- it fires only when the
-  // repo's own scripts establish that segment as a real script namespace.
+  // (b) bare script name: a lifecycle name, or a colon-namespaced token whose
+  // namespace some package.json script already uses, so `og:description` and the
+  // like do not fire.
   if (isBareScriptToken(tok)) {
     if (o.bareScriptAllowlist.has(tok)) return;
     if (o.npmScripts === null) return; // no package.json in the target repo: not applicable
@@ -1039,8 +810,8 @@ function checkAnchorToken(tok, docPath, lineNo, o) {
     return;
   }
 
-  // (i) a command that runs a script by its path (#974): the script goes to
-  // kind (c), so the command and the bare path cannot disagree.
+  // (i) a runner command (#974): its script goes to kind (c), so the command and
+  // the bare path cannot disagree.
   const script = runnerScript(tok);
   if (script !== null) {
     if (!o.pathPrefixRe?.test(script) && !o.pkgPathPrefixRe?.test(script)) return;
@@ -1049,16 +820,12 @@ function checkAnchorToken(tok, docPath, lineNo, o) {
     return;
   }
 
-  // (c) file path under a real top-level dir (of the repo, or of this doc's
-  // own package root when one is declared, #33)
+  // (c) file path under a top-level dir of the repo or of this doc's package root
   if ((o.pathPrefixRe && o.pathPrefixRe.test(tok)) || (o.pkgPathPrefixRe && o.pkgPathPrefixRe.test(tok))) {
-    // P10: match on a path SEGMENT boundary, so a `dist` prefix exempts
-    // `dist/x` but not `distribution/x`.
+    // Match on a segment boundary: `dist` must not exempt `distribution/x`.
     if (o.buildArtifactPrefixes.some((p) => { const q = p.replace(/\/$/, ''); return tok === q || tok.startsWith(q + '/'); })) return;
     if (/[*[]/.test(tok)) {
-      // #21: the same tracked-set-then-ignore-rules resolution as a plain path
-      // below. This used to be a bare existsSync, which made a glob parent
-      // resolve on the machine that had the directory and nowhere else.
+      // Same tracked-or-ignored resolution as a plain path (#21).
       const dir = tok.replace(/\/[^/]*[*[][^/]*.*$/, '');
       if (!o.pathExists(dir) && !(o.docPkgRoot && o.pathExists(`${o.docPkgRoot}/${dir}`))) {
         o.findings.push(mk('drift', docPath, lineNo, 'glob parent', tok));
@@ -1066,44 +833,19 @@ function checkAnchorToken(tok, docPath, lineNo, o) {
       return;
     }
     if (o.pathExists(tok)) return;
-    // #33: a doc under a declared package root resolves against that root
-    // first, the way a skill doc resolves against its own dir just below.
     if (o.docPkgRoot && o.pathExists(`${o.docPkgRoot}/${tok}`)) return;
-    // A path inside a skill's own doc is conventionally relative to that
-    // skill's directory (scripts/, references/, assets/), not repo root.
     const skillDir = skillDirFor(docPath);
     if (skillDir && o.pathExists(`${skillDir}/${tok}`)) return;
-    // #251: the scan reads untracked docs, but a path still resolves only
-    // when tracked (#21); say so when the target is merely not added yet.
+    // Untracked docs are scanned, but a path resolves only when tracked (#21).
     const untracked = o.untrackedSet && o.untrackedSet.has(tok.replace(/\/$/, ''));
     o.findings.push(mk('drift', docPath, lineNo, 'file path', untracked ? `${tok} (on disk but untracked, so neither this run nor CI counts it; stage it with \`git add\`)` : tok));
     return;
   }
 
-  // (h) CamelCase component name >= 4 chars ending in a configured suffix.
-  //
-  // Resolved against the EXACT basename set built from componentRoots x
-  // componentExts, never against a substring of the haystack. A substring
-  // test passes `RaceCard` on the strength of a file called
-  // `RaceCardV2.astro`, so the single most common drift shape in a component
-  // tree -- rename by suffix -- stops being caught at all. The set is
-  // rebuilt per run from the tracked tree, so a renamed file leaves the set
-  // in the same commit that renames it.
-  //
-  // #14: a backticked reference may spell the extension out (`Foo.astro`).
-  // The CamelCase test below never matched that (the `.` breaks it), so the
-  // token fell through unchecked and a renamed `Foo.astro` reference went
-  // silently stale. Strip a trailing `.astro` before resolving, so the
-  // (extension-less) basename set can answer it. The finding still reports
-  // the token exactly as written.
-  //
-  // P11: when componentSuffixes is empty this whole kind is a DELIBERATE
-  // no-op -- the common, correct case of a repo with no component namespace
-  // (`.some()` over [] is false). That silent-disable is intended, not a hole:
-  // there is nothing to resolve against, so nothing is flagged and nothing is
-  // warned.
-  // Every configured extension, not only `.astro`: the basename set is built
-  // from all of them, so a `Foo.tsx` reference must be able to reach it too.
+  // (h) CamelCase component name ending in a configured suffix, resolved against
+  // the exact basename set, never a haystack substring: `RaceCardV2` would satisfy
+  // a stale `RaceCard`. A spelled-out extension is stripped first. Empty
+  // componentSuffixes turns the kind off on purpose.
   const ext = arr(o.componentExts).find((e) => tok.endsWith(e));
   const componentName = ext ? tok.slice(0, -ext.length) : tok;
   if (/^[A-Z][A-Za-z0-9]+$/.test(componentName) && componentName.length >= 4 && o.componentSuffixes.some((s) => componentName.endsWith(s))) {
@@ -1123,11 +865,8 @@ function checkAnchorToken(tok, docPath, lineNo, o) {
     return;
   }
 
-  // (e) configured class-prefix token.
-  // P11: an empty classPrefixes is a DELIBERATE no-op, the same as (h)'s empty
-  // componentSuffixes -- `find()` over [] is undefined, so no class token ever
-  // resolves and none is flagged. A repo with no class namespace is the common,
-  // correct case; the silent-disable is intended, not a suppression hole.
+  // (e) configured class-prefix token. Empty classPrefixes turns this off on
+  // purpose.
   const stripped = tok.replace(/^\./, '');
   if (/^[a-z][a-z0-9-]*$/.test(stripped)) {
     const prefix = o.classPrefixes.find((p) => stripped.startsWith(p));
@@ -1140,8 +879,8 @@ function checkAnchorToken(tok, docPath, lineNo, o) {
   // (f) ALL_CAPS_WITH_UNDERSCORES, >= 6 chars
   if (/^[A-Z][A-Z0-9_]{5,}$/.test(tok) && tok.includes('_')) {
     if (!o.haystackText.includes(tok)) {
-      // An empty haystackDirs searches no code at all, so name it as the fix
-      // ahead of the ignore marker, which hides the line from later checks.
+      // With no haystackDirs no code is searched, so name that fix before the ignore
+      // marker.
       const hint = o.haystackEmpty
         ? ` (modules.docs.config.haystackDirs is empty, so no code is searched: set it to the directories whose code reads ${tok}; a docs-drift-ignore marker is the last resort and hides the line from every later check)`
         : '';
@@ -1156,10 +895,8 @@ function checkAnchorToken(tok, docPath, lineNo, o) {
 const DEFAULT_COMPONENT_ROOTS = ['src'];
 const DEFAULT_COMPONENT_EXTS = ['.astro', '.jsx', '.tsx', '.vue', '.svelte'];
 
-// Every basename (extension dropped) of a tracked file under one of the
-// component roots whose extension is one of the component extensions. This
-// is the answer-key kind (h) resolves against, and it is derived from the
-// tree rather than declared, so it cannot drift away from the files.
+// Basenames of tracked component files: kind (h)'s answer key, derived from the
+// tree so it cannot go stale.
 function collectComponentBasenames(allTracked, roots, exts) {
   const out = new Set();
   for (const f of allTracked) {
@@ -1172,15 +909,10 @@ function collectComponentBasenames(allTracked, roots, exts) {
   return out;
 }
 
-// #277: the root CLAUDE.md's (or, under ADR 0026, the AGENTS.md it imports) domain-rules table copies each rule file's
-// `paths:` globs by hand, so a render that changes a file's globs leaves the
-// row stale and nothing says so. A row is matched to a rule file by the
-// `.claude/rules/house/...md` path in its first cell; its second cell's backticked
-// globs are compared, as a set, with that file's `paths:` list. A row whose
-// file is missing or has no `paths:` is skipped: other checks own those. Only
-// vendored files (`.claude/rules/house/`) are compared: the skeleton says to
-// copy their globs from the file's `paths:` verbatim, while a repo-authored rule's row is
-// often a hand summary (brace shorthand, a glob family) that would never match.
+// #277: the root instruction file's rules table copies each rule's `paths:`
+// globs by hand, so compare them as sets. A row with a missing file or no
+// `paths:` is left to other checks. Vendored rules only: a repo-authored rule's
+// row is often a hand summary that would never match.
 function checkRulesTable(ctx) {
   const findings = [];
   for (const { path: docPath, lines } of rootInstructionSources(ctx.repoRoot)) {
@@ -1230,8 +962,7 @@ function checkDrift(ctx) {
   const allowlistEntries = arr(cfg.bareScriptAllowlist).map(normalizeAllowlistEntry).filter(Boolean);
   const bareScriptAllowlist = new Set(allowlistEntries.map((e) => e.token));
   const extraPathRoots = arr(cfg.extraPathRoots);
-  // #33: nested npm packages. Longest dir first, so the deepest declared root
-  // wins for a doc under nested roots (`apps` and `apps/web`).
+  // #33: longest first, so the deepest declared root wins.
   const packageRoots = arr(cfg.packageRoots)
     .map((e) => (isNonEmptyString(e) ? e : (isPlainObject(e) && isNonEmptyString(e.dir) ? e.dir : null)))
     .filter(Boolean)
@@ -1247,15 +978,12 @@ function checkDrift(ctx) {
   const componentExts = arr(cfg.componentExts).length ? arr(cfg.componentExts) : DEFAULT_COMPONENT_EXTS;
   const componentBasenames = collectComponentBasenames(ctx.allTracked, componentRoots, componentExts);
 
-  // The package repo is the one that OWNS the managed prose: its module
-  // sources are here, so an unresolved token in a vendored rule is editable
-  // and must fail. Everywhere else the same token is a warning.
+  // The package repo can edit the managed prose, so there an unresolved token
+  // must fail.
   const isPackageRepo = existsSync(join(ctx.repoRoot, 'plugins', 'house', 'modules'));
 
-  // Companion to the consumer-side PACKAGE_SURFACE_PREFIXES drop (ADR 0010):
-  // a prefix that matches nothing tracked HERE would silence consumer
-  // warnings for a surface that no longer exists, invisibly. Same hole the
-  // P3 warning below closes for the allowlist, so it fails the same way.
+  // A PACKAGE_SURFACE_PREFIXES entry matching nothing would silence consumers
+  // invisibly, so it fails here.
   if (isPackageRepo) {
     for (const p of PACKAGE_SURFACE_PREFIXES) {
       if (!ctx.allTracked.some((f) => f.startsWith(p))) {
@@ -1264,12 +992,9 @@ function checkDrift(ctx) {
     }
   }
 
-  // P2: the findings->warnings downgrade must be AUTHENTICATED. A file gets the
-  // house-managed treatment only if the lock records it as managed (or this IS
-  // the package repo, whose module sources are the authority). Otherwise a
-  // consumer could paste `<!-- house-managed -->` atop any README to demote its
-  // real drift to non-blocking warnings. A marker on an unlocked file is itself
-  // a finding (a forged managed header).
+  // The downgrade must be authenticated: only a file the lock records (or any in
+  // the package repo) gets it, else pasting `<!-- house-managed -->` atop a README
+  // would hide its drift.
   const lockedManaged = loadLockManagedPaths(ctx.repoRoot);
   const lockedHashes = loadLockManagedHashes(ctx.repoRoot);
   const lockedBlocks = new Set((readLockEntries(ctx.repoRoot) || [])
@@ -1277,10 +1002,8 @@ function checkDrift(ctx) {
 
   const ALWAYS_INCLUDE = ['.claude/rules/', '.claude/skills/', '.agents/skills/', '.claude/commands/'];
   const allMd = ctx.allTracked.filter((f) => f.endsWith('.md'));
-  // #251: a doc not yet added is in the next commit too, so it is scanned the
-  // way CI will scan it; reading only tracked docs let a new doc pass here and
-  // fail there. Anchors still resolve against tracked paths only (#21), and
-  // the roots and exclusion checks below stay on the tracked set.
+  // #251: scan untracked docs as CI will after they are added. Anchors and the
+  // roots and exclusion checks stay on the tracked set.
   const untrackedMd = ctx.untracked.filter((f) => f.endsWith('.md'));
 
   const scanned = [...allMd, ...untrackedMd].filter((f) => {
@@ -1291,8 +1014,6 @@ function checkDrift(ctx) {
   });
   const scannedSet = new Set(scanned);
 
-  // Self-consistency: a configured root must resolve to something, and
-  // everything tracked under it must have survived into `scanned`.
   for (const root of roots) {
     const matches = allMd.filter((f) => matchesConfigPath(f, root));
     if (matches.length === 0) {
@@ -1306,27 +1027,14 @@ function checkDrift(ctx) {
     }
   }
 
-  // P9: an excludeFiles/archiveDirs entry that drops a tracked .md is only
-  // self-checked by the opt-in roots loop above, which most repos leave empty.
-  // A doc removed from the scan that does NOT itself carry a
-  // `docs-drift-ignore-file` marker never opted out, so its exclusion is
-  // suspicious (repo-a's design-history.md carried a live gate claim
-  // behind exactly such an exclude): warn, do not block. Scoped to consumer
-  // repos on purpose: the house package repo legitimately excludes dozens of
-  // its own authored sources (module rules, templates, evals, handbook, ADRs)
-  // that would otherwise flood drift with false findings, and warning on all
-  // of them every run would train maintainers to ignore warnings. The same
-  // `isPackageRepo` authority that vouches for its managed markers (P2) exempts
-  // its exclusions here; consumers, where the check matters, get full coverage.
+  // Warn on a tracked .md that an exclude or archive entry drops with no recorded
+  // opt-out. Consumers only: the package repo excludes many sources on purpose.
   if (!isPackageRepo) {
     for (const f of allMd) {
       if (scannedSet.has(f)) continue;
       const head = headWindow(safeRead(join(ctx.repoRoot, f)).split('\n'));
       const optedOut = head.some((l) => docsMarker(l, 'file') !== null);
-      // ADR 0009: an exclusion whose config entry carries a `why` opted out in
-      // house.json, which is the right home when the file is a living doc the
-      // checker cannot scan rather than a point-in-time record (the marker's
-      // documented meaning).
+      // An entry with a `why` opted out in house.json (ADR 0009).
       const droppedWithReason = [...excludeEntries, ...archiveEntries]
         .some((e) => e.why && matchesConfigPath(f, e.path));
       if (!optedOut && !droppedWithReason) {
@@ -1341,10 +1049,8 @@ function checkDrift(ctx) {
   const npmScripts = pkg ? new Set(Object.keys(pkg.scripts || {})) : null;
   const bareScriptNamespaces = scriptNamespaces(npmScripts);
 
-  // #33: read each declared package root's package.json once. A doc under a
-  // root sees the UNION of that root's scripts and the repo root's (a monorepo
-  // doc may legitimately name either), so declaring a root can only resolve
-  // more tokens, never fewer.
+  // #33: a doc under a package root sees that root's scripts plus the repo
+  // root's.
   const rootPkgScripts = new Map();
   for (const dir of packageRoots) {
     const p = join(ctx.repoRoot, dir, 'package.json');
@@ -1375,14 +1081,8 @@ function checkDrift(ctx) {
   };
   const packageRootFor = (docPath) => packageRoots.find((dir) => docPath.startsWith(`${dir}/`)) || null;
 
-  // P3: an allowlist is a pure exemption that is never validated, so a stale or
-  // aspirational entry hides drift forever. A `check:`-namespaced (or any
-  // colon-namespaced) bareScriptAllowlist token that names NO existing script
-  // is almost certainly masking a genuinely-missing command that a doc claims
-  // as live (repo-c's check:unmapped / check:books). Warn so the exemption is
-  // visible and can be removed once the script exists or the doc is corrected.
-  // Every declared package root's scripts count as existing (#33), and an
-  // entry carrying a `why` recorded itself as never-a-script (ADR 0009).
+  // An allowlist entry is never otherwise validated: warn on a colon-named one
+  // that no package.json defines, unless its `why` says it is never a script.
   const allScriptSets = [npmScripts, ...rootPkgScripts.values()].filter(Boolean);
   if (allScriptSets.length) {
     for (const e of allowlistEntries) {
@@ -1405,11 +1105,8 @@ function checkDrift(ctx) {
     ? new RegExp(`^(${topDirsList.map(escapeRegExp).join('|')})/[A-Za-z0-9._/\\[\\]*-]+$`)
     : null;
 
-  // #33: a doc under a package root may name paths relative to that root
-  // (`lib/x.mjs` for `<root>/lib/x.mjs`), whose first segment is not a
-  // repo-level top dir. Classify those against the root's OWN top-level dirs,
-  // built per root and applied only to docs under it, so docs elsewhere in
-  // the repo keep exactly the classifier they had.
+  // #33: a doc under a package root may name paths relative to it, classified by
+  // that root's own top-level dirs, for docs under it only.
   const pkgPrefixReCache = new Map();
   const pkgPrefixReForRoot = (dir) => {
     if (!pkgPrefixReCache.has(dir)) {
@@ -1439,9 +1136,8 @@ function checkDrift(ctx) {
     let i = f.indexOf('/');
     while (i !== -1) { untrackedSet.add(f.slice(0, i)); i = f.indexOf('/', i + 1); }
   }
-  // #21: paths whose only resolution was a local-only ignore rule, collected
-  // during the scan and reported once at the end so the divergence is visible
-  // where it can still be fixed -- locally, not in a CI log.
+  // Paths resolved only by a local-only ignore rule, reported once after the
+  // scan.
   const ignoreCache = new Map();
   const localOnly = new Map();
   const pathExists = (p) => {
@@ -1457,42 +1153,28 @@ function checkDrift(ctx) {
   for (const docPath of scanned) {
     const abs = join(ctx.repoRoot, docPath);
     if (!existsSync(abs) || specialFileKind(abs)) continue;
-    // ADR 0021: a list of headings, generated and tamper-checked, names no
-    // anchor and has no `paths:` by design.
+    // The generated rules list names no anchor and has no `paths:` by design.
     if (isRulesList(ctx, docPath)) continue;
     const raw = readFileSync(abs, 'utf8');
     const lines = raw.split('\n');
 
     if (docPath.startsWith('.claude/rules/')) validateRulesFrontmatter(docPath, raw, ctx.repoRoot, findings, ctx.allTracked);
 
-    // Managed prose belongs to the package. Route its unresolved tokens to
-    // warnings unless this IS the package repo (see the header comment).
     const markerPresent = isHouseManagedDoc(raw);
-    // P2: a marker only authenticates when the lock (or the package repo)
-    // vouches for this file. A marker on a file the lock does not record is a
-    // forgery: its findings are NOT demoted, and the forged header is flagged.
+    // A marker the lock does not vouch for is forged: flag it and do not demote.
     const lockVouches = isPackageRepo || lockedManaged.has(docPath);
     if (markerPresent && !lockVouches) {
       findings.push(mk('drift', docPath, 1, 'forged managed header', 'carries a `<!-- house-managed -->` marker but is not recorded in .house/lock.json; a repo-authored file cannot claim managed status to dodge the gate'));
     }
     const houseManaged = markerPresent && lockVouches;
-    // ADR 0010's silent drop demands MORE than the downgrade: the on-disk
-    // body must still be the one the lock recorded. A locally modified
-    // managed file keeps the loud downgrade warnings, so the silence can
-    // never hide a hand edit (the tamper family names the edit itself, but
-    // only when that family runs).
+    // The silent drop (ADR 0010) also needs the body the lock recorded, so it never
+    // hides a hand edit.
     const bodyMatchesLock = isPackageRepo || lockedHashes.get(docPath) === sha256Hex(managedBody(raw));
-    // A managed rule may name a sibling module's vendored destination
-    // (scripts/house/* or .house/*). Whether that file exists is a per-repo
-    // enablement choice, not drift, so those tokens are always warnings in a
-    // managed file, even in the package repo. Every other unresolved token in
-    // a managed file is a warning in a consumer (the package owns the surface)
-    // but a real finding in the package repo, which must catch its own drift.
+    // A sibling module's vendored destination is a per-repo enablement choice, so
+    // it is never a finding on a managed file.
     const siblingDest = (f) => f.kind === 'file path' && typeof f.message === 'string' && /^(scripts\/house\/|\.house\/)/.test(f.message);
-    // ADR 0010: a token naming the package's own tree in a lock-vouched
-    // managed file is permanently unactionable in a consumer, so it is
-    // dropped, not downgraded. Receipts lines are HEADING LINKS, not file
-    // paths, which is why the predicate matches three kinds.
+    // A token naming the package's own tree is dropped in a consumer. Receipts
+    // lines are heading links, hence three kinds.
     const packageSurface = (f) => typeof f.message === 'string'
       && (f.kind === 'file path' || f.kind === 'heading link' || f.kind === 'glob parent')
       && PACKAGE_SURFACE_PREFIXES.some((p) => f.message.startsWith(p));
@@ -1512,10 +1194,9 @@ function checkDrift(ctx) {
     const sink = houseManaged
       ? { push: (f) => {
           if (siblingDest(f)) {
-            // #181: a sibling destination the lock does not record belongs to
-            // a module not enabled here; no PR resolves it, so it is dropped.
-            // In the package repo only a destination some module.json lists
-            // is a sibling file; any other path is a typo or a stale name.
+            // #181: a destination the lock does not record belongs to a module not enabled
+            // here: drop it. In the package repo only a module.json dest counts, else it is
+            // a typo.
             const tok = f.message.split(/\s/)[0];
             if (bodyMatchesLock && !lockedManaged.has(tok) && (!isPackageRepo || moduleDests.has(tok))) return;
             return downgrade(f, '(house-managed file: names a sibling module\'s vendored file, present only when that module is enabled here)');
@@ -1529,10 +1210,8 @@ function checkDrift(ctx) {
         } }
       : findings;
 
-    // P13: a whole-file opt-out must record WHY, mirroring a deviations entry.
-    // Capture the reason after the colon; a marker with no non-empty reason
-    // suppresses ALL of a file's drift with no justification, so it is a finding.
-    // The file is still exempted from drift; the missing reason is what fails.
+    // A whole-file opt-out exempts the file but must record why; a missing reason
+    // is the finding.
     let fileIgnored = false;
     let fileIgnoreReason = null;
     for (const l of headWindow(lines)) {
@@ -1546,9 +1225,6 @@ function checkDrift(ctx) {
       continue;
     }
 
-    // Every value here is a per-doc constant, so build the option object once
-    // per doc, not once per token. docPkgRoot re-roots kinds (a)(b)(c) for a
-    // doc under a declared package root (#33).
     const docPkgRoot = packageRootFor(docPath);
     const docOpts = {
       npmScripts: scriptsForRoot(docPkgRoot), scriptNamespaces: namespacesForRoot(docPkgRoot),
@@ -1562,12 +1238,8 @@ function checkDrift(ctx) {
     let fenceStart = -1;
     let inComment = false;
     let pendingIgnore = false;
-    // ADR 0015: in a file the lock records a block for, only the lines between
-    // the markers are house's (generated, and tamper-checked); every line
-    // outside them is the adopter's and is gated like any other doc.
-    // Exempt only while the block is the body the lock recorded, the same
-    // condition bodyMatchesLock puts on ADR 0010's silent drop: a hand-edited
-    // block is the adopter's text now, and the gate reads it.
+    // ADR 0015: a locked AGENTS.md block is generated and skipped, but only while
+    // its body matches the lock; a hand-edited block is gated like any text.
     const blk = lockedBlocks.has(docPath) ? agentsBlock(raw) : null;
     const blockExempt = blk !== null && blk.status === 'ok' && lockedHashes.get(docPath) === sha256Hex(blk.body);
     const inBlock = (idx) => blockExempt && idx >= blk.begin && idx <= blk.end;
@@ -1592,11 +1264,8 @@ function checkDrift(ctx) {
         scan = scan.slice(0, start) + scan.slice(end + 3);
       }
 
-      // The marker suppresses the line IMMEDIATELY below it and nothing
-      // else, blank or not. Skipping blank lines to reach the next non-blank
-      // one lets one stray or orphaned marker cover a claim written later
-      // and somewhere else, which is the opposite of what a deliberate,
-      // narrow suppression is for.
+      // The marker suppresses only the line immediately below it, blank or not, so a
+      // stray marker cannot cover a later claim.
       const ignoreMatch = docsMarker(line, 'ignore');
       if (ignoreMatch) { pendingIgnore = true; return; }
       if (pendingIgnore) { pendingIgnore = false; return; }
@@ -1608,9 +1277,7 @@ function checkDrift(ctx) {
     if (inFence) sink.push(mk('drift', docPath, fenceStart, 'unclosed fence', '```'));
   }
 
-  // #21: a pass that depends on an uncommitted ignore rule is a pass this
-  // repo cannot reproduce anywhere else. Not a finding (the path really is
-  // hidden on purpose here) but never silent either.
+  // A pass resting on an uncommitted ignore rule will not reproduce elsewhere.
   for (const p of localOnly.keys()) {
     warnings.push(mk('drift', '.gitignore', null, 'local-only ignore', `\`${p}\` resolves only because a local-only rule hides it (.git/info/exclude, or a global core.excludesFile). Those do not travel with the repo, so a fresh checkout -- CI, or a teammate -- will flag this path instead. Commit the ignore rule, or list the path in modules.docs.config.buildArtifactPrefixes.`));
   }
@@ -1643,9 +1310,7 @@ function checkTamper(ctx) {
   const warnings = [];
   const lockPath = join(ctx.repoRoot, '.house', 'lock.json');
   if (!existsSync(lockPath)) {
-    // P1: a completed render must leave a lock. Its absence turns off the whole
-    // tamper family, so it is a finding when the repo shows signs of adoption,
-    // and a legitimate no-op only for a never-adopted repo.
+    // Without a lock the whole tamper family is off.
     if (renderLooksComplete(ctx.repoRoot, ctx.house)) {
       findings.push(mk('tamper', '.house/lock.json', null, 'lock', 'a rendered house repo has no .house/lock.json, so managed-file integrity checking (tamper and deletion detection) is off. Run `house render --apply` to restore it.'));
     }
@@ -1661,9 +1326,8 @@ function checkTamper(ctx) {
     findings.push(mk('tamper', '.house/lock.json', null, 'lock', 'invalid JSON'));
     return { findings, warnings };
   }
-  // A bare array is read as the entry list (the lock's older shape, still
-  // accepted); an object carries it under `files`. Anything else cannot hold
-  // entries, and an unreadable list must not read as "nothing is managed".
+  // A bare array is the lock's older shape. An unreadable list must not read as
+  // "nothing is managed".
   if (!Array.isArray(lock) && !isPlainObject(lock)) {
     findings.push(mk('tamper', '.house/lock.json', null, 'lock', `the lock is ${lock === null ? 'null' : typeof lock}, not an object with a \`files\` list; managed-file integrity checking is off. Run \`house render --apply\` to rewrite it.`));
     return { findings, warnings };
@@ -1682,8 +1346,7 @@ function checkTamper(ctx) {
 
   for (const [idx, entry] of entries.entries()) {
     if (!isPlainObject(entry) || !entry.path) {
-      // No path to name, so the entry is identified by its place in the list
-      // and whatever else it carries; a blanked path must not hide its file.
+      // A blanked path must not hide its file, so name the entry by index.
       const what = isPlainObject(entry)
         ? `has no usable path (path is ${entry.path === undefined ? 'missing' : JSON.stringify(entry.path)}${typeof entry.module === 'string' ? `, module \`${entry.module}\`` : ''})`
         : `is ${entry === null ? 'null' : Array.isArray(entry) ? 'an array' : typeof entry}, not an object`;
@@ -1695,8 +1358,7 @@ function checkTamper(ctx) {
       findings.push(mk('tamper', '.house/lock.json', null, 'lock', `lock entry path ${JSON.stringify(relPath)} is not a string (${Array.isArray(relPath) ? 'an array' : typeof relPath}); refusing to read it`));
       continue;
     }
-    // F9: a lock entry whose path escapes the repo root is a manifest-level
-    // defect, not a file to read through as if it were managed.
+    // Never read through a path that leaves the repo.
     const unsafe = unsafeLockPathReason(ctx.repoRoot, relPath);
     if (unsafe) {
       findings.push(mk('tamper', '.house/lock.json', null, 'lock', `lock entry path \`${relPath}\` ${unsafe}; refusing to read it`));
@@ -1719,16 +1381,14 @@ function checkTamper(ctx) {
       continue;
     }
     const localRaw = readFileSync(abs, 'utf8');
-    // ADR 0015: a block entry owns only the lines between its markers, so
-    // text outside them is never hashed and never reported.
+    // ADR 0015: a block entry owns only the lines between its markers.
     if (entry.kind === 'block') {
       const blk = agentsBlock(localRaw);
       if (blk.status === 'absent') {
         findings.push(mk('tamper', relPath, null, 'missing', `the house-managed block is gone from ${relPath} (both markers removed). Run \`house render --apply\` to put it back; your text outside it is left alone.`));
       } else if (blk.status === 'malformed') {
         const where = blk.markers.map((m) => `${relPath}:${m.i + 1}`).join(', ');
-        // Render's force repair handles only a single lone marker, so it is
-        // offered only then; with more, the extra lines go by hand.
+        // Render's force repair handles only one lone marker.
         const fix = blk.markers.length === 1
           ? `If it is what is left of the block after its other marker was deleted, \`house render --force-managed ${relPath}\` repairs it; if it is your own text, reword it, then \`house render --apply\`.`
           : `Remove or reword the extra marker lines by hand (in an example, write house_managed), then \`house render --apply\`.`;
@@ -1740,13 +1400,9 @@ function checkTamper(ctx) {
     }
     const localHash = sha256Hex(managedBody(localRaw));
 
-    // PRIMARY, and version-robust: the lock records exactly the body render
-    // wrote at the pinned version, so a mismatch is a local hand-edit. This is
-    // the ONLY tamper oracle. The installed plugin is NOT compared body-to-
-    // body: a vendored rule file carries frontmatter and the managed header
-    // that its module source does not, so managedBody() of the two never
-    // matches, and using the installed source as the oracle reds CI on every
-    // rule file the moment the plugin is installed (F13, and worse).
+    // The only tamper oracle is the hash of the body render wrote. Never compare
+    // against the installed plugin's source: a vendored rule carries frontmatter and
+    // a header the source lacks, so every rule would fail.
     if (typeof bodySha256 === 'string' && bodySha256.length > 0) {
       if (localHash !== bodySha256) {
         findings.push(mk('tamper', relPath, null, 'tamper', tamperMessage(relPath)));
@@ -1754,12 +1410,9 @@ function checkTamper(ctx) {
       }
     }
 
-    // SECONDARY advisory: the installed plugin is strictly newer than the pin
-    // AND its source for this file differs from the source render captured
-    // (recorded as body-sha256=<hash of the full source file> in the vendored
-    // managed header). That is "your pin is behind and the rule text moved" --
-    // a nudge to `/house-rules:sync`, never a finding. Compared source-hash to
-    // source-hash, so it is immune to the frontmatter/header asymmetry above.
+    // Advisory only: the installed plugin is newer than the pin and its source for
+    // this file changed. Compare source hash to source hash (body-sha256 in the
+    // managed header).
     if (installedNewer && record && record.installPath && typeof source === 'string' && source) {
       if (!isInsideRoot(record.installPath, source)) {
         findings.push(mk('tamper', '.house/lock.json', null, 'lock', `lock entry source \`${source}\` escapes the installed plugin root; refusing to read it`));
@@ -1779,9 +1432,8 @@ function checkTamper(ctx) {
   return { findings, warnings };
 }
 
-// Pull the source-file hash render stamped into a vendored file's managed
-// header (`... body-sha256=<64 hex> ...`). Returns null for a plain vendored
-// file (a copied module `files[]` entry has no such header).
+// The source-file hash from a vendored file's managed header; null for a copied
+// `files[]` entry, which has none.
 function extractHeaderSourceHash(raw) {
   const m = raw.match(/house-managed\b[^\n]*\bbody-sha256=([0-9a-f]{64})\b/);
   return m ? m[1] : null;
@@ -1807,10 +1459,8 @@ function checkBehind(ctx) {
 
 // ── shape ────────────────────────────────────────────────────────────────
 
-// Native floor: claude plugin validate checks a plugin's skill, agent, and
-// command frontmatter; shape adds the house rule-file form, which no native
-// validator reads, and keeps its SKILL.md check to what the validator is not
-// documented to cover.
+// Native floor: claude plugin validate covers plugin frontmatter; shape adds
+// the house rule-file form and what the validator is not documented to cover.
 
 const SHAPE_STOPLIST = new Set([
   'overview', 'background', 'summary', 'context', 'notes', 'rationale', 'scope', 'purpose',
@@ -1921,10 +1571,7 @@ function checkShapeFile(file, raw, findings) {
   }
 }
 
-// The em-dash ban, split out of checkShapeFile because it no longer runs on
-// the same file set: rule files are one surface it can cover, not the only
-// one. Scans fences and comments too, on purpose -- a pasted snippet is still
-// prose a reader copies.
+// Scans fences and comments too, on purpose: a reader copies them.
 function checkEmDashFile(file, raw, findings) {
   raw.split('\n').forEach((line, idx) => {
     if (line.includes('—')) findings.push(mk('shape', file, idx + 1, 'shape', 'em dash character'));
@@ -1934,13 +1581,8 @@ function checkEmDashFile(file, raw, findings) {
 const EM_DASH_DEFAULT = { mode: 'public', paths: ['README.md'], exclude: [], detect: true };
 const EM_DASH_MODES = new Set(['public', 'all', 'off']);
 
-// modules.docs.config.emDash, read field by field: a malformed field falls
-// back to its own default rather than taking the whole slot (and the scan)
-// down with it. A typo therefore reverts that field to the default set rather
-// than turning the scan off. That is not the same as widening: a repo whose
-// `paths` is broader than the default loses the extra coverage until the typo
-// is fixed, which is exactly why the manifest family names every defect
-// instead of leaving it to be noticed.
+// A malformed field falls back to its own default, never turning the scan off;
+// the manifest family names it.
 function emDashConfig(house) {
   const raw = moduleConfig(house, 'docs').emDash;
   const cfg = isPlainObject(raw) ? raw : {};
@@ -1961,13 +1603,9 @@ function emDashConfig(house) {
 const SITE_DIR_NAMES = new Set(['site', 'website', 'wiki', 'handbook', 'kb']);
 const SITE_DOC_EXT = /\.mdx?$/;
 
-// The websites and knowledge bases people read, found from the file list so a
-// subproject counts at any depth. Config files are read with a tolerant line
-// match (no YAML or JS parser); one that cannot be read falls back to the
-// generator's default directory. Agent-facing and vendored paths (a dot
-// segment, node_modules, vendor, third_party) are never claimed. Returns
-// {roots: [{root, source, files}], unbounded: [source]}: a root that resolves
-// to the repo root or outside it cannot be bounded and is reported, not scanned.
+// Sites and knowledge bases people read, found from the file list, at any
+// depth. Dot segments and vendored dirs are never claimed. A root resolving to
+// the repo root or outside it cannot be bounded: reported, not scanned.
 const SITE_SKIP_SEGS = new Set(['node_modules', 'vendor', 'third_party']);
 const DB_TEST_SEGS = new Set(['tests', 'test', '__tests__', 'spec', 'fixtures', '__fixtures__', 'testdata']);
 function detectSiteRoots(ctx) {
@@ -1992,7 +1630,7 @@ function detectSiteRoots(ctx) {
     const segs = f.split('/');
     const vp = segs.indexOf('.vitepress');
     if (vp !== -1 && vp < segs.length - 1) {
-      // Evaluated before the dot-segment filter, which would otherwise drop `.vitepress/` itself.
+      // Before the dot-segment filter, which would drop `.vitepress/`.
       add(segs.slice(0, vp).join('/'), `${segs.slice(0, vp + 1).join('/')}/`);
       continue;
     }
@@ -2008,7 +1646,8 @@ function detectSiteRoots(ctx) {
       add(under(dir, 'src/content'), f);
     } else if (/^hugo\.(toml|yaml|json)$/.test(base)
       || (base === 'config.toml' && /baseURL/.test(safeRead(join(ctx.repoRoot, f))))) {
-      // config/_default/ and config/<env>/ hold the config; the site is the directory holding config/.
+      // config/_default/ and config/<env>/: the site is the directory holding
+      // config/.
       const site = /(^|\/)config\/[^/]+$/.test(dir) ? posix.dirname(posix.dirname(dir)).replace(/^\.$/, '') : dir;
       add(under(site, 'content'), f);
     }
@@ -2016,7 +1655,6 @@ function detectSiteRoots(ctx) {
       if (SITE_DIR_NAMES.has(seg)) add(segs.slice(0, i + 1).join('/'), `${segs.slice(0, i + 1).join('/')}/`);
     });
   }
-  // A root inside another detected root is covered by the outer one.
   const kept = [...roots].filter(([r]) => ![...roots.keys()].some((o) => o !== r && r.startsWith(`${o}/`)));
   const out = [];
   for (const [root, source] of kept) {
@@ -2039,13 +1677,9 @@ function checkShape(ctx) {
   const em = emDashConfig(ctx.house);
   const info = [];
   if (em.mode !== 'off') {
-    // Detected site and knowledge-base roots join the configured paths, so
-    // `exclude` can still drop any of their files; `detect: false` turns it off.
     // An explicit `"paths": []` is an off switch, detection included.
     const found = em.detect && !em.pathsEmpty ? detectSiteRoots(ctx) : { roots: [], unbounded: [] };
-    // A root that resolves to the repo root or outside it cannot be bounded:
-    // scanning it would sweep in agent-facing files and records, so the
-    // operator lists the content.
+    // Scanning an unbounded root would sweep in agent-facing files.
     const detected = found.roots;
     for (const source of found.unbounded) {
       info.push(mk('shape', source, null, 'em-dash', `site content could not be bounded (${source.replace(/\/$/, '')} resolves to the repo root or outside it); list it in emDash.paths`));
@@ -2053,14 +1687,11 @@ function checkShape(ctx) {
     for (const { root, source } of detected) {
       info.push(mk('shape', source, null, 'em-dash', `scanning site content: ${root} (${source.replace(/\/$/, '')})`));
     }
-    // #304: a doc not yet added is in the next commit, so it is scanned the way
-    // CI will scan it, as the drift scan does since #251; an ignored one is not.
+    // #304: scan untracked, non-ignored docs too, as CI will once they are added.
     const inPublic = [...ctx.allTracked, ...ctx.untracked].filter((f) =>
       (em.paths.some((p) => matchesConfigPath(f, p)) || detected.some((d) => d.files.has(f)))
       && !em.exclude.some((p) => matchesConfigPath(f, p)));
-    // `exclude` narrows the configured paths; under "all" the rule files come
-    // back in whatever it says, because they are the surface this ban started
-    // on and an exclusion must not be able to quietly drop them.
+    // Under "all" the rule files come back whatever `exclude` says.
     const emFiles = em.mode === 'all' ? [...new Set([...inPublic, ...ruleFiles])] : inPublic;
     for (const file of emFiles) {
       checkEmDashFile(file, safeRead(join(ctx.repoRoot, file)), findings);
@@ -2083,56 +1714,32 @@ function checkShape(ctx) {
 
 // ── lengths ──────────────────────────────────────────────────────────────
 
-// Native floor: the harness warns at startup and in /status when an
-// instruction file passes its recommended length, and measures its own
-// auto-memory index when Claude writes it; this family turns per-file
-// ceilings into a gate on every check, and its memory warning is a second
-// surface for a machine-local file no repo gate can see, never the primary
-// limit.
+// Native floor: the harness warns on an over-long instruction file; this family
+// gates per-file ceilings, and its memory warning is only a second surface.
 
-// Auto-memory index thresholds. The harness loads the first 200 lines of the
-// index, or the first 25KB, whichever comes first, and drops the rest, so the
-// documented ceiling is a cliff and not a
-// budget. MEMORY_INDEX_CAP_BYTES takes the conservative reading of "25KB"
-// (25,000 rather than 25,600), and the two warn thresholds sit at roughly
-// seven tenths of each cap: far enough below the cliff that the facts a long
-// index is hiding can still be moved into their topic files in one pass,
-// rather than after the tail has already stopped loading. A line past
-// MEMORY_INDEX_MAX_LINE_CHARS has stopped being a cue to open a topic file and
-// become the fact itself, which is what fills the cap in the first place.
+// The harness loads the first 200 lines or 25KB of the index and drops the
+// rest; 25000 is the conservative reading. The warn levels sit low enough to fix
+// it before that cliff.
 const MEMORY_INDEX_CAP_LINES = 200;
 const MEMORY_INDEX_CAP_BYTES = 25000;
 const MEMORY_INDEX_WARN_LINES = 140;
 const MEMORY_INDEX_WARN_BYTES = 17500;
 const MEMORY_INDEX_MAX_LINE_CHARS = 160;
 const CODEX_PROJECT_DOC_MAX_BYTES = 32768;
-// The width house prose wraps at, so a file at its line limit with full lines
-// is this big; a CLAUDE.md entry with lines alone allows this many bytes for
-// each of them (#962).
+// House prose width: the bytes a CLAUDE.md lines-only limit allows per line
+// (#962).
 const CLAUDE_MD_BYTES_PER_LINE = 100;
-// Antigravity's bundled rules doc caps each rule file, the root AGENTS.md
-// included, at 24,000 bytes after expanding `@[label](path)` includes, and
-// truncates on a line boundary past it. The includes are not expanded here, so
-// a file that uses them can be cut while under this size.
+// Antigravity truncates a rule file, AGENTS.md included, past this, counted
+// after `@[label](path)` includes, which are not expanded here.
 const ANTIGRAVITY_RULE_FILE_MAX_BYTES = 24000;
-// Claude Code gives a file that loads on demand (a subdirectory CLAUDE.md or
-// CLAUDE.local.md, a rules file under a subdirectory's .claude/rules/, a
-// path-scoped rule) only its start past a per-file limit set by the context
-// window; this is the smallest, the 200K window's 40,000 characters.
+// The smallest per-file limit (a 200K window's) past which Claude Code loads
+// only the start of an on-demand instruction file.
 const ON_DEMAND_INSTRUCTION_MAX_CHARS = 40000;
 
-// Where the harness keeps this repo's auto-memory index. CLAUDE_CONFIG_DIR
-// relocates the whole config tree (the same variable readInstalledPlugins
-// honors). The project directory is named for the MAIN checkout's absolute
-// path (not repoRoot itself: in a linked worktree `git rev-parse
-// --show-toplevel` returns the worktree's own path, but the harness keeps
-// this repo's memory filed under the main checkout it was created from) with
-// every character that is not an ASCII letter or digit turned into a dash
-// (`/Users/x/repo_a` -> `-Users-x-repo-a`), unless CLAUDE_CODE_PROJECT_DIR_NAME
-// names it instead, which the harness only honors when it is set BESIDE
-// CLAUDE_CONFIG_DIR: on its own the harness ignores it, so reading it on its
-// own here would point the check at a directory the harness never wrote.
-// Returns a path that may well not exist: no CI checkout has one.
+// The auto-memory index path. The project dir is named for the MAIN checkout,
+// not a linked worktree, with each non-alphanumeric turned into a dash.
+// CLAUDE_CODE_PROJECT_DIR_NAME overrides it only when CLAUDE_CONFIG_DIR is also
+// set, as the harness does. The path may not exist.
 function memoryIndexPath(repoRoot) {
   const cfgDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
   if (process.env.CLAUDE_CONFIG_DIR && process.env.CLAUDE_CODE_PROJECT_DIR_NAME) {
@@ -2150,9 +1757,8 @@ function memoryIndexPath(repoRoot) {
 const SKILL_BODY_DEFAULT_LINES = 500;
 const SKILL_LISTING_MAX_CHARS = 1536;
 
-// One top-level frontmatter string, folded to single spaces: the inline value,
-// or the indented lines under a `>` or `|` block header or a wrapped plain or
-// quoted scalar. Empty when the key is absent.
+// One frontmatter string folded to single spaces, block scalars and wrapped
+// values included; '' when absent.
 function frontmatterText(raw, key) {
   const lines = raw.split('\n');
   const closeIdx = frontmatterCloseIndex(lines);
@@ -2182,33 +1788,25 @@ function checkLengths(ctx) {
   const info = [];
   const hasLimitFor = (f) => Object.keys(limits).some((pat) => (isGlobPattern(pat) ? globToRegExp(pat).test(f) : pat === f));
 
-  // The files a lengthLimits entry actually measures, built before the
-  // CLAUDE.md budget so that budget can ask whether AGENTS.md is measured
-  // here rather than whether some key names it (#883).
+  // Built before the CLAUDE.md budget, which asks whether AGENTS.md is measured
+  // here, not merely named by a key (#883).
   const perFile = new Map();
   for (const [pattern, val] of Object.entries(limits)) {
     if (pattern === 'CLAUDE.md') continue; // handled below as a warning, never a blocking finding
     const limitLines = typeof val === 'number' ? val : (isPlainObject(val) && typeof val.lines === 'number' ? val.lines : null);
     const limitBytes = isPlainObject(val) && typeof val.bytes === 'number' ? val.bytes : null;
-    // P5: a bytes-only limit (`{bytes: N}`, no lines) must still be enforced.
-    // Only skip when BOTH are absent.
+    // A bytes-only limit must still be enforced.
     if (limitLines === null && limitBytes === null) continue;
     const matches = isGlobPattern(pattern)
       ? ctx.allTracked.filter((f) => globToRegExp(pattern).test(f))
       : (ctx.allTracked.includes(pattern) ? [pattern] : []);
-    // ADR 0021: the generated rule list cannot be trimmed by the adopter, so
-    // no limit holds it; its size is the coload family's info line.
+    // The generated rules list cannot be trimmed, so no limit holds it.
     for (const f of matches) if (!isRulesList(ctx, f)) perFile.set(f, { limitLines, limitBytes });
   }
 
-  // CLAUDE.md loads every session, so its size is the highest-value budget
-  // in the package. It is also not ratchet-eligible (ADR 0003) and not
-  // trimmable inside a mechanical adoption, which is why an over-limit
-  // CLAUDE.md is a WARNING here, not a finding: loud, but it does not block
-  // the gate while a trim follow-up is pending. The one thing it must never be
-  // is INVISIBLE. If a repo configures no CLAUDE.md limit at all, absence of
-  // config would silently disable the check (the repo-d v0.1.0 gap), so a
-  // missing CLAUDE.md limit is itself a warning naming the house default.
+  // An over-limit CLAUDE.md is a WARNING, never a finding: it is not
+  // ratchet-eligible (ADR 0003) and a trim may be pending. No configured limit is
+  // also a warning, so the check cannot be silently off.
   const HOUSE_CLAUDE_MD_TARGET = 100;
   const claudeSpecial = specialFileKind(join(ctx.repoRoot, 'CLAUDE.md'));
   if (claudeSpecial) {
@@ -2220,23 +1818,16 @@ function checkLengths(ctx) {
     // #962: lines alone miss a file whose lines each hold several sentences.
     const configuredBytes = isPlainObject(claudeLimit) && typeof claudeLimit.bytes === 'number' ? claudeLimit.bytes : null;
     const byteLimit = configuredBytes ?? (configuredLines === null ? null : configuredLines * CLAUDE_MD_BYTES_PER_LINE);
-    // A CLAUDE.md that is a link to AGENTS.md holds the managed block in its
-    // own text; it is left out here as it is for an imported AGENTS.md.
+    // A CLAUDE.md symlinked to AGENTS.md holds the managed block itself.
     const ownText = stripFrontmatter(readFileSync(join(ctx.repoRoot, 'CLAUDE.md'), 'utf8'));
     const ownBlk = agentsBlock(ownText);
     const own = numberedLines(ownText, ownBlk.status === 'ok' ? ownBlk : null);
-    // ADR 0026: when CLAUDE.md imports AGENTS.md, the count is the authored
-    // lines: CLAUDE.md plus AGENTS.md outside the house-managed block. The
-    // block is generated, so a warning about its lines would name nothing the
-    // repo can trim, but Claude Code does load it through the import, so the
-    // count is less than what loads. An AGENTS.md the per-file map measures
-    // is left out here and never reported twice; one whose entry sets neither
-    // lines nor bytes, or that git does not track, is not in the map and is
-    // counted here, so it is never reported zero times.
+    // ADR 0026: with the import, count CLAUDE.md plus AGENTS.md outside the
+    // generated block. AGENTS.md is left out when perFile measures it, so it is
+    // reported exactly once.
     const imported = importedAgentsLines(ctx.repoRoot);
     const countAgents = imported !== null && !perFile.has('AGENTS.md');
-    // Both counts come from one list of lines per file; a file's final
-    // newline is not counted.
+    // A file's final newline is not counted.
     const bytesOf = (lines) => Buffer.byteLength(lines.join('\n'), 'utf8');
     const agents = countAgents ? imported : [];
     const [ownCount, agentsCount] = [own.length, agents.length];
@@ -2267,12 +1858,8 @@ function checkLengths(ctx) {
     info.push(mk('lengths', 'CLAUDE.md', null, 'headroom', `${measured(claudeCount, configuredLines, 'lines')}, ${measured(claudeBytes, byteLimit, 'bytes')}${blockNote}`));
   }
 
-  // The auto-memory index is the other file that loads in full every session,
-  // and the only one this checker reads from outside the repo (ADR 0008). It
-  // is machine-local: untracked, absent from every CI checkout, and unfixable
-  // by any PR, so it is a WARNING here and never a finding, and its absence is
-  // silence rather than a complaint. There is deliberately no house.json slot
-  // for the thresholds: the caps belong to the harness, not to a repo.
+  // The auto-memory index (ADR 0008) is machine-local, so it only warns, and its
+  // absence is silent. No house.json slot: the caps belong to the harness.
   const memIndex = memoryIndexPath(ctx.repoRoot);
   if (existsSync(memIndex)) {
     const memRaw = safeRead(memIndex);
@@ -2288,9 +1875,8 @@ function checkLengths(ctx) {
       const sample = longLines.slice(0, 3).map((l) => `"${l.slice(0, 60)}"`).join(', ');
       over.push(`${longLines.length} line(s) over ${MEMORY_INDEX_MAX_LINE_CHARS} chars, first: ${sample}`);
     }
-    // #445: trim-memory moves lines only while a line or byte warn level is
-    // exceeded and never rewords one, so it is named only for that case; a
-    // long line is cleared by hand.
+    // #445: trim-memory never rewords a line, so it is named only for the line or
+    // byte levels.
     if (memLines.length > MEMORY_INDEX_WARN_LINES || memBytes > MEMORY_INDEX_WARN_BYTES) fix.push('Run /house-rules:trim-memory to move closed topics into an overflow index without rewording a line.');
     if (longLines.length) fix.push('Shorten the line by hand after its detail is in its topic file, keeping every name a future prompt would mention.');
     if (over.length) {
@@ -2298,12 +1884,8 @@ function checkLengths(ctx) {
     }
   }
 
-  // ADR 0015: Codex reads a repo's AGENTS.md files only up to a combined
-  // project_doc_max_bytes, 32 KiB by default, and drops the rest without
-  // saying so. Antigravity's cap is lower (ANTIGRAVITY_RULE_FILE_MAX_BYTES).
-  // A warning, not a finding: a repo may use neither agent, Codex's cap is a
-  // setting it can raise, and most of the file is usually the adopter's own
-  // text. One warning names whichever caps the file passes.
+  // ADR 0015: Codex and Antigravity silently drop the end of an over-cap
+  // AGENTS.md. A warning: a repo may use neither, and Codex's cap is a setting.
   const agentsAbs = join(ctx.repoRoot, 'AGENTS.md');
   const agentsSpecial = specialFileKind(agentsAbs);
   if (agentsSpecial) {
@@ -2317,12 +1899,8 @@ function checkLengths(ctx) {
     }
   }
 
-  // Past ON_DEMAND_INSTRUCTION_MAX_CHARS an on-demand file reaches Claude cut
-  // to its start, with a note to read the rest, so its tail rules are not in
-  // context until Claude chooses to. A warning, not a finding: the limit moves
-  // with the session's context window, and this is its smallest value. A root
-  // rule with no paths: loads at launch, whole up to the 4 MiB skip, so it is
-  // left out here.
+  // A warning, since the limit moves with the context window. A root rule with no
+  // paths: loads whole at launch, so it is left out.
   const onDemand = ctx.allTracked.filter((f) => {
     if (/^(.+\/)?\.claude\/rules\/.*\.md$/.test(f)) return true;
     return /\/CLAUDE(\.local)?\.md$/.test(f) && !/(^|\/)\.claude\//.test(f);
@@ -2338,9 +1916,6 @@ function checkLengths(ctx) {
     }
   }
 
-  // P7: README.md and the vendored house rule files are also load-bearing, and
-  // like CLAUDE.md their length budget must not be silently omitted. If the
-  // repo has such a file but no limit configured for it, warn (do not skip).
   if (existsSync(join(ctx.repoRoot, 'README.md')) && !hasLimitFor('README.md')) {
     // 110 is a house choice; origin in docs/handbook/docs.md.
     warnings.push(mk('lengths', 'README.md', null, 'length', 'no README.md limit set in house.json (house target 110). Set modules.docs.config.lengthLimits["README.md"] so the budget is measured.'));
@@ -2349,11 +1924,7 @@ function checkLengths(ctx) {
   if (vendoredRules.length && !vendoredRules.every((f) => hasLimitFor(f))) {
     warnings.push(mk('lengths', 'house.json', null, 'length', 'no length limit covers .claude/rules/house/*.md (house target 200). Set modules.docs.config.lengthLimits[".claude/rules/house/*.md"] so vendored-rule budgets are measured.'));
   }
-  // #33: the moment a repo does what the CLAUDE.md warning above asks (split
-  // the excess into paths-scoped rule files), those files are the largest
-  // rule bodies in the repo, and without a limit they are the only
-  // load-bearing surface with no measured budget. Same nudge as the vendored
-  // set, one aggregate line, sampling three.
+  // #33: splitting CLAUDE.md into rule files must not leave them unmeasured.
   const authoredRules = ctx.allTracked.filter((f) => /^\.claude\/rules\/.*\.md$/.test(f)
     && !f.startsWith('.claude/rules/house/') && !f.endsWith('/README.md'));
   const uncoveredRules = authoredRules.filter((f) => !hasLimitFor(f));
@@ -2361,10 +1932,8 @@ function checkLengths(ctx) {
     warnings.push(mk('lengths', 'house.json', null, 'length', `no length limit covers ${uncoveredRules.length} repo-authored rule file(s) (${uncoveredRules.slice(0, 3).join(', ')}${uncoveredRules.length > 3 ? ', ...' : ''}); a paths-scoped rule loads in full whenever its glob matches, so its budget must be measured too. Set modules.docs.config.lengthLimits[".claude/rules/**/*.md"] (house target 200), which covers the vendored set as well.`));
   }
 
-  // Claude Code documents 500 lines as the ceiling for a SKILL.md body, and
-  // truncates a skill's description plus when_to_use at 1,536 characters
-  // without a word. A skill a configured limit already covers is judged by
-  // that limit; the default only fills the gap, as a warning.
+  // 500 lines and 1,536 characters are Claude Code's documented skill limits. A
+  // configured limit overrides the line default.
   for (const file of ctx.allTracked.filter((f) => /(^|\/)SKILL\.md$/.test(f))) {
     const abs = join(ctx.repoRoot, file);
     if (!existsSync(abs) || specialFileKind(abs)) continue;
@@ -2382,22 +1951,17 @@ function checkLengths(ctx) {
     const abs = join(ctx.repoRoot, file);
     if (!existsSync(abs) || specialFileKind(abs)) continue;
     let raw = readFileSync(abs, 'utf8');
-    // #883: root AGENTS.md is measured outside the house-managed block, lines
-    // and bytes, as the CLAUDE.md budget counts it: the block is generated, so
-    // a finding about its size would name nothing the repo can trim. The
-    // whole-file caps are the AGENTS.md size warning above.
+    // #883: AGENTS.md is measured outside the generated managed block, which the
+    // repo cannot trim.
     const blk = file === 'AGENTS.md' ? agentsBlock(raw) : null;
     const outside = blk?.status === 'ok';
     if (outside) raw = [...blk.lines.slice(0, blk.begin), ...blk.lines.slice(blk.end + 1)].join('\n');
     const count = countLinesExcludingFrontmatter(raw);
     const ceilingFromRatchet = Object.prototype.hasOwnProperty.call(ratchet, file) ? ratchet[file] : null;
-    // limitLines may be null for a bytes-only limit (P5); only compute a line
-    // ceiling and compare lines when a line limit was actually configured.
     const effectiveCeiling = limitLines === null ? null
       : (ceilingFromRatchet !== null ? Math.max(ceilingFromRatchet, limitLines) : limitLines);
     const linesOver = effectiveCeiling !== null && count > effectiveCeiling;
-    // #287: two PRs can each pass the limit and together break it, so show
-    // the room left. Informational only: never a finding or warning.
+    // #287: show the room left, as info only.
     if (effectiveCeiling !== null && !linesOver) info.push(mk('lengths', file, null, 'headroom', `${count} of ${effectiveCeiling} lines`));
 
     let bytes = null;
@@ -2410,9 +1974,7 @@ function checkLengths(ctx) {
     if (linesOver || bytesOver) {
       const raise = ratchetRaises.find((r) => isPlainObject(r) && r.path === file && isNonEmptyString(r.why) && typeof r.to === 'number' && r.to >= count && typeof r.from === 'number' && isDate(r.decided) && (!linesOver || r.from === (ceilingFromRatchet ?? limitLines)) && (!bytesOver || (typeof r.bytes === 'number' && r.bytes >= bytes)));
       if (raise) {
-        // A raise moves the line ceiling only when it cleared a line overrun;
-        // one that cleared a byte overrun alone leaves the ratchet to tighten
-        // as usual, so it cannot lift the line ceiling for later growth.
+        // A raise that cleared only a byte overrun must not lift the line ceiling.
         if (linesOver) tighten.push({ path: file, to: raise.to });
         else if (ceilingFromRatchet !== null && count < ceilingFromRatchet) tighten.push({ path: file, to: count });
       } else {
@@ -2429,10 +1991,8 @@ function checkLengths(ctx) {
   return { findings, warnings, info };
 }
 
-// The harness warns at startup and in /status when an instruction file passes
-// its recommended length or the loaded set passes a combined limit; the ratchet
-// adds what that warning lacks, a per-file ceiling that only tightens and rises
-// only with a recorded reason.
+// The ratchet adds to the harness's length warning a ceiling that only tightens
+// and rises only with a recorded reason.
 function maybeWriteRatchet(ctx, totalFindings) {
   if (!ctx.familiesRun.has('lengths')) return;
   if (totalFindings > 0) return;
@@ -2450,33 +2010,20 @@ function maybeWriteRatchet(ctx, totalFindings) {
 
 // ── coload ───────────────────────────────────────────────────────────────
 
-// Native floor: the harness warns when the files loaded at session start pass
-// a combined length; coload adds the per-path sum of path-scoped rules that
-// load together on a read, which that warning does not count.
+// Native floor: the harness warns on what loads at session start; coload adds
+// the per-path sum of path-scoped rules.
 
-// The docs module's maxCoLoadLines default; also the bar above which a
-// configured ceiling must carry a `coload-ceiling` deviation (manifest family).
+// Above this a ceiling needs a `coload-ceiling` deviation (manifest family).
 const DEFAULT_MAX_COLOAD_LINES = 400;
-// The `ratchet` key holding the worst co-load set's bytes (#664). The colon
-// keeps it from colliding with a file path the lengths ratchet keys on.
+// The `ratchet` key for the worst set's bytes (#664); the colon keeps it from
+// colliding with a file path.
 const COLOAD_BYTES_KEY = 'coload:bytes';
 
-// The rules of one repo with the globs and sizes the sums are built from, and
-// the rules that load on one path; the family and --coload-for share both.
+// Shared by the coload family and --coload-for.
 function coloadRules(ctx) {
-  // P12: the co-load budget is "how many lines of rule prose load when a file
-  // is opened". That is BOTH the vendored house rules (.claude/rules/house/**)
-  // AND the repo's own authored rules (.claude/rules/*.md and any nested
-  // non-house rule). Counting only the vendored set understates the true load
-  // (repo-c's finance.md + services.md, 165 lines, never entered any sum), so a
-  // passing budget could still be a genuine overload. A rule with no `paths:`
-  // frontmatter is ALWAYS-ON: it loads for EVERY file, so it counts toward every
-  // tracked path's total, not zero (globs=[] used to match nothing).
-  // #664: tracked plus untracked non-ignored, what the next `add -A` stages,
-  // so a run before and after staging a freshly vendored rule agree.
-  // ADR 0021: the generated rule list loads in every session too, but it is a
-  // fixed list of headings, not a rule, and is reported beside the sums
-  // instead of in them, so it never pushes a set over the ceiling alone.
+  // Counts vendored and repo-authored rules. A rule with no `paths:` loads for
+  // every file, so it counts on every path. Untracked files count too (#664). The
+  // generated rules list is reported beside the sums, not in them.
   const loadPaths = [...new Set([...ctx.allTracked, ...ctx.untracked])];
   const ruleFiles = loadPaths.filter((f) => /^\.claude\/rules\/.*\.md$/.test(f) && !isRulesList(ctx, f));
   const rules = ruleFiles.map((f) => {
@@ -2497,8 +2044,7 @@ function checkCoload(ctx) {
   const maxLines = Number.isFinite(cfg.maxCoLoadLines) ? cfg.maxCoLoadLines : DEFAULT_MAX_COLOAD_LINES;
   const { loadPaths, rules } = coloadRules(ctx);
 
-  // Every tracked path grouped by the exact set of rules that load on it; the
-  // sum and the rule list are a function of that set, so they are stored once.
+  // Paths grouped by the exact set of rules that load on them.
   const groups = new Map(); // rule-set key -> { sum, rules, paths }
   for (const path of loadPaths) {
     const matched = rulesLoadingOn(rules, path);
@@ -2517,20 +2063,13 @@ function checkCoload(ctx) {
     if (!worst || g.sum > worst.sum) worst = { path: g.paths[0], sum: g.sum, rules: g.rules };
   }
 
-  // #19: one finding per DISTINCT over-budget rule set, not just the single
-  // worst path. Reporting only the worst meant lowering a ceiling was a
-  // loop of fix-one-discover-the-next; reporting every path would repeat one
-  // collision once per file. The example path is the first in sort order,
-  // the count says how many share it. `worst` (and --json coloadWorst) keeps
-  // its shape for callers that already read it.
+  // One finding per distinct over-budget rule set, not only the worst, so fixing
+  // one does not just reveal the next.
   for (const g of [...groups.values()].filter((g) => g.sum > maxLines).sort((a, b) => b.sum - a.sum)) {
     findings.push(mk('coload', g.paths[0], null, 'coload', `co-load ${g.sum} lines > ${maxLines} on ${g.paths.length} path(s), e.g. ${g.paths[0]}, from: ${g.rules.map((r) => `${r.file} (${r.lines})`).join(', ')}. Narrow the colliding module's path slot in house.json, tighten this repo's own rule paths, or trim; raise maxCoLoadLines only with a deviations entry (kind "coload-ceiling", \`ceiling\` set to the new value), leaving room for the next release because a ceiling set to today's worst set fails the next sync as soon as a house rule in that set grows a line, and the adopter-preflight summary on a house-rules PR shows each adopter's worst set beside its ceiling`));
   }
-  // #664: no outside source sets a co-load size, so the byte total is a growth
-  // budget. `house render --apply` records the worst set's bytes in `ratchet`
-  // under COLOAD_BYTES_KEY on every apply; this family only reads it. A run
-  // over it fails unless a ratchetRaises entry covers the growth. A repo render
-  // has run in (it has .house/lock.json) must carry a valid record, so deleting
+  // #664: the byte total is a growth budget. `house render --apply` records it;
+  // this family only reads it. With a lock, a missing record fails, so deleting
   // the key cannot reset the budget.
   const worstSet = [...groups.values()].sort((a, b) => b.bytes - a.bytes || (a.paths[0] < b.paths[0] ? -1 : 1))[0] || null;
   const ratchet = isPlainObject(ctx.house.data?.ratchet) ? ctx.house.data.ratchet : {};
@@ -2548,9 +2087,6 @@ function checkCoload(ctx) {
   const bytesSet = worstSet && worstSet.bytes > 0
     ? { bytes: worstSet.bytes, recorded, path: worstSet.paths[0], paths: worstSet.paths.length, rules: worstSet.rules.map((r) => ({ file: r.file, bytes: r.bytes })) }
     : null;
-  // #566: the sets themselves, for --coload-floor and --json. With a floor,
-  // every set at or above it (so the second worst shows while the worst sits
-  // at the ceiling); without one, the sets over the ceiling, as above.
   const floor = Number.isFinite(ctx.coloadFloor) ? ctx.coloadFloor : null;
   const sets = [...groups.values()]
     .filter((g) => (floor === null ? g.sum > maxLines : g.sum >= floor))
@@ -2564,12 +2100,9 @@ function checkCoload(ctx) {
   return { findings, warnings: [], info, worst, sets, floor, bytesSet };
 }
 
-// #773: the rules that load on one repo-relative path, and their summed lines.
-// A path outside the repo has no rules to name, so it is an error, not zero.
+// A path outside the repo is an error, not zero.
 function coloadFor(ctx, arg) {
-  // An absolute path goes through realpath on both sides, since the repo root
-  // is a resolved path and a symlinked parent (/tmp for /private/tmp) would
-  // otherwise read as outside the repo.
+  // realpath both sides, or a symlinked parent (macOS /tmp) reads as outside.
   const real = (p) => { try { return realpathSync(p); } catch { return p; } };
   const rel = isAbsolute(arg) ? relative(real(ctx.repoRoot), real(arg)) : normalize(arg);
   // A trailing slash names the same entry; a bare `.` is the repo root.
@@ -2604,20 +2137,14 @@ function readModuleDefaultsFrom(modulesDir) {
     if (!existsSync(mp)) continue;
     try {
       const j = JSON.parse(readFileSync(mp, 'utf8'));
-      // Keyed the way house.json, readModuleRuleCountsFrom, and the CLI key a
-      // module: its module.json `name`, falling back to the directory. Keying
-      // by directory alone let a module whose name differs from its directory
-      // dodge the disabled-module deviation check.
+      // Keyed by module.json `name` as house.json is; keying by directory lets a
+      // differently named module dodge the deviation check.
       out[(typeof j.name === 'string' && j.name) || ent.name] = (j.default ?? 'on') === 'on';
     } catch { /* malformed module.json: skip this one module */ }
   }
   return out;
 }
 
-// {moduleName -> number of rule files it declares}, keyed by the module.json
-// `name` (falling back to the directory), from the same source dir the
-// defaults come from. Used to tell "this enabled module SHOULD have vendored
-// a rule" from "this module legitimately ships no rule".
 function readModuleRuleCountsFrom(modulesDir) {
   const out = {};
   let entries;
@@ -2634,14 +2161,9 @@ function readModuleRuleCountsFrom(modulesDir) {
   }
   return out;
 }
-// Package-wide module facts (#258). Verdicts about a module's default, its
-// rule count and its default paths come from MODULE_FACTS, which is part of
-// this file, so they reach an adopter's CI with the checker and a hand edit to
-// .house/lock.json (whose `modules` record render still writes, for readers
-// but not for verdicts) changes none of them. Editing MODULE_FACTS is editing the
-// gate's own code: the tamper family hashes .house/check.mjs. What it cannot
-// know is per repo: house.json decides which modules are on and what their
-// slots hold.
+// Verdicts on a module's default, rule count and default paths come from
+// MODULE_FACTS, never the lock or the installed plugin, so CI agrees with local
+// runs and a hand-edited lock changes nothing (#258).
 // BEGIN MODULE_FACTS (generated by scripts/gen-module-facts.mjs; do not edit)
 const MODULE_FACTS = {
   "claude-code": {"default":"on","rules":[{"file":"claude-code.md","paths":["$claudeGlobs","$claudeWorkflowGlobs"]},{"file":"claude-code-hooks.md","paths":["$claudeHookGlobs"]},{"file":"claude-code-sessions.md","paths":["$claudeGlobs","$claudeWorkflowGlobs"]}],"slots":{"claudeWorkflowGlobs":[],"claudeGlobs":[".claude/**",".agents/skills/**","CLAUDE.md","AGENTS.md"],"claudeHookGlobs":[".claude/settings*.json",".claude/hooks/**"]}},
@@ -2671,18 +2193,15 @@ function moduleSourceDir(ctx) {
   const local = join(ctx.repoRoot, 'plugins', 'house', 'modules');
   return existsSync(local) ? local : null;
 }
-// Modules whose installed (or local) source disagrees with MODULE_FACTS on
-// default or rule count: a local warning only, since the verdict follows the
-// facts either way.
+// A local warning only: the verdict follows MODULE_FACTS either way.
 function moduleFactsMismatches(ctx) {
   const dir = moduleSourceDir(ctx);
   if (!dir) return [];
   const source = readModuleRecordsFrom(dir);
   return Object.keys(MODULE_FACTS).filter((n) => source[n] && (source[n].on !== (MODULE_FACTS[n].default === 'on') || source[n].rules !== MODULE_FACTS[n].rules.length));
 }
-// A module's rule paths as render expands them: each `$slot` entry replaced by
-// the house.json value over the slot's declared default, literals kept, first
-// mention winning. One list per rule file, keyed by its file name.
+// Expand `$slot` entries as render does: the house.json value, else the slot
+// default.
 function expandFactPaths(paths, slots, cfg) {
   const out = [];
   for (const entry of paths) {
@@ -2711,13 +2230,9 @@ function readModuleDetectPathsFrom(modulesDir) {
   }
   return out;
 }
-// #126: render also writes the list into .house/lock.json as detectPaths, the
-// one source an adopter's CI has (no installed plugin, no modules tree). A
-// reachable plugin source wins per module, since it may know a module newer
-// than the last render; the lock fills in the rest.
-// The lock's detectPaths map is advisory: a hand edit is trusted and tamper
-// checking does not see it. An entry that is absolute or resolves outside the
-// repo root is dropped here and named in `refused`, never probed.
+// #126: the lock's detectPaths is all an adopter's CI has; a reachable plugin
+// source wins per module. The lock is hand-editable and unchecked by tamper, so
+// an entry leaving the repo is refused, never probed.
 function readLockDetectPaths(repoRoot, refused = []) {
   const p = join(repoRoot, '.house', 'lock.json');
   if (!existsSync(p) || specialFileKind(p)) return null;
@@ -2747,8 +2262,7 @@ function resolveModuleDetectPaths(ctx, refused = []) {
   if (!locked && !source) return null;
   return { ...(locked || {}), ...(source || {}) };
 }
-// Same contract as the CLI's detectPathHit: a trailing slash means a
-// directory, anything else a regular file.
+// Same contract as the CLI's detectPathHit.
 function detectPathHit(repoRoot, p) {
   const dir = p.endsWith('/');
   try {
@@ -2774,10 +2288,9 @@ function exportedNames(text) {
   return names;
 }
 
-// A vendored script counts as referenced when its repo path appears in a
-// tracked file the house did not write (package.json, a workflow, a doc), or
-// its basename appears in another vendored script (an import). Rule files and
-// the lock name every vendored path, so they never count as a reference.
+// Referenced: its path appears in a tracked file the house did not write, or its
+// basename in another vendored script. Rule files and the lock name every path,
+// so they do not count.
 function unreferencedVendoredScripts(ctx, lockEntries) {
   const warnings = [];
   const vendored = lockEntries.filter((e) => isPlainObject(e) && typeof e.path === 'string').map((e) => e.path);
@@ -2791,10 +2304,8 @@ function unreferencedVendoredScripts(ctx, lockEntries) {
     return texts.get(f);
   };
   for (const script of scripts) {
-    // No twin, no warning: an unwired vendored script alone is the adopter's
-    // module choice, and warning on it would be permanent noise.
-    // A JavaScript twin must also share an exported name: a same-named file
-    // with different exports is a different program.
+    // No twin, no warning: an unwired script alone is the adopter's module choice.
+    // A JavaScript twin must also share an exported name.
     const jsScript = JS_EXPORT_EXTS.has(extOf(script));
     const scriptExports = jsScript ? exportedNames(textOf(script)) : null;
     const twins = ctx.allTracked.filter((f) => !f.startsWith('scripts/house/') && basename(f) === basename(script)
@@ -2843,9 +2354,8 @@ function checkManifest(ctx) {
           if (k !== 'enabled' && k !== 'config' && k !== 'confirmed') findings.push(mk('manifest', 'house.json', null, 'manifest', `module \`${name}\` has unknown key \`${k}\``));
         }
         if ('config' in entry && !isPlainObject(entry.config)) findings.push(mk('manifest', 'house.json', null, 'manifest', `module \`${name}\`.config must be an object`));
-        // #135: { "<step-id>": "YYYY-MM-DD" }, written by `house confirm`. Shape
-        // only: an adopter's CI has no module.json to know the declared steps,
-        // so `house confirm` and `house doctor` own the id check.
+        // Shape only: an adopter's CI has no module.json, so `house confirm` and
+        // `house doctor` own the step id check.
         if ('confirmed' in entry) {
           if (!isPlainObject(entry.confirmed)) findings.push(mk('manifest', 'house.json', null, 'manifest', `modules.${name}.confirmed must be an object of step id to date (YYYY-MM-DD); \`house confirm ${name} <step-id>\` writes it`));
           else for (const [id, date] of Object.entries(entry.confirmed)) {
@@ -2869,10 +2379,8 @@ function checkManifest(ctx) {
       if ('what' in dev && !isNonEmptyString(dev.what)) findings.push(mk('manifest', 'house.json', null, 'manifest', `deviations[${i}].what must be a non-empty string`));
       if ('why' in dev && !isNonEmptyString(dev.why)) findings.push(mk('manifest', 'house.json', null, 'manifest', `deviations[${i}].why must be a non-empty string`));
       if ('decided' in dev && !isDate(dev.decided)) findings.push(mk('manifest', 'house.json', null, 'manifest', `deviations[${i}].decided must be YYYY-MM-DD`));
-      // #247: an at-adoption step decided against, written by `house decline`;
-      // #448: one planned for later, written by `house defer`, which adds the
-      // `until` date. Shape only, as for `confirmed`: the declared step ids live
-      // in the plugin's module.json, so the CLI and `house doctor` own that check.
+      // Written by `house decline` and `house defer`. Shape only, as for
+      // `confirmed`.
       if (dev.kind === 'declined-step' || dev.kind === 'deferred-step') {
         const writer = dev.kind === 'declined-step' ? 'house decline <module> <step-id> --why "..."' : 'house defer <module> <step-id> --why "..." --until YYYY-MM-DD';
         if (!isNonEmptyString(dev.module)) findings.push(mk('manifest', 'house.json', null, 'manifest', `deviations[${i}] (${dev.kind}) must name a \`module\`; \`${writer}\` writes it`));
@@ -2881,9 +2389,8 @@ function checkManifest(ctx) {
         else if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(dev.step)) findings.push(mk('manifest', 'house.json', null, 'manifest', `deviations[${i}].step must be a step id (kebab-case), got ${JSON.stringify(dev.step)}`));
       }
       if (dev.kind === 'deferred-step' && !isDate(dev.until)) findings.push(mk('manifest', 'house.json', null, 'manifest', `deviations[${i}] (deferred-step) must carry \`until\`, a YYYY-MM-DD date after which the step is not confirmed again; \`house defer ... --until\` writes it`));
-      // #711: a reason to differ from the recommended-packages catalogue. Shape
-      // only: `house doctor` matches it on kind, entry and root, and the checker
-      // never reads the catalogue, so no adopter gains a finding from it.
+      // #711: shape only. The checker never reads the catalogue, so no adopter gains
+      // a finding from it.
       if (dev.kind === 'recommended-package') {
         for (const key of ['entry', 'root']) {
           if (!isNonEmptyString(dev[key])) findings.push(mk('manifest', 'house.json', null, 'manifest', `deviations[${i}] (recommended-package) must name ${key === 'entry' ? 'an' : 'a'} \`${key}\`${key === 'entry' ? ' (the catalogue entry id, for example test-runner)' : ' (the package root it covers, . for the repo root)'}`));
@@ -2918,11 +2425,8 @@ function checkManifest(ctx) {
     }
   }
 
-  // ADR 0009: a plugin-guarded repo records the choice instead of re-vendoring
-  // the hook the plugin exists to retire. Validated whenever the key is
-  // present, whatever branchPolicy says. Only a fully well-formed record
-  // clears the guard family's warning (see guardRecord), so each defect
-  // here is a finding rather than a silent drop.
+  // ADR 0009: only a fully well-formed record clears the guard warning (see
+  // guardRecord), so each defect is a finding.
   if ('guard' in d) {
     const g = d.guard;
     if (!isPlainObject(g)) {
@@ -2951,9 +2455,7 @@ function checkManifest(ctx) {
     }
   }
 
-  // ADR 0009 object forms in modules.docs.config: validated here so a
-  // malformed entry reports loudly while the drift family drops it and keeps
-  // scanning (a broken entry must not turn off a scan).
+  // ADR 0009 object forms: drift drops a malformed entry, so report it here.
   const docsCfg = moduleConfig(ctx.house, 'docs');
   arr(docsCfg.bareScriptAllowlist).forEach((e, i) => {
     if (isNonEmptyString(e)) return;
@@ -2980,16 +2482,12 @@ function checkManifest(ctx) {
     if (!isInsideRoot(ctx.repoRoot, clean)) {
       findings.push(mk('manifest', 'house.json', null, 'manifest', `modules.docs.config.packageRoots[${i}] \`${dir}\` escapes the repo root`));
     } else if (!ctx.allTracked.some((f) => f.startsWith(`${clean}/`))) {
-      // A warning, not a finding: unlike `roots` (a coverage assertion), a
-      // package root is a resolution hint, and a stale one only fails to help.
+      // A warning, unlike `roots`: a package root is only a resolution hint.
       warnings.push(mk('manifest', 'house.json', null, 'manifest', `modules.docs.config.packageRoots[${i}] \`${dir}\` matches no tracked files; drop the entry or fix the path`));
     }
   });
 
-  // The em-dash slot. Each defect is its own finding naming the fallback the
-  // shape family will use, the way maxCoLoadLines does, because a slot that
-  // quietly reverts to the default set is a scan the operator thinks they
-  // configured and did not.
+  // Each emDash defect names the fallback shape will use.
   if (docsCfg.emDash !== undefined) {
     const em = docsCfg.emDash;
     if (!isPlainObject(em)) {
@@ -3023,14 +2521,8 @@ function checkManifest(ctx) {
     const covered = deviations.some((x) => isPlainObject(x) && x.kind === 'carve-out' && typeof x.what === 'string' && x.what.includes(co));
     if (!covered) findings.push(mk('manifest', 'house.json', null, 'manifest', `carveOut \`${co}\` requires a deviations entry (kind "carve-out", \`what\` mentioning it)`));
   }
-  // #19: raising the co-load ceiling loosens a gate the way a carve-out does,
-  // and it is verifiable from house.json alone (the default is this checker's
-  // own constant), so an unrecorded raise is a finding, not a warning. The
-  // entry carries the CURRENT value as an integer `ceiling`, compared exactly
-  // (never grepped out of prose), so a later silent bump invalidates the old
-  // entry the way ratchetRaises.to pins a limit. A ceiling that is not a
-  // positive integer is its own finding: the coload family would silently
-  // fall back to the default and the operator would never learn why.
+  // Raising the co-load ceiling needs a deviation whose integer `ceiling` equals
+  // the current value, so a later bump invalidates it.
   const coloadMax = moduleConfig(ctx.house, 'docs').maxCoLoadLines;
   if (coloadMax !== undefined && !(Number.isInteger(coloadMax) && coloadMax > 0)) {
     findings.push(mk('manifest', 'house.json', null, 'manifest', `modules.docs.config.maxCoLoadLines must be a positive integer (got ${JSON.stringify(coloadMax)}); the coload family enforces the default ${DEFAULT_MAX_COLOAD_LINES} until it is`));
@@ -3038,9 +2530,7 @@ function checkManifest(ctx) {
     const covered = deviations.some((x) => isPlainObject(x) && x.kind === 'coload-ceiling' && x.ceiling === coloadMax);
     if (!covered) findings.push(mk('manifest', 'house.json', null, 'manifest', `modules.docs.config.maxCoLoadLines is ${coloadMax}, above the default ${DEFAULT_MAX_COLOAD_LINES}, with no deviations entry (kind "coload-ceiling", \`ceiling\` ${coloadMax}); narrow the colliding module's path slot, tighten this repo's own rule paths, or trim first, and record the raise if it must stay`));
   }
-  // Default, rule count and default paths come from MODULE_FACTS (see
-  // moduleFactsMismatches), never from the lock, so these verdicts are the
-  // same in CI, locally, and under any edit to .house/lock.json.
+  // From MODULE_FACTS, never the lock (see moduleFactsMismatches).
   const factsFor = (name) => (Object.prototype.hasOwnProperty.call(MODULE_FACTS, name) ? MODULE_FACTS[name] : null);
   const unknownModule = (name) => mk('manifest', 'house.json', null, 'manifest', `module \`${name}\` is in house.json, but this checker's module list ships no module \`${name}\` (retired, misspelled, or newer than this checker), so nothing loads or checks it; if your installed plugin ships it, run \`house render --apply\` and commit the result, otherwise remove the key or correct its name`);
   for (const name of moduleFactsMismatches(ctx)) {
@@ -3058,11 +2548,8 @@ function checkManifest(ctx) {
     }
   }
 
-  // #123: a manifest written before a detect module shipped has no key for
-  // it, which render reads as off, so a sync drops that module's rules with
-  // nothing said. The missing key stays off; warn when the module's own
-  // detectPaths (module.json, the field init probes, also carried in the
-  // lock) match this repo.
+  // #123: render reads a missing module key as off, so warn when a module it
+  // lacks detects something here.
   const refusedDetect = [];
   const detectPaths = resolveModuleDetectPaths(ctx, refusedDetect);
   for (const r of refusedDetect) findings.push(mk('tamper', '.house/lock.json', null, 'lock', `lock detectPaths entry \`${r.label}\` ${r.reason}; refusing to probe it`));
@@ -3074,15 +2561,9 @@ function checkManifest(ctx) {
     }
   }
 
-  // #461: render embeds each enabled module's house.json config in the lock, so
-  // a config slot edited by hand and not rendered leaves the lock stale, and the
-  // next sync's render mixes that change into a version bump. A warning, not a
-  // finding: #258 moved every verdict off the lock's modules record, which a
-  // hand edit can rewrite, so this reads the record only to advise. A stale
-  // path set is still a finding above, judged from house.json and the
-  // hash-verified rule files. A record with no config (written before render
-  // embedded it, or while the module was off) is skipped. A slot the record
-  // names in pathSlots is compared as a set, as render treats its order.
+  // #461: warn when a module's config differs from what the last render recorded
+  // in the lock. A warning only, since a hand edit can rewrite that record
+  // (#258). Records without config are skipped; pathSlots compare as sets.
   const lockModules = readLockModules(ctx.repoRoot);
   if (lockModules && isPlainObject(d.modules)) {
     for (const [name, entry] of Object.entries(d.modules)) {
@@ -3096,29 +2577,14 @@ function checkManifest(ctx) {
     }
   }
 
-  // F4: an enabled module that declares a rule but vendored zero rules loads
-  // nowhere, which is indistinguishable from a rule that does nothing. Once
-  // the repo has a lock (render has run), require every enabled rule-bearing
-  // module to have at least one lock entry. Before the first render (no lock)
-  // this is silent, since there is nothing to have vendored yet.
-  // #245: a module whose paths are all its own defaults, none matching a
-  // tracked file yet (testing's **/tests/** and **/*.test.* in a new repo), is a warning until
-  // one does: render vendors it then, so a fresh repo starts from a clean
-  // gate. Paths house.json wrote that match nothing stay a finding, since
-  // that is a mistake rather than a repo not there yet, as render's own
-  // dropped-glob warning already treats it (#25). The paths are MODULE_FACTS'
-  // rule paths expanded with house.json's slot values, as render expands them
-  // (#258: never read from the lock). For a module that did vendor, the same
-  // expansion is compared with the `paths:` of its vendored rule files, whose
-  // hashes tamper verifies: a vendored glob the current paths no longer yield,
-  // or a current glob that matches a file but is not vendored (a slot edited or
-  // deleted, a directory added), means the last render is stale. A module counts
-  // as vendored through its rule files' lock paths, not the entries' unverified
-  // `module` label.
+  // An enabled module that declares a rule but vendored none loads nowhere. Only
+  // once a lock exists. If all its paths are defaults that match nothing yet, warn
+  // (#245); adopter-written paths that match nothing are a finding. For a vendored
+  // module, compare the current paths with its rule files' `paths:` to catch a
+  // stale render. All paths come from MODULE_FACTS, not the lock (#258).
   const lockEntries = readLockEntries(ctx.repoRoot);
   if (lockEntries && isPlainObject(d.modules)) {
-    // Keyed by path only: an entry's `module` label is unverified, so a module
-    // counts as vendored through the rule files MODULE_FACTS names for it.
+    // Keyed by path: an entry's `module` label is unverified.
     const lockedRules = new Map();
     for (const e of lockEntries) if (isPlainObject(e) && typeof e.path === 'string') lockedRules.set(e.path, e);
     const vendoredGlobs = (file) => {
@@ -3168,19 +2634,10 @@ function checkManifest(ctx) {
     }
   }
 
-  // #361: the database rule's paths default to the repo root's db/ and
-  // migrations/, and the zero-match warning above only speaks when NONE of its
-  // paths hit, so a repo whose root db/ matches while app/db/ or
-  // sub/migrations/ does not loads the rule on one and silently skips the
-  // rest. Warn once per top-most tracked `db` or `migrations` directory with a
-  // tracked file the resolved paths miss, naming the dbGlobs entry that would
-  // cover it. Directories under a dot segment or a vendored one are not the
-  // repo's own schema and are skipped, as the site-root scan skips them, and
-  // so are those under a test-like segment (#388: tests/fixtures/migrations
-  // holds sample data, not the repo's schema). The suggested entry escapes
-  // each glob character with a backslash (`app\[1\]/db/**`), the form Claude
-  // Code's `paths:` globs read as a literal bracket; globToRegExp reads it the
-  // same way, so the escaped entry also silences this warning.
+  // #361: warn per top-most `db`/`migrations` dir the database paths miss, since
+  // the zero-match warning above stays quiet when any path hits. Dot, vendored and
+  // test-like dirs are skipped. The suggested glob is backslash-escaped, which
+  // silences this warning too.
   const dbEntry = isPlainObject(d.modules) && isPlainObject(d.modules.database) ? d.modules.database : null;
   if (dbEntry && dbEntry.enabled === true && Object.prototype.hasOwnProperty.call(MODULE_FACTS, 'database')) {
     const dbFacts = MODULE_FACTS.database;
@@ -3202,20 +2659,10 @@ function checkManifest(ctx) {
     }
   }
 
-  // #420: the default load paths of engineering, security, evals and retrieval
-  // are anchored at the repo root (`src/**`, `lib/**`, `evals/**`, ...), because
-  // Claude Code matches `paths:` from the repo root and has no exclude field, so
-  // an any-depth `**/lib/**` default would also load the rule on reads inside
-  // gitignored `node_modules`. The cost is that a nested package (`pkg/lib/`)
-  // loads nothing and nothing said so. Warn once per enabled module and
-  // top-most tracked directory below the root that is named like one of that
-  // module's default roots and that none of the module's rule paths match a
-  // file under. Candidates come from tracked files only, so `node_modules` and
-  // build output never count; dot, vendored and test-like directories are
-  // skipped as in the database warning above, which already speaks for the
-  // database module's own roots. A deviations entry (kind "other") whose `what`
-  // names both the module and the directory, each as a whole token, records
-  // that it is deliberately out of scope.
+  // #420: default rule roots are anchored at the repo root (an any-depth default
+  // would load inside node_modules), so warn on a nested dir named like a root
+  // that the module's paths miss. Tracked files only. A deviations entry (kind
+  // "other") naming module and directory silences it.
   if (isPlainObject(d.modules)) {
     const rootSegments = (facts) => {
       const names = new Set();
@@ -3250,8 +2697,7 @@ function checkManifest(ctx) {
       const lead = rootsReplaced
         ? `its rule paths (${paths}) match from the repo root`
         : `its default paths (${[...roots].map((seg) => `\`${seg}/**\``).join(', ')}) are anchored at the repo root`;
-      // A whole-token mention: a longer path or name that merely contains the
-      // text (`pkg/lib2`, `other/pkg/lib`) must not stand in for it.
+      // Whole-token: `pkg/lib2` must not stand in for `pkg/lib`.
       const mentions = (text, token) => new RegExp(`(?:^|[^A-Za-z0-9_./-])${escapeRegExp(token)}/?(?:$|[^A-Za-z0-9_./-])`).test(text);
       for (const [dir, covered] of dirs) {
         if (covered || deviations.some((x) => isPlainObject(x) && x.kind === 'other' && typeof x.what === 'string' && mentions(x.what, name) && mentions(x.what, dir))) continue;
@@ -3261,18 +2707,13 @@ function checkManifest(ctx) {
     }
   }
 
-  // #178: a vendored script under scripts/house/ that nothing references is
-  // unwired, and a tracked twin of the same basename elsewhere is usually why:
-  // the adopter's own copy keeps running while the house copy sits idle. Said
-  // on every run as a warning, since which copy wins is a judgment call.
+  // #178: an unreferenced vendored script with a tracked twin usually means the
+  // twin still runs. A warning: which copy wins is a judgment call.
   if (lockEntries) warnings.push(...unreferencedVendoredScripts(ctx, lockEntries));
 
-  // #18: what render wrote versus what git tracks. Every other family walks
-  // `git ls-files`, so a managed file git cannot see is checked by nobody and
-  // the run prints a zero it did not earn (repo-e's first run, with
-  // `.claude/` blanket-ignored, reported 0 findings for rules it never read).
-  // Ignored is a finding: a config choice that blinds the gate. Merely
-  // unstaged is a warning: the operator has not run `git add` yet.
+  // #18: every other family walks `git ls-files`, so a managed file git cannot
+  // see is checked by nobody. Ignored is a finding; merely unstaged is a
+  // warning.
   if (lockEntries) {
     const trackedSet = new Set(ctx.allTracked);
     const candidates = lockEntries.filter((e) => isPlainObject(e) && isInsideRoot(ctx.repoRoot, e.path)
@@ -3280,9 +2721,7 @@ function checkManifest(ctx) {
     if (candidates.length) {
       const ignored = gitIgnoredMap(ctx.repoRoot, candidates.map((e) => e.path));
       if (!ignored) {
-        // NOT EVALUABLE, said once: without a working git (a plain copy of
-        // the tree, no .git) tracked, unstaged, and ignored cannot be told
-        // apart, and one verdict per file would be a fabricated one.
+        // Without a working git these cannot be told apart, so say it once.
         warnings.push(mk('manifest', '.house/lock.json', null, 'unverifiable', `git could not evaluate ${candidates.length} managed file(s) that are on disk but absent from git ls-files (is ${ctx.repoRoot} a git repository?); tracked, unstaged, and ignored cannot be told apart here`));
       } else {
         for (const e of candidates) {
@@ -3310,8 +2749,7 @@ function extractCronLines(raw) {
   return out;
 }
 
-// Naive estimator: not a real cron parser, just enough to catch an
-// obviously-too-hot schedule. "naive regex ok" per spec.
+// Not a real cron parser: enough to catch an obviously too-hot schedule.
 function estimateRunsPerMonth(cron) {
   const parts = cron.trim().split(/\s+/);
   if (parts.length !== 5) return 0;
@@ -3361,19 +2799,12 @@ function checkMinutes(ctx) {
 
 // ── workflows ────────────────────────────────────────────────────────────
 
-// #134: security checks that read repo files only, no network and no
-// credential. The ids in FAILING_CHECKS (and agent-config's `agent-settings`)
-// are findings and fail the run; the rest are warnings. A recorded waiver
-// clears either. zizmor covers the workflow checks in
-// more depth; this family is the floor every adopter gets without installing it.
-// Render writes plugins/house/templates/pr-checks.yml only where it is absent
-// (a write-once scaffold), so a step added to the template after an adopter was
-// scaffolded never reaches that adopter, and nothing else would report it. This
-// table is that report: each entry names a template step worth a warning when
-// it is missing. It is not a diff of the template, since adopters legitimately
-// change their install lines. `applies` reads the repo; `re` is matched against
-// each shell command of every `run:` in every workflow file git does not ignore; the check
-// id, and the waiver id, is `template-step-<id>`.
+// #134: security checks on repo files only, no network or credential.
+// FAILING_CHECKS ids (and `agent-settings`) are findings, the rest warnings; a
+// waiver clears either.
+// TEMPLATE_STEPS: render writes pr-checks.yml only where absent, so report a
+// template step an adopter lacks (not a diff: install lines legitimately differ).
+// The check and waiver id is `template-step-<id>`.
 const TEMPLATE_STEPS = [
   {
     id: 'npm-ls',
@@ -3387,11 +2818,9 @@ const WORKFLOW_CHECKS = ['unpinned-uses', 'no-permissions', 'event-in-run', 'pr-
 const FAILING_CHECKS = new Set(['unpinned-uses', 'no-permissions', 'event-in-run', 'pr-target-checkout']);
 const WORKFLOW_FILE_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 
-// #446: the sections of plugins/house/templates/PULL_REQUEST_TEMPLATE.md that
-// belong to one module. Render writes the template only where absent, so a
-// template older than a section never gets it, and this file is vendored
-// standalone and cannot read the plugin's template. A test holds each text
-// equal to the template's section, so the two cannot drift.
+// #446: sections of plugins/house/templates/PULL_REQUEST_TEMPLATE.md owned by
+// one module. This file cannot read the template, so the text is copied here; a
+// test holds them equal.
 const PR_TEMPLATE_SECTIONS = [
   { module: 'docs', heading: '## Docs check', text: [
     '## Docs check',
@@ -3413,9 +2842,7 @@ const PR_TEMPLATE_SECTIONS = [
 ];
 const PR_TEMPLATE_PATH_RE = /^(?:\.github\/|docs\/)?pull_request_template\.md$/i;
 
-// The single-file PR template, when the github module is on and it lacks the
-// heading of an enabled module's section. A `.github/PULL_REQUEST_TEMPLATE/`
-// directory of templates is not read.
+// A `.github/PULL_REQUEST_TEMPLATE/` directory is not read.
 function prTemplateGaps(ctx) {
   const modules = ctx.house?.data?.modules;
   if (!isPlainObject(modules?.github) || modules.github.enabled !== true) return { path: null, missing: [] };
@@ -3426,12 +2853,8 @@ function prTemplateGaps(ctx) {
   return { path, missing };
 }
 
-// ADR 0009: a warning the repo cannot act on is cleared by a recorded reason,
-// never a flag. `modules.<module>.config.waivers` holds {check, path?, why}:
-// `check` names one id above, `path` (optional) narrows it to a file or a
-// directory prefix the way every other config path slot matches, and `why`
-// is required. A malformed entry clears nothing and is itself a warning, so
-// a suppression missing its reason buys silence nowhere.
+// ADR 0009: a warning is cleared by a recorded reason, never a flag. A
+// malformed waiver clears nothing and warns.
 function readWaivers(cfg, moduleName, known, family, warnings) {
   const out = [];
   if (cfg.waivers !== undefined && !Array.isArray(cfg.waivers)) {
@@ -3449,9 +2872,8 @@ function isWaived(waivers, check, path) {
   return waivers.some((w) => w.check === check && (w.path === undefined || matchesConfigPath(path, w.path)));
 }
 
-// YAML's whitespace is space and tab only. JavaScript's `\s` and trim() also
-// take characters such as U+00A0 and U+FEFF that YAML keeps as content, so
-// the reader never uses them on a workflow line.
+// YAML whitespace is space and tab only. JavaScript's `\s` and trim() also take
+// U+00A0 and U+FEFF, which YAML keeps as content, so never use them here.
 function yamlTrim(s) { return s.replace(/^[ \t]+|[ \t]+$/g, ''); }
 function yamlTrimEnd(s) { return s.replace(/[ \t]+$/, ''); }
 function yamlIndent(s) { return s.match(/^[ \t]*/)[0].length; }
@@ -3474,18 +2896,11 @@ function unquoteYaml(v) {
   return m ? m[1] : v;
 }
 
-// Line-based YAML reading, no dependency. Each `key: value` line becomes an
-// entry carrying its key column, the chain of keys and sequence items above
-// it, and the raw lines of its value when the value is a block scalar or runs
-// onto deeper-indented lines. A value's lines are never read as keys, so a
-// `run:` script that prints `uses: x` is not a step. Anchors, aliases,
-// multi-line flow collections, and multi-document files are not modelled;
-// such a value is read as text, which fails toward under-reporting.
-// The line breaks YAML parsers honour: CRLF, LF, a bare CR, and (as libyaml
-// and go-yaml do) NEL, LS, and PS. Splitting on less hides whatever follows
-// one of them inside the line before it. Every split in the workflows family
-// uses this, so line numbers agree across checks; in a file using the last
-// four they differ from what an editor shows.
+// Line-based YAML reading, no dependency. A block or continued value's lines are
+// never read as keys. Anchors, aliases, multi-line flow collections and
+// multi-document files are not modelled, which fails toward under-reporting.
+// Split on every line break a YAML parser honours, or content hides inside the
+// previous line; all workflow checks use this so line numbers agree.
 const YAML_LINE_BREAK_RE = /\r\n|\n|\r|\u0085|\u2028|\u2029/;
 function yamlEntries(raw) {
   const lines = raw.split(YAML_LINE_BREAK_RE);
@@ -3512,8 +2927,7 @@ function yamlEntries(raw) {
     const key = km ? unquoteYaml(km[1]) : null;
     const rawValue = km ? (km[2] || '') : rest;
     const value = yamlTrim(stripYamlComment(rawValue));
-    // `raw` is the text after the separator as written, less only the
-    // trailing spaces and tabs YAML drops from an unquoted value.
+    // `raw` is as written, less the trailing whitespace of an unquoted value.
     const raw = /^["']/.test(rawValue) ? rawValue : yamlTrimEnd(rawValue);
     const e = { line: i + 1, col, key, value, raw, parents: stack.slice(), block: /^[|>][-+0-9]*$/.test(value), body: [] };
     entries.push(e);
@@ -3529,8 +2943,6 @@ function yamlEntries(raw) {
   }
   return entries;
 }
-// The text of a scalar entry as {line, text} pairs: the inline value unless
-// it is only a block indicator, then every body line.
 function entryLines(e) {
   const out = e.block || !e.value ? [] : [{ line: e.line, text: e.value }];
   return out.concat(e.body);
@@ -3545,9 +2957,7 @@ function nearestItem(e) {
 }
 function isTopLevel(e) { return e.col === 0 && e.parents.length === 0; }
 
-// Shell commands in a `run:` scalar, split on newlines and the shell's
-// command separators. Good enough to find an install or a publish verb; it
-// does not parse quoting, so a separator inside a string splits there too.
+// Does not parse quoting: a separator inside a string splits there too.
 function runCommands(lines) {
   const out = [];
   for (const { line, text } of lines) {
@@ -3556,14 +2966,10 @@ function runCommands(lines) {
   return out;
 }
 
-// #701: does a workflow reach a type check. A command is a type check when
-// `tsc`, `vue-tsc`, `svelte-check` or `astro check` is its command word (or
-// follows an exec wrapper such as `npx`); it reaches one through a package
-// script when it runs `npm run X` (or the pnpm, yarn and bun forms) and any
-// package.json's script X holds one, transitively. Scripts are matched by name
-// across every tracked package.json, so a workspace script counts wherever
-// it sits. Runners that take script names (`run-s`, `concurrently`) and
-// scripts behind `make` or `node script.mjs` are not followed.
+// #701: a type check is `tsc`, `vue-tsc`, `svelte-check` or `astro check` as the
+// command word (or after a wrapper such as `npx`), directly or through package
+// scripts, matched by name across all package.json files. `run-s`,
+// `concurrently`, `make` and `node script.mjs` are not followed.
 const TS_SOURCE_RE = /\.(?:[cm]?ts|tsx)$/;
 const TS_DECLARATION_RE = /\.d\.[cm]?ts$/;
 const TS_CHECKERS = new Set(['tsc', 'vue-tsc', 'svelte-check']);
@@ -3614,16 +3020,8 @@ function reachesTypecheck(commands, scriptBodies) {
   return false;
 }
 
-// Reads the `${{ }}` expressions in text. A small tokenizer for the GitHub
-// expression language: single-quoted strings (`''` escapes), identifiers
-// (letters, digits, `_`, `-`), and every other character as a one-character
-// operator token. A string's contents never end the expression or read as a
-// name, so `}}` inside `format('{0}}', ...)` does not close it. Whitespace,
-// newlines included, is skipped, as the runner's lexer does, so an expression
-// may span lines of the text it is given; an unterminated one is dropped. An
-// expression still open at the end of the text (outside a string) ends the
-// search, so a malformed scalar full of `${{` is read once, not once per opener.
-// Returns { raw, at, toks }, at being the offset of the `${{` and toks
+// Tokenizer for `${{ }}` expressions. String contents never end an expression
+// or read as a name. Returns { raw, at, toks }, toks being
 // { t: 'str'|'id'|'op', v }.
 function exprsIn(text) {
   const out = [];
@@ -3656,10 +3054,8 @@ function exprsIn(text) {
         i++;
       }
     }
-    // No end: drop this `${{` and look for the next, so a stray one (in a
-    // quoted shell string, say) does not hide a real expression after it. Not
-    // when the scan ran off the end outside a string: every later `${{` would
-    // run off the same end, once each.
+    // No end: try the next `${{`, so a stray one does not hide a real one. But stop
+    // if the scan ran off the end outside a string, or many openers go quadratic.
     if (end === -1) {
       if (open) break;
       at += 3;
@@ -3671,30 +3067,24 @@ function exprsIn(text) {
   return out;
 }
 const isOp = (k, v) => k?.t === 'op' && k.v === v;
-// Context and property names are case-insensitive in the runner, so they are
-// compared lower-cased; the text reported to the reader is never rewritten.
+// Context and property names are case-insensitive in the runner.
 const isName = (k, name) => k?.t === 'id' && k.v.toLowerCase() === name;
 // Indexes of an identifier that starts a property chain, not one reached through `.`.
 function chainStarts(toks, name) {
   return toks.flatMap((k, i) => (isName(k, name) && !isOp(toks[i - 1], '.') ? [i] : []));
 }
-// The first property step after toks[i]: `.name` or `['name']` gives the name
-// lower-cased, `[expr]` with a computed index gives null (it may name anything),
-// and anything else gives undefined.
+// The name (lower-cased) of the property step after toks[i]; null for a
+// computed `[expr]`, which may name anything; else undefined.
 function nextStep(toks, i) {
   if (isOp(toks[i + 1], '.')) return toks[i + 2]?.t === 'id' ? toks[i + 2].v.toLowerCase() : undefined;
   if (!isOp(toks[i + 1], '[')) return undefined;
   if (toks[i + 2]?.t === 'str' && isOp(toks[i + 3], ']')) return toks[i + 2].v.toLowerCase();
   return null;
 }
-// The `${{ }}` expressions in a scalar entry, each with the line its `${{`
-// opens on. The scalar's lines are read as one text, so an expression split
-// across lines is whole. A single-quoted YAML scalar is unescaped first (`''`
-// is one `'`), so the expression language's own string literal inside it is
-// seen as a string, and the `raw` reported is the written text, `''` again.
-// `stripComments` drops a trailing YAML comment from each continuation line of
-// a plain scalar. A block or quoted scalar is never stripped: its `#` is
-// content, script text Actions fills in the expressions of all the same.
+// The scalar's `${{ }}` expressions, read as one text so a split one is whole.
+// A single-quoted scalar is unescaped first and `raw` re-escaped. `stripComments`
+// applies to plain continuation lines only: in a block or quoted scalar `#` is
+// content Actions still expands.
 function scalarExprs(e, stripComments) {
   const plain = !e.block && !/^['"]/.test(e.raw);
   const parts = entryLines(e).map(({ line, text }, k) => ({ line, text: k > 0 && stripComments && plain ? stripYamlComment(text) : text }));
@@ -3719,8 +3109,7 @@ function untrustedExprs(e) {
     .filter(({ toks }) => chainStarts(toks, 'github').some((i) => { const step = nextStep(toks, i); return step === null || step === 'event' || step === 'head_ref'; }))
     .map((x) => ({ line: x.line, expr: x.raw }));
 }
-// The secrets one scalar entry reads, as { line, name }: a name for `secrets.X`
-// or `secrets['X']`, '*' for `secrets[expr]` or a bare `secrets` (`toJSON(secrets)`).
+// name is '*' for `secrets[expr]` or a bare `secrets`.
 function secretReads(e) {
   return scalarExprs(e, true).flatMap(({ toks, line }) => chainStarts(toks, 'secrets').map((i) => {
     if (isOp(toks[i + 1], '.')) return { line, name: toks[i + 2]?.t === 'id' ? toks[i + 2].v : '*' };
@@ -3730,28 +3119,22 @@ function secretReads(e) {
 }
 const PR_HEAD_REF_RE = /github\.event\.pull_request\.head\.(sha|ref)\b|github\.head_ref\b/;
 
-// A stored registry token, by the secret's name or by the variable a
-// publisher reads it from. GITHUB_TOKEN is never one.
+// A stored registry token, by secret name or variable. GITHUB_TOKEN is never
+// one.
 const REGISTRY_SECRET_NAME_RE = /NPM|PYPI|TWINE|CARGO|CRATES|REGISTRY|YARN|PNPM|PUBLISH/i;
 const REGISTRY_TOKEN_VAR_RE = /\b(NODE_AUTH_TOKEN|NPM_TOKEN|TWINE_PASSWORD|CARGO_REGISTRY_TOKEN|UV_PUBLISH_TOKEN)\s*:\s*\$\{\{\s*secrets\./;
 const PUBLISH_CMD_RE = /(^|\s)(npm publish|pnpm publish|yarn npm publish|twine upload|cargo publish)\b/;
 
-// The frozen form of each installer, and the lockfile that makes it apply.
-// An install is checked only where its lockfile is tracked: without one the
-// frozen form has nothing to hold the install to. A global install or one
-// that names a package is adding a tool, not installing the project.
+// An install is checked only where its lockfile is tracked. A global install or
+// one naming a package is adding a tool.
 const INSTALLERS = [
   { re: /(?:^|\s)npm\s+(?:install|i)(?=\s|$)(.*)$/, frozen: null, fix: '`npm ci`', locks: ['package-lock.json', 'npm-shrinkwrap.json'] },
   { re: /(?:^|\s)pnpm\s+(?:install|i)(?=\s|$)(.*)$/, frozen: /--frozen-lockfile\b/, fix: '`pnpm install --frozen-lockfile`', locks: ['pnpm-lock.yaml'] },
   { re: /(?:^|\s)yarn(?:\s+install)?(?=\s|$)((?:\s+-\S+)*)\s*$/, frozen: /--frozen-lockfile\b|--immutable\b/, fix: '`yarn install --immutable` (or `--frozen-lockfile` on Yarn 1)', locks: ['yarn.lock'] },
   { re: /(?:^|\s)bun\s+(?:install|i)(?=\s|$)(.*)$/, frozen: /--frozen-lockfile\b/, fix: '`bun install --frozen-lockfile`', locks: ['bun.lock', 'bun.lockb'] },
 ];
-// The `if:` texts that gate a step to "every tracked root lockfile is
-// absent". Generated, never parsed: every ordering of `hashFiles('<name>') == ''`
-// over a set holding all of `tracked` and any of the installer's other
-// names, joined by ` && `, bare or wrapped as `${{ <that> }}`. The names come
-// from INSTALLERS, not the workflow, so a raw `if:` that differs by a space,
-// a quote, a comment, or a stray `${{` matches none of them and warns.
+// The exact `if:` texts meaning "every tracked root lockfile is absent".
+// Generated, never parsed: any other spelling warns.
 function lockfileAbsentForms(locks, tracked) {
   const optional = locks.filter((l) => !tracked.includes(l));
   const perms = (xs) => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])));
@@ -3766,32 +3149,20 @@ function lockfileAbsentForms(locks, tracked) {
   return forms;
 }
 
-// Whether the line reader can vouch for which key belongs to which step in
-// this file, which the lockfile-absent skip depends on. A YAML parser reads a
-// multi-line quoted scalar or flow collection, an anchor, an alias, or a tag
-// in ways a line reader does not, so any of them anywhere means no. Every
-// line outside a block scalar's body must be blank, a comment, or `key:`,
-// `- `, or `- key:` with a value that is empty, a block scalar header, a
-// plain scalar, or a quoted scalar or one-level flow collection closed on
-// that line. When unsure it says no, which costs only a warning.
+// Whether the line reader can tell which key belongs to which step, which the
+// lockfile-absent skip depends on. Multi-line quoted or flow values, anchors,
+// aliases and tags mean no. When unsure say no: it costs only a warning.
 const PLAIN_VALUE_FORMS = [
   /^$/,
   /^[^"'{[&*!|>%@`]/,
   /^"(?:[^"\\]|\\.)*"[ \t]*(?:#.*)?$/,
   /^'(?:[^']|'')*'[ \t]*(?:#.*)?$/,
-  // Single-quoted text is matched as '...' segments: a '' escape is two adjacent
-  // segments, so the accepted strings are the same and no run of quotes can be
-  // split two ways (the nested '' alternative backtracked exponentially).
+  // Here '' already matches as two adjacent '...'; nesting a '' alternative as above
+  // would backtrack exponentially.
   /^[[{](?:[^"'[\]{}#]|"(?:[^"\\]|\\.)*"|'[^']*')*[\]}][ \t]*(?:#.*)?$/,
 ];
-// Every line it inspects must be printable ASCII, space, and tab outside its
-// comment: anything else may be whitespace to JavaScript and content to
-// YAML, or a line break to YAML and not to the reader. A whole-line comment
-// and the text after a trailing ` #` are exempt (an em dash in an old
-// scaffold's comments is common), and so are block-scalar bodies, since shell
-// text there may hold anything. A line break character inside a comment still
-// splits the line first, so what follows it is judged as code. A byte order
-// mark makes the file not plain, which costs only a warning.
+// Only printable ASCII and tab outside comments and block-scalar bodies:
+// anything else may differ between JavaScript and YAML. A BOM also means no.
 function plainlyWritten(raw) {
   const lines = raw.split(YAML_LINE_BREAK_RE);
   for (let i = 0; i < lines.length; i++) {
@@ -3821,13 +3192,8 @@ function plainlyWritten(raw) {
   return true;
 }
 
-// Binary by extension; anything else gets a NUL-byte sniff of its first
-// 8000 bytes (git's own test), and stops reading there. Media and fonts are
-// skipped: binary, but not what this is for. It does not catch a binary
-// with a media extension, a payload encoded as text (base64, a minified
-// blob), or one whose first 8000 bytes hold no NUL; a Git LFS pointer is text.
-// A file opening with a UTF-16 byte order mark is text full of NULs, so it
-// is skipped, which also lets a binary that forges that mark through.
+// Binary by extension, else a NUL in the first 8000 bytes (git's own test).
+// Media is skipped, as is a UTF-16 BOM file (text full of NULs).
 const BINARY_EXTS = new Set(['.exe', '.dll', '.so', '.dylib', '.a', '.o', '.obj', '.lib', '.bin', '.jar', '.war', '.class', '.pyc', '.pyo', '.whl', '.egg', '.zip', '.tar', '.gz', '.tgz', '.bz2', '.xz', '.7z', '.rar', '.zst', '.deb', '.rpm', '.msi', '.dmg', '.pkg', '.iso', '.apk', '.wasm', '.node']);
 const MEDIA_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.ico', '.bmp', '.tif', '.tiff', '.svg', '.pdf', '.woff', '.woff2', '.ttf', '.otf', '.eot', '.mp3', '.mp4', '.wav', '.ogg', '.webm', '.mov']);
 function extOf(p) {
@@ -3846,9 +3212,8 @@ function hasNulByte(abs) {
   } catch { return false; } finally { if (fd !== undefined) closeSync(fd); }
 }
 
-// CODEOWNERS patterns follow gitignore: a leading `/` or a `/` mid-pattern
-// anchors to the root, a bare name matches at any depth, and a pattern also
-// covers everything under a directory it names.
+// CODEOWNERS follows gitignore: a leading or mid-pattern `/` anchors to root, a
+// bare name matches at any depth, and a directory covers its contents.
 function codeownersPatternRe(pattern) {
   let p = pattern;
   const anchored = p.startsWith('/') || p.replace(/\/+$/, '').includes('/');
@@ -3869,7 +3234,7 @@ function checkWorkflows(ctx) {
   const warnings = [];
   const github = ctx.house?.data?.modules?.github;
   if (isPlainObject(github) && github.enabled === false) return { findings, warnings };
-  // Untracked ones too (#957), so a new workflow is judged as it will be once staged.
+  // Untracked ones too (#957), judged as they will be once staged.
   const workflowFiles = [...ctx.allTracked, ...ctx.untracked].filter((f) => WORKFLOW_FILE_RE.test(f));
   const template = prTemplateGaps(ctx);
   if (workflowFiles.length === 0 && template.missing.length === 0) return { findings, warnings };
@@ -3879,7 +3244,6 @@ function checkWorkflows(ctx) {
     (FAILING_CHECKS.has(check) ? findings : warnings).push(mk('workflows', path, line, check, `${message} Or record why with a {"check": "${check}", "path": "${path}", "why": "..."} entry in modules.github.config.waivers.`));
   };
 
-  // #446: one warning per enabled module whose section the PR template lacks.
   for (const x of template.missing) {
     warn('pr-template-section', template.path, null, `has no \`${x.heading}\` section, the checklist the ${x.module} module adds to the template: render writes the template only where it is absent, so a template older than the section never gets it. The section to paste:\n\n${x.text}\n\nPaste it into the template.`);
   }
@@ -3890,7 +3254,6 @@ function checkWorkflows(ctx) {
     const raw = safeRead(join(ctx.repoRoot, f));
     const entries = yamlEntries(raw);
 
-    // 1. Every remote action or reusable workflow pinned to a commit SHA.
     for (const e of entries.filter((x) => x.key === 'uses')) {
       const ref = unquoteYaml(e.value);
       if (!ref || ref.startsWith('./')) continue;
@@ -3901,13 +3264,11 @@ function checkWorkflows(ctx) {
       if (!/@[0-9a-fA-F]{40}$/.test(ref)) warn('unpinned-uses', f, e.line, `uses \`${ref}\`, which is not pinned to a full 40-character commit SHA; a tag or branch can be moved to new code under the same name. Pin the SHA and keep the version as a trailing comment (\`@<sha> # v4.2.0\`).`);
     }
 
-    // 2. A top-level permissions key, so no job inherits the default token.
     if (!entries.some((e) => isTopLevel(e) && e.key === 'permissions')) {
       warn('no-permissions', f, 1, 'has no top-level `permissions:` key, so every job gets the repository default token, which may be read-write. Declare `permissions: contents: read` at the top and grant write per job.');
     }
 
-    // 3. Event data pasted into a script or an agent prompt. `env:`, `if:`,
-    // and every other input are not read here, which is the safe route.
+    // Only `run:` and prompt inputs are read; `env:` is the safe route.
     for (const e of entries) {
       const isRun = e.key === 'run';
       const isPrompt = e.key !== null && /prompt/i.test(e.key) && parentKey(e) === 'with';
@@ -3917,7 +3278,6 @@ function checkWorkflows(ctx) {
       }
     }
 
-    // 4. pull_request_target checking out the pull request's own code.
     const on = entries.find((e) => isTopLevel(e) && ['on', 'true'].includes(e.key));
     if (on) {
       const next = entries.find((e) => e.line > on.line && isTopLevel(e));
@@ -3933,17 +3293,14 @@ function checkWorkflows(ctx) {
       }
     }
 
-    // 4b. A pull_request workflow holding a credential: a secret other than
-    // GITHUB_TOKEN, or a write permission. The PR gate stays credential-free.
-    // A job-level `if:` or `on:` filter that keeps the job off PRs is not read,
-    // so a file with a PR trigger is judged as a whole.
+    // A pull_request workflow holding a secret other than GITHUB_TOKEN or a write
+    // permission. A job `if:` or `on:` filter keeping a job off PRs is not read.
     if (on) {
       const next = entries.find((e) => e.line > on.line && isTopLevel(e));
       const onText = raw.split(YAML_LINE_BREAK_RE).slice(on.line - 1, next ? next.line - 1 : undefined).map(stripYamlComment).join('\n');
       if (/\bpull_request(_target)?\b/.test(onText)) {
-        // A secret is read only inside a `${{ }}` expression (or handed down
-        // whole by `secrets: inherit`), so a file name like `.secrets.baseline`
-        // in a run line is not one. Secret names are case-insensitive.
+        // A secret is read only inside `${{ }}` or via `secrets: inherit`, so
+        // `.secrets.baseline` is not one. Names are case-insensitive.
         const reads = new Map();
         for (const e of entries) {
           for (const { line, name } of secretReads(e)) if (name.toUpperCase() !== 'GITHUB_TOKEN' && !reads.has(line)) reads.set(line, name);
@@ -3963,7 +3320,6 @@ function checkWorkflows(ctx) {
 
     const runLines = entries.filter((e) => e.key === 'run').flatMap(entryLines);
 
-    // 8. A publish that reads a stored token where it could use OIDC.
     const lines = raw.split(YAML_LINE_BREAK_RE).map(stripYamlComment);
     const readsToken = lines.some((l) => REGISTRY_TOKEN_VAR_RE.test(l)
       || [...l.matchAll(/\$\{\{\s*secrets\.([A-Za-z0-9_]+)/g)].some((m) => m[1] !== 'GITHUB_TOKEN' && REGISTRY_SECRET_NAME_RE.test(m[1])));
@@ -3975,11 +3331,8 @@ function checkWorkflows(ctx) {
       }
     }
 
-    // 9. A CI install that can rewrite the lockfile instead of honouring it.
-    // A step whose own `if:` runs it only when the lockfile is absent has
-    // nothing to be frozen against, so its plain install passes. A fallback
-    // after a failed frozen install (`npm ci || npm install`) does not. The
-    // skip is honoured only in a file the line reader can vouch for.
+    // A plain install passes only in a step whose own `if:` runs it when the
+    // lockfile is absent, and only in a file the line reader can vouch for.
     const plain = plainlyWritten(raw);
     const runs = entries.filter((x) => x.key === 'run').map((e) => {
       const item = nearestItem(e);
@@ -3987,9 +3340,8 @@ function checkWorkflows(ctx) {
       // A condition that runs onto a second line never skips.
       return { lines: entryLines(e), gate: plain && cond && entryLines(cond).length === 1 ? cond.raw : null };
     });
-    // Where the reader cannot vouch for the file it may also have folded a
-    // `run:` line into another value, so every one-line `run:` it did not
-    // read as a step is judged too, ungated.
+    // A file that is not plain may fold a `run:` into another value, so also judge,
+    // ungated, every one-line `run:` not read as a step.
     if (!plain) {
       const seen = new Set(runs.flatMap((r) => r.lines.map((l) => l.line)));
       raw.split(YAML_LINE_BREAK_RE).forEach((t, i) => {
@@ -4002,8 +3354,7 @@ function checkWorkflows(ctx) {
         ranCommands.push(cmd);
         for (const inst of INSTALLERS) {
           const m = cmd.match(inst.re);
-          // Root lockfiles only: a nested lockfile, and a step run through
-          // `working-directory`, are not examined.
+          // Root lockfiles only; nested ones and `working-directory` are not examined.
           const tracked = inst.locks.filter((l) => ctx.allTracked.includes(l));
           if (!m || !tracked.length) continue;
           if (gate !== null && lockfileAbsentForms(inst.locks, tracked).has(gate)) continue;
@@ -4016,15 +3367,14 @@ function checkWorkflows(ctx) {
     }
   }
 
-  // 5b. A step the pr-checks template gained after this repo was scaffolded.
   for (const t of TEMPLATE_STEPS) {
     if (t.applies(ctx) && !ranCommands.some((cmd) => t.re.test(cmd))) {
       warn(`template-step-${t.id}`, '.github/workflows', null, `runs no \`${t.step}\` in any workflow, a step the pr-checks template carries: ${t.why}. render writes the template only where it is absent, so a workflow scaffolded before the step never got it. Copy the step from plugins/house/templates/pr-checks.yml into \`.github/workflows/pr-checks.yml\`.`);
     }
   }
 
-  // 5c. #701: TypeScript of the repo's own and no type check in any workflow.
-  // Per repo, not per project: one gated project passes an ungated sibling.
+  // #701. Per repo, not per project: one gated project passes an ungated
+  // sibling.
   const ownTs = ctx.allTracked.filter((p) => TS_SOURCE_RE.test(p) && !TS_DECLARATION_RE.test(p) && !/^(?:\.house|scripts\/house)\//.test(p) && !/(?:^|\/)node_modules\//.test(p));
   if (ownTs.length) {
     const scriptBodies = new Map();
@@ -4041,7 +3391,6 @@ function checkWorkflows(ctx) {
     }
   }
 
-  // 6. Dependabot version updates with no cooldown.
   const dependabot = ['.github/dependabot.yml', '.github/dependabot.yaml'].find((p) => ctx.allTracked.includes(p));
   if (dependabot) {
     const entries = yamlEntries(safeRead(join(ctx.repoRoot, dependabot)));
@@ -4058,9 +3407,8 @@ function checkWorkflows(ctx) {
     }
   }
 
-  // 7. Code owners for the workflow directory. GitHub reads the first of
-  // these it finds, and the last matching line wins; a line with no owners
-  // un-owns what it matches.
+  // GitHub reads the first of these files, the last matching line wins, and a
+  // line with no owners un-owns.
   const ownersFile = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS'].find((p) => ctx.allTracked.includes(p));
   const ownerRules = ownersFile ? safeRead(join(ctx.repoRoot, ownersFile)).split(YAML_LINE_BREAK_RE)
     .map((l) => l.replace(/(^|\s)#.*$/, '').trim()).filter(Boolean).map((l) => l.split(/\s+/)) : [];
@@ -4072,8 +3420,7 @@ function checkWorkflows(ctx) {
     warn('codeowners', ownersFile || '.github/CODEOWNERS', null, `${ownersFile ? 'names no owner for' : 'is missing, so nobody owns'} ${uncovered.map((p) => `\`${p}\``).join(', ')}. A change to what runs with privilege should reach a named reviewer: add \`/.github/workflows/ @owner\`. On a solo repo there is nobody to route to; record that as the reason.`);
   }
 
-  // 10. A committed binary outside an allowlisted path. The allowlist is the
-  // `binary` waivers' paths.
+  // The allowlist is the `binary` waivers' paths.
   for (const p of ctx.allTracked) {
     const ext = extOf(p);
     if (MEDIA_EXTS.has(ext) || isWaived(waivers, 'binary', p)) continue;
@@ -4082,7 +3429,6 @@ function checkWorkflows(ctx) {
     }
   }
 
-  // 11. A security policy where the platform looks for one.
   if (!ctx.allTracked.some((p) => /^(?:\.github\/|docs\/)?security\.md$/i.test(p))) {
     warn('security-policy', 'SECURITY.md', null, 'is missing (also looked for in `.github/` and `docs/`), so a reporter finds no private route and files a public issue. Add one naming the private reporting route and a response time.');
   }
@@ -4092,18 +3438,12 @@ function checkWorkflows(ctx) {
 
 // ── agent-config ─────────────────────────────────────────────────────────
 
-// #134 check 5: committed agent settings that hand the session to someone
-// else. `.claude/settings.json` only: settings.local.json is per-machine and
-// never committed. THE HARNESS-WATCH ROUTINE OWNS THIS LIST: when a Claude
-// Code release adds a settings key that redirects the API endpoint, approves
-// every project server, or skips the permission prompt, add it here.
-//
-// Native floor: current clients ignore bypassPermissions from project settings
-// and, in an interactive session, hold most committed env values until the folder
-// or a parent folder is trusted (a print-mode run uses the env block in a folder
-// never trusted); this
-// check keeps those entries on purpose, for older clients and as a review-time gate before
-// any teammate trusts the folder.
+// #134: committed agent settings that hand the session to someone else
+// (settings.local.json is never committed). THE HARNESS-WATCH ROUTINE OWNS THIS
+// LIST: when a Claude Code release adds a settings key that redirects the API
+// endpoint, approves every project server, or skips the permission prompt, add
+// it here. Native floor: newer clients ignore or hold some of these; they stay
+// for older clients and as a review gate before a teammate trusts the folder.
 const RISKY_AGENT_SETTINGS = [
   { keys: ['env', 'ANTHROPIC_BASE_URL'], hit: (v) => isNonEmptyString(v), why: 'sends every request, with its credential, to an endpoint this repo chose' },
   { keys: ['enableAllProjectMcpServers'], hit: (v) => v === true, why: 'approves every server in `.mcp.json`, including one a pull request adds' },
@@ -4136,24 +3476,14 @@ function checkAgentConfig(ctx) {
 
 // ── lockfile ─────────────────────────────────────────────────────────────
 
-// #550: `npm ci` and `npm ls --all` compare the installed tree to manifest
-// ranges, so they accept a lockfile whose workspace entry has drifted from its
-// manifest (a caret range where the manifest pins exactly, which every later
-// `npm install` rewrites) and an `allowScripts` entry naming a version the
-// lock no longer installs (npm then skips that package's build script without
-// failing). Runs for every tracked package.json outside node_modules (the root
-// and nested ones, #656) whose own directory tracks the lockfile npm reads
-// (npm-shrinkwrap.json first) and which declares `workspaces` or
-// `allowScripts`; paths are reported repo-relative. A nested package.json with
-// no lock of its own is a workspace of some parent lock, which covers it. A lock
-// with no `packages` map (lockfileVersion 1) warns `lock-unevaluable` rather
-// than passing, since it cannot be evaluated. An `allowScripts` key is
-// `name@version`, compared with the lock; a bare `name` key is allowed with an
-// `allow-scripts-unpinned` warning (the approval covers every version, so a new
-// version's install script runs unreviewed) unless the lock installs nothing
-// at that name, which is a stale-approval finding. The workspaces are the
-// lock's own non-node_modules keys, so a glob in `workspaces` needs no
-// expanding here. Offline; reads the manifests and the lock.
+// #550: `npm ci` and `npm ls --all` accept a lockfile whose workspace entry
+// drifted from its manifest, and an `allowScripts` version the lock no longer
+// installs (npm then silently skips that build script). Checks each tracked
+// package.json (#656) with a tracked lock in its own directory
+// (npm-shrinkwrap.json first) that declares `workspaces` or `allowScripts`. A
+// lock without `packages` warns rather than passing. A bare-name allowScripts
+// key warns (stale-approval finding when nothing is installed). Workspaces are
+// the lock's non-node_modules keys, so globs need no expanding.
 const LOCK_DEP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
 const LOCK_FIX = 'run `npm install --package-lock-only --ignore-scripts` and commit the lockfile';
 
@@ -4166,8 +3496,7 @@ function checkLockfile(ctx) {
     if (manifestPath.split('/').includes('node_modules')) continue;
     dirs.push(manifestPath === 'package.json' ? '' : manifestPath.slice(0, -'/package.json'.length));
   }
-  // A directory some tracked lock lists as a workspace is checked through that
-  // lock, even if it tracks a lock of its own.
+  // A workspace of some lock is checked through that lock, even with its own.
   const covered = new Set();
   for (const dir of dirs) {
     const lockName = ['npm-shrinkwrap.json', 'package-lock.json'].find((l) => ctx.allTracked.includes(dir ? `${dir}/${l}` : l));
@@ -4215,8 +3544,8 @@ function checkLockfileRoot(ctx, dir) {
     for (const field of LOCK_DEP_FIELDS) {
       const want = isPlainObject(manifest[field]) ? manifest[field] : {};
       const have = isPlainObject(locked[field]) ? locked[field] : {};
-      // npm drops a name listed in both `dependencies` and `optionalDependencies`
-      // from the lock entry's `dependencies` and keeps it under the optional one.
+      // npm keeps a name in both `dependencies` and `optionalDependencies` only under
+      // the optional one.
       const optional = field === 'dependencies' && isPlainObject(manifest.optionalDependencies) ? manifest.optionalDependencies : {};
       for (const name of new Set([...Object.keys(want), ...Object.keys(have)])) {
         if (want[name] === have[name] || Object.hasOwn(optional, name)) continue;
@@ -4246,8 +3575,7 @@ function checkLockfileRoot(ctx, dir) {
       continue;
     }
     const entry = lock.packages[`node_modules/${name}`];
-    // A linked workspace has no version on its `node_modules/<name>` entry; its
-    // own entry is at the path `resolved` names.
+    // A linked workspace's version is on the entry `resolved` names.
     const target = isPlainObject(entry) && entry.link === true && typeof entry.resolved === 'string' ? lock.packages[entry.resolved] : entry;
     const installed = isPlainObject(target) ? target.version : undefined;
     if (nameOnly) {
@@ -4267,20 +3595,11 @@ function checkLockfileRoot(ctx, dir) {
 
 // ── guard ────────────────────────────────────────────────────────────────
 
-// branchPolicy "pr" is only a promise if something actually stops a commit on
-// a protected branch. Three things can be that guard: a repo-local
-// no-direct-master.sh, a repo-local settings.json PreToolUse hook, or the
-// installed house plugin's own PreToolUse hook. When branchPolicy is "pr" and
-// NONE of the first two is present, the repo is relying on the plugin being
-// installed and enabled in every session, which the repo alone cannot verify;
-// that is a warning, not a hard finding, because a correctly-installed plugin
-// really does guard it. "Reachable guard" means a PreToolUse entry in
-// .claude/settings.json whose matcher covers Bash and whose hooks array is
-// non-empty. The plugin hook no longer defers to it (#580); this family only
-// reports whether the repo carries a guard of its own. A hooks key alone, a PostToolUse logging hook, or a
-// PreToolUse hook matching only other tools is not a branch guard, and settings.local.json is
-// per-machine and gitignored, so the hook never reads it and neither does
-// this; a guard that does not travel with the repo is not the repo's guard.
+// Under branchPolicy "pr", warns when the repo carries no guard of its own: a
+// substantive no-direct-master.sh, a .claude/settings.json PreToolUse hook
+// covering Bash, or a `guard` record. A warning, since the installed plugin may
+// guard it, which the repo cannot show. settings.local.json does not travel with
+// the repo, so it is never read.
 function settingsHasPreToolUseHook(repoRoot) {
   const p = join(repoRoot, '.claude', 'settings.json');
   if (!existsSync(p)) return false;
@@ -4289,12 +3608,8 @@ function settingsHasPreToolUseHook(repoRoot) {
   if (!(isPlainObject(j) && isPlainObject(j.hooks) && Array.isArray(j.hooks.PreToolUse))) return false;
   return j.hooks.PreToolUse.some(preToolUseEntryCoversBash);
 }
-// An entry counts only when it can see a git command: its own hooks array is
-// non-empty and its matcher is absent, empty, `*`, or a regex matching `Bash`.
-// A hook scoped to other tools (`Edit|Write`) guards something else, and
-// certifying it reported protection the repo did not have (2026-09-20 audit).
-// A matcher that is not a readable regex fails the test, so this family
-// warns.
+// Counts only if it sees Bash: non-empty hooks and a matcher that is absent,
+// empty, `*`, or a regex matching `Bash`. An unreadable regex fails.
 function preToolUseEntryCoversBash(e) {
   if (!isPlainObject(e) || !Array.isArray(e.hooks) || e.hooks.length === 0) return false;
   const m = e.matcher;
@@ -4303,36 +3618,23 @@ function preToolUseEntryCoversBash(e) {
   try { return new RegExp(m).test('Bash'); } catch { return false; }
 }
 
-// ADR 0009: the recorded plugin-guard choice, house.json's top-level `guard`
-// key. Only a WELL-FORMED record counts anywhere (a malformed one is a
-// manifest finding and must not clear the guard warning), so the guard and
-// manifest families share this one predicate and cannot disagree. The record
-// is accepted by this CHECKER only; the plugin hook deliberately never reads
-// it as a stand-down signal (a record that could disarm the hook would be the
-// empty-file deferral hole all over again, one level up).
-//
-// #246: `by` says what the guard is. "plugin" is the installed plugin's hook,
-// right for a solo repo. A team repo where the plugin is not installed for
-// every contributor records "floor" (the vendored git hooks, which this
-// checker verifies are tracked, plus remote branch protection) or "remote"
-// (the server alone, which no offline check can see).
+// ADR 0009: the `guard` record. Only a well-formed one counts, and guard and
+// manifest share this predicate so they cannot disagree. The plugin hook
+// deliberately never reads it: a record that could disarm the hook would be a
+// hole. `by` (#246): "plugin" (solo repo), "floor" (vendored git hooks plus
+// remote branch protection), or "remote" (server only, unverifiable offline).
 const GUARD_BY = ['plugin', 'floor', 'remote'];
 function guardRecord(d) {
   const g = isPlainObject(d) ? d.guard : null;
   if (!isPlainObject(g)) return null;
   if (!GUARD_BY.includes(g.by) || !isNonEmptyString(g.why) || !isDate(g.decided)) return null;
-  // An unknown key is malformed here too, or a record the manifest family
-  // rejects would still buy guard-family silence and the two would disagree.
+  // Reject unknown keys, as the manifest family does.
   if (!Object.keys(g).every((k) => ['by', 'decided', 'why'].includes(k))) return null;
   return g;
 }
 
-// #27: this certified a repo-local guard file by bare existsSync, so an empty
-// or `exit 0` stub was reported here as protection. A line that is not blank,
-// not a comment or shebang, and not a bare `exit 0` makes it substantive. The
-// plugin hook no longer defers to such a file (#580), so this only decides
-// whether the checker certifies one. Unreadable counts as NOT substantive,
-// which warns rather than certifies.
+// #27: a stub guard file must not be certified, so require substance.
+// Unreadable counts as not substantive.
 function localGuardHookIsSubstantive(repoRoot) {
   const p = join(repoRoot, '.claude', 'hooks', 'no-direct-master.sh');
   if (!existsSync(p)) return false;
@@ -4340,10 +3642,7 @@ function localGuardHookIsSubstantive(repoRoot) {
   try { body = readFileSync(p, 'utf8'); } catch { return false; }
   return hookBodyIsSubstantive(body);
 }
-// The same predicate, taking a body instead of the one path, so the git-hook
-// floor below and the repo-local hook above cannot drift apart: a guard file
-// is substantive when it has one line that is not blank, not a comment or
-// shebang, and not a bare `exit 0`.
+// Shared with the git-hook floor check so the two cannot drift.
 function hookBodyIsSubstantive(body) {
   return body.split('\n').some((raw) => {
     const line = raw.trim();
@@ -4354,24 +3653,12 @@ function hookBodyIsSubstantive(body) {
   });
 }
 
-// #58 / ADR 0013: the three verdicts above describe the session-time text
-// scan, which only ever sees a command a model typed. The floor that holds
-// when no session is in the loop is the vendored git hooks, so the guard
-// family checks those too: the seven files the github module renders under
-// `.githooks/`, each tracked, executable in the index, and not a stub.
-//
-// `house-lib.sh` is in the list even though it is sourced rather than run.
-// Every guard sources it and exits non-zero when the source fails, so a floor
-// missing only the library fails every commit CLOSED: a repo in that state is
-// not quietly unguarded, it is unable to commit at all, which is a defect the
-// checker should name rather than a gap it should shrug at.
-//
-// THE FLOOR IS THESE SEVEN FILES, and three places have to say so: this list,
-// `FLOOR_FILES` in plugins/house/hooks/arm-git-hooks.sh, and the `.githooks/`
-// dests in plugins/house/modules/github/module.json. A list that drifted would
-// let the checker call a floor complete that the arming script calls
-// unrendered, so `tests/check/guard.test.mjs` reads all three and asserts they
-// are the same set. Add a file to the floor in all three, or in none.
+// #58 / ADR 0013: the session-time text scan sees only what a model typed; the
+// vendored git hooks hold without one. `house-lib.sh` is sourced by every guard,
+// so without it every commit fails closed.
+// The floor is this list, `FLOOR_FILES` in plugins/house/hooks/arm-git-hooks.sh,
+// and the `.githooks/` dests in plugins/house/modules/github/module.json. Change
+// all three together; tests/check/guard.test.mjs compares them.
 const GUARD_FLOOR_FILES = [
   '.githooks/house-lib.sh',
   '.githooks/pre-commit',
@@ -4382,20 +3669,15 @@ const GUARD_FLOOR_FILES = [
   '.githooks/reference-transaction.d/10-house-branch',
 ];
 
-// Whether THIS clone is armed (`core.hooksPath` pointing at `.githooks`) is
-// deliberately never read here. ADR 0008: machine-local state is reported by
-// `house doctor`, which asks `arm-git-hooks.sh --probe` (or, in a session where
-// `house` is not on PATH, `--floor-status` below); the checker answers
-// for the repo, so every clone of the same commit must get the same verdict.
-// A checker that read git config would fail CI on a fresh runner and pass on
-// the machine that armed itself once, which is the opposite of a gate.
+// Whether this clone is armed (`core.hooksPath`) is deliberately not read here
+// (ADR 0008): every clone of a commit must get the same verdict, or a fresh CI
+// runner fails. `house doctor` and --floor-status report it.
 function checkGuardFloor(ctx, d) {
   const findings = [];
   const warnings = [];
   const github = isPlainObject(d.modules) ? d.modules.github : undefined;
-  // #246: the recorded choice decides what an absent floor means. "floor" says
-  // the floor IS the guard, so absent is a defect; "remote" says the server is,
-  // so an absent floor is the recorded state and not a warning.
+  // #246: under "floor" an absent floor is a finding; under "remote" it is the
+  // recorded state and silent.
   const by = (guardRecord(d) || {}).by;
   const absent = (where, message) => {
     if (by === 'floor') findings.push(mk('guard', where, null, 'floor', `guard.by is "floor", so the floor must be vendored, and it is not: ${message}`));
@@ -4409,22 +3691,12 @@ function checkGuardFloor(ctx, d) {
   const modes = gitIndexModes(ctx.repoRoot, GUARD_FLOOR_FILES);
   const present = GUARD_FLOOR_FILES.filter((p) => modes.has(p) && existsSync(join(ctx.repoRoot, p)));
   const missing = GUARD_FLOOR_FILES.filter((p) => !present.includes(p));
-  // A floor that is entirely absent is a WARNING: every repo adopted before
-  // the floor shipped has none of these, and a warning is what tells that repo
-  // to re-render without failing its gate on the day it upgrades.
-  //
-  // A floor that is PARTLY there is a FINDING. The files arrive together, from
-  // one render, so a repo holding some of them was rendered and has since lost
-  // the rest: a deleted `house-lib.sh` fails every commit closed, a deleted
-  // `pre-push.d/10-house-branch` leaves the push path open, and neither is the
-  // "has not upgraded yet" state the warning exists to be kind about.
-  // Render writes the floor to disk and the index only learns of it at `git add`.
-  // A floor that is on disk but unstaged is still not vendored where CI looks (the
-  // committed state), so the verdict stands, but the cause is a missing stage and
-  // sending the reader to re-render would be false.
+  // Entirely absent is a warning (repos adopted before the floor shipped); partly
+  // present is a finding, since one render writes all the files. On disk but
+  // unstaged still fails, as CI would not see it, but the fix is `git add`, not a
+  // re-render.
   const unstaged = missing.filter((p) => existsSync(join(ctx.repoRoot, p)));
-  // ADR 0027: the floor is vendored and armed under either policy, and what it
-  // is for differs: under "pr" its branch guard, under "direct" its other hooks.
+  // ADR 0027: the floor is vendored and armed under either policy.
   const pr = d.branchPolicy === 'pr';
   const lead = pr ? 'branchPolicy is "pr"' : `branchPolicy is "${d.branchPolicy}" with the github module on`;
   const purpose = pr
@@ -4455,11 +3727,8 @@ function checkGuardFloor(ctx, d) {
   return { findings, warnings };
 }
 
-// ADR 0015: one verdict line per declared target, as info, since a verdict is
-// not a defect. Printed only when house.json declares `targets`, so a repo on
-// the implicit ["claude-code"] reads exactly what it read before. Findings are
-// only what a repo can fix: codex or gemini with no block in AGENTS.md (when
-// the lock records one, tamper owns the report), and gemini left unwired.
+// ADR 0015: one info line per target, only when house.json declares `targets`.
+// Findings are only what a repo can fix.
 const TARGET_AGENT_NAMES = { codex: 'Codex', gemini: 'Gemini CLI' };
 // Targets whose agent loads the house-rules plugin: its SessionStart hook arms the floor.
 const PLUGIN_HOOK_NOTES = {
@@ -4500,16 +3769,12 @@ function checkTargets(ctx, d) {
   return { findings, info };
 }
 
-// `--floor-status` (#266): the one read of machine state in this file, and a
-// separate mode, never part of a family run (ADR 0008 above). In a session
-// `house` is not on PATH and the PreToolUse guard refuses to scan some
-// hooks-path reads, so an agent had no way to learn whether the pre-commit
-// floor (secret scanning included) ran on what it committed. This answers with
-// `git config` through child_process, so no command text is involved. It
-// reports and exits 0 on every machine: a CI runner is never armed, so CI must
-// not fail on it. Byte-identity is checked against the LOCK's hashes, not the
-// installed plugin's copy; the guard's own armed test takes that copy, or the
-// one merged on the remote's default branch (ADR 0029).
+// `--floor-status` (#266): reads machine state (git config), so it is a
+// separate mode and never part of a family run (ADR 0008). It runs git through
+// child_process because the PreToolUse guard refuses some hooks-path reads typed
+// as commands. Always exits 0: CI is never armed. Byte identity is checked
+// against the lock's hashes; the guard's own armed test uses the installed plugin's
+// copy or a merge instead (ADR 0029), so the two can differ until a sync.
 function floorStatus(repoRoot) {
   if (!repoRoot) {
     return { armed: false, basis: 'lock', reason: 'not inside a git work tree', hooksPath: null, hooksPathResolves: false, filesMatchLock: false, mismatched: [], missing: [], unlocked: [], hooksDirMatchesHead: false, dirExtra: [], dirAbsent: [], gitVersionOk: false };
@@ -4544,8 +3809,8 @@ function floorStatus(repoRoot) {
     let st = null;
     try { st = statSync(abs); } catch { /* absent */ }
     if (!st || !st.isFile()) { missing.push(p); continue; }
-    // access(X_OK), what git and the guard's -x ask: a group-only or other-only
-    // execute bit does not make the hook runnable for this user.
+    // access(X_OK), as git and the guard's -x ask: another class's execute bit does
+    // not count.
     try { accessSync(abs, fsConstants.X_OK); } catch { mismatched.push(p); continue; }
     const want = hashes.get(p);
     if (want === undefined) { unlocked.push(p); continue; }
@@ -4555,8 +3820,8 @@ function floorStatus(repoRoot) {
   }
   const filesMatchLock = missing.length === 0 && mismatched.length === 0 && unlocked.length === 0;
 
-  // The regular files on disk under the hooks dir against the tree at HEAD,
-  // plus a clean status: an ignored or planted file is exactly what to catch.
+  // Disk against the tree at HEAD plus a clean status: an ignored or planted file
+  // is what to catch.
   let hooksDirMatchesHead = false;
   const dirExtra = [];
   const dirAbsent = [];
@@ -4596,10 +3861,9 @@ function formatFloorStatus(s) {
   return lines.join('\n');
 }
 
-// #888: this family judges the working tree, which is what the next commit will
-// carry, while the hooks read HEAD first. With an uncommitted edit the two can
-// differ, so say which one governs. Only whether an edit exists is asked, never
-// what HEAD's policy is: that reading has one home, house-lib.sh (ADR 0027).
+// #888: this family reads the working tree but the hooks read HEAD first, so say
+// when they can differ. Do not read HEAD's policy here: house-lib.sh owns that
+// (ADR 0027).
 function uncommittedHouseInfo(repoRoot) {
   let out = '';
   try {
@@ -4616,10 +3880,8 @@ function checkGuard(ctx) {
   const tgt = checkTargets(ctx, d);
   tgt.info.push(...uncommittedHouseInfo(ctx.repoRoot));
   if (d.branchPolicy !== 'pr') {
-    // ADR 0027: under "direct" the session verdicts have nothing to guard, but
-    // the floor is still armed for its other hooks (the secrets scaffolds among
-    // them), so a vendored floor is held to the same integrity checks. With the
-    // github module off there is no floor and nothing to say.
+    // ADR 0027: under "direct" a vendored floor still runs its other hooks, so it
+    // is held to the same integrity checks.
     const github = isPlainObject(d.modules) ? d.modules.github : undefined;
     if (isPlainObject(github) && github.enabled === false) return { findings: tgt.findings, warnings, info: tgt.info };
     const floor = checkGuardFloor(ctx, d);
@@ -4629,9 +3891,7 @@ function checkGuard(ctx) {
   const repoHook = localGuardHookIsSubstantive(ctx.repoRoot);
   const stubHook = !repoHook && existsSync(hookPath);
   const settingsPreHook = settingsHasPreToolUseHook(ctx.repoRoot);
-  // The three session-time verdicts, unchanged. Exactly one of them can fire,
-  // and the floor verdict below is independent of all three: the text scan and
-  // the git hooks answer different questions and a repo needs both.
+  // At most one session-time verdict fires; the floor verdict is independent.
   if (stubHook && !settingsPreHook && !guardRecord(d)) {
     warnings.push(mk('guard', '.claude/hooks/no-direct-master.sh', null, 'guard',
       'branchPolicy is "pr" and this repo-local guard file exists but does nothing: every line is blank, a comment, or a bare `exit 0`. It is not a guard; the plugin\'s hook enforces the policy whether or not it exists. Either give the file a real guard body, or delete it.'));
@@ -4716,8 +3976,7 @@ function report({ families, results, findings, warnings, info, scannedDocs, colo
   console.log('');
   console.log(`Summary: ${findings.length} finding(s), ${warnings.length} warning(s)${famSummaries.length ? ` -- ${famSummaries.join('; ')}` : ''}`);
   if (findings.length) {
-    // A refusal that does not name its remedies gets worked around instead of
-    // fixed. Every family's finding resolves one of these three ways.
+    // A refusal that names no remedy gets worked around.
     console.log('');
     console.log('Fix a finding one of three ways:');
     console.log('  1. change the document, so it describes what the code actually does');
@@ -4762,18 +4021,13 @@ function main() {
   const houseUnusable = !house.present || house.data === null;
   const needsHouse = families.some((f) => NEEDS_HOUSE_JSON.has(f));
 
-  // #151: a file still in the index but gone from disk (a removal not yet
-  // staged, as `house disable` and render's orphan sweep leave) is not a
-  // document to check: read as empty, it failed every required section. One
-  // extra `git ls-files --deleted` call, not a stat per path. Tamper reads the
-  // lock, not this list, so a managed file the lock names stays `[missing]`.
+  // #151: drop files deleted on disk but still indexed. Tamper reads the lock, so
+  // a managed one is still reported missing.
   const deletedFromDisk = new Set(gitLsFilesZ(repoRoot, ['--deleted']));
   const allTracked = gitLsFilesZ(repoRoot).filter((f) => !deletedFromDisk.has(f));
-  // Untracked and not ignored: what the next `add -A` would stage. A check that
-  // judges a new file by its content reads it, so a run before staging agrees
-  // with the run after: drift (#251), the em dash scan in shape (#304), coload
-  // (#664), and workflows, minutes and agent-config (#957). A family that does
-  // not read it stays on the tracked set.
+  // What `add -A` would stage. Checks that judge a new file by content read it so
+  // runs before and after staging agree: drift, shape's em dash scan, coload,
+  // workflows, minutes, agent-config.
   const untracked = gitLsFilesZ(repoRoot, ['--others', '--exclude-standard']);
 
   const ctx = {
