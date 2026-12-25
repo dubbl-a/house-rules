@@ -8,6 +8,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Fixed
 
+- **The advice on `/compact` after an idle gap is corrected (#898).** The sessions rule and the messages of `resume-cost.mjs` and `idle-cache-hold.mjs` said not to compact a stale session, because it would pay the same cache rewrite as resuming. It does not: in a trial on two stale sessions, a cold `/compact` cost about half of a plain resume's first message, and each later turn about a third, for one or two of ten questions about the history it could no longer answer. All three now say to compact first when you go back only for the gist of the history. Starting fresh from a handoff is still the first advice. The hook messages come with the plugin update and the rule with the next `/house-rules:sync`.
 - **`/house-rules:run-deep-research` says what to do when a run stops with `not found. Available agents:`.** A session opened before the plugin was updated does not have the fork's agent; `/reload-plugins` or a new session gets it. It comes with the plugin update.
 
 ## [0.34.0] - 2026-12-25

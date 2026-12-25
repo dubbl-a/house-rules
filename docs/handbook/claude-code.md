@@ -1787,6 +1787,14 @@ conversation every request, the first message after an idle gap longer than the 
 rewrites the whole context into the cache, `/clear` is free, and `/compact` is itself a request
 that reads everything it summarizes, cheap while the cache is warm and expensive once it expires.
 
+Expensive is relative to a warm compaction, not to resuming as is (#898). A cold compaction sends the
+history as uncached input, while a plain resume writes it to the cache at a higher price. In a trial
+on two stale sessions of about 220,000 tokens (2026-12-25, `research/token-cost/2026-12-25-stale-session.md`)
+the cold compaction cost about half of the plain resume's first message, the two together with a
+first question still cost less, and each later turn cost about a third. The compacted sessions
+answered 8 and 9 of 10 questions on the history, the plain ones all 10. So the rule and both hooks
+say to compact first when going back for the gist, and to start fresh from a handoff before that.
+
 One adopter's token-cost research (`research/token-cost/2026-10-20.md`, PR #318) put numbers on
 it: turns over 200k tokens of context were 84.5% of main-session cost, and 63 idle rebuilds cost
 $247. The rule names the cost and the signal rather than a context size, because the right size

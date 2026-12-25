@@ -396,7 +396,7 @@ test('names a live CURRENT.md and the line to give a fresh session, in the hold 
   const held = parsed(run(box));
   assert.equal(held.decision, 'block');
   assert.ok(held.reason.includes(sentenceFor(box)), held.reason);
-  assert.ok(held.reason.includes('a /compact now would pay the same rewrite first.'), held.reason);
+  assert.ok(held.reason.includes('if you need only the gist of it, run /compact first: that costs less than this rewrite and makes each later message cheaper, but loses some exact details.'), held.reason);
   const warnBox = sandbox([user('start'), assistant()]);
   inRepo(warnBox, { 'handoffs/export/CURRENT.md': 'Goal: ship it\n' });
   const warned = parsed(run(warnBox, { env: { HOUSE_IDLE_CACHE_HOLD: 'warn' } }));

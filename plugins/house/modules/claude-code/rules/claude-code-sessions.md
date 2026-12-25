@@ -37,8 +37,8 @@ Re-read the source of a ruling immediately before you act on it.
 ## Keep a session to one task, and start fresh rather than resume a large idle one
 
 Run `/clear` between unrelated tasks.
-When stepping away from a session whose context has grown large, leave a handoff in the repo and start fresh rather than resume, since the first message after a long idle gap pays to cache all of it again; resume only when the history itself is the work.
-Compact at a natural break while the cache is warm, never right after an idle gap, and keep auto-compact on as the backstop.
+When stepping away from a large session, leave a handoff in the repo and start fresh rather than resume, since the first message after a long idle gap caches all of it again; resume only when the history itself is the work, and compact first, which costs less, unless you need its exact details.
+Compact at a natural break while the cache is warm, and keep auto-compact on as the backstop.
 <!-- Anchor: `house doctor` prints an `auto-compact:` line, information only; the `plugins/house/hooks/resume-cost.mjs` hook states the rewrite cost on resume, and the `plugins/house/hooks/idle-cache-hold.mjs` hook holds the first prompt after an idle gap once. -->
 
 ## Treat git state as shared across sessions

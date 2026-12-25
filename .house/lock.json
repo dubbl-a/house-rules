@@ -16,7 +16,7 @@
       "path": ".claude/rules/house/claude-code-sessions.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code-sessions.md",
-      "bodySha256": "0883e516cc298c06a17fa6bfce39cc37389509cb18caa733352730a2a0b8feff"
+      "bodySha256": "e6b2999ae0a32b6bacb1b59ee541201870c4dc65da1ccd496685396f97e42b99"
     },
     {
       "path": ".claude/rules/house/docs.md",
