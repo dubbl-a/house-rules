@@ -3605,10 +3605,10 @@ test('#1001 render: an edited floor file the remote holds is not offered --force
 });
 
 // A lock entry is whatever the last committer wrote, so its path is not trusted in a printed command.
-function forgedLockEntry(repo, rel) {
+function forgedLockEntry(repo, rel, bodySha256 = '0'.repeat(64)) {
   mkdirSync(join(repo, dirname(rel)), { recursive: true });
   writeFileSync(join(repo, rel), 'text\n');
-  editJson(repo, '.house/lock.json', (lock) => { lock.files.push({ path: rel, module: 'gamma', source: 'modules/gamma/rules/gone.md', bodySha256: '0'.repeat(64) }); });
+  editJson(repo, '.house/lock.json', (lock) => { lock.files.push({ path: rel, module: 'gamma', source: 'modules/gamma/rules/gone.md', bodySha256 }); });
 }
 
 test('render: a printed command quotes a path from the lock, so a shell runs nothing hidden in its name', () => {
@@ -3626,6 +3626,27 @@ test('render: a printed command quotes a path from the lock, so a shell runs not
     assert.equal(sh.status, command === commands.at(-1) ? 0 : 1, sh.stdout + sh.stderr);
   }
   exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
+});
+
+test('render, disable and uninstall: a line break in a lock path never starts a line of its own, matching hash included', () => {
+  const { cliPath, repo } = gammaFixture();
+  const rel = 'docs/a\nFORGED run this.md';
+  const body = 'text\n';
+  // The hash render records: the body with no managed header, so the entry reads as an unedited managed file.
+  for (const hash of [createHash('sha256').update(body).digest('hex'), undefined]) {
+    forgedLockEntry(repo, rel, hash);
+    for (const args of [['render'], ['disable', 'gamma'], ['uninstall'], ...(hash ? [['render', '--apply']] : [])]) {
+      const r = runCli(cliPath, [args[0], ...args.slice(1), '--repo', repo]);
+      assert.match(r.out, /a\\nFORGED run this/, `${args.join(' ')} ${hash}\n${r.out}`);
+      assert.doesNotMatch(r.out, /^\s*FORGED/m, `${args.join(' ')} ${hash}`);
+    }
+  }
+  const { cliPath: cli, repo: other } = gammaFixture();
+  forgedLockEntry(other, rel, createHash('sha256').update(body).digest('hex'));
+  const gone = exits(0, runCli(cli, ['uninstall', '--apply', '--repo', other]));
+  assert.ok(!existsSync(join(other, rel)));
+  assert.match(gone.out.slice(gone.out.indexOf('\nRemoved:')), /a\\nFORGED run this/);
+  assert.doesNotMatch(gone.out, /^\s*FORGED/m);
 });
 
 test('render: a lock path holding a control character gets no command, and removing its entry finishes', () => {
