@@ -5,7 +5,7 @@ paths:
   - "tests/**"
   - ".github/workflows/**"
 ---
-<!-- house-managed v0.32.0 module=testing source=modules/testing/rules/testing.md body-sha256=9dcb9619820cefc3a8a54a090221f2e9e82bd7a59c2cc7d0afa7227872965689 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.32.0 module=testing source=modules/testing/rules/testing.md body-sha256=a3f1fc365e1b2fab1217e7897ec23891d447e4048282e668f53dfcde91f0825f DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Testing
 
@@ -43,7 +43,7 @@ Anchor: the repo's own guard test; the pr-checks template runs a hooks test as i
 ## Feed a real payload through the real wiring, and never re-implement the logic under test
 
 Drive the test through the real entry point with a real payload, never through a helper that restates the rule or against a value the test computed the way the code computes it, because two copies of one rule pass together whenever both are wrong.
-Assert on the contract the harness itself reads: the documented event payload on stdin, the exit code as the hooks reference defines it for that event, and stdout as JSON that passes the hook output schema, since a malformed decision is a non-blocking error that lets the action through.
+Assert on the contract the harness itself reads: the documented event payload on stdin, the exit code as the hooks reference defines it for that event, and stdout, which decides only when it is JSON that passes the hook output schema, since a malformed decision is a non-blocking error that lets the action through.
 Run a shipped script as a subprocess rather than importing its internals when the shipped script is what you mean to test.
 Anchor: the repo's own hook test.
 

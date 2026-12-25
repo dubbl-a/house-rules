@@ -4,7 +4,7 @@ paths:
   - ".githooks/**"
   - ".env.example"
 ---
-<!-- house-managed v0.32.0 module=github source=modules/github/rules/github.md body-sha256=3587f5d3818df49e0d505d5ff0a4a70bc27a9a9f8895224946d8a806110c7f12 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.32.0 module=github source=modules/github/rules/github.md body-sha256=c27d7ab196e2cc366916ac51399111b08eeaa1f054c53f30164f6baed3e3ab8d DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 
 # GitHub, CI, and credentials
@@ -82,7 +82,7 @@ Anchor: none (because PR granularity is a judgment call).
 ## Stage explicit paths, never everything at once
 
 Stage by path, since staging everything sweeps in untracked local-only files never meant to leave the machine.
-Anchor: the `pre-commit` template refuses a staged secret; nothing catches a local-only file that holds no secret. A permission rule that allows staging broadly allows the sweep too.
+Anchor: the `pre-commit` template refuses a staged secret; it does not catch a local-only file that holds no secret. A permission rule that allows staging broadly allows the sweep too.
 
 ## Classify a merged branch by its PR state, and never delete it from its own worktree
 

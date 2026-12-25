@@ -75,7 +75,7 @@ Anchor: none (because PR granularity is a judgment call).
 ## Stage explicit paths, never everything at once
 
 Stage by path, since staging everything sweeps in untracked local-only files never meant to leave the machine.
-Anchor: the `pre-commit` template refuses a staged secret; nothing catches a local-only file that holds no secret. A permission rule that allows staging broadly allows the sweep too.
+Anchor: the `pre-commit` template refuses a staged secret; it does not catch a local-only file that holds no secret. A permission rule that allows staging broadly allows the sweep too.
 
 ## Classify a merged branch by its PR state, and never delete it from its own worktree
 
