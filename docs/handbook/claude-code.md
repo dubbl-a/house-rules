@@ -364,7 +364,7 @@ an `@AGENTS.md` import there, or `AGENTS.md` named in `.gemini/settings.json`'s 
 
 The globs, the rule file paths and the instructions to those agents sit in one-line HTML comments,
 under a visible line that tells an agent other than Claude Code to follow them. Claude Code loads the
-rule files by path, so it needs none of those lines, and on 2.1.358 a comment that starts its own line
+rule files by path, so it needs none of those lines, and on 2.1.358 a comment that starts at the left margin
 was dropped from an imported `AGENTS.md` before the text reached Claude, with `<...>` or `--` inside
 it too. Codex and Gemini agents read the file raw. Codex acted on an instruction in such a comment.
 Antigravity ignored one until a visible line said the comments are for it, and then followed it in

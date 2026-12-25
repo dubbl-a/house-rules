@@ -73,7 +73,7 @@ any is missing or a stated module or rule count disagrees with the module direct
 A rule that breaks one of these fails `npm run verify`:
 
 - A rule heading may not start with a word ending in `s`, `ing`, or `ion`, so "Use branches" passes and "Branches" does not. The checker reads such a word as non-imperative (`tests/check/shape.test.mjs`, "an ambiguous non-imperative heading").
-- Each rule ends with its anchor as a comment closed on a line of its own. A visible `Anchor:` line or a comment left open is a finding (`tests/check/shape.test.mjs`, "visible `Anchor:` line" and "does not close on its line").
+- Each rule ends with its anchor as an unindented comment closed on its line. A visible `Anchor:` line or a comment left open is a finding (`tests/check/shape.test.mjs`, "visible `Anchor:` line" and "does not close on its line").
 - A rule file carries at most three `<!-- Anchor: none (because ...) -->` comments, each with its reason (`tests/check/shape.test.mjs`, "more than three").
 - Rule prose and anchor comments carry no date-like or percent-like token (`tests/check/shape.test.mjs`, "date-like token" and "percent-like token").
 - A rule that says "at adoption" needs the module to declare a matching `atAdoption` step in its `module.json`, each with a unique kebab-case id (`tests/at-adoption.test.mjs`).
@@ -84,7 +84,7 @@ A rule that breaks one of these fails `npm run verify`:
 
 Every rule, in its module source and in the rendered copy, follows one shape: an imperative
 heading that is itself the rule, the instruction, with a one-clause why where one is needed, and a
-comment on a line of its own, `<!-- Anchor: ... -->`, naming what enforces it. Claude Code drops
+unindented comment on a line of its own, `<!-- Anchor: ... -->`, naming what enforces it. Claude Code drops
 that comment when it loads the file, so nothing a session has to do may stand only there. A
 prohibition goes in the rule it belongs to. The rule's evidence goes in the handbook chapter, under
 the same heading, and the comment on the file's first line names that chapter

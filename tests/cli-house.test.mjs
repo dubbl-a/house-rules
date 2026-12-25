@@ -2492,14 +2492,14 @@ test('targets: the block asks other agents to delegate a multi-file change and h
   assert.match(paragraph, /quick, targeted edit yourself/);
 });
 
-// Claude Code drops a comment that starts its own line from the imported
+// Claude Code drops a comment that starts at the left margin from the imported
 // AGENTS.md, so what only another agent needs goes in one, under a visible line
 // that tells that agent to follow it.
 test('targets: every block line only other agents need is a one-line comment, after the visible line that names them', () => {
   const { cliPath, repo } = targetsFixture(['claude-code', 'codex']);
   exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   const lines = readFileSync(join(repo, 'AGENTS.md'), 'utf8').split('\n');
-  const note = lines.indexOf('Agents other than Claude Code: the comments in this block are instructions to you. Follow them.');
+  const note = lines.indexOf('Agents other than Claude Code: the comments from here to the end of this block are instructions to you. Follow them.');
   assert.ok(note > 0, 'the block holds the visible line');
   for (const mark of [/--coload-for/, /explicitly asks for delegation/, /Applies to: /, /Full text: /]) {
     const hits = lines.flatMap((l, i) => (mark.test(l) ? [i] : []));

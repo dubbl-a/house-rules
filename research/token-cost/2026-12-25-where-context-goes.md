@@ -4,8 +4,8 @@ Research note. It holds the measurements behind [ADR 0032](../../docs/decisions/
 
 ## Short answer
 
-- **Deep-research agents were the largest single cost, and needed none of the text they got.** In eleven days the seven adopters started 2,409 workflow agents, nearly all from the deep-research fork, against 94 main sessions and 385 subagents. They received 47.0 MB of the 64.3 MB of instruction text handed out at start. They search the web and judge claims, so they now run as an agent type with four tools and no instruction files.
-- **A sixth of the rule text described what enforces a rule.** 3,226 of 20,491 words were `Anchor:` lines. Claude Code drops a comment that starts its own line, so an anchor in a comment costs a session nothing and stays there for the checks, for maintainers and for other agents.
+- **Deep-research agents were the largest single cost, and needed none of the text they got.** In eleven days the seven adopters started 2,409 workflow agents, nearly all from the deep-research fork, against 94 main sessions and 385 subagents. They received 47.0 MB of the 64.3 MB of instruction text handed out at start. They search the web and judge claims, so a pull request of its own runs them as an agent type with four tools and no instruction files.
+- **A sixth of the rule text described what enforces a rule.** 3,226 of 20,491 words were `Anchor:` lines. Claude Code drops a comment that starts at the left margin, so an anchor in a comment costs a session nothing and stays there for the checks, for maintainers and for other agents.
 - **A quarter of the block house writes into `AGENTS.md` is for other agents.** 22% to 30%, depending on the adopter. The same treatment fits it.
 - **Little else that house controls is worth cutting.** The descriptions of all its skills and agents come to 3.2 kB. The text that loads most on demand, the wrap-up skill, is about 8% of what a wrap-up costs.
 - **Most of what a session starts with is not house text.** In the adopters' main sessions since 2026-12-20, the medians were 53.9 kB of names of tools that can be loaded, 30.3 kB of skill list and 21.6 kB of instructions from connected servers, against 25.6 kB of instruction files. One connector that no session there had called in 30 days took 17 kB of that. Turning off what a repo never uses saves more than any further cut here, and only the owner of a setup can do it.
@@ -28,7 +28,7 @@ Of the house rules that load later, `docs.md` is the largest at 1.8 MB in 137 lo
 
 ## Deep-research agents
 
-2,058 of the workflow agents ran as the default agent type. Their first request had a median of 46,152 tokens, and the whole group cost $268 at list price. The medians of what filled it:
+In the same window, here and in the adopters, 2,058 workflow agents ran as the default agent type. Their first request had a median of 46,152 tokens, and the whole group cost $268 at list price. The medians of what filled it:
 
 | Part | Median size |
 |---|---|
@@ -40,7 +40,9 @@ Of the house rules that load later, `docs.md` is the largest at 1.8 MB in 137 lo
 
 One run had used a plugin agent for three of its five stages. Its first request had a median of 26,703 tokens, all 476 agents answered, and all 432 votes checked a source.
 
-A plugin agent with WebSearch, WebFetch, Read and Grep and `omitClaudeMd: true` started at 5,337 tokens in a headless probe; the same agent with instruction files started at 7,354. What it still receives, read from a transcript of an agent started with the Agent tool on 2.1.358: the environment text, the launching folder's path and, in a git repo, the branch, the names of changed files and recent commit subjects. It received no instruction file, no memory index and no text of the conversation. **Not tested:** a live Workflow run with the new type.
+A plugin agent with WebSearch, WebFetch, Read and Grep and `omitClaudeMd: true` started at 5,337 tokens in a headless probe; the same agent with instruction files started at 7,354. What it still receives, read from a transcript of an agent started with the Agent tool on 2.1.358: the environment text, the launching folder's path and, in a git repo, the branch, the names of changed files and recent commit subjects. It received no instruction file, no memory index and no text of the conversation.
+
+A small live run of the fork followed on 2026-12-25, in a throwaway repo and held to four sources and four claims. It started 19 agents of that type and all of them answered. Their first request had a median of 6,052 tokens, and an agent cost $0.055 at list price, against a mean of $0.12 for all workflow agents on this account. A code word in the repo's `CLAUDE.md` and one in the chat reached none of them. From its second request on, every agent also carried the instructions of all 14 connected servers, 17 kB, though it could not use their tools. That text names the connected accounts.
 
 ## What Claude Code does with a comment
 
@@ -48,13 +50,14 @@ Tested on 2.1.358, on a rule file with `paths:` and on an `AGENTS.md` that `CLAU
 
 | Comment | What the session receives |
 |---|---|
-| Starts its own line, closed on it: under a paragraph, under a list, after a blank line, indented two spaces, with `<x>` or `--` inside | Nothing |
-| Starts its own line and closes on a later one | Nothing, and nothing of a heading inside it |
-| Follows text on the same line | The comment |
+| Starts at the left margin and closes on its line: under a paragraph, under a list, after a blank line, with `<x>` or `--` inside | Nothing |
+| Starts at the left margin and closes on a later line | Nothing, and nothing of a heading inside it |
+| Indented by two spaces, under a paragraph or inside a list item | The comment |
+| Is itself a list item, sits in a quote, or follows text on the same line | The comment |
 | Inside a code fence | The comment |
 | Never closes | The comment and what follows it |
 
-The Claude Code docs describe this for `CLAUDE.md` only. With this repo's rendered `AGENTS.md`, a session received 8,754 of its 10,735 bytes: no comment, and all 81 rule names. `bash research/token-cost/scripts/comment-probe.sh` repeats the two cases house relies on, for about a cent. Run it when a release changes how instruction files load.
+The Claude Code docs describe this for `CLAUDE.md` only. Someone else's test of 22 placements on 2.1.336 found the same in an imported file, in rule files and in `CLAUDE.local.md` (https://github.com/fn-danko/danko-plugins-claude/issues/1). With this repo's rendered `AGENTS.md`, a session received 8,775 of its 10,756 bytes: no comment, and all 81 rule names. `bash research/token-cost/scripts/comment-probe.sh` repeats the two cases house relies on, for about a cent. Run it when a release changes how instruction files load.
 
 **Other agents read the raw file.** Asked for a code word that stood only in a comment, Codex gave it, one run of one. Antigravity did not. With one visible line saying that the comments are instructions to it, Antigravity followed them in two runs of two. So text for other agents may stand in a comment only under a visible line that says so.
 
@@ -86,7 +89,8 @@ Read on 2026-12-25. Each was checked against its page a second time, and the fir
 
 ## Open
 
-- A live deep-research run with the lean type.
+- A full-size deep-research run with the lean type.
+- The rendered block on Codex and on Antigravity. The tests above used a code word in a small file.
 - Whether the shorter rule text changes how well a session follows the rules. It was compared line by line, and no paid task test has run on it.
 
 ## Caveats

@@ -8,7 +8,7 @@ paths:
   - ".claude/skills/**"
   - "docs/**"
 ---
-<!-- house-managed v0.33.1 module=docs source=modules/docs/rules/docs.md body-sha256=8f9fb20d9e9217ede3fab048e1feb0cb1c61bf351f0b7437c95725f7945dc08b DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
+<!-- house-managed v0.33.1 module=docs source=modules/docs/rules/docs.md body-sha256=716a88447209fa5b45e0a3d06dab295c5d97b66e11d9666781f320f4d705371e DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/docs.md`. -->
 # Maintaining the docs
 
@@ -32,7 +32,7 @@ Give a work stream's state one home and link to it from the others.
 ## State a rule as imperative, why, anchor, receipts, and keep dates, names, and measured numbers out of it
 
 Make the heading itself the rule, in the imperative. Under it write the instruction, with a one-clause why where the why decides a case the rule does not name. State a prohibition in the rule it belongs to.
-End the section with a one-line comment on a line of its own, `<!-- Anchor: ... -->`, holding what enforces the rule, or `none (because ...)`, and the pointer to its receipt. Claude Code drops such a comment when it loads the file, so nothing a session has to do may stand only there.
+End the section with an unindented one-line comment, `<!-- Anchor: ... -->`, holding what enforces the rule, or `none (because ...)`, and the pointer to its receipt. Claude Code drops such a comment when it loads the file, so nothing a session has to do may stand only there.
 Cite a receipt by its quoted heading, and title each archive entry as a one-line lesson. Where one archive file holds the evidence for every rule in the file under that rule's own heading, name it once in the introduction instead.
 Make each rule specific enough to act on and general enough to leave judgment open.
 Keep em dashes out of prose. The scan always covers the README, and by default detects any website or knowledge base people read, public or internal to a team; `modules.docs.config.emDash.paths` adds more, `exclude` removes a file with its reason beside it, and `detect: false` turns detection off. Agent-facing files and verbatim records stay out.

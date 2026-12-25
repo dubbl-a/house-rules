@@ -23,7 +23,7 @@ Run any script with `PROJECT_GLOB` set to the project folder pattern:
 | `session_skew.py` | How skewed main-session cost is over 30 days, and how often a "$5 and unusual for this account" test would fire. Reuses `subagent_cuts.py` |
 | `midrun_writes.py` | Where subagent 5-minute cache-write dollars go: first request, rebuilds after an expired cache, and growth within a live cache by write size, split by agent kind, type and model and by turn count. `--days N` sets the window. Reuses `subagent_cuts.py` |
 | `instructions.py` | Instruction text handed to main sessions, subagents and workflow agents, at start and later by path, with each file's share. `--since YYYY-MM-DD` sets the window, and `PROJECT_GLOB` takes several patterns split by commas. Behind `../2026-12-25-where-context-goes.md` |
-| `comment-probe.sh` | The one that starts a session: a short headless run on Haiku, about a cent, in a scratch repo it removes. Exits 1 when Claude Code no longer drops a comment that starts its own line from a rule file with `paths:` and from an `AGENTS.md` that `CLAUDE.md` imports (ADR 0032), 2 when it could not tell |
+| `comment-probe.sh` | The one that starts a session: a short headless run on Haiku, about a cent, in a scratch repo it removes. Exits 1 when Claude Code no longer drops a comment that starts at the left margin from a rule file with `paths:` and from an `AGENTS.md` that `CLAUDE.md` imports (ADR 0032), 2 when it could not tell |
 
 Caveats:
 - Prices are hard-coded from https://platform.claude.com/docs/en/about-claude/pricing as of 2026-10-20. Every cost figure is a list-price estimate.

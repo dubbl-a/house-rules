@@ -23,23 +23,23 @@ A Claude Code session gets the whole text of a rule file when it touches a file 
 
 ## Decision outcome
 
-Chosen option: "a one-line comment", because Claude Code drops an HTML comment that starts its own line before the text reaches the session, and the file keeps it for everyone else.
+Chosen option: "a one-line comment", because Claude Code drops an HTML comment that starts at the left margin before the text reaches the session, and the file keeps it for everyone else.
 
-* Every `## ` section ends with `<!-- Anchor: ... -->`, alone on its line. The first line of the file is a comment too, and it names the handbook chapter.
+* Every `## ` section ends with `<!-- Anchor: ... -->`, unindented and alone on its line. The first line of the file is a comment too, and it names the handbook chapter.
 * What a session must do and could read only in an anchor or in a `## Don't` section moved into the rule it belongs to. A line that describes what enforces the rule moves as a description ("Enforced by ..."), in its old words.
 * The `## Don't` sections are gone. They had no rule name, so this is not the breaking class of [ADR 0011](0011-rule-content-changes-are-minor.md).
-* The checker fails a visible `Anchor:` line, and a comment that does not close on its line, because an open comment hides the rules below it from the session.
+* The checker fails a visible `Anchor:` line, an indented comment, which a session still receives, and one that does not close on its line, which hides the rules below it.
 * The docs check reads the text of an anchor comment as it read the visible line. It still skips every other comment.
 * Co-load counts the whole file, comments included, because other agents receive them.
-* The lines of the `AGENTS.md` block that only other agents need are comments too, under a visible line that tells those agents to follow them. Without that line Antigravity ignored such a comment.
+* The lines of the `AGENTS.md` block that only other agents need are comments too, under a visible line that tells those agents to follow them. Without that line Antigravity ignored such a comment. That was tested with a code word in a small file, not with the rendered block.
 
 Claude Code documents the stripping for `CLAUDE.md` only. For a rule file and an imported `AGENTS.md` it rests on a test on 2.1.358, recorded in `research/token-cost/2026-12-25-where-context-goes.md`. If a release stopped it, a session would pay for the comments again and lose nothing.
 
 ### Consequences
 
-* Good, because the rule text a session receives goes from 20,401 words to 16,478, with no rule removed or renamed.
+* Good, because the rule text a session receives goes from 20,401 words to 16,473, with no rule removed or renamed.
 * Good, because what enforces a rule can be written out in full without costing a session anything.
-* Good, because a Claude Code session in this repo receives 6,078 bytes of the `AGENTS.md` block instead of 7,690.
+* Good, because a Claude Code session in this repo receives 6,099 bytes of the `AGENTS.md` block instead of 7,690.
 * Bad, because moving text out of an anchor is where mistakes come from. Turned into an order, a description asked for something wrong or far too broad in a dozen places, and readers found them, not a check. Eight went back to their old words.
 * Bad, because the length of a rule file no longer shows what a session pays. `scripts/check-shipped-words.mjs` counts the words without the comments.
 
@@ -66,4 +66,4 @@ Claude Code documents the stripping for `CLAUDE.md` only. For a rule file and an
 
 ## More information
 
-Amends the confirmation of ADR 0022, which required a visible `Anchor:` line for every rule.
+Amends the confirmation of [ADR 0022](0022-trim-rule-text-in-small-reviewed-steps.md), which required a visible `Anchor:` line for every rule, and the form of the block in [ADR 0015](0015-other-agents-get-an-agents-md-block.md). The rule names stay visible in the block, as [ADR 0030](0030-list-each-rule-name-once-where-claude-md-imports-agents-md.md) needs.

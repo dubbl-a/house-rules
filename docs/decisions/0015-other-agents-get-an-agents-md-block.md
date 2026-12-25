@@ -5,6 +5,8 @@ date: 2026-09-29
 
 # Give Codex and Gemini CLI a house-managed block in AGENTS.md
 
+> Amended by [0032](0032-keep-a-rules-anchor-in-a-comment-that-a-session-does-not-receive.md) on 2026-12-25: the lines only other agents need are one-line comments, under a visible line that tells those agents to follow them.
+
 ## Context and problem statement
 
 house renders its rules into `.claude/rules/house/`, where Claude Code loads each one when a

@@ -44,7 +44,7 @@ of the claim," never generalized away.
 ## The rule shape
 
 Each rule is an imperative heading that is itself the rule, then the instruction, with a
-one-clause why where one is needed, then a comment on a line of its own, `<!-- Anchor: ... -->`,
+one-clause why where one is needed, then an unindented comment on a line of its own, `<!-- Anchor: ... -->`,
 naming what enforces the rule (a check, a hook, a wired script, or `none (because ...)`, capped at
 three per file). Claude Code drops that comment when it loads the file, so nothing a session has to
 do may stand only there. A prohibition goes in the rule it belongs to. One comment on the file's
