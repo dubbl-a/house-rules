@@ -6,10 +6,14 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.33.1] - 2026-12-25
+
+A patch release under ADR 0012: no rule heading, config slot or guard refusal changes. `house doctor` prints each next action itself, its skill is a tenth of its length, and the checker and CLI lose about 1,450 lines of comments. Upgrading from 0.33.0: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and brings the checker with shorter comments and one corrected message in the arming script. A script that matches the end of a `house doctor` line needs a look first; see the first entry.
+
 ### Changed
 
 - **`house doctor` says what to do under each line that needs it, and `/house-rules:doctor` is a tenth of its length.** The skill spent 3,607 words on what each line means; it now has 327. A line that needs something done is followed by `  next: <action>`, with the command, and `--json` gains `next`, the same actions in order. An action that used to end a line moved to its `next:` line, so a script that matches the tail of a doctor line, or of a `--json` value that repeats one (`pinStatus`, `effectiveBranchGuard`, each `line`), can stop matching. The start of each line is unchanged.
-- **The comments in `.house/check.mjs` and the `house` CLI are cut to those that prevent a mistake.** The checker's go from 14,887 words to 6,110 and the CLI's from 15,351 to 5,860, about 1,500 fewer lines in the plugin. The code of the checker is the same token for token. It reaches adopters as a changed `.house/check.mjs` at the next sync.
+- **The comments in `.house/check.mjs` and the `house` CLI are cut to those that prevent a mistake.** The checker's go from 14,887 words to 6,110 and the CLI's from 15,351 to 5,860, about 1,450 fewer lines in the plugin. The code of the checker is the same token for token. It reaches adopters as a changed `.house/check.mjs` at the next sync.
 
 ### Fixed
 
