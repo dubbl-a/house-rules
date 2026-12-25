@@ -2,7 +2,7 @@
 paths:
   - "plugins/house/evals/**"
 ---
-<!-- house-managed v0.33.1 module=evals source=modules/evals/rules/evals.md body-sha256=83a811b128a2f6213dab78c46a557bb69d55982a0d4d5f421ae28a653ae02c77 DO NOT EDIT: propose upstream (see docs in dubbl-a/house-rules), record a deviation, or house render --force-managed <path> -->
+<!-- house-managed v0.33.1 module=evals source=modules/evals/rules/evals.md body-sha256=83a811b128a2f6213dab78c46a557bb69d55982a0d4d5f421ae28a653ae02c77 DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync -->
 # Evals
 
