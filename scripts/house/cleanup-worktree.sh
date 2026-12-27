@@ -9,7 +9,7 @@
 #      detection in git lies under squash merging, so the platform is the
 #      source of truth). When `gh pr list` fails, as it is refused in a cloud
 #      session, the same state is read with `gh api` from
-#      `repos/{owner}/{repo}/pulls?head={owner}:<branch>&state=all`, every page,
+#      `repos/{owner}/{repo}/pulls?head={owner}%3A<branch>&state=all`, every page,
 #      keeping only a PR whose head ref is the branch and whose head repository
 #      is the repo itself, never a fork. Because a branch may be pushed under another
 #      name (`git push origin HEAD:<name>`), also from the PRs GitHub lists
@@ -281,8 +281,8 @@ encode_ref_path() {
 # pulls_by_api: "STATE HEAD_SHA HEAD_REF" for each PR a REST pull list returns,
 # the route used when `gh pr list` fails. A PR whose head is in a fork, or in a
 # repository that is gone, is left out. Takes `gh api`'s own arguments. Fails on
-# a failed call and on a body that is not a pull list, so an error is never read
-# as "no PRs".
+# a failed call and on a body that is not a pull list. An empty body with exit 0
+# reads as no PRs, which still refuses.
 pulls_by_api() {
   local out
   out="$(gh api "$@" --jq 'if type != "array" then error("not a pull list") else .[] | select(.head.repo != null and .head.repo.full_name == .base.repo.full_name) | "\(if .merged_at != null then "MERGED" else (.state | ascii_upcase) end) \(.head.sha) \(.head.ref)" end' 2>/dev/null)" || return 1
@@ -295,11 +295,13 @@ pulls_by_api() {
 # branch_pulls_by_api: "STATE HEAD_SHA" for each PR from this branch, the shape
 # the `gh pr list --head` lookup prints. The head ref is compared here, as a
 # string, because GitHub ignores a head filter it cannot parse and answers with
-# every PR.
+# every PR. The colon is sent as %3A because gh also fills in `:owner`, `:repo`
+# and `:branch`, so a branch named `repo-x` would break the filter. The compare
+# runs in the C locale, where no two different names are equal.
 branch_pulls_by_api() {
   local lines
-  lines="$(pulls_by_api --paginate "repos/{owner}/{repo}/pulls?head={owner}:$(encode_ref_path "$1")&state=all&per_page=100")" || return 1
-  printf '%s\n' "$lines" | HEAD_REF="$1" awk 'NF && ($3 "") == ENVIRON["HEAD_REF"] {print $1, $2}'
+  lines="$(pulls_by_api --paginate "repos/{owner}/{repo}/pulls?head={owner}%3A$(encode_ref_path "$1")&state=all&per_page=100")" || return 1
+  printf '%s\n' "$lines" | HEAD_REF="$1" LC_ALL=C awk 'NF && ($3 "") == ENVIRON["HEAD_REF"] {print $1, $2}'
 }
 
 # Let a test `source` this script and call resolve_default_branch /
@@ -595,12 +597,13 @@ fi
 # c. A locked worktree may still be in use. Git prints `locked <reason>`, or a
 # bare `locked`, inside the worktree's block of the porcelain list. The pid is
 # read from the `(pid N` form only, the last one, since a session name earlier
-# in the reason is free text.
+# in the reason is free text. The path is compared in the C locale: a UTF-8 one
+# can call two different names equal, and read a sibling's lock as this one's.
 stale_lock_pid=""
 if ! lock_list="$(git worktree list --porcelain)"; then
   refusals+=("could not list worktrees, so a lock cannot be ruled out")
 else
-  lock_line="$(printf '%s\n' "$lock_list" | WT_LINE="worktree $ABS_WT" awk '$0==ENVIRON["WT_LINE"] {found=1; next} found && /^$/ {exit} found && /^locked( |$)/ {print; exit}')"
+  lock_line="$(printf '%s\n' "$lock_list" | WT_LINE="worktree $ABS_WT" LC_ALL=C awk '$0==ENVIRON["WT_LINE"] {found=1; next} found && /^$/ {exit} found && /^locked( |$)/ {print; exit}')"
   if [[ -n "$lock_line" ]]; then
     lock_reason="${lock_line#locked}"
     lock_reason="${lock_reason# }"

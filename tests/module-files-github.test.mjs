@@ -907,8 +907,10 @@ test('cleanup-worktree.sh: reports head-branch deletion off and hands a refused 
 // `gh pr list` fails (`pulls?head=` and `pulls?state=closed`): 'fail' (gh errors with
 // a JSON body), or a function of the worktree HEAD returning {pages} (JSON pages, run
 // through the system jq with the script's own --jq filter; only `--paginate` gets past
-// the first) or {raw} (a body printed as it is, exit 0).
-function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', listPr = 'none', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false, failIgnoredScan = false, prHead, apiHead = 'fail', apiClosed = 'fail' } = {}) {
+// the first) or {raw} (a body printed as it is, exit 0). The fake fills in an api
+// endpoint's placeholders as real gh does, the `:owner`, `:repo` and `:branch` forms
+// included, so the log holds what GitHub would receive. `wtName` names the worktree.
+function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', listPr = 'none', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false, failIgnoredScan = false, prHead, apiHead = 'fail', apiClosed = 'fail', wtName = 'wt' } = {}) {
   const priorHash = process.env.GIT_DEFAULT_HASH;
   if (sha256) process.env.GIT_DEFAULT_HASH = 'sha256';
   let made;
@@ -924,7 +926,7 @@ function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = 
     work = join(base, 'my work');
     renameSync(made.work, work);
   }
-  const wt = join(base, 'wt');
+  const wt = join(base, wtName);
   if (beforeWorktree) beforeWorktree({ work, origin, base });
   execFileSync('git', ['-C', work, 'worktree', 'add', '-q', '-b', branch, wt]);
   execFileSync('git', ['-C', wt, 'config', 'user.email', 'test@example.com']);
@@ -986,6 +988,15 @@ function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = 
   } else {
     writeFileSync(join(bin, 'gh'), [
       '#!/usr/bin/env bash',
+      // gh's own placeholder rule: `{name}`, or `:name` ending at a word boundary.
+      'if [[ "$1" == api ]]; then',
+      '  args=()',
+      '  for a in "$@"; do',
+      `    [[ "$a" == repos/* ]] && a="$(printf '%s' "$a" | sed -E -e 's/\\{owner\\}/o/g' -e 's/\\{repo\\}/r/g' -e 's/\\{branch\\}/main/g' -e 's/:owner($|[^A-Za-z0-9_])/o\\1/g' -e 's/:repo($|[^A-Za-z0-9_])/r\\1/g' -e 's/:branch($|[^A-Za-z0-9_])/main\\1/g')"`,
+      '    args+=("$a")',
+      '  done',
+      '  set -- "${args[@]}"',
+      'fi',
       `echo "$*" >> "${base}/gh-args.log"`,
       'case "$*" in',
       `  "pr list --state merged"*) echo "${listLines}"${listPr === 'fail' ? '; echo "gh: boom" >&2; exit 1' : ''} ;;`,
@@ -995,7 +1006,7 @@ function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = 
       `  "api repos/"*"/commits/"*"/pulls"*) ${commitEmptyFirst ? `n=$(cat "${base}/commit-calls" 2>/dev/null || echo 0); echo $((n + 1)) > "${base}/commit-calls"; [ "$n" -lt ${commitEmptyFirst} ] && exit 0; ` : ''}${commitFails ? `${commitLines ? `echo '${commitLines}'; ` : ''}echo "gh: No commit found (HTTP 422)" >&2; exit 1` : `echo "${commitLines}"`} ;;`,
       `  "api "*"/pulls?head="*) ${apiAnswer('head', apiHead)} ;;`,
       `  "api "*"/pulls?state=closed"*) ${apiAnswer('closed', apiClosed)} ;;`,
-      '  "api -X DELETE"*) ' + (ghDeletes ? `git -C "${origin}" branch -D "\${4#*/git/refs/heads/}" >/dev/null` : 'echo "gh: Forbidden (HTTP 403)" >&2; exit 1') + ' ;;',
+      '  "api -X DELETE"*) ' + (ghDeletes ? `ref="\${4#*/git/refs/heads/}"; printf -v ref '%b' "\${ref//%/\\\\x}"; git -C "${origin}" branch -D "$ref" >/dev/null` : 'echo "gh: Forbidden (HTTP 403)" >&2; exit 1') + ' ;;',
       'esac',
       '',
     ].join('\n'), { mode: 0o755 });
@@ -1703,7 +1714,7 @@ test('cleanup-worktree.sh: with gh pr list failing, a PR gh api reports merged a
   assert.equal(res.status, 0, res.stderr);
   assert.ok(!existsSync(res.wt));
   assert.ok(!res.branchPresent);
-  assert.match(ghLog(res), /^api --paginate repos\/\{owner\}\/\{repo\}\/pulls\?head=\{owner\}:feat\/x&state=all&per_page=100 /m);
+  assert.match(ghLog(res), /^api --paginate repos\/o\/r\/pulls\?head=o%3Afeat\/x&state=all&per_page=100 /m);
   assert.match(ghLog(res), /api -X DELETE repos\/o\/r\/git\/refs\/heads\/feat\/x$/m);
   assert.doesNotMatch(originBranches(res), /feat\/x/);
 });
@@ -1744,7 +1755,33 @@ test('cleanup-worktree.sh: the gh api head filter names the branch percent-encod
   const branch = 'feat/a#b&c';
   const res = runCleanupWithFakeGh({ branch, pr: 'fail', apiHead: pages((h) => [pull(h, { ref: branch })]) });
   assert.equal(res.status, 0, res.stderr);
-  assert.match(ghLog(res), /pulls\?head=\{owner\}:feat\/a%23b%26c&state=all/);
+  assert.match(ghLog(res), /pulls\?head=o%3Afeat\/a%23b%26c&state=all/);
+});
+
+// gh fills in `:owner`, `:repo` and `:branch` too, so a colon before a branch named
+// like one of them sends a head filter GitHub cannot parse, and it ignores it.
+for (const branch of ['repo-cleanup', 'owner-fix', 'branch-x']) {
+  test(`cleanup-worktree.sh: the head filter for ${branch} reaches GitHub intact`, needsJq, () => {
+    const res = runCleanupWithFakeGh({ branch, pr: 'fail', apiHead: pages((h) => [pull(h, { ref: branch })]) });
+    assert.equal(res.status, 0, res.stderr);
+    assert.ok(ghLog(res).includes(`repos/o/r/pulls?head=o%3A${branch}&state=all`), ghLog(res));
+  });
+}
+
+// An ignored filter answers with every branch's PRs, so only the compare stands
+// between another branch's merge and this branch's remote delete. macOS awk under
+// a UTF-8 locale calls some different names equal, these two among them.
+const hasUtf8Locale = /^en_US\.utf-?8$/im.test(spawnSync('locale', ['-a'], { encoding: 'utf8' }).stdout ?? '');
+const needsUtf8Locale = needsJq.skip ? needsJq : hasUtf8Locale ? {} : { skip: 'the en_US.UTF-8 locale is not installed here, so a compare that follows the locale cannot be shown' };
+
+test("cleanup-worktree.sh: another branch's merged PR never deletes this remote branch, under a UTF-8 locale", needsUtf8Locale, () => {
+  const res = runCleanupWithFakeGh({
+    branch: 'repo-\u2460', pr: 'fail', apiHead: pages((h) => [pull(h, { ref: 'repo-\u2461' })]), commitPr: 'other', commitRef: 'repo-\u2461',
+    otherRemote: true, ghDeletes: true, extraEnv: { LC_ALL: 'en_US.UTF-8' },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.doesNotMatch(ghLog(res), /api -X DELETE/);
+  assert.match(originBranches(res), /repo-\u2460/);
 });
 
 // A push under another name, with the commit-to-PR association still lagging: only
@@ -2068,6 +2105,22 @@ test('cleanup-worktree.sh: a live-pid lock is refused, naming the reason and the
   assert.match(res.stderr, /git worktree unlock \S+\/wt$/m);
   assert.doesNotMatch(res.stdout, /scanning for processes/);
   assert.ok(isLocked(res), 'the lock must remain');
+});
+
+// The lock is found by the worktree's path. A sibling listed first, whose name the
+// locale calls equal, must not lend its stale lock to a worktree still in use.
+test("cleanup-worktree.sh: a sibling's stale lock never releases this worktree's live one, under a UTF-8 locale", needsUtf8Locale, () => {
+  const res = runCleanupWithFakeGh({
+    wtName: 'wt-\u2461',
+    beforeWorktree: ({ work, base }) => {
+      const sibling = join(base, 'wt-\u2460');
+      execFileSync('git', ['-C', work, 'worktree', 'add', '-q', '-b', 'sibling', sibling]);
+      lockWorktree(`claude session s (pid ${deadPid()} start Wed Dec 23 01:11:18 2026)`)(sibling);
+    },
+    dirty: lockWorktree(`claude agent agent-a1 (pid ${process.pid} start Fri Nov 27 22:37:21 2026)`),
+    extraEnv: { LC_ALL: 'en_US.UTF-8' },
+  });
+  assertKept(res, /is locked .*is still running/);
 });
 
 test('cleanup-worktree.sh: a lock with no pid, or no reason, is refused and kept (#923)', () => {
