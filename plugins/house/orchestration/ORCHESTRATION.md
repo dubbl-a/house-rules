@@ -95,7 +95,7 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
 - Builders build, refuters verify, never the same agent.
 - Before the first dispatch and each wait, list remaining jobs; send in one message every one that
   has its inputs and shares no file with a running one, and say what each held job waits for.
-- A second writer gets its own worktree now; Workspace's next branch is for later work. Never split a job
+- Start a second writer now with `isolation: worktree`; Workspace's next branch is for later work. Never split a job
   for this. Database work, deploys and test gate runs go in order.
 
 ## Verification
