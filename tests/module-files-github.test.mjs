@@ -14,7 +14,7 @@ import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, copyFileSync, rmSync, readFileSync, symlinkSync, statSync, existsSync, renameSync, chmodSync } from 'node:fs';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { ROOT, mktemp, makeRepoWithOrigin } from './module-files-helpers.mjs';
 import { spawnCpuSync } from './spawn-cpu.mjs';
@@ -910,7 +910,9 @@ test('cleanup-worktree.sh: reports head-branch deletion off and hands a refused 
 // the first) or {raw} (a body printed as it is, exit 0). The fake fills in an api
 // endpoint's placeholders as real gh does, the `:owner`, `:repo` and `:branch` forms
 // included, so the log holds what GitHub would receive. `wtName` names the worktree.
-function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', listPr = 'none', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false, failIgnoredScan = false, prHead, apiHead = 'fail', apiClosed = 'fail', wtName = 'wt' } = {}) {
+// `repoView: 'fail'` makes `gh repo view` fail, and `apiRepo` then answers the
+// `gh api repos/{owner}/{repo}` fallback: a name, or 'fail' (a JSON body, exit 1).
+function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', listPr = 'none', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false, failIgnoredScan = false, prHead, apiHead = 'fail', apiClosed = 'fail', wtName = 'wt', repoView = 'ok', apiRepo = 'fail' } = {}) {
   const priorHash = process.env.GIT_DEFAULT_HASH;
   if (sha256) process.env.GIT_DEFAULT_HASH = 'sha256';
   let made;
@@ -1001,8 +1003,10 @@ function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = 
       'case "$*" in',
       `  "pr list --state merged"*) echo "${listLines}"${listPr === 'fail' ? '; echo "gh: boom" >&2; exit 1' : ''} ;;`,
       `  "pr list"*) ${pr === 'fail' ? 'echo "gh: boom" >&2; exit 1' : `echo "${prLines}"`} ;;`,
+      ...(repoView === 'fail' ? ['  "repo view "*) echo "gh: Forbidden (HTTP 403)" >&2; exit 1 ;;'] : []),
       '  "repo view --json nameWithOwner"*) echo o/r ;;',
       '  "repo view --json deleteBranchOnMerge"*) echo true ;;',
+      `  "api repos/o/r --jq .full_name") ${apiRepo === 'fail' ? `echo '{"message":"Forbidden"}'; exit 1` : `echo '${apiRepo}'`} ;;`,
       `  "api repos/"*"/commits/"*"/pulls"*) ${commitEmptyFirst ? `n=$(cat "${base}/commit-calls" 2>/dev/null || echo 0); echo $((n + 1)) > "${base}/commit-calls"; [ "$n" -lt ${commitEmptyFirst} ] && exit 0; ` : ''}${commitFails ? `${commitLines ? `echo '${commitLines}'; ` : ''}echo "gh: No commit found (HTTP 422)" >&2; exit 1` : `echo "${commitLines}"`} ;;`,
       `  "api "*"/pulls?head="*) ${apiAnswer('head', apiHead)} ;;`,
       `  "api "*"/pulls?state=closed"*) ${apiAnswer('closed', apiClosed)} ;;`,
@@ -1234,6 +1238,7 @@ test('cleanup-worktree.sh: a pass found by the branch lookup still deletes the r
   assert.doesNotMatch(originBranches(res), /feat\/x/);
   assert.doesNotMatch(res.stdout, /found by commit/);
   assert.doesNotMatch(ghLog(res), /pr list --state merged/);
+  assert.doesNotMatch(ghLog(res), /--jq \.full_name/);
 });
 
 // #602: the branch lookup answers MERGED at an older sha (a PR since extended by
@@ -2105,6 +2110,89 @@ test('cleanup-worktree.sh: a live-pid lock is refused, naming the reason and the
   assert.match(res.stderr, /git worktree unlock \S+\/wt$/m);
   assert.doesNotMatch(res.stdout, /scanning for processes/);
   assert.ok(isLocked(res), 'the lock must remain');
+});
+
+// The process scan kills what runs in the worktree directory itself. The tests
+// start their own processes, and list `sleep` as the kill target in house.json.
+const hasLsof = spawnSync('sh', ['-c', 'command -v lsof']).status === 0;
+const needsLsof = needsJq.skip ? needsJq : hasLsof ? {} : { skip: 'lsof is not installed here, so the script finds no processes' };
+const killSleep = ({ work }) => writeFileSync(join(work, 'house.json'), JSON.stringify({
+  modules: { github: { config: { worktreeKillProcesses: ['sleep'] } } },
+}));
+
+// Runs the cleanup with one process in the worktree and one in each directory
+// `elsewhere` names, and reports which of them the script killed.
+function runWithProcesses(options, elsewhere = []) {
+  const children = [];
+  const start = (cwd) => {
+    const child = spawn('sleep', ['60'], { cwd, stdio: 'ignore' });
+    children.push(child);
+    return child.pid;
+  };
+  let inside;
+  let outside;
+  try {
+    const res = runCleanupWithFakeGh({
+      ...options,
+      beforeWorktree: killSleep,
+      dirty: (wt) => {
+        inside = start(wt);
+        outside = elsewhere.map((dir) => {
+          const cwd = join(dirname(wt), dir);
+          mkdirSync(cwd, { recursive: true });
+          return start(cwd);
+        });
+      },
+    });
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    const killed = [...res.stdout.matchAll(/killing .* \(pid (\d+)\)/g)].map((m) => Number(m[1]));
+    return { res, inside, outside, killed };
+  } finally {
+    for (const child of children) child.kill('SIGKILL');
+  }
+}
+
+for (const [label, wtName, extraEnv] of [
+  ['a space', 'my wt', {}],
+  ['a backslash', 'wt\\back', {}],
+  ['a non-ASCII character, in the C locale,', 'wt-\u00e9', { LC_ALL: 'C' }],
+]) {
+  test(`cleanup-worktree.sh: a process in a worktree whose path holds ${label} is found`, needsLsof, () => {
+    const { inside, killed } = runWithProcesses({ wtName, extraEnv });
+    assert.deepEqual(killed, [inside]);
+  });
+}
+
+test('cleanup-worktree.sh: only the worktree directory is matched, not a sibling a locale calls equal or a subdirectory', needsLsof.skip ? needsLsof : needsUtf8Locale, () => {
+  const { inside, killed } = runWithProcesses({ wtName: 'wt-\u2461', extraEnv: { LC_ALL: 'en_US.UTF-8' } }, ['wt-\u2460', 'wt-\u2461/sub']);
+  assert.deepEqual(killed, [inside]);
+});
+
+// A cloud session may refuse `gh repo view` as it refuses `gh pr list`.
+test('cleanup-worktree.sh: with gh repo view failing, the name comes from gh api and the remote branch is deleted', () => {
+  const res = runCleanupWithFakeGh({ repoView: 'fail', apiRepo: 'o/r', pushBranch: true, ghDeletes: true });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(ghLog(res), /api -X DELETE repos\/o\/r\/git\/refs\/heads\/feat\/x$/m);
+  assert.doesNotMatch(originBranches(res), /feat\/x/);
+});
+
+for (const [label, apiRepo] of [['fails too', 'fail'], ['answers something other than owner/name', 'o/r/x']]) {
+  test(`cleanup-worktree.sh: with gh repo view failing and gh api one that ${label}, the branch stays and the command is printed`, () => {
+    const res = runCleanupWithFakeGh({ repoView: 'fail', apiRepo, pushBranch: true, ghDeletes: true });
+    assert.equal(res.status, 0, res.stderr);
+    assert.ok(!existsSync(res.wt));
+    assert.doesNotMatch(ghLog(res), /api -X DELETE/);
+    assert.match(originBranches(res), /feat\/x/);
+    assert.match(res.stdout, /remote branch not deleted: neither gh repo view nor gh api gave the repository's name/);
+    assert.ok(res.stdout.includes('    gh api -X DELETE repos/{owner}/{repo}/git/refs/heads/feat/x\n'), res.stdout);
+  });
+}
+
+test('cleanup-worktree.sh: without gh the branch stays, and the printed command names it for gh to fill in', () => {
+  const res = runCleanupWithFakeGh({ noGh: true, args: ['--allow-unmerged'], pushBranch: true });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(originBranches(res), /feat\/x/);
+  assert.ok(res.stdout.includes('    gh api -X DELETE repos/{owner}/{repo}/git/refs/heads/feat/x\n'), res.stdout);
 });
 
 // The lock is found by the worktree's path. A sibling listed first, whose name the
