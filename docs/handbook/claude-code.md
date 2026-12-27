@@ -2061,6 +2061,17 @@ ignore. The cost is that such a file is staged by an agent that commits with `gi
 brief for an agent that commits names the files to add. One run per case, on one machine; a
 worktree holding a commit plus an ignored file was not tested.
 
+A writer's worktree comes from `isolation: worktree` on its call (#1032), tested on 2026-12-26
+(Claude Code 2.1.358, macOS, one run each). An agent started without isolation while the session
+stood in one worktree, and told to work in a second, was refused everything there: git through
+`cd` and through `git -C`, and the Write tool too ("This session is isolated in the worktree ...,
+so its writes are limited to that folder"). An agent started without isolation kept its shell after
+the session moved to the second worktree with the worktree tool, and committed in the first, so the
+issue's report of a shell lost on a move did not reproduce in that run. An agent started with
+isolation while the session stood in the first got its own worktree, kept its shell after the
+session moved, and committed there. The text therefore names isolation on the call and does not
+tell the session to stay put.
+
 ### What a worktree costs, and the levers that cut it
 
 An unconditional worktree rule has a price, and three levers lower it (source:
