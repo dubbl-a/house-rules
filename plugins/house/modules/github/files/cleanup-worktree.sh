@@ -65,7 +65,7 @@
 # canonical cleanup tail in order:
 #   1. kill any process from the configured kill list (house.json's
 #      github.worktreeKillProcesses slot, default node/npm) whose cwd is
-#      inside the worktree (typically a forgotten dev server);
+#      the worktree directory (typically a forgotten dev server);
 #   2. `git worktree remove --force` the worktree path; --force is
 #      required because every worktree carries an untracked
 #      `node_modules/` (each worktree gets its own install), and the
@@ -84,7 +84,10 @@
 #      refuse the call, so a failed delete prints the exact command for
 #      the user, but only for a real refusal). Skipped if the remote ref is
 #      already gone (checked first with `git ls-remote`; `gh api` answering
-#      404 or 422 counts as gone too) or `gh` is missing. While it is there, reports when the repository has automatic
+#      404 or 422 counts as gone too) or `gh` is missing. The repository's
+#      name comes from `gh repo view`, or from `gh api repos/{owner}/{repo}`
+#      when that fails, as in a cloud session; with neither, the branch stays
+#      and the command that deletes it is printed. While it is there, reports when the repository has automatic
 #      head-branch deletion off, the setting that makes this step
 #      unnecessary; turning it on is the owner's call, not this script's.
 #
@@ -672,9 +675,13 @@ fi
 # the ones matching the configured kill list (resolve_kill_list, default
 # node/npm), the dev-server class. Shells, editors, and other tools the
 # user might have open with the worktree as cwd are left alone.
+# lsof is handed the directory and matches it by identity. Comparing the paths
+# it prints would not do: it escapes them (a backslash, and in the C locale any
+# non-ASCII character), and awk under a UTF-8 locale calls some different names
+# equal. -f keeps a mount point from being read as its whole filesystem.
 echo "→ scanning for processes inside $ABS_WT"
 kill_list="$(resolve_kill_list)"
-pids="$(lsof -d cwd 2>/dev/null | awk -v wt="$ABS_WT" '$NF==wt {print $2}' | sort -u || true)"
+pids="$(lsof -a -d cwd -t -f -- "$ABS_WT" 2>/dev/null | sort -u || true)"
 if [[ -n "$pids" ]]; then
   for pid in $pids; do
     cmd="$(ps -p "$pid" -o comm= 2>/dev/null || true)"
@@ -725,7 +732,11 @@ git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1 || ls_status=
 if [[ $ls_status -eq 2 ]]; then
   echo "→ remote branch already deleted ($BRANCH)"
 elif command -v gh >/dev/null 2>&1; then
-  REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || true)"
+  # `gh repo view` can be refused where `gh api` is not, as in a cloud session.
+  if ! REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null)"; then
+    REPO="$(gh api "repos/{owner}/{repo}" --jq .full_name 2>/dev/null)" || REPO=""
+    [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || REPO=""
+  fi
   if [[ -n "$REPO" ]]; then
     # Automatic head-branch deletion is what stops merged branches piling
     # up; this step exists for repos without it. Report, never change: the
@@ -747,11 +758,13 @@ elif command -v gh >/dev/null 2>&1; then
       echo "    gh api -X DELETE repos/$REPO/git/refs/heads/$ref_path"
     fi
   else
-    echo "→ skipping remote delete (could not resolve repo via gh)"
+    echo "→ remote branch not deleted: neither gh repo view nor gh api gave the repository's name."
+    echo "  Run this from this checkout, where gh fills in the name:"
+    echo "    gh api -X DELETE repos/{owner}/{repo}/git/refs/heads/$ref_path"
   fi
 else
   echo "→ skipping remote delete (gh not installed); run manually:"
-  echo "    gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/$ref_path"
+  echo "    gh api -X DELETE repos/{owner}/{repo}/git/refs/heads/$ref_path"
 fi
 
 prune_remote_refs
