@@ -7,14 +7,20 @@
 #      HEAD, or has it as an ancestor (a branch merged into another that
 #      shipped as one PR), read from `gh pr list --head <branch> --state all` (merge
 #      detection in git lies under squash merging, so the platform is the
-#      source of truth) and, because a branch may be pushed under another
+#      source of truth). When `gh pr list` fails, as it is refused in a cloud
+#      session, the same state is read with `gh api` from
+#      `repos/{owner}/{repo}/pulls?head={owner}:<branch>&state=all`, every page,
+#      keeping only a PR whose head ref is the branch and whose head repository
+#      is the repo itself, never a fork. Because a branch may be pushed under another
 #      name (`git push origin HEAD:<name>`), also from the PRs GitHub lists
 #      for the HEAD commit (`gh api repos/{owner}/{repo}/commits/<sha>/pulls`).
 #      That second lookup only adds evidence of a merge: if it fails it adds
 #      nothing and refuses nothing. When neither shows a merge at HEAD, since
 #      GitHub's commit-to-PR association can lag a merge, a third reads the
 #      list of merged PRs (`gh pr list --state merged`) and keeps only an
-#      entry whose head is HEAD exactly, on the same adds-evidence-only terms.
+#      entry whose head is HEAD exactly, on the same adds-evidence-only terms;
+#      when that call fails, `gh api` reads the 100 most recently updated
+#      closed PRs instead, again from the repo itself.
 #      When no merged PR is at HEAD, every merged head from the first two
 #      lookups is tested with `git merge-base --is-ancestor`; a head commit this
 #      clone does not hold cannot be compared, so it refuses (nothing is fetched
@@ -26,8 +32,8 @@
 #      deleted (a note names the PR's head ref), since a worktree can sit at
 #      the tip of a ref (`develop`) that is not its own, and a remote branch
 #      of the local name may hold other commits. No PR, only OPEN or CLOSED PRs, local
-#      commits no merged PR holds, or a missing or failing `gh pr list` all
-#      refuse, since the state cannot be verified. --allow-unmerged skips this
+#      commits no merged PR holds, a missing `gh`, or a failing `gh pr list`
+#      with a failing `gh api` all refuse, since the state cannot be verified. --allow-unmerged skips this
 #      check only, for work a person has decided is abandoned;
 #   b. nothing local would be lost: `git status --porcelain` shows no
 #      tracked modification and no untracked file, other than untracked
@@ -272,6 +278,30 @@ encode_ref_path() {
   printf '%s\n' "$out"
 }
 
+# pulls_by_api: "STATE HEAD_SHA HEAD_REF" for each PR a REST pull list returns,
+# the route used when `gh pr list` fails. A PR whose head is in a fork, or in a
+# repository that is gone, is left out. Takes `gh api`'s own arguments. Fails on
+# a failed call and on a body that is not a pull list, so an error is never read
+# as "no PRs".
+pulls_by_api() {
+  local out
+  out="$(gh api "$@" --jq 'if type != "array" then error("not a pull list") else .[] | select(.head.repo != null and .head.repo.full_name == .base.repo.full_name) | "\(if .merged_at != null then "MERGED" else (.state | ascii_upcase) end) \(.head.sha) \(.head.ref)" end' 2>/dev/null)" || return 1
+  if grep -qvE '^$|^(MERGED|OPEN|CLOSED) [0-9a-f]{40}([0-9a-f]{24})? [^ ]+$' <<<"$out"; then
+    return 1
+  fi
+  printf '%s\n' "$out"
+}
+
+# branch_pulls_by_api: "STATE HEAD_SHA" for each PR from this branch, the shape
+# the `gh pr list --head` lookup prints. The head ref is compared here, as a
+# string, because GitHub ignores a head filter it cannot parse and answers with
+# every PR.
+branch_pulls_by_api() {
+  local lines
+  lines="$(pulls_by_api --paginate "repos/{owner}/{repo}/pulls?head={owner}:$(encode_ref_path "$1")&state=all&per_page=100")" || return 1
+  printf '%s\n' "$lines" | HEAD_REF="$1" awk 'NF && ($3 "") == ENVIRON["HEAD_REF"] {print $1, $2}'
+}
+
 # Let a test `source` this script and call resolve_default_branch /
 # resolve_kill_list directly, without running the teardown below.
 # BASH_SOURCE[0] differs from $0 only when the file is sourced.
@@ -394,8 +424,9 @@ if [[ $ALLOW_UNMERGED -eq 1 ]]; then
 else
   if ! command -v gh >/dev/null 2>&1; then
     refusals+=("gh is not installed, so the PR state of $BRANCH cannot be verified (--allow-unmerged skips this check)")
-  elif ! pr_lines="$(gh pr list --head "$BRANCH" --state all --limit 200 --json number,state,headRefOid --jq '.[] | "\(.state) \(.headRefOid)"' 2>/dev/null)"; then
-    refusals+=("gh pr list failed for $BRANCH, so its PR state cannot be verified (--allow-unmerged skips this check)")
+  elif ! pr_lines="$(gh pr list --head "$BRANCH" --state all --limit 200 --json number,state,headRefOid --jq '.[] | "\(.state) \(.headRefOid)"' 2>/dev/null)" \
+    && ! pr_lines="$(branch_pulls_by_api "$BRANCH")"; then
+    refusals+=("gh pr list and gh api both failed for $BRANCH, so its PR state cannot be verified (--allow-unmerged skips this check)")
   else
     local_head="$(git -C "$ABS_WT" rev-parse HEAD)"
     # GitHub's commit-to-PR association lags a few seconds behind a merge, so
@@ -411,7 +442,9 @@ else
       sleep "${HOUSE_CLEANUP_LOOKUP_DELAY:-3}"
     done
     if ! printf '%s\n%s\n' "$pr_lines" "$commit_lines" | awk -v h="$local_head" '$1=="MERGED" && $2==h {found=1} END {exit !found}'; then
-      list_lines="$(gh pr list --state merged --limit 200 --json headRefOid,headRefName --jq '.[] | "MERGED \(.headRefOid) \(.headRefName)"' 2>/dev/null)" || list_lines=""
+      list_lines="$(gh pr list --state merged --limit 200 --json headRefOid,headRefName --jq '.[] | "MERGED \(.headRefOid) \(.headRefName)"' 2>/dev/null)" \
+        || list_lines="$(pulls_by_api "repos/{owner}/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100")" \
+        || list_lines=""
       commit_lines="$(printf '%s\n' "$commit_lines"; printf '%s\n' "$list_lines" | awk -v h="$local_head" 'NF==3 && $1=="MERGED" && $2==h')"
     fi
     all_lines="$(printf '%s\n%s\n' "$pr_lines" "$commit_lines")"

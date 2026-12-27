@@ -903,7 +903,12 @@ test('cleanup-worktree.sh: reports head-branch deletion off and hands a refused 
 // but at another head), 'fail' (gh errors after printing the 'other' line).
 // #915: `prHead` returns the sha the branch lookup's 'merged' and the commit
 // lookup's 'other' answer as the merged PR's head, in place of the worktree HEAD.
-function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', listPr = 'none', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false, failIgnoredScan = false, prHead } = {}) {
+// #1031: `apiHead` and `apiClosed` answer the two REST lists the script reads when
+// `gh pr list` fails (`pulls?head=` and `pulls?state=closed`): 'fail' (gh errors with
+// a JSON body), or a function of the worktree HEAD returning {pages} (JSON pages, run
+// through the system jq with the script's own --jq filter; only `--paginate` gets past
+// the first) or {raw} (a body printed as it is, exit 0).
+function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', listPr = 'none', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false, failIgnoredScan = false, prHead, apiHead = 'fail', apiClosed = 'fail' } = {}) {
   const priorHash = process.env.GIT_DEFAULT_HASH;
   if (sha256) process.env.GIT_DEFAULT_HASH = 'sha256';
   let made;
@@ -951,6 +956,20 @@ function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = 
     stale: `MERGED ${'0'.repeat(40)} ${commitRef}`,
     fail: `MERGED ${head} ${commitRef}`,
   }[listPr];
+  const apiAnswer = (name, answer) => {
+    if (answer === 'fail') return `echo '{"message":"Forbidden","status":"403"}'; echo "gh: Forbidden (HTTP 403)" >&2; exit 1`;
+    const { pages, raw } = answer(head);
+    if (raw !== undefined) {
+      writeFileSync(join(base, `${name}-raw`), raw);
+      return `cat "${base}/${name}-raw"`;
+    }
+    const files = pages.map((page, i) => {
+      const file = join(base, `${name}-${i + 1}.json`);
+      writeFileSync(file, JSON.stringify(page));
+      return `"${file}"`;
+    });
+    return `if [[ " $* " == *" --paginate "* ]]; then cat ${files.join(' ')}; else cat ${files[0]}; fi | jq -r "\${!#}"`;
+  };
   const bin = join(base, 'bin');
   mkdirSync(bin);
   let env;
@@ -974,6 +993,8 @@ function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = 
       '  "repo view --json nameWithOwner"*) echo o/r ;;',
       '  "repo view --json deleteBranchOnMerge"*) echo true ;;',
       `  "api repos/"*"/commits/"*"/pulls"*) ${commitEmptyFirst ? `n=$(cat "${base}/commit-calls" 2>/dev/null || echo 0); echo $((n + 1)) > "${base}/commit-calls"; [ "$n" -lt ${commitEmptyFirst} ] && exit 0; ` : ''}${commitFails ? `${commitLines ? `echo '${commitLines}'; ` : ''}echo "gh: No commit found (HTTP 422)" >&2; exit 1` : `echo "${commitLines}"`} ;;`,
+      `  "api "*"/pulls?head="*) ${apiAnswer('head', apiHead)} ;;`,
+      `  "api "*"/pulls?state=closed"*) ${apiAnswer('closed', apiClosed)} ;;`,
       '  "api -X DELETE"*) ' + (ghDeletes ? `git -C "${origin}" branch -D "\${4#*/git/refs/heads/}" >/dev/null` : 'echo "gh: Forbidden (HTTP 403)" >&2; exit 1') + ' ;;',
       'esac',
       '',
@@ -1662,9 +1683,92 @@ test('cleanup-worktree.sh: --allow-unmerged still refuses a dirty worktree', () 
   assertKept(res, /uncommitted changes/);
 });
 
-test('cleanup-worktree.sh: a failing gh is refused, since the PR state cannot be verified', () => {
-  assertKept(runCleanupWithFakeGh({ pr: 'fail' }), /cannot be verified/);
+test('cleanup-worktree.sh: a failing gh pr list and a failing gh api are refused, naming both', () => {
+  assertKept(runCleanupWithFakeGh({ pr: 'fail' }), /gh pr list and gh api both failed for feat\/x, so its PR state cannot be verified/);
 });
+
+// #1031: `gh pr list` is refused in a cloud session, so the same state is read from
+// the REST list with `gh api`, which answers with whole pull objects.
+const pull = (sha, { ref = 'feat/x', repo = 'o/r', state = 'closed', merged = true } = {}) => ({
+  state,
+  merged_at: merged ? '2026-01-01T00:00:00Z' : null,
+  head: { ref, sha, repo: repo === null ? null : { full_name: repo } },
+  base: { ref: 'main', repo: { full_name: 'o/r' } },
+});
+const pages = (...build) => (head) => ({ pages: build.map((page) => page(head)) });
+const OTHER_SHA = '0'.repeat(40);
+
+test('cleanup-worktree.sh: with gh pr list failing, a PR gh api reports merged at HEAD is removed, remote branch included', needsJq, () => {
+  const res = runCleanupWithFakeGh({ commit: commitFile, pr: 'fail', apiHead: pages((h) => [pull(h)]), pushBranch: true, ghDeletes: true });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+  assert.ok(!res.branchPresent);
+  assert.match(ghLog(res), /^api --paginate repos\/\{owner\}\/\{repo\}\/pulls\?head=\{owner\}:feat\/x&state=all&per_page=100 /m);
+  assert.match(ghLog(res), /api -X DELETE repos\/o\/r\/git\/refs\/heads\/feat\/x$/m);
+  assert.doesNotMatch(originBranches(res), /feat\/x/);
+});
+
+for (const [label, entry, refusal] of [
+  ['an open PR', (h) => pull(h, { state: 'open', merged: false }), /no merged PR .*PR states found: OPEN/],
+  ['a PR closed without a merge', (h) => pull(h, { merged: false }), /no merged PR .*PR states found: CLOSED/],
+  ['a PR merged at another head', () => pull(OTHER_SHA), /differs from the merged PR head 0{40}/],
+  ['a PR from a same-named branch in a fork', (h) => pull(h, { repo: 'someone/r' }), /PR states found: none/],
+  ['a PR whose head repository is gone', (h) => pull(h, { repo: null }), /PR states found: none/],
+  ['a PR from another branch, as an ignored head filter returns,', (h) => pull(h, { ref: 'feat/x2' }), /PR states found: none/],
+]) {
+  test(`cleanup-worktree.sh: with gh pr list failing, ${label} from gh api is refused`, needsJq, () => {
+    const res = runCleanupWithFakeGh({ commit: commitFile, pr: 'fail', apiHead: pages((h) => [entry(h)]), pushBranch: true, ghDeletes: true });
+    assertKept(res, refusal);
+    assert.match(originBranches(res), /feat\/x/);
+  });
+}
+
+test('cleanup-worktree.sh: the gh api route reads every page, so a merge on the second one counts', needsJq, () => {
+  const res = runCleanupWithFakeGh({ pr: 'fail', apiHead: pages(() => [pull(OTHER_SHA)], (h) => [pull(h)]) });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+});
+
+for (const [label, apiHead] of [
+  ['an error object', pages(() => ({ message: 'Forbidden', status: '403' }))],
+  ['a page that is not JSON', () => ({ raw: '<html>refused</html>\n' })],
+]) {
+  test(`cleanup-worktree.sh: ${label} from gh api with exit 0 is a failure, never an empty PR list`, needsJq, () => {
+    const res = runCleanupWithFakeGh({ pr: 'fail', apiHead });
+    assertKept(res, /gh pr list and gh api both failed/);
+    assert.doesNotMatch(res.stderr, /Forbidden|<html>/);
+  });
+}
+
+test('cleanup-worktree.sh: the gh api head filter names the branch percent-encoded', needsJq, () => {
+  const branch = 'feat/a#b&c';
+  const res = runCleanupWithFakeGh({ branch, pr: 'fail', apiHead: pages((h) => [pull(h, { ref: branch })]) });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(ghLog(res), /pulls\?head=\{owner\}:feat\/a%23b%26c&state=all/);
+});
+
+// A push under another name, with the commit-to-PR association still lagging: only
+// the merged list can show the merge, and it too is read through gh api.
+const mergedListCase = (entry) => runCleanupWithFakeGh({ pr: 'fail', listPr: 'fail', apiHead: pages(() => []), apiClosed: pages((h) => [entry(h)]), pushRef: 'readable/name', ghDeletes: true });
+
+test('cleanup-worktree.sh: with gh pr list failing, the merged list is read through gh api and deletes no remote branch', needsJq, () => {
+  const res = mergedListCase((h) => pull(h, { ref: 'readable/name' }));
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+  assert.match(res.stdout, new RegExp(NOTE_BY_COMMIT.source.replace('%REF%', 'readable\\/name')));
+  assert.doesNotMatch(ghLog(res), /api -X DELETE/);
+  assert.match(originBranches(res), /readable\/name/);
+});
+
+for (const [label, entry] of [
+  ['unmerged', (h) => pull(h, { ref: 'readable/name', merged: false })],
+  ['merged at another head', () => pull(OTHER_SHA, { ref: 'readable/name' })],
+  ['from a fork', (h) => pull(h, { ref: 'readable/name', repo: 'someone/r' })],
+]) {
+  test(`cleanup-worktree.sh: a merged-list entry from gh api that is ${label} is no evidence`, needsJq, () => {
+    assertKept(mergedListCase(entry), /PR states found: none/);
+  });
+}
 
 test('cleanup-worktree.sh: a missing gh is refused with exit 3', () => {
   assertKept(runCleanupWithFakeGh({ noGh: true }), /cannot be verified/);
