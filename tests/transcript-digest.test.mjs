@@ -87,6 +87,21 @@ test('skips sidechain entries, other entry types and lines that do not parse', (
   assert.doesNotMatch(text, /PLANTED|#2/);
 });
 
+// A message typed while the session was busy is an attachment and not a user entry. A background
+// task's report has the same type without humanTurn.
+test('keeps a message the user typed while the session was busy, and not a queued task report', () => {
+  const queued = (prompt, extra) => ({ type: 'attachment', timestamp: AT, attachment: { type: 'queued_command', prompt, ...extra } });
+  const { text } = digestOf([
+    entry('user', 'Migrate the table'),
+    queued('Stop: keep the old column', { humanTurn: true }),
+    queued([{ type: 'text', text: 'And add an index' }], { humanTurn: true }),
+    queued('<task-notification>PLANTED-REPORT</task-notification>'),
+    { ...queued('PLANTED-SIDECHAIN', { humanTurn: true }), isSidechain: true },
+  ]);
+  assert.match(text, /#2 USER 2026-01-05T09:30\nStop: keep the old column\n\n#3 USER 2026-01-05T09:30\nAnd add an index\n/);
+  assert.doesNotMatch(text, /PLANTED/);
+});
+
 // JSON.stringify leaves U+2028 and U+2029 raw, and node:readline splits on them,
 // which would drop the whole entry as two lines that do not parse.
 test('keeps an entry whose text holds a Unicode line separator, in a transcript larger than one read', () => {

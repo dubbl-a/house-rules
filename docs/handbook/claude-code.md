@@ -1828,8 +1828,8 @@ that floor misses, a machine that slept or a turn left on a permission prompt or
 says nothing once a compaction has run. When the lookup finds no live `CURRENT.md`, its message
 and the resume hook's also give a line for the fresh session, in case the old one left no handoff
 (#898): a Sonnet subagent runs `plugins/house/scripts/transcript-digest.mjs` on the old transcript,
-which keeps user and assistant text and tool names and drops tool output, and reports a handoff
-back without writing it to the repo or a public comment. It costs far less than resuming and loses
+which keeps user and assistant text and the name and description of each tool call, and drops what
+the tool returned. It reports the handoff back into the new session. It costs far less than resuming and loses
 some exact details (`research/token-cost/2026-12-25-stale-session.md`, arm C). A status
 line cache display helps only someone watching it, so `idle-cache-hold.mjs` acts on submit
 instead. `HOUSE_IDLE_CACHE_HOLD=off` or `=warn` and `HOUSE_IDLE_CACHE_HOLD_USD` retune it, and it

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Write a digest of one session transcript: user and assistant text and tool
-// names, no tool output.
+// Write a digest of one session transcript: user and assistant text, and each
+// tool call's name and description, without its input or result.
 //
 //   node transcript-digest.mjs <transcript.jsonl>
 //
@@ -36,9 +36,17 @@ async function* linesOf(path) {
   if (rest) yield rest;
 }
 
-// The lines one transcript entry adds to the digest.
-function partsOf(entry) {
-  let content = entry.message?.content;
+// What one entry says and who said it, or null when the digest leaves it out.
+function spoken(entry) {
+  if (!entry || entry.isSidechain) return null;
+  if (entry.type === 'user' || entry.type === 'assistant') return { role: entry.type, content: entry.message?.content };
+  // A message typed while the session was busy is stored as an attachment, and is often a correction.
+  const queued = entry.type === 'attachment' && entry.attachment?.type === 'queued_command' && entry.attachment.humanTurn === true;
+  return queued ? { role: 'user', content: entry.attachment.prompt } : null;
+}
+
+// The lines that content adds to the digest.
+function partsOf(content) {
   if (typeof content === 'string') content = [{ type: 'text', text: content }];
   const parts = [];
   for (const block of Array.isArray(content) ? content : []) {
@@ -53,11 +61,12 @@ async function digest(path) {
   for await (const line of linesOf(path)) {
     let entry;
     try { entry = JSON.parse(line); } catch { continue; }
-    if (entry?.isSidechain || (entry?.type !== 'user' && entry?.type !== 'assistant')) continue;
-    const parts = partsOf(entry);
+    const said = spoken(entry);
+    if (!said) continue;
+    const parts = partsOf(said.content);
     if (parts.length === 0) continue;
     const injected = entry.isMeta ? ' (injected)' : '';
-    entries.push(`#${entries.length + 1} ${entry.type.toUpperCase()}${injected} ${String(entry.timestamp ?? '').slice(0, 16)}\n${parts.join('\n')}\n\n`);
+    entries.push(`#${entries.length + 1} ${said.role.toUpperCase()}${injected} ${String(entry.timestamp ?? '').slice(0, 16)}\n${parts.join('\n')}\n\n`);
   }
   return entries;
 }
