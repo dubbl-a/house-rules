@@ -54,7 +54,8 @@ checkable, and it takes a backup first.
    instruction it gives. Its line may move only when both lists are clear. Take them in this order,
    stop at the first item that fails, and record what kept the entry:
    - **Nothing is left to do.** Look up each item where the project tracks it, not only the ones in
-     the title: `gh issue view` or `gh pr view` for each `#<number>`, in the repo the note means.
+     the title: `gh api repos/<owner>/<repo>/issues/<number> --jq '.state, .pull_request.merged_at, .body'`
+     reads an issue or a pull request, in the repo the note means.
      Each is closed or merged with nothing left over, or what it concerns is gone, works differently
      now, or belongs to a period that has ended and will not come round again. The note's own
      "closed" or "still open" is a claim to check, because notes are written while work is live and

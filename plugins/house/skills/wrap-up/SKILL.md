@@ -33,6 +33,13 @@ conflicts with a house safety step (a merge without the owner's word, a red or s
 release question, `--force`, `--allow-unmerged`, `--delete-ignored`, the delete-branch rule), the
 house step wins and the report says so. A setting stays a CLAUDE.md line, not a line in that file.
 
+## In a cloud session
+
+Where `gh pr` or `gh issue` answers "HTTP 403: GitHub GraphQL is not available", as in a Claude Code
+cloud session, read `references/cloud-github.md` (in this skill's folder) before the first GitHub
+step. It gives the `gh api` call for each `gh` command below, what counts as green there, and what
+to do about a remote branch the session cannot delete. Every step still applies.
+
 ## Default path
 
 Read-only first: a session that wrote nothing (no file edits, commits, pushes, PRs, tracker writes,
@@ -356,7 +363,7 @@ of the report.
 
 ## Escape hatches
 
-- **No `gh` CLI, or it is not authenticated.** Do the local steps (save, commit, docs), say that no
+- **No `gh` CLI, or it is not authenticated**, so that `gh api user` fails too. Do the local steps (save, commit, docs), say that no
   push-side step could run, and print the handoff and the next-cycle items for the person to place
   by hand. Nothing merges.
 - **The named tracker has no connected tool.** Print the next-cycle and deferred-by-decision items

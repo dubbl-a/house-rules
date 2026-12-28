@@ -31,7 +31,7 @@ When the work does not fit, say so and stop.
    in; that command saves to the machine, so it does nothing for a cloud session.
 2. **Search for an existing project** that covers the work. Extend that one instead of making a
    second.
-3. **Check each repo involved** with `gh repo view <owner>/<repo> --json visibility`. When a pull
+3. **Check each repo involved** with `gh api repos/<owner>/<repo> --jq .visibility`. When a pull
    request, commit or GitHub issue is linked, Linear can comment on it with the Linear issue's title
    and description, which publishes them on a public repo. For a public repo, ask the person to check that the
    **Public repositories** switch under **Comments in GitHub** is off (Linear's Settings,
