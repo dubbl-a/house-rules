@@ -598,25 +598,36 @@ Saving `auth.json` in the environment is not a way round that: OpenAI's guide al
 one serialized job per copy, and rules out public repositories
 (https://learn.chatgpt.com/docs/auth/ci-cd-auth).
 
+In a cloud session the skill is there only when the plugin is added to the claude.ai account, since a
+plugin that a repo or a machine declares is not installed there.
+
 Codex reviews a fresh clone, under the settings in `plugins/house/skills/codex-review/config.toml`
-and a `CODEX_HOME` of its own. The first version ran `codex exec -s read-only` in the checkout, and
-Codex's own review of it found what that left open. Each point was then confirmed by a run:
+and a `CODEX_HOME` of its own. The first version ran `codex exec -s read-only` in the checkout. Codex
+then reviewed the skill twice, and the owner asked for the findings that held to go in. What they
+found, each confirmed by a run:
 
 - `-s read-only` stops writes, not reads: a sandboxed command printed a file from the home folder. A
-  permission profile (https://learn.chatgpt.com/docs/permissions, in beta) now limits reads to the clone,
-  Codex, `/opt` and system files. A sandbox flag on the command turns the profile off.
+  permission profile (https://learn.chatgpt.com/docs/permissions, in beta) now limits reads to the
+  clone, Codex and system files. A sandbox flag on the command turns the profile off, and the run's
+  header prints `sandbox: read-only` either way.
+- `codex sandbox` passed the session's variables on, keys among them. `shell_environment_policy` now
+  passes only the core ones.
 - `codex login status` exits 0 for an API key, and `CODEX_API_KEY` wins over a ChatGPT sign-in, so a
-  review could be billed. `forced_login_method = "chatgpt"` refused that key.
+  review could be billed. `forced_login_method = "chatgpt"` refuses that key.
 - A `model_provider` in the person's own settings redirected the review.
 - `--base` compares the working tree with the base, so uncommitted edits got in. A clone has none, and
-  it also works from a worktree, whose git folder lies outside the checkout.
+  it also works from a worktree, whose git folder lies outside the checkout. The clone needs
+  `--no-local`: a plain one copied a file that had been staged and never committed.
+
+One finding was not taken: that Codex should ignore the branch's own `AGENTS.md`, since a branch can
+steer its reviewer there. That file is how Codex learns the repo's rules, and the skill has each
+finding checked and names the risk.
 
 Tried on 2026-12-28 in a cloud session with codex-cli 0.180.0 and unrestricted network access: the
-install, an approved device sign-in, and that first review, which took 2 minutes and exited 0. Under
-the profile, `git diff` and one `node --test` file ran in the clone, while reads of the original
-checkout, the home folder and the sign-in, a write, and a network request all failed. `node
-.house/check.mjs` fails there, because it cannot start `git`, so Codex cannot list the rules for a
-file with it. `--no-subagents` is refused for a review, and `--base` cannot be combined with a prompt.
+install, an approved device sign-in, and reviews that took about 2 to 4 minutes. In a real run under
+the profile, reads of the original checkout and the home folder failed, as did a write. `node` is
+outside what Codex can read there, so it cannot run a repo's tests or `node .house/check.mjs`.
+`--no-subagents` is refused for a review, and `--base` cannot be combined with a prompt.
 
 Not run: macOS, and an environment with limited network access. The three hosts the skill names are
 the ones seen in these runs, so a limited environment may need more.

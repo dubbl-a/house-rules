@@ -5,15 +5,18 @@ forced_login_method = "chatgpt"
 cli_auth_credentials_store = "file"
 model_reasoning_effort = "high"
 
-# Commands can read the clone, Codex itself and installed tools. They can read nothing
-# else, write nothing, and reach no network. Passing `-s` or `--sandbox` turns this
-# profile off, and `-s read-only` lets commands read every file on the machine.
+# Commands can read the clone, Codex itself and system files. They can read nothing else,
+# write nothing, and reach no network. Passing `-s` or `--sandbox` turns this profile
+# off, and `-s read-only` lets commands read every file on the machine.
 default_permissions = "review"
 
 [permissions.review.filesystem]
 ":minimal" = "read"
-"/opt" = "read"
 "~/.codex-cli" = "read"
 
 [permissions.review.filesystem.":workspace_roots"]
 "." = "read"
+
+# Commands get PATH, HOME and the like, not the session's variables, which can hold keys.
+[shell_environment_policy]
+inherit = "core"
