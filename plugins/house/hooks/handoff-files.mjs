@@ -14,7 +14,8 @@
 // an empty list, never an error.
 import { readFileSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const MAX_BYTES = 1 << 20;
 // Dependency and build folders are gitignored too, and a CURRENT.md inside one is not a handoff.
@@ -64,12 +65,32 @@ export function findLiveHandoffs(cwd, timeout) {
 
 export const startLine = (where) => `"Continue from the handoff in ${where}; read it and run its resume checks first."`;
 
+const DIGEST_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'transcript-digest.mjs');
+const shellQuote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
+
+// With no live CURRENT.md, a session that left no handoff can still be read back
+// from its transcript, so offer the line that does it. The handoff is only the
+// subagent's report into the new session: it is written to no file or comment.
+function returnPath(transcriptPath) {
+  try {
+    const st = statSync(transcriptPath);
+    if (!st.isFile() || st.size === 0) return '';
+  } catch {
+    return '';
+  }
+  const command = `node ${shellQuote(DIGEST_SCRIPT)} ${shellQuote(resolve(transcriptPath))}`;
+  return ' If this session left no handoff, give the new session this line instead: ' +
+    `"Have a Sonnet subagent run \`${command}\`, read the file it names, and report back a handoff under 1,000 words: ` +
+    'goal, state, decisions and why, what failed, exact values, next step. Check it against the repo before you continue from it." ' +
+    'That costs far less than resuming, but loses some exact details.';
+}
+
 // The sentence the two stale-session messages end their /clear advice with.
-export function handoffSentence(files) {
+export function handoffSentence(files, transcriptPath) {
   if (files.length > 0) {
     const more = files.length > 1 ? ` (${files.length - 1} more CURRENT.md in this repo)` : '';
     return `A handoff is in ${files[0]}${more}; after /clear, tell the new session ${startLine(files[0])}`;
   }
   return 'After /clear, a new session is pointed at handoffs on your open pull requests, in your newest comment on an open issue, and in live CURRENT.md files; to name one yourself, tell it ' +
-    `${startLine('<the pull request, issue or CURRENT.md that holds it>')}`;
+    `${startLine('<the pull request, issue or CURRENT.md that holds it>')}` + returnPath(transcriptPath);
 }

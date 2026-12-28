@@ -1825,7 +1825,12 @@ prevented none of the 12 it was eligible for in the following six days (issue #3
 on 2.1.357, with the Mac kept awake, a 258k session compacted itself 54.6 minutes into a wait
 (2026-12-22, #332; `research/token-cost/2026-10-20.md`, last addendum). The hook stays for the waits
 that floor misses, a machine that slept or a turn left on a permission prompt or question, and it
-says nothing once a compaction has run. A status
+says nothing once a compaction has run. When the lookup finds no live `CURRENT.md`, its message
+and the resume hook's also give a line for the fresh session, in case the old one left no handoff
+(#898): a Sonnet subagent runs `plugins/house/scripts/transcript-digest.mjs` on the old transcript,
+which keeps user and assistant text and tool names and drops tool output, and reports a handoff
+back without writing it to the repo or a public comment. It costs far less than resuming and loses
+some exact details (`research/token-cost/2026-12-25-stale-session.md`, arm C). A status
 line cache display helps only someone watching it, so `idle-cache-hold.mjs` acts on submit
 instead. `HOUSE_IDLE_CACHE_HOLD=off` or `=warn` and `HOUSE_IDLE_CACHE_HOLD_USD` retune it, and it
 holds only in the terminal client, never on a scheduled or background turn.
