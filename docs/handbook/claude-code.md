@@ -585,6 +585,32 @@ What is not settled, and what to rely on instead:
 - The PreToolUse branch guard and the orchestration, idle-cache, resume-cost, and instructions-loaded
   hooks are Claude Code only and are not ported, so there is no tool-call guard on Codex.
 
+### Calling Codex from a Claude Code cloud session
+
+`/house-rules:codex-review` has Codex review one diff as a second opinion. It comes with the plugin,
+so it needs no change in an adopter's repo. It is manual-only, and the session-start text does not
+name it: whether Codex finds what the house refuter misses is still unmeasured (issue #750).
+
+The person signs in to their own ChatGPT plan with a device code, once per cloud session. The owner
+chose that on 2026-12-28 over an API key, which OpenAI recommends for automation and bills at API
+rates (https://learn.chatgpt.com/docs/auth). The price is that an unattended session cannot use it.
+Saving `auth.json` in the environment is not a way round that: OpenAI's guide allows one machine or
+one serialized job per copy, and rules out public repositories
+(https://learn.chatgpt.com/docs/auth/ci-cd-auth).
+
+Tried on 2026-12-28 in a cloud session with codex-cli 0.180.0 and unrestricted network access:
+
+- The npm install with `--ignore-scripts` gave a working `codex`, about 420 MB on disk.
+- `codex login --device-auth` printed its link and code. `codex login status` exits 1 when signed out.
+- With a placeholder API key, `codex exec review` reached OpenAI through the session's proxy, printed
+  `sandbox: read-only` and `reasoning effort: high`, and exited 1 on the 401.
+- `codex sandbox` with default settings refused a write into the repo, using the `bubblewrap` that
+  ships with Codex.
+- `--no-subagents` is refused for a review, and `--base` cannot be combined with a prompt.
+
+Not run: an approved sign-in, a finished review, and an environment with limited network access. The
+three hosts the skill names are the ones seen in these runs, so a limited environment may need more.
+
 ### Using Antigravity
 
 There is no `antigravity` target, plugin or hook. Antigravity's CLI, `agy`, reads the root `AGENTS.md`,
@@ -734,8 +760,8 @@ fork`, where `false` waits for the forked subagent's result in the turn that inv
 backgrounded fork runs with the narrower tool set of background subagents
 (https://code.claude.com/docs/en/skills). A skill that stops to wait for the person at an opt-in
 gate has to stay where the person can answer, so the plugin's bootstrap, sync, wrap-up,
-cost-advisor, revise-docs, test-audit, run-deep-research, linear-project and trim-claude-md skills,
-each of which waits for the person before it applies, merges, picks a path, saves an edit, creates
+cost-advisor, codex-review, revise-docs, test-audit, run-deep-research, linear-project and
+trim-claude-md skills, each of which waits for the person before it applies, merges, picks a path, saves an edit, creates
 an issue, or starts a run, set `background: false`.
 
 Five shipped skills stay open to the model under the rule's exception (#921): `run-deep-research`,

@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Added
+
+- **`/house-rules:codex-review` has OpenAI's Codex review a diff as a second opinion, including from a Claude Code cloud session (#750).** It installs a pinned Codex outside the repo when none is there, signs you in to your own ChatGPT plan with a device code, runs the review in a read-only sandbox, and checks each finding before reporting it. It runs only when you type it. Codex sends the code it reads to OpenAI and uses your plan's allowance. The sign-in is needed once per cloud session, so a scheduled session cannot use it. Nothing changes in a repo and no hook or session-start text names it. It comes with the plugin update.
+
 ## [0.34.2] - 2026-12-28
 
 A patch release under ADR 0012: no rule heading or config slot changes, and the branch guard is unchanged. Most of it makes house work in a Claude Code cloud session, which refuses the GraphQL that `gh pr` and `gh issue` use: the handoff pointer, `/house-rules:wrap-up`, `/house-rules:sync` and `cleanup-worktree.sh` now use `gh api` there (#1031, #1038, #1045). A stale session that left no handoff has a cheap way back (#898). Upgrading from 0.34.1: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and brings the new `cleanup-worktree.sh`. That script makes new `gh` calls, named in its entries, so a test that stands in for `gh` may need to answer them.

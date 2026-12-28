@@ -202,3 +202,35 @@ test('the policy check fails a mismatched or malformed pair (negative control)',
   assert.match(policyFindings(skillFixture(false, CODEX_POLICY)).join(), /openai\.yaml: s does not set disable-model-invocation: true, so delete/);
   assert.match(policyFindings(skillFixture(true, 'policy:\nallow_implicit_invocation: [false\n')).join(), /so write this file/);
 });
+
+// /house-rules:codex-review runs another vendor's agent in an adopter's repo, so its
+// commands keep an exact version, no install scripts, and a read-only sandbox.
+function codexCommandFindings(text) {
+  const out = [];
+  const commands = [...text.matchAll(/^```\n([\s\S]*?)^```$/gm)].flatMap((m) => m[1].trim().split('\n'));
+  const installs = commands.filter((c) => c.includes('@openai/codex'));
+  const runs = commands.filter((c) => /\bcodex exec\b/.test(c));
+  if (!installs.length || !runs.length) out.push('no install or no `codex exec` command found');
+  for (const c of installs) if (!/@openai\/codex@\d+\.\d+\.\d+$/.test(c) || !c.includes('--ignore-scripts')) out.push(`pin an exact version and pass --ignore-scripts: ${c}`);
+  for (const c of runs) if (!/ -s read-only /.test(c)) out.push(`run with -s read-only: ${c}`);
+  for (const c of commands) if (c.includes('--dangerously-')) out.push(`drop the --dangerously- flag: ${c}`);
+  return out;
+}
+
+const CODEX_REVIEW = readFileSync(join(PLUGIN, 'skills', 'codex-review', 'SKILL.md'), 'utf8');
+
+test('codex-review pins Codex, skips install scripts and runs it read-only', () => {
+  assert.deepEqual(codexCommandFindings(CODEX_REVIEW), []);
+});
+
+test('the codex-review command check fails each loosened command (negative control)', () => {
+  const loosen = (from, to) => {
+    assert.ok(CODEX_REVIEW.includes(from), from);
+    return codexCommandFindings(CODEX_REVIEW.replaceAll(from, to)).join('\n');
+  };
+  assert.match(loosen('@openai/codex@0.180.0', '@openai/codex@latest'), /pin an exact version/);
+  assert.match(loosen('--ignore-scripts ', ''), /--ignore-scripts/);
+  assert.match(loosen('exec -s read-only ', 'exec '), /run with -s read-only/);
+  assert.match(loosen('exec -s read-only ', 'exec -s read-only --dangerously-bypass-hook-trust '), /drop the --dangerously- flag/);
+  assert.match(codexCommandFindings('no commands').join(), /no install/);
+});
