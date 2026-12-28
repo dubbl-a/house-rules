@@ -137,10 +137,13 @@ or a silent fix; those live in git history instead.
    version line in `plugins/house/modules/testing/files/recommended-packages.json` against the package's
    latest release and update one that has fallen behind, since nothing else keeps that catalogue current
    (#711). Open a PR.
-2. Merge it.
-3. Tag the merge commit with an annotated tag: `git tag -a vX.Y.Z -m "Release X.Y.Z"`, then
-   `git push origin vX.Y.Z`. Tags are not signed.
-4. `gh release create vX.Y.Z` with the changelog section as the notes.
+2. Before merging, get the owner's yes to that release by name, and ask whether to hold the adopter
+   sync. To hold it, put the `hold-sync` label on the PR before the merge.
+3. Merge it. The merge is the release: `.github/workflows/release.yml` pushes the annotated, unsigned
+   tag, publishes the GitHub release with the changelog section as its notes, and, unless held, opens
+   and merges the sync PR in each adopter. Do not tag or publish by hand.
+4. Read that run: the `release` job and every `sync` job must be green. After a failure, use "Re-run
+   failed jobs" on the same run. To sync after a hold, run the workflow by hand with the version.
 
 Before merging a release PR, check that the `adopter-preflight` workflow (`.github/workflows/adopter-preflight.yml`) is green on it. It renders the PR's plugin into each adopter and runs the same checker gate the sync job applies, so a release the sync would refuse shows red there first. It needs the `ADOPTER_READ_TOKEN` secret, and it is not a required check, since a path-filtered workflow does not report on a PR that touches none of its paths.
 
