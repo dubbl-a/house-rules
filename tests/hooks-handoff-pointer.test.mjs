@@ -395,7 +395,7 @@ const refusal = (message) => `echo '${message}' >&2\nexit 1`;
 const PR_REFUSED = refusal('non-200 OK status code: 403 Forbidden body: "GraphQL is not available"');
 const API_REFUSED = refusal('gh: GraphQL is not available (HTTP 403)');
 const HANG = 'exec /bin/sleep 20';
-const FAILED = /handoff lookup failed \(GitHub refused it\)/;
+const FAILED = /handoff lookup failed, so/;
 const GRAPHQL_COMMANDS = /gh (pr|issue) (view|list)/;
 
 const restPr = (number, title, ref, login, body) => ({ number, title, head: { ref }, user: { login }, body });

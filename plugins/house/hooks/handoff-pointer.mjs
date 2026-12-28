@@ -26,6 +26,8 @@
 // issue half there reads the newest 100 comments of the whole repo and the 100
 // most recently updated open issues and pull requests, so a later comment of the
 // user's is always seen, and a handoff older than those comments is not found.
+// The pull request half reads the newest 100 open ones by any author, where
+// `gh pr list` reads 100 of the user's own.
 //
 // Sessions usually start in the main checkout, so the branch of each pull
 // request is mapped to a path through `git worktree list --porcelain`, which
@@ -226,7 +228,7 @@ try {
     const byHand = 'so a handoff may be missing here. To look by hand for a `## Handoff` heading: ' +
       `\`${commands.prList}\`, then \`${commands.prView}\`; \`${commands.issueList}\`, then \`${commands.issueView}\`.`;
     if (timedOut) sections.push(`The handoff lookup timed out, ${byHand}`);
-    if (failed) sections.push(`The handoff lookup failed (GitHub refused it), ${byHand}`);
+    if (failed) sections.push(`The handoff lookup failed, ${byHand}`);
     if (sections.length > 0) {
       const additionalContext = `<house-handoff>\n${sections.join('\n')}\n</house-handoff>`;
       process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext } }) + '\n');
