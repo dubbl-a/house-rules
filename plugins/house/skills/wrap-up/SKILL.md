@@ -129,8 +129,10 @@ parsed when the merge lands, so the words must be right before it.
   `Refs #N` for partial work, and a closing keyword only on the pull request that finishes its
   issue. Never write a closing word beside an ID meant to stay open: GitHub and Linear parse the
   keyword and not the words around it, so "does not close #N" still closes it. Before anything
-  in a public repo names a Linear issue, make the comment-switch check in
-  `/house-rules:linear-project` ("Before the first write"), since Linear can publish the issue there.
+  in a public repo names a Linear issue, or a Linear issue or comment links to a public repo's pull
+  request or issue, make the comment-switch check in `/house-rules:linear-project` ("Before the
+  first write"), since either can make Linear publish the issue there. Until the person confirms the
+  switch is off, write neither.
 - **File each next-cycle item as an issue** after searching for one that already covers it
   (`gh issue list --search "<item summary>" --state open`, or the Linear equivalent); use that
   issue's number when one does. An issue exists for work someone will do. A review finding left
@@ -206,10 +208,12 @@ Only on a yes or "wrap up and merge".
   pull request automation to move status, then read it back: where the pull request was not linked
   or the status did not move, set it yourself to match the work, since the issues it blocks wait on
   it. Add one comment on the issue only when state changed in a way the PR link does not show.
-  Whether a link moves the issue at merge differs by word, so keep to `Part of` for phased work.
-  Cancelling an issue or marking it duplicate closes its open linked pull requests, so read them
-  first and ask before doing either. For an issue in a project, keep the project's status and
-  update as `/house-rules:linear-project` ("Keep it true") says.
+  Put no link to a public repo's pull request or issue in it, or in a handoff comment (step 9),
+  until the person confirms the comment switch is off (step 4). Whether a link moves the issue at
+  merge differs by word, so keep to `Part of` for phased work. Cancelling an issue or marking it
+  duplicate closes its open linked pull requests, so read them first and ask before doing either.
+  For an issue in a project, keep the project's status and update as `/house-rules:linear-project`
+  ("Keep it true") says.
 
 Then run the extension's after-tracker steps.
 

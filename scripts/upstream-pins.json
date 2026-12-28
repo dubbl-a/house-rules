@@ -46,8 +46,8 @@
       "relationship": "BORROW",
       "remote": "https://github.com/Goldziher/ai-rulez",
       "ref": { "branch": "main" },
-      "sha": "924925788ec408b5800d584fa8e9702b66aa0e15",
-      "consulted": "2026-12-09",
+      "sha": "358622ad55987244d7ac7863dd6b6178819f3ed8",
+      "consulted": "2026-12-28",
       "paths": ["README.md"],
       "recheck": "check whether it gains a deviations ledger or versioned cross-repo distribution"
     },
@@ -66,8 +66,8 @@
       "relationship": "BORROW",
       "remote": "https://github.com/karanb192/claude-code-hooks",
       "ref": { "branch": "main" },
-      "sha": "5acc9e41d7ab6954123c7e2167b0a39231bdea2b",
-      "consulted": "2026-12-09",
+      "sha": "8d4be3acac945f40ac2eb3360288778661b78a94",
+      "consulted": "2026-12-28",
       "paths": ["plugins/guard-pack/", "plugins/config-guard/"],
       "recheck": "re-check if house ships more than one PreToolUse hook"
     },
@@ -75,9 +75,9 @@
       "upstream": "github.com/YawLabs/ctxlint",
       "relationship": "BORROW",
       "remote": "https://github.com/YawLabs/ctxlint",
-      "ref": { "tag": "v0.31.2" },
-      "sha": "3b25e0504f559eff2a42ec2e0e5a4dad8f2dddc8",
-      "consulted": "2026-12-21",
+      "ref": { "tag": "v0.31.4" },
+      "sha": "76c10d3cc194aff5c6b0aad34def76c3e34a26ed",
+      "consulted": "2026-12-28",
       "paths": ["README.md", "src/"],
       "recheck": "re-evaluate on a minor release while it is 0.x (a major after 1.0) if it gains docs-drift-ignore support or comment stripping"
     },
@@ -106,8 +106,8 @@
       "relationship": "BORROW",
       "remote": "https://github.com/FlorianBruniaux/claude-code-ultimate-guide",
       "ref": { "branch": "main" },
-      "sha": "e403971f36c78cac1e22ce270be03865b9492c96",
-      "consulted": "2026-12-21",
+      "sha": "4b938e776bad3e961f0d922df22465f2632176a9",
+      "consulted": "2026-12-28",
       "paths": ["guide/ultimate-guide.md"],
       "recheck": "re-read the model-tier section on a Claude Code major"
     },
@@ -136,20 +136,10 @@
       "relationship": "BORROW",
       "remote": "https://github.com/karanb192/claude-code-hooks",
       "ref": { "branch": "main" },
-      "sha": "4b03f99be3df83773b1c4ae699c30195b6f716bf",
-      "consulted": "2026-11-20",
+      "sha": "8d4be3acac945f40ac2eb3360288778661b78a94",
+      "consulted": "2026-12-28",
       "paths": ["package.json", ".github/workflows/test.yml"],
       "recheck": "re-check the test layout on a major"
-    },
-    {
-      "upstream": "github.com/VoxCore84/claude-code-hook-tester",
-      "relationship": "BORROW",
-      "remote": "https://github.com/VoxCore84/claude-code-hook-tester",
-      "ref": { "branch": "master" },
-      "sha": "d67b52fc93f15ff47255c1a95eb860dc9299a4c1",
-      "consulted": "2026-08-24",
-      "paths": ["payloads.json", "test-hooks.py"],
-      "recheck": "re-check the payloads and outcome contract on a hook-protocol change"
     },
     {
       "upstream": "github.com/skill-bench/skill-eval-action",
@@ -181,6 +171,10 @@
     {
       "upstream": "anthropics/claude-code bundled `deep-research` workflow (v2.1.323)",
       "reason": "read from the installed Claude Code binary, not a git remote; plugins/house/scripts/check-deep-research-upstream.mjs watches it after each Claude Code upgrade"
+    },
+    {
+      "upstream": "github.com/VoxCore84/claude-code-hook-tester",
+      "reason": "GitHub has answered \"Repository not found\" since 2026-12-28; last read at d67b52fc93f15ff47255c1a95eb860dc9299a4c1, and nothing is left to compare against"
     }
   ]
 }

@@ -151,7 +151,7 @@ Moved from the rule text, 2026-12-25: this package's checker counts findings and
 - https://orbilu.uni.lu/bitstream/10993/55847/1/ICST2022.pdf, https://www.atlassian.com/blog/atlassian-engineering/taming-test-flakiness-how-we-built-a-scalable-tool-to-detect-and-manage-flaky-tests, https://testing.googleblog.com/2017/04/, and https://conf.researchr.org/details/icst-2023/cciw-2023-papers/3/How-we-use-Hermetic-Ephemeral-Test-Environments-at-Google-to-reduce-Test-Flakiness, cited for fixing the root cause first, quarantine with an owner and a deadline, and hermetic environments (EXT-129).
 - https://code.claude.com/docs/en/memory, cited for `paths:` globs being relative to the directory holding `.claude/`.
 - https://github.com/karanb192/claude-code-hooks, cited for the stdin/stdout integration tier (EXT-097).
-- https://github.com/VoxCore84/claude-code-hook-tester, cited for per-event stdin payloads and the 0 / 2 / crash exit-code contract (EXT-097).
+- https://github.com/VoxCore84/claude-code-hook-tester, cited for per-event stdin payloads and the 0 / 2 / crash exit-code contract (EXT-097). GitHub has answered "Repository not found" since 2026-12-28; what was read is in `docs/handbook/sources/testing-sweep.md`.
 - https://github.com/skill-bench/skill-eval-action, cited for requiring a negative trigger case beside every should-fire case (EXT-096).
 - https://anthropic.com/engineering/demystifying-evals-for-ai-agents (2026-01-09), cited for two-sided case design and the warning against matching an agent's path (EXT-096, EXT-095).
 - Mutation-testing rationale, flaky-test quarantine, and CI alert-fatigue guidance (EXT-079, EXT-081, EXT-084) are widely-held practices this sweep did not pin to one canonical URL; carried here as convention, not citation.

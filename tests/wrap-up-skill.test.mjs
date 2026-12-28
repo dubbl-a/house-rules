@@ -158,8 +158,13 @@ test('the continuing path ends its report with a To continue section before the 
 });
 
 test('a public repo gets the comment-switch check before a Linear issue is named there', () => {
-  assert.match(SKILL, /Before anything in a public repo names a Linear issue, make the comment-switch check/);
+  assert.match(SKILL, /Before anything in a public repo names a Linear issue, or a Linear issue or comment links to a public repo's pull request or issue, make the comment-switch check/);
+  assert.match(SKILL, /Until the person confirms the switch is off, write neither\./);
   assert.match(SKILL, /with no ID or link, and the report gives the ID/, 'the handoff pointer does not leak past the check');
+});
+
+test('a Linear comment links nothing in a public repo before the comment switch is confirmed off (#1035)', () => {
+  assert.match(SKILL, /Put no link to a public repo's pull request or issue in it, or in a handoff comment \(step 9\), until the person confirms the comment switch is off \(step 4\)/);
 });
 
 test('the handoff pointer cannot finish an open Linear issue at merge', () => {

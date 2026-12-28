@@ -21,6 +21,11 @@ test('the skill stays model-invocable, since a CLAUDE.md line and wrap-up send C
   assert.doesNotMatch(FRONTMATTER, /disable-model-invocation/);
 });
 
+test('a cloud session is sent to the claude.ai connectors, and the CLI command is for the person\'s own machine (#1035)', () => {
+  assert.match(SKILL, /In a cloud session, the person adds Linear at https:\/\/claude\.ai\/customize\/connectors and starts a new session\./);
+  assert.match(SKILL, /On their own machine, they run `claude mcp add --transport http linear-server https:\/\/mcp\.linear\.app\/mcp`/);
+});
+
 test('nothing is created before the person says yes', () => {
   assert.match(SKILL, /Show the whole draft and ask once, and create nothing before a yes\./);
 });
@@ -32,6 +37,7 @@ test('a public repo has the comment setting checked before any pull request is l
   assert.match(SKILL, /link nothing in that repo until they confirm/);
   assert.match(SKILL, /keep the issue's ID and URL out of the repo's branches, commits, pull requests and issues/);
   assert.match(SKILL, /In a public repo this waits for the switch check above/);
+  assert.match(SKILL, /put no link to its pull requests or issues in a Linear issue or a comment on one/);
 });
 
 test('a blocker is judged by its statusType, because a finished one still reads as a blocker', () => {
