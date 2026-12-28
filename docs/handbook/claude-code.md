@@ -2338,7 +2338,11 @@ call for the last three comments of the twenty most recently updated open issues
 where the viewer's newest comment of those carries the heading, so a later comment of the viewer's
 retires the handoff (the first run named #710 and #715 after other sessions had acted on them). Measured against this repo: five runs of 0.57 to
 0.78 s, median 0.63 s, a response of about 79 KB. A handoff comment older than that window, or on a
-Linear issue, is not found.
+Linear issue, is not found. Added 2026-12-28 (#1038): a Claude Code cloud session refuses GraphQL with
+HTTP 403, so when GitHub answers either call with an HTTP error, `handoff-pointer.mjs` reads that half
+over REST with `gh api` and names REST commands only. There the issue half finds a handoff only among
+the newest 100 issue comments of the repo, on the 100 most recently updated open issues and pull
+requests, and a REST lookup that fails says so in one line.
 
 Added from aaron-gtm, dated 2026-10-19 (#279): a session deferring a model-choice decision first wrote its issue with its own reading stated as findings, resting on three failures from two single runs it never inspected, with a 35 h build time estimated from parameter count sitting unlabelled beside measured numbers. Aaron's correction was to let a new session reach independent conclusions and to share the earlier research passes. The issue was rewritten into Measured (with n and run count), Estimates (labelled), Limits of these numbers, One session's interpretations (unverified), Prior research, and Where things are. The evals rule covers the ratio and the sample, and research covers UNVERIFIED marks; neither covers the hand-off framing, which is what the sentence adds.
 

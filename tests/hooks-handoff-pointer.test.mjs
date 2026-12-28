@@ -388,3 +388,178 @@ test('a failing CURRENT.md lookup costs the pull request lines nothing, and sile
   assert.doesNotMatch(ctx, /CURRENT\.md/);
   assertSilent(run(lsFailsBin('cur-lookup-fails-quiet', none), { cwd: dir }));
 });
+
+// The REST route: a Claude Code cloud session refuses GraphQL, so both first calls fail with an HTTP
+// status on stderr (#1038). The two messages are the shapes `gh pr list` and `gh api graphql` print.
+const refusal = (message) => `echo '${message}' >&2\nexit 1`;
+const PR_REFUSED = refusal('non-200 OK status code: 403 Forbidden body: "GraphQL is not available"');
+const API_REFUSED = refusal('gh: GraphQL is not available (HTTP 403)');
+const HANG = 'exec /bin/sleep 20';
+const FAILED = /handoff lookup failed \(GitHub refused it\)/;
+const GRAPHQL_COMMANDS = /gh (pr|issue) (view|list)/;
+
+const restPr = (number, title, ref, login, body) => ({ number, title, head: { ref }, user: { login }, body });
+const restComment = (number, login, body) => ({ issue_url: `https://api.github.com/repos/o/r/issues/${number}`, user: { login }, body });
+const REST_PRS = [
+  restPr(41, 'Add the export', 'feat-export', 'aaron', '## Handoff\nGoal: ship it\n'),
+  restPr(42, 'No note here', 'feat-plain', 'aaron', 'Summary only'),
+  restPr(44, 'Note by someone else', 'feat-theirs', 'mallory', '## Handoff\nGoal: not mine\n'),
+];
+const REST_ISSUE_LIST = [{ number: 7, title: 'Research the export' }, { number: 8, title: 'Handoff by someone else' }];
+// Newest first, as sort=created&direction=desc answers.
+const REST_COMMENTS = [
+  restComment(8, 'mallory', '## Handoff\nGoal: not mine\n'),
+  restComment(7, 'aaron', '## Handoff\nGoal: ship it\n'),
+  restComment(7, 'aaron', 'older chatter'),
+];
+
+const callsFile = (name) => join(root, `calls-${name}`);
+const callsOf = (name) => readFileSync(callsFile(name), 'utf8').trim().split('\n').sort();
+
+// Every option is the shell snippet that answers one gh call; each call is logged.
+function restBin(name, { prList = PR_REFUSED, gql = API_REFUSED, user = json({ login: 'aaron' }), pulls = json(REST_PRS),
+  issues = json(REST_ISSUE_LIST), comments = json(REST_COMMENTS) } = {}) {
+  const cases = [
+    ['"pr list "*', prList],
+    ['"api graphql "*', gql],
+    ['"api user"', user],
+    ['"api repos/{owner}/{repo}/pulls?"*', pulls],
+    ['"api repos/{owner}/{repo}/issues/comments?"*', comments],
+    ['"api repos/{owner}/{repo}/issues?"*', issues],
+  ];
+  return stubBin(name, `case "$*" in "api graphql "*) echo "api graphql" ;; *) echo "$*" ;; esac >> "${callsFile(name)}"\n` +
+    `case "$*" in\n${cases.map(([pattern, answer]) => `${pattern})\n${answer}\n;;`).join('\n')}\n*) exit 1 ;;\nesac`);
+}
+
+test('when GraphQL is refused, names the PR and the issue over REST, with REST commands', () => {
+  const r = run(restBin('rest-both'));
+  assert.equal(r.status, 0);
+  const ctx = ctxOf(r);
+  assert.ok(ctx.includes(`PR #41 (Add the export) has a handoff; worktree: ${worktree}.`), ctx);
+  assert.match(ctx, /Issue #7 \(Research the export\) has a handoff comment\./);
+  assert.ok(ctx.includes('`gh api repos/{owner}/{repo}/pulls/<N> --jq .body`'), ctx);
+  assert.ok(ctx.includes("`gh api 'repos/{owner}/{repo}/issues/<N>/comments?per_page=100'`"), ctx);
+  assert.doesNotMatch(ctx, TIMED_OUT);
+  assert.doesNotMatch(ctx, FAILED);
+  assert.deepEqual(callsOf('rest-both'), [
+    'api graphql',
+    'api repos/{owner}/{repo}/issues/comments?sort=created&direction=desc&per_page=100',
+    'api repos/{owner}/{repo}/issues?state=open&sort=updated&direction=desc&per_page=100',
+    'api repos/{owner}/{repo}/pulls?state=open&per_page=100',
+    'api user',
+    'pr list --author @me --state open --json number,title,headRefName,body --limit 100',
+  ]);
+});
+
+test('over REST, another author\'s pull request and comment are not named', () => {
+  const ctx = ctxOf(run(restBin('rest-others')));
+  assert.match(ctx, /PR #41/);
+  assert.doesNotMatch(ctx, /#44|#8/);
+});
+
+test('over REST, a later comment of the user retires the handoff, one by someone else does not', () => {
+  const issues = [31, 32, 33].map((number) => ({ number, title: `t${number}` }));
+  const comments = [
+    restComment(33, 'mallory', 'thanks, will look'),
+    restComment(32, 'aaron', 'picked this up, tests pass'),
+    restComment(33, 'aaron', '## Handoff\nGoal: ship it\n'),
+    restComment(32, 'aaron', '## Handoff\nGoal: ship it\n'),
+    restComment(31, 'aaron', '## Handoff\r\nGoal: ship it\r\n'),
+  ];
+  const ctx = ctxOf(run(restBin('rest-retired', { pulls: json([]), issues: json(issues), comments: json(comments) })));
+  assert.match(ctx, /Issue #31 /);
+  assert.doesNotMatch(ctx, /#32/);
+  assert.match(ctx, /Issue #33 /);
+});
+
+test('over REST, a pull request in the issues list is not named as an issue', () => {
+  const issues = [{ number: 50, title: 'A pull request', pull_request: {} }, REST_ISSUE_LIST[0]];
+  const comments = [restComment(50, 'aaron', '## Handoff'), ...REST_COMMENTS];
+  const ctx = ctxOf(run(restBin('rest-pr-in-issues', { pulls: json([]), issues: json(issues), comments: json(comments) })));
+  assert.match(ctx, /Issue #7 /);
+  assert.doesNotMatch(ctx, /#50/);
+});
+
+test('only the refused half is fetched over REST', () => {
+  const prOnly = ctxOf(run(restBin('rest-pr-half', { gql: json(ISSUES) })));
+  assert.match(prOnly, /PR #41/);
+  assert.match(prOnly, /Issue #7/);
+  assert.doesNotMatch(prOnly, GRAPHQL_COMMANDS);
+  assert.deepEqual(callsOf('rest-pr-half').filter((c) => c.startsWith('api repos') || c === 'api user'),
+    ['api repos/{owner}/{repo}/pulls?state=open&per_page=100', 'api user']);
+
+  const issueOnly = ctxOf(run(restBin('rest-issue-half', { prList: listing(PRS) })));
+  assert.match(issueOnly, /PR #43/);
+  assert.match(issueOnly, /Issue #7/);
+  assert.doesNotMatch(issueOnly, GRAPHQL_COMMANDS);
+  assert.ok(!callsOf('rest-issue-half').some((c) => c.includes('/pulls?')));
+});
+
+test('when REST is refused too, says the lookup failed in one line, with no timeout line', () => {
+  const rest = refusal('gh: Resource not accessible (HTTP 403)');
+  for (const [name, answers] of [
+    ['all', { user: rest, pulls: rest, issues: rest, comments: rest }],
+    ['user', { user: rest }],
+    ['shape', { pulls: json({}), issues: json({}), comments: 'echo "not json"' }],
+  ]) {
+    const r = run(restBin(`rest-refused-${name}`, answers));
+    assert.equal(r.status, 0);
+    const lines = ctxOf(r).split('\n').slice(1, -1);
+    assert.equal(lines.length, 1, lines.join('\n'));
+    assert.match(lines[0], FAILED, name);
+    assert.doesNotMatch(lines[0], TIMED_OUT, name);
+    assert.doesNotMatch(lines[0], GRAPHQL_COMMANDS, name);
+  }
+});
+
+// The first round takes most of the limit, so a REST call given the whole limit again would run past 5 s.
+test('a hanging REST call gets only what is left of the limit, and gives the timeout line', () => {
+  const late = `/bin/sleep 2.2\n${API_REFUSED}`;
+  const r = run(restBin('rest-hang', { prList: `/bin/sleep 2.2\n${PR_REFUSED}`, gql: late, user: HANG, pulls: HANG, issues: HANG, comments: HANG }));
+  assert.equal(r.status, 0);
+  const lines = ctxOf(r).split('\n').slice(1, -1);
+  assert.equal(lines.length, 1, lines.join('\n'));
+  assert.match(lines[0], TIMED_OUT);
+  assert.doesNotMatch(lines[0], FAILED);
+  assert.ok(r.ms < 5000, `returned before the 5 s hook timeout, took ${r.ms} ms`);
+});
+
+test('makes no REST call once the first round used up the limit', () => {
+  const r = run(restBin('rest-no-time', { gql: HANG, user: HANG, pulls: HANG }), { env: { HOUSE_HANDOFF_POINTER_TIMEOUT_MS: '1000' } });
+  assert.equal(r.status, 0);
+  assert.match(ctxOf(r), TIMED_OUT);
+  assert.doesNotMatch(ctxOf(r), FAILED); // one cause, one line
+  assert.ok(r.ms < 5000, `returned before the 5 s hook timeout, took ${r.ms} ms`);
+  assert.ok(!callsOf('rest-no-time').includes('api user'));
+});
+
+test('a failure with no HTTP status, as offline, makes no REST call and stays silent', () => {
+  const offline = refusal('error connecting to api.github.com');
+  const r = run(restBin('rest-offline', { prList: offline, gql: offline }));
+  assert.equal(r.status, 0);
+  assertSilent(r);
+  assert.ok(!callsOf('rest-offline').some((c) => c === 'api user' || c.startsWith('api repos')));
+});
+
+test('over REST, the lines saying how many more there are name no GraphQL command', () => {
+  const pulls = Array.from({ length: 8 }, (_, i) => restPr(100 + i, `p${i}`, `b${i}`, 'aaron', '## Handoff'));
+  const issues = Array.from({ length: 8 }, (_, i) => ({ number: 200 + i, title: `i${i}` }));
+  const comments = issues.map((i) => restComment(i.number, 'aaron', '## Handoff'));
+  const ctx = ctxOf(run(restBin('rest-many', { pulls: json(pulls), issues: json(issues), comments: json(comments) })));
+  assert.equal((ctx.match(/and 3 more \(gh api 'repos\/\{owner\}\/\{repo\}\/(pulls|issues)\?/g) || []).length, 2, ctx);
+  assert.doesNotMatch(ctx, GRAPHQL_COMMANDS);
+});
+
+// A REST page repeats whole repository objects in each entry, so it passes execFile's 1 MiB default.
+test('reads a REST page larger than 1 MiB', () => {
+  const pulls = json([...REST_PRS, restPr(60, 'Large', 'large', 'mallory', 'x'.repeat(2 * 1024 * 1024))]);
+  assert.match(ctxOf(run(restBin('rest-large', { pulls }))), /PR #41/);
+});
+
+test('still names a CURRENT.md when every gh call is refused', () => {
+  const dir = repoWith('cur-refused', { 'handoffs/a/CURRENT.md': NOTE });
+  const rest = refusal('gh: Resource not accessible (HTTP 403)');
+  const ctx = ctxOf(run(restBin('rest-cur', { user: rest, pulls: rest, issues: rest, comments: rest }), { cwd: dir }));
+  assert.match(ctx, /handoffs\/a\/CURRENT\.md/);
+  assert.match(ctx, FAILED);
+});
