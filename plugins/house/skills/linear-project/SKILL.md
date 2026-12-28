@@ -76,7 +76,8 @@ finished. Take the earliest milestone, then the highest priority.
   waited for may not exist.
 - Read the issue again right before claiming it, since another session may have taken it.
 - Claim it by setting it In Progress with the user as assignee. Linear itself moves it only once a
-  linked branch, commit or pull request appears, which leaves it looking free until then.
+  linked branch, commit or pull request appears, and a draft pull request did not move it in a
+  test, so until then it looks free.
 - Set the project In Progress too if it is not.
 
 ## Link the pull request

@@ -58,6 +58,10 @@ test('"linear issue" beside an ID is named as a closing word', () => {
   assert.match(SKILL, /`linear issue ENG-123` is a closing word too/);
 });
 
+test('a draft pull request is named as not starting the issue (#947)', () => {
+  assert.match(SKILL, /a draft pull request did not move it in a test, so until then it looks free/);
+});
+
 test('an issue whose pull request was not linked is still finished by hand', () => {
   assert.match(SKILL, /After a merge, read the issue's status\./);
   assert.match(SKILL, /set it Done yourself once the work is finished/);
