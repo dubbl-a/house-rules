@@ -24,9 +24,11 @@ When the work does not fit, say so and stop.
 
 ## Before the first write
 
-1. **Find the Linear tool.** If the session has none, print the draft (see "Set up") and the command
-   that connects it, `claude mcp add --transport http linear-server https://mcp.linear.app/mcp`,
-   followed by `/mcp` to sign in, and stop there.
+1. **Find the Linear tool.** If the session has none, print the draft (see "Set up") and how to
+   connect it, and stop there. In a cloud session, the person adds Linear at
+   https://claude.ai/customize/connectors and starts a new session. On their own machine, they run
+   `claude mcp add --transport http linear-server https://mcp.linear.app/mcp`, then `/mcp` to sign
+   in; that command saves to the machine, so it does nothing for a cloud session.
 2. **Search for an existing project** that covers the work. Extend that one instead of making a
    second.
 3. **Check each repo involved** with `gh repo view <owner>/<repo> --json visibility`. When a pull
@@ -36,7 +38,7 @@ When the work does not fit, say so and stop.
    Integrations, GitHub; Linear's docs call this Linkbacks), and link nothing in that repo until they
    confirm. The MCP server has no tool that reads or changes that setting. Until then, keep the
    issue's ID and URL out of the repo's branches, commits, pull requests and issues, and put no link
-   to its pull requests or issues in a Linear issue.
+   to its pull requests or issues in a Linear issue or a comment on one.
 
 ## Set up
 

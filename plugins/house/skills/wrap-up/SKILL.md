@@ -206,6 +206,9 @@ Only on a yes or "wrap up and merge".
   pull request automation to move status, then read it back: where the pull request was not linked
   or the status did not move, set it yourself to match the work, since the issues it blocks wait on
   it. Add one comment on the issue only when state changed in a way the PR link does not show.
+  Put no link to a public repo's pull request or issue in it, or in a handoff comment (step 9),
+  until the comment-switch check in `/house-rules:linear-project` ("Before the first write") is
+  done, since Linear can publish the issue there.
   Whether a link moves the issue at merge differs by word, so keep to `Part of` for phased work.
   Cancelling an issue or marking it duplicate closes its open linked pull requests, so read them
   first and ask before doing either. For an issue in a project, keep the project's status and

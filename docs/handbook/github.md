@@ -124,13 +124,13 @@ GitHub Issues stays the default. A `Tracker:` line turns Linear on, in one repo'
 
 `/house-rules:linear-project` sets a project up, picks its next issue and keeps its status true. It is model-invocable, so that the `Tracker:` line and wrap-up can send Claude to it, and it asks before it creates anything.
 
-To give a session the tool, add the official server and authenticate:
+How a session gets the tool depends on where it runs. A cloud session takes it from the connectors in the person's claude.ai account: add Linear at https://claude.ai/customize/connectors, then start a new session. Whether a connector added later reaches a cloud session already running is not stated outright. On the person's own machine, add the official server and authenticate:
 
 ```
 claude mcp add --transport http linear-server https://mcp.linear.app/mcp
 ```
 
-Then run `/mcp` and complete the sign-in. If the session cannot see the tool, the wrap-up skill prints the items for filing by hand. The default local scope is untested inside worktrees; `--scope user` is the alternative.
+Then run `/mcp` and complete the sign-in. If the session cannot see the tool, the wrap-up skill prints the items for filing by hand. The default local scope is untested inside worktrees; `--scope user` is the alternative. Both scopes save to `~/.claude.json` on that machine, so neither reaches a cloud session. A connector also reaches the CLI there when it is signed in with a claude.ai account. The reads are https://code.claude.com/docs/en/mcp and https://code.claude.com/docs/en/cloud-environments, on 2026-12-28.
 
 Linear links a PR to an issue through its GitHub integration: the Linear ID goes in the PR title, with the word in the title or description. A closing word moves the issue to the "On PR or commit merge" status and a non-closing word does not, so a PR that finishes the issue may carry a closing word and any other PR says `Part of` plus the ID. The phrase `linear issue` beside an ID is on Linear's closing list too, so a handoff line about unfinished work never uses it. The docs say a non-closing word such as `Part of` moves the issue through the earlier statuses and not at merge. A phased PR carries no closing word and puts `Part of` plus the ID together in the title, because a bare ID in a title or branch name still links the PR, and whether a link with no word moves the issue at merge is unverified. Whether Linear parses a negated closing word is unverified, so the rule above applies here too: never write a closing word beside an ID you mean to keep open. No pull request was linked in a test, so all of the pull request behaviour here comes from the docs. The reads behind this are `research/linear/2026-11-08.md` and `research/linear/2026-12-22.md`.
 
