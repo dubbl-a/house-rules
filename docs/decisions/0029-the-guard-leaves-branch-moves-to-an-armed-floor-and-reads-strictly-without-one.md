@@ -98,7 +98,11 @@ It refuses some commands it allowed, so it is the breaking class under ADR 0011 
 
 * a branch-moving command beside any computed path, as in `cd "$(git rev-parse --show-toplevel)" && git commit`
 * one in a worktree when the command also names a checkout on a protected branch, as in
-  `git -C <main> fetch && git rebase origin/main` or `(cd <main> && ls); git commit`
+  `git -C <main> fetch && git rebase origin/main` or `(cd <main> && ls); git commit`, or, with the working
+  directory in the main checkout, `git -C <worktree> commit -F <file> && git -C <main> log -1` (#1044): put the
+  look at the main checkout in a call of its own, or arm the floor, which allows all of these. Not fixed on
+  purpose: telling reads from writes needs a list of verbs, and then exceptions for a backtick and for
+  `GIT_DIR`, where a read decides where the commit lands. That is option A again
 * one on a branch made earlier in the same command, from a protected branch: make the branch in a separate call
 * `git switch main && git merge --ff-only x`
 * a push with no refspec, whatever `push.default` says, `git push --tags` included; with a flag that takes a

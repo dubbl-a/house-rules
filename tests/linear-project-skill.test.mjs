@@ -31,7 +31,7 @@ test('nothing is created before the person says yes', () => {
 });
 
 test('a public repo has the comment setting checked before any pull request is linked', () => {
-  assert.match(SKILL, /`gh repo view <owner>\/<repo> --json visibility`/);
+  assert.match(SKILL, /`gh api repos\/<owner>\/<repo> --jq \.visibility`/, 'a cloud session refuses gh repo view (#1045)');
   assert.match(SKILL, /check that the \*\*Public repositories\*\* switch under \*\*Comments in GitHub\*\* is off/);
   assert.match(SKILL, /a pull request, commit or GitHub issue is linked, Linear can comment on it/);
   assert.match(SKILL, /link nothing in that repo until they confirm/);

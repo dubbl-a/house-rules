@@ -211,3 +211,35 @@ test('the body itself keeps the two guards on the live file and the ban on copie
   assert.match(SKILL, /The file goes in the main checkout, never inside a worktree, and an existing one moves to `<dir>\/<work>\/archive\/` first/, 'a session that skips the reference still loses no handoff');
   assert.match(SKILL, /Never copy in a gate verdict or a count table/, 'a copied verdict is stale once the tree moves');
 });
+
+// #1045: a cloud session refuses the GraphQL commands the steps name.
+const GRAPHQL_COMMAND = /`gh (?:pr (?!diff)|issue |label |project |repo view)[^`]*`/g;
+const CLOUD_CALLS = {
+  'gh pr list': '/pulls?head=',
+  'gh pr create': '-F draft=true',
+  'gh pr ready': '/ccr/ready_for_review',
+  'gh pr checks': '/check-runs?per_page=100',
+  'gh pr view': '--jq .body',
+  'gh pr edit': '/labels',
+  'gh issue list': 'is:issue is:open',
+  'gh issue create': "'repos/{owner}/{repo}/issues' -f title=",
+  'gh issue close': 'state_reason=not_planned',
+};
+const cloudFile = () => readFileSync(join(HERE, '..', 'plugins', 'house', 'skills', 'wrap-up', 'references', 'cloud-github.md'), 'utf8').replace(/\s+/g, ' ');
+const uncovered = (/** @type {string} */ skill, /** @type {string} */ cloud) =>
+  [...new Set([...skill.matchAll(GRAPHQL_COMMAND)].map((m) => m[0].slice(1, -1).split(' ').slice(0, 3).join(' ')))].filter(
+    (c) => !(c in CLOUD_CALLS) || !cloud.includes(CLOUD_CALLS[/** @type {keyof typeof CLOUD_CALLS} */ (c)]),
+  );
+
+test('every command a cloud session refuses has its gh api call in cloud-github.md', () => {
+  assert.ok([...SKILL.matchAll(GRAPHQL_COMMAND)].length > 5, 'the pattern still finds the commands');
+  assert.deepEqual(uncovered(SKILL, cloudFile()), []);
+  assert.deepEqual(uncovered('`gh pr reopen <N>` and `gh pr ready <N>`', 'no calls'), ['gh pr reopen', 'gh pr ready'], 'negative control');
+});
+
+test('a cloud session is sent to the calls before the first step, and told what it cannot do', () => {
+  assert.ok(SKILL.indexOf('`references/cloud-github.md`') < SKILL.indexOf('## Default path'));
+  assert.match(cloudFile(), /`git push --delete` and `gh api -X DELETE` are both refused/);
+  assert.match(cloudFile(), /-f merge_method=squash -f sha=<sha>/, 'the merge is tied to the commit whose checks were read');
+  assert.match(cloudFile(), /the count is above zero/, 'no checks is not green');
+});

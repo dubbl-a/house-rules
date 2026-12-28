@@ -276,6 +276,7 @@ allow_cmds "a branch, floor not armed" "$unw" 'git checkout -b x'
 # ── armed: git decides ───────────────────────────────────────────────────
 allow_cmds "armed, on master, git decides" "$ar" 'git commit -m x' 'cd "$X" && git commit -m x' 'git push' 'git push origin master' \
   'git push --force origin master' 'git merge feat/w' 'git ${v} -m x' 'git nosuchverb' 'bash -c "git commit -m x"'
+allow_cmds "armed, a commit in a worktree beside a look at the main checkout (#1044)" "$ar" "git -C $arw commit -F m && git -C $ar log -1" "git -C $arw commit -F m; git log -1"
 deny_cmds "armed, beside a checkout that is not" "$ar" "$NEEDS_PR" "git status; cd $un && git commit -m x"
 
 # What "armed" means. One floor, copied for each way it can be broken.
@@ -367,6 +368,7 @@ deny_cmds "not armed, from master, master stays in" "$un" "$NEEDS_PR" "cd $unw &
 allow_cmds "not armed, from a worktree" "$unw" 'git commit -m x' 'cd sub && git commit -m x' 'git add -A && git commit -q -F msg.txt && git push origin feat/w'
 deny_cmds "not armed, from a worktree, master is named" "$unw" "$NEEDS_PR" "cd $un && git commit -m x" "git -C $un commit -m x" "pushd $un; git commit -m x" \
   "(cd $un && ls); git commit -m x" "x=\$(git -C $un log -1); git commit -m x"
+deny_cmds "ACCEPTED FALSE DENY, not armed (#1044)" "$un" "$NEEDS_PR" "git -C $unw commit -F m && git -C $un log -1"
 deny_cmds "not armed, beside a path it cannot read" "$unw" "$UNREAD" 'cd "$X" && git commit -m x' 'cd - && git commit -m x' 'cd && git commit -m x' 'popd; git push origin feat/w'
 allow_cmds "not armed, a path it cannot read, and nothing that moves a branch" "$unw" 'cd "$X" && git status'
 deny_cmds "not armed, a verb it cannot read" "$unw" "cannot tell what it does" 'git ${v} -m x' 'git lg'
