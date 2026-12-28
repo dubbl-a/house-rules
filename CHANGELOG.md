@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.34.2] - 2026-12-28
+
+A patch release under ADR 0012: no rule heading or config slot changes, and the branch guard is unchanged. Most of it makes house work in a Claude Code cloud session, which refuses the GraphQL that `gh pr` and `gh issue` use: the handoff pointer, `/house-rules:wrap-up`, `/house-rules:sync` and `cleanup-worktree.sh` now use `gh api` there (#1031, #1038, #1045). A stale session that left no handoff has a cheap way back (#898). Upgrading from 0.34.1: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and brings the new `cleanup-worktree.sh`. That script makes new `gh` calls, named in its entries, so a test that stands in for `gh` may need to answer them.
+
 ### Added
 
 - **A stale session that left no handoff has a cheap way back (#898).** Where no live `CURRENT.md` is found, the messages of `resume-cost.mjs` and `idle-cache-hold.mjs` now also give a line for a fresh session. It has a Sonnet subagent run the new `plugins/house/scripts/transcript-digest.mjs` on the old session's transcript and report a handoff back, so the old session takes no turn. In the trial behind it this cost about a quarter of resuming and answered 8 of 10 questions about the history, against 10 of 10. The digest holds the user and assistant text and the name and description of each tool call, not what tools returned. It is a private file in the temp directory, which nothing deletes. It comes with the plugin update.
