@@ -202,3 +202,134 @@ test('the policy check fails a mismatched or malformed pair (negative control)',
   assert.match(policyFindings(skillFixture(false, CODEX_POLICY)).join(), /openai\.yaml: s does not set disable-model-invocation: true, so delete/);
   assert.match(policyFindings(skillFixture(true, 'policy:\nallow_implicit_invocation: [false\n')).join(), /so write this file/);
 });
+
+// /house-rules:codex-review runs another vendor's agent on an adopter's code. Its Codex
+// commands and settings are held whole, not searched for bad words: any added flag, read
+// path or setting can let Codex out of the clone, so each change has to be made here too.
+const REVIEW_DIR = join(PLUGIN, 'skills', 'codex-review');
+const REVIEW_SKILL = readFileSync(join(REVIEW_DIR, 'SKILL.md'), 'utf8');
+const REVIEW_CONFIG = readFileSync(join(REVIEW_DIR, 'config.toml'), 'utf8');
+const CODEX = 'env -u CODEX_API_KEY -u CODEX_ACCESS_TOKEN CODEX_HOME="$HOME/.codex-review" ~/.codex-cli/node_modules/.bin/codex';
+const REVIEW_SETUP = [
+  'mkdir -p ~/.codex-review',
+  'cp "${CLAUDE_PLUGIN_ROOT}/skills/codex-review/config.toml" ~/.codex-review/config.toml',
+  `${CODEX} login status`,
+  `${CODEX} login --device-auth`,
+  `${CODEX} exec review --ephemeral --base codex-review-base -o "<clone>.review.md"`,
+];
+const REVIEW_SETTINGS = [
+  'model_provider = "openai"', 'forced_login_method = "chatgpt"', 'cli_auth_credentials_store = "file"',
+  'model_reasoning_effort = "high"', 'default_permissions = "review"',
+  '[permissions.review.filesystem]', '":minimal" = "read"', '"~/.codex-cli" = "read"',
+  '[permissions.review.filesystem.":workspace_roots"]', '"." = "read"',
+  '[shell_environment_policy]', 'inherit = "core"',
+];
+
+const fencedCommands = (skill) => [...skill.matchAll(/^```\n([\s\S]*?)^```$/gm)].flatMap((m) => m[1].trim().split('\n'));
+
+function codexReviewFindings(skill, config) {
+  const out = [];
+  const [install, ...rest] = fencedCommands(skill).filter((c) => !c.startsWith('git '));
+  if (!/^npm install --prefix ~\/\.codex-cli --ignore-scripts --no-audit --no-fund @openai\/codex@\d+\.\d+\.\d+$/.test(install ?? '')) {
+    out.push(`install: pin an exact version and pass a bare --ignore-scripts, not ${install}`);
+  }
+  if (rest.join('\n') !== REVIEW_SETUP.join('\n')) out.push(`commands: expected\n${REVIEW_SETUP.join('\n')}\ngot\n${rest.join('\n')}`);
+  const settings = config.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  if (settings.join('\n') !== REVIEW_SETTINGS.join('\n')) out.push(`settings: expected\n${REVIEW_SETTINGS.join('\n')}\ngot\n${settings.join('\n')}`);
+  return out;
+}
+
+test('codex-review pins Codex and holds it to its own settings', () => {
+  assert.deepEqual(codexReviewFindings(REVIEW_SKILL, REVIEW_CONFIG), []);
+});
+
+test('the codex-review check fails each loosened command or setting (negative control)', () => {
+  const swap = (text, from, to) => {
+    assert.ok(text.includes(from), from);
+    return text.replaceAll(from, to);
+  };
+  const skill = (from, to) => codexReviewFindings(swap(REVIEW_SKILL, from, to), REVIEW_CONFIG).join('\n');
+  const config = (from, to) => codexReviewFindings(REVIEW_SKILL, swap(REVIEW_CONFIG, from, to)).join('\n');
+  assert.match(skill('@openai/codex@0.180.0', '@openai/codex@latest'), /^install:/);
+  assert.match(skill('--ignore-scripts ', '--ignore-scripts false '), /^install:/);
+  assert.match(skill('cp "${CLAUDE_PLUGIN_ROOT}/skills/codex-review/config.toml" ~/.codex-review/config.toml\n', ''), /^commands:/);
+  assert.match(skill('-u CODEX_API_KEY ', ''), /^commands:/);
+  assert.match(skill('codex exec review', 'codex exec -s read-only review'), /^commands:/);
+  assert.match(skill('codex exec review', 'codex exec --ignore-user-config review'), /^commands:/);
+  assert.match(config('forced_login_method = "chatgpt"', ''), /^settings:/);
+  assert.match(config('"~/.codex-cli" = "read"', '"~" = "read"'), /^settings:/);
+  assert.match(config('[permissions.review.filesystem.":workspace_roots"]\n"." = "read"', ''), /^settings:/);
+  assert.match(config('inherit = "core"', 'inherit = "all"'), /^settings:/);
+});
+
+// Runs the skill's own git commands against real checkouts whose default branch is `trunk`.
+function cloneForReview(checkout) {
+  const clone = join(mkdtempSync(join(tmpdir(), 'house-codex-clone-')), 'c');
+  const script = fencedCommands(REVIEW_SKILL).filter((c) => c.startsWith('git ')).join('\n')
+    .replaceAll('<default>', 'trunk').replaceAll('<clone>', clone);
+  const r = spawnSync('bash', ['-ec', script], { cwd: checkout, encoding: 'utf8', env: GIT_ENV });
+  return { clone, status: r.status, stderr: r.stderr };
+}
+
+function reviewFixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'house-codex-review-'));
+  const origin = join(dir, 'origin');
+  mkdirSync(origin);
+  const commit = (cwd, file) => {
+    writeFileSync(join(cwd, file), `${file}\n`);
+    git(cwd, 'add', file);
+    const r = spawnSync('git', ['commit', '-q', '-m', file], { cwd, encoding: 'utf8', env: { ...GIT_ENV, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  git(origin, 'init', '-q', '-b', 'trunk');
+  commit(origin, 'base');
+  git(origin, 'checkout', '-q', '-b', 'feature');
+  commit(origin, 'feature');
+  git(origin, 'checkout', '-q', 'trunk');
+  commit(origin, 'later');
+  const checkout = join(dir, 'checkout');
+  git(dir, 'clone', '-q', '--single-branch', '--branch', 'feature', `file://${origin}`, checkout);
+  return { dir, origin, checkout };
+}
+
+const reviewed = (clone) => git(clone, 'diff', '--name-only', git(clone, 'merge-base', 'HEAD', 'codex-review-base'));
+
+test('codex-review clones the checked-out commit and the default branch, from a single-branch checkout, a worktree and a detached HEAD', () => {
+  const { dir, checkout } = reviewFixture();
+  const worktree = join(dir, 'worktree');
+  git(checkout, 'worktree', 'add', '-q', '-b', 'side', worktree);
+  const detached = join(dir, 'detached');
+  git(checkout, 'worktree', 'add', '-q', '--detach', detached);
+  for (const from of [checkout, worktree, detached]) {
+    const r = cloneForReview(from);
+    assert.equal(r.status, 0, `${from}: ${r.stderr}`);
+    assert.equal(git(r.clone, 'rev-parse', 'HEAD'), git(from, 'rev-parse', 'HEAD'));
+    assert.equal(reviewed(r.clone), 'feature');
+  }
+});
+
+test('codex-review leaves uncommitted work, once-staged content and other branches out of the clone', () => {
+  const { checkout } = reviewFixture();
+  git(checkout, 'branch', 'private');
+  writeFileSync(join(checkout, 'staged'), 'a secret\n');
+  git(checkout, 'add', 'staged');
+  const blob = git(checkout, 'rev-parse', ':staged');
+  const r = cloneForReview(checkout);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!existsSync(join(r.clone, 'staged')));
+  assert.equal(git(checkout, 'cat-file', '-t', blob), 'blob');
+  assert.equal(git(r.clone, 'cat-file', '-t', blob), '', 'the clone holds an object that was never committed');
+  assert.doesNotMatch(git(r.clone, 'branch', '-a'), /private/);
+});
+
+test('codex-review stops before the review when a shallow checkout has no merge base', () => {
+  const { dir, origin } = reviewFixture();
+  const shallow = join(dir, 'shallow');
+  git(dir, 'clone', '-q', '--depth', '1', '--branch', 'feature', `file://${origin}`, shallow);
+  git(shallow, 'fetch', '-q', '--depth', '1', 'origin', 'trunk');
+  assert.notEqual(cloneForReview(shallow).status, 0);
+  git(shallow, 'fetch', '-q', '--unshallow', 'origin');
+  const r = cloneForReview(shallow);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(reviewed(r.clone), 'feature');
+});

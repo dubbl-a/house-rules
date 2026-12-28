@@ -585,6 +585,54 @@ What is not settled, and what to rely on instead:
 - The PreToolUse branch guard and the orchestration, idle-cache, resume-cost, and instructions-loaded
   hooks are Claude Code only and are not ported, so there is no tool-call guard on Codex.
 
+### Calling Codex from a Claude Code cloud session
+
+`/house-rules:codex-review` has Codex review one diff as a second opinion. It comes with the plugin,
+so it needs no change in an adopter's repo. It is manual-only, and the session-start text does not
+name it: whether Codex finds what the house refuter misses is still unmeasured (issue #750).
+
+The person signs in to their own ChatGPT plan with a device code, once per cloud session. The owner
+chose that on 2026-12-28 over an API key, which OpenAI recommends for automation and bills at API
+rates (https://learn.chatgpt.com/docs/auth). The price is that an unattended session cannot use it.
+Saving `auth.json` in the environment is not a way round that: OpenAI's guide allows one machine or
+one serialized job per copy, and rules out public repositories
+(https://learn.chatgpt.com/docs/auth/ci-cd-auth).
+
+In a cloud session the skill is there only when the plugin is added to the claude.ai account, since a
+plugin that a repo or a machine declares is not installed there.
+
+Codex reviews a fresh clone, under the settings in `plugins/house/skills/codex-review/config.toml`
+and a `CODEX_HOME` of its own. The first version ran `codex exec -s read-only` in the checkout. Codex
+then reviewed the skill twice, and the owner asked for the findings that held to go in. What they
+found, each confirmed by a run:
+
+- `-s read-only` stops writes, not reads: a sandboxed command printed a file from the home folder. A
+  permission profile (https://learn.chatgpt.com/docs/permissions, in beta) now limits reads to the
+  clone, Codex and system files. A sandbox flag on the command turns the profile off, and the run's
+  header prints `sandbox: read-only` either way.
+- `codex sandbox` passed the session's variables on, keys among them. `shell_environment_policy` now
+  passes only the core ones.
+- `codex login status` exits 0 for an API key, and `CODEX_API_KEY` wins over a ChatGPT sign-in, so a
+  review could be billed. `forced_login_method = "chatgpt"` refuses that key.
+- A `model_provider` in the person's own settings redirected the review.
+- `--base` compares the working tree with the base, so uncommitted edits got in. A clone has none, and
+  it also works from a worktree, whose git folder lies outside the checkout. The clone needs
+  `--no-local`: a plain one copied a file that had been staged and never committed.
+
+One finding was not taken: that Codex should ignore the branch's own `AGENTS.md`, since a branch can
+steer its reviewer there. That file is how Codex learns the repo's rules, and the skill has each
+finding checked and names the risk.
+
+Tried on 2026-12-28 in a cloud session with codex-cli 0.180.0 and unrestricted network access: the
+install, an approved device sign-in, and reviews that took about 2 to 4 minutes. In a real run under
+the profile, reads of the original checkout and the home folder failed, as did a write. `node` is
+outside what Codex can read there, so it cannot run a repo's tests or `node .house/check.mjs`.
+`--no-subagents` is refused for a review, and `--base` cannot be combined with a prompt. Skills in the
+person's own `~/.agents/skills` are still listed to the model, whatever `CODEX_HOME` is.
+
+Not run: macOS, and an environment with limited network access. The three hosts the skill names are
+the ones seen in these runs, so a limited environment may need more.
+
 ### Using Antigravity
 
 There is no `antigravity` target, plugin or hook. Antigravity's CLI, `agy`, reads the root `AGENTS.md`,
@@ -734,8 +782,8 @@ fork`, where `false` waits for the forked subagent's result in the turn that inv
 backgrounded fork runs with the narrower tool set of background subagents
 (https://code.claude.com/docs/en/skills). A skill that stops to wait for the person at an opt-in
 gate has to stay where the person can answer, so the plugin's bootstrap, sync, wrap-up,
-cost-advisor, revise-docs, test-audit, run-deep-research, linear-project and trim-claude-md skills,
-each of which waits for the person before it applies, merges, picks a path, saves an edit, creates
+cost-advisor, codex-review, revise-docs, test-audit, run-deep-research, linear-project and
+trim-claude-md skills, each of which waits for the person before it applies, merges, picks a path, saves an edit, creates
 an issue, or starts a run, set `background: false`.
 
 Five shipped skills stay open to the model under the rule's exception (#921): `run-deep-research`,
