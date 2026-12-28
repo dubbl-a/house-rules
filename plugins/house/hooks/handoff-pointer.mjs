@@ -74,7 +74,8 @@ const GRAPHQL_COMMANDS = {
 const REST_COMMANDS = {
   prView: 'gh api repos/{owner}/{repo}/pulls/<N> --jq .body',
   prList: `gh api '${REST_PULLS}' --jq '.[] | "\\(.number) \\(.user.login) \\(.title)"'`,
-  issueView: "gh api 'repos/{owner}/{repo}/issues/<N>/comments?per_page=100'",
+  // Every page, since REST lists the oldest comments first, and the author, since anyone can write the heading.
+  issueView: `gh api --paginate 'repos/{owner}/{repo}/issues/<N>/comments?per_page=100' --jq '.[] | "\\(.user.login): \\(.body)"'`,
   issueList: `gh api '${REST_ISSUES}' --jq '.[] | select(has("pull_request") | not) | "\\(.number) \\(.title)"'`,
 };
 

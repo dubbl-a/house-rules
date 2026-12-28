@@ -438,7 +438,7 @@ test('when GraphQL is refused, names the PR and the issue over REST, with REST c
   assert.ok(ctx.includes(`PR #41 (Add the export) has a handoff; worktree: ${worktree}.`), ctx);
   assert.match(ctx, /Issue #7 \(Research the export\) has a handoff comment\./);
   assert.ok(ctx.includes('`gh api repos/{owner}/{repo}/pulls/<N> --jq .body`'), ctx);
-  assert.ok(ctx.includes("`gh api 'repos/{owner}/{repo}/issues/<N>/comments?per_page=100'`"), ctx);
+  assert.ok(ctx.includes(`\`gh api --paginate 'repos/{owner}/{repo}/issues/<N>/comments?per_page=100' --jq '.[] | "\\(.user.login): \\(.body)"'\``), ctx);
   assert.doesNotMatch(ctx, TIMED_OUT);
   assert.doesNotMatch(ctx, FAILED);
   assert.deepEqual(callsOf('rest-both'), [
