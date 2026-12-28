@@ -1825,7 +1825,12 @@ prevented none of the 12 it was eligible for in the following six days (issue #3
 on 2.1.357, with the Mac kept awake, a 258k session compacted itself 54.6 minutes into a wait
 (2026-12-22, #332; `research/token-cost/2026-10-20.md`, last addendum). The hook stays for the waits
 that floor misses, a machine that slept or a turn left on a permission prompt or question, and it
-says nothing once a compaction has run. A status
+says nothing once a compaction has run. When the lookup finds no live `CURRENT.md`, its message
+and the resume hook's also give a line for the fresh session, in case the old one left no handoff
+(#898): a Sonnet subagent runs `plugins/house/scripts/transcript-digest.mjs` on the old transcript,
+which keeps user and assistant text and the name and description of each tool call, and drops what
+the tool returned. It reports the handoff back into the new session. It costs far less than resuming and loses
+some exact details (`research/token-cost/2026-12-25-stale-session.md`, arm C). A status
 line cache display helps only someone watching it, so `idle-cache-hold.mjs` acts on submit
 instead. `HOUSE_IDLE_CACHE_HOLD=off` or `=warn` and `HOUSE_IDLE_CACHE_HOLD_USD` retune it, and it
 holds only in the terminal client, never on a scheduled or background turn.
@@ -2333,7 +2338,12 @@ call for the last three comments of the twenty most recently updated open issues
 where the viewer's newest comment of those carries the heading, so a later comment of the viewer's
 retires the handoff (the first run named #710 and #715 after other sessions had acted on them). Measured against this repo: five runs of 0.57 to
 0.78 s, median 0.63 s, a response of about 79 KB. A handoff comment older than that window, or on a
-Linear issue, is not found.
+Linear issue, is not found. Added 2026-12-28 (#1038): a Claude Code cloud session refuses GraphQL with
+HTTP 403, so when GitHub answers either call with an HTTP error, `handoff-pointer.mjs` reads that half
+over REST with `gh api` and names REST commands only. There the issue half finds a handoff only among
+the newest 100 issue comments of the repo, on the 100 most recently updated open issues and pull
+requests, the pull request half reads the newest 100 open ones by any author, and a REST lookup that
+fails says so in one line.
 
 Added from aaron-gtm, dated 2026-10-19 (#279): a session deferring a model-choice decision first wrote its issue with its own reading stated as findings, resting on three failures from two single runs it never inspected, with a 35 h build time estimated from parameter count sitting unlabelled beside measured numbers. Aaron's correction was to let a new session reach independent conclusions and to share the earlier research passes. The issue was rewritten into Measured (with n and run count), Estimates (labelled), Limits of these numbers, One session's interpretations (unverified), Prior research, and Where things are. The evals rule covers the ratio and the sample, and research covers UNVERIFIED marks; neither covers the hand-off framing, which is what the sentence adds.
 

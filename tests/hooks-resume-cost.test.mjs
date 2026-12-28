@@ -9,7 +9,7 @@ import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -155,4 +155,69 @@ test('points at the pull request lookup when the repo has no live CURRENT.md', (
     assert.match(msg, /After \/clear, a new session is pointed at handoffs on your open pull requests, in your newest comment on an open issue, and in live CURRENT\.md files; to name one yourself, tell it "Continue from the handoff in <the pull request, issue or CURRENT\.md that holds it>; read it and run its resume checks first\."/, name);
     assert.doesNotMatch(msg, /A handoff is in/, name);
   }
+});
+
+// A session that left no handoff still has its transcript: the message gives the
+// fresh session a command that digests it. The made-up transcript sits under a
+// path with a space and a single quote, and the command is run as printed.
+const NAMED = 'to name one yourself, tell it "Continue from the handoff in <the pull request, issue or CURRENT.md that holds it>; read it and run its resume checks first."';
+const RETURN_PATH = 'If this session left no handoff, give the new session this line instead:';
+
+function transcriptAt() {
+  const dir = join(mkdtempSync(join(tmpdir(), 'resume-cost-transcript-')), "a user's project");
+  mkdirSync(dir);
+  const path = join(dir, 'session.jsonl');
+  writeFileSync(path, [
+    { type: 'user', message: { role: 'user', content: 'PLANTED-USER-TEXT' } },
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'PLANTED-ASSISTANT-TEXT' }] } },
+    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: 'PLANTED-TOOL-OUTPUT' }] } },
+  ].map((e) => JSON.stringify(e)).join('\n') + '\n');
+  return path;
+}
+
+test('with no handoff, the command in the message digests the transcript', () => {
+  const transcript = transcriptAt();
+  const msg = JSON.parse(runPayload({ transcript_path: transcript, cwd: repoAt({}) }).stdout).systemMessage;
+  assert.ok(msg.includes(`${NAMED} ${RETURN_PATH} "Have a Sonnet subagent run \``), msg);
+  assert.ok(msg.includes('`, read the file it names, and report back a handoff under 1,000 words: goal, state, decisions and why, what failed, exact values, next step. Check it against the repo before you continue from it." That costs far less than resuming, but loses some exact details. To silence this'), msg);
+  const command = /run `(node [^`]+)`/.exec(msg)?.[1];
+  assert.ok(command, msg);
+  const env = { ...process.env, TMPDIR: mkdtempSync(join(tmpdir(), 'resume-cost-digest-')) };
+  const res = spawnSync('sh', ['-c', command], { encoding: 'utf8', env });
+  assert.equal(res.status, 0, res.stderr);
+  const digest = readFileSync(/^(.+) \(\d+ KB\)$/m.exec(res.stdout)[1], 'utf8');
+  assert.match(digest, /PLANTED-USER-TEXT/);
+  assert.match(digest, /PLANTED-ASSISTANT-TEXT/);
+  assert.doesNotMatch(digest, /PLANTED-TOOL-OUTPUT/);
+});
+
+test('without a usable transcript, or with a live handoff, the message is as before', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'resume-cost-unusable-'));
+  writeFileSync(join(dir, 'empty.jsonl'), '');
+  const bare = repoAt({});
+  for (const transcript_path of [join(dir, 'missing.jsonl'), join(dir, 'empty.jsonl'), dir, undefined, 7]) {
+    const msg = JSON.parse(runPayload({ transcript_path, cwd: bare }).stdout).systemMessage;
+    assert.ok(msg.includes(`${NAMED} To silence this`), `${transcript_path}: ${msg}`);
+  }
+  const live = repoAt({ 'handoffs/export/CURRENT.md': 'Goal\n' });
+  const file = join(realpathSync(live), 'handoffs', 'export', 'CURRENT.md');
+  const msg = JSON.parse(runPayload({ transcript_path: transcriptAt(), cwd: live }).stdout).systemMessage;
+  assert.ok(msg.includes(`"Continue from the handoff in ${file}; read it and run its resume checks first." To silence this`), msg);
+});
+
+// The script path comes from where the plugin is installed, so it needs the same
+// quoting: run a copy of the hook from a folder with a space and a single quote.
+test('the command works when the plugin is installed under a path that needs quoting', () => {
+  const plugin = join(mkdtempSync(join(tmpdir(), 'resume-cost-plugin-')), "a user's plugins");
+  for (const rel of ['hooks/resume-cost.mjs', 'hooks/handoff-files.mjs', 'scripts/transcript-digest.mjs']) {
+    mkdirSync(dirname(join(plugin, rel)), { recursive: true });
+    copyFileSync(join(HERE, '..', 'plugins', 'house', rel), join(plugin, rel));
+  }
+  const input = JSON.stringify({ ...DOCS_PAYLOAD, transcript_path: transcriptAt(), cwd: repoAt({}) });
+  const hook = spawnSync(process.execPath, [join(plugin, 'hooks', 'resume-cost.mjs')], { input, encoding: 'utf8', env: { ...process.env, HOUSE_RESUME_COST_WARN: '', HOUSE_RESUME_COST_WARN_USD: '0.25' } });
+  const command = /run `(node [^`]+)`/.exec(JSON.parse(hook.stdout).systemMessage)?.[1];
+  assert.ok(command, hook.stdout);
+  const env = { ...process.env, TMPDIR: mkdtempSync(join(tmpdir(), 'resume-cost-digest-')) };
+  const res = spawnSync('sh', ['-c', command], { encoding: 'utf8', env });
+  assert.equal(res.status, 0, res.stderr);
 });

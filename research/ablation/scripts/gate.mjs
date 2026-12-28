@@ -21,9 +21,10 @@ export const WATCHED = ['research/ablation/', 'plugins/house/modules/', 'plugins
 const CHECKS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'harness-checks');
 /** The checks module and its shard files; the module itself refuses to run when one of its shards is missing. */
 const checkFiles = () => readdirSync(CHECKS_DIR).filter((f) => /^ablation-harness(\.shard\d+)?\.mjs$/.test(f)).map((f) => join(CHECKS_DIR, f));
-// The same share as the `test` script in package.json: all but one core in CI, about a third locally, since other
+// The same share as the `test` script in package.json: all but one core in CI and in a Claude Code cloud session, which
+// has its machine to itself (`CLAUDE_CODE_REMOTE`, #1039), and about a third locally, since other
 // sessions share the machine. TEST_CONCURRENCY overrides it.
-const concurrency = () => process.env.TEST_CONCURRENCY || Math.max(1, process.env.CI ? availableParallelism() - 1 : Math.floor(availableParallelism() / 3));
+const concurrency = () => process.env.TEST_CONCURRENCY || Math.max(1, process.env.CI || process.env.CLAUDE_CODE_REMOTE ? availableParallelism() - 1 : Math.floor(availableParallelism() / 3));
 
 const USAGE = `usage: gate.mjs [--base <ref>] [--always]
 Runs the ablation harness checks (node --test on harness-checks/ablation-harness*.mjs) when the change since the merge

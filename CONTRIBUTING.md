@@ -31,7 +31,7 @@ says it skipped otherwise; `node research/ablation/scripts/gate.mjs --always` ru
 `npm run test:hooks:wall` (the guard's wall-clock check, which runs alone because load would fail it),
 `npm run check:traceability`, `npm run check:house`, `npm run test:smoke`, and
 `npm run check:plugin`. `npm test` runs one test file per three cores at once (one per core
-less one when `CI` is set), so a laptop stays usable during the run; `TEST_CONCURRENCY=<n>`
+less one when `CI` is set, or `CLAUDE_CODE_REMOTE` as in a cloud session), so a laptop stays usable during the run; `TEST_CONCURRENCY=<n>`
 before the command sets another number. `verify` also takes one of two machine-wide slots (one on
 a machine under 8 cores) before it starts, so runs from several sessions queue instead of
 overloading the machine; it says on stderr what it waits for, and runs anyway after 30 minutes.

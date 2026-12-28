@@ -420,3 +420,39 @@ test('points at the pull request lookup when the repo has no live CURRENT.md', (
   const plain = parsed(run(sandbox([user('start'), assistant()]))).reason;
   assert.match(plain, generic, 'not a repo');
 });
+
+// A session that left no handoff still has its transcript: the message gives the
+// fresh session a command that digests it. The made-up transcript sits under a
+// path with a space and a single quote, and the command is run as printed.
+test('with no handoff, the command in the hold and in the warning digests the transcript', () => {
+  for (const env of [{}, { HOUSE_IDLE_CACHE_HOLD: 'warn' }]) {
+    const box = sandbox([assistant()]);
+    const project = join(box.dir, "a user's project");
+    mkdirSync(project);
+    box.transcript = join(project, 'session.jsonl');
+    writeFileSync(box.transcript, [
+      user('PLANTED-USER-TEXT'),
+      assistant({ extra: { message: { ...assistant().message, content: [{ type: 'text', text: 'PLANTED-ASSISTANT-TEXT' }] } } }),
+      user([{ type: 'tool_result', content: 'PLANTED-TOOL-OUTPUT' }]),
+    ].map((e) => JSON.stringify(e)).join('\n') + '\n');
+    const out = parsed(run(box, { env }));
+    const msg = out.reason ?? out.systemMessage;
+    assert.ok(msg.includes('If this session left no handoff, give the new session this line instead: "Have a Sonnet subagent run `'), msg);
+    const command = /run `(node [^`]+)`/.exec(msg)?.[1];
+    assert.ok(command, msg);
+    const res = spawnSync('sh', ['-c', command], { encoding: 'utf8', env: { ...process.env, TMPDIR: box.tmp } });
+    assert.equal(res.status, 0, res.stderr);
+    const digest = readFileSync(/^(.+) \(\d+ KB\)$/m.exec(res.stdout)[1], 'utf8');
+    assert.match(digest, /PLANTED-USER-TEXT/);
+    assert.match(digest, /PLANTED-ASSISTANT-TEXT/);
+    assert.doesNotMatch(digest, /PLANTED-TOOL-OUTPUT/);
+  }
+});
+
+test('a live handoff leaves the message without the transcript command', () => {
+  const box = sandbox([user('start'), assistant()]);
+  inRepo(box, { 'handoffs/export/CURRENT.md': 'Goal: ship it\n' });
+  const { reason } = parsed(run(box));
+  assert.match(reason, /read it and run its resume checks first\." To send it anyway/);
+  assert.doesNotMatch(reason, /transcript-digest/);
+});
