@@ -598,18 +598,28 @@ Saving `auth.json` in the environment is not a way round that: OpenAI's guide al
 one serialized job per copy, and rules out public repositories
 (https://learn.chatgpt.com/docs/auth/ci-cd-auth).
 
-Tried on 2026-12-28 in a cloud session with codex-cli 0.180.0 and unrestricted network access:
+Codex reviews a fresh clone, under the settings in `plugins/house/skills/codex-review/config.toml`
+and a `CODEX_HOME` of its own. The first version ran `codex exec -s read-only` in the checkout, and
+Codex's own review of it found what that left open. Each point was then confirmed by a run:
 
-- The npm install with `--ignore-scripts` gave a working `codex`, about 420 MB on disk.
-- `codex login --device-auth` printed its link and code. `codex login status` exits 1 when signed out.
-- With a placeholder API key, `codex exec review` reached OpenAI through the session's proxy, printed
-  `sandbox: read-only` and `reasoning effort: high`, and exited 1 on the 401.
-- `codex sandbox` with default settings refused a write into the repo, using the `bubblewrap` that
-  ships with Codex.
-- `--no-subagents` is refused for a review, and `--base` cannot be combined with a prompt.
+- `-s read-only` stops writes, not reads: a sandboxed command printed a file from the home folder. A
+  permission profile (https://learn.chatgpt.com/docs/permissions, in beta) now limits reads to the clone,
+  Codex, `/opt` and system files. A sandbox flag on the command turns the profile off.
+- `codex login status` exits 0 for an API key, and `CODEX_API_KEY` wins over a ChatGPT sign-in, so a
+  review could be billed. `forced_login_method = "chatgpt"` refused that key.
+- A `model_provider` in the person's own settings redirected the review.
+- `--base` compares the working tree with the base, so uncommitted edits got in. A clone has none, and
+  it also works from a worktree, whose git folder lies outside the checkout.
 
-Not run: an approved sign-in, a finished review, and an environment with limited network access. The
-three hosts the skill names are the ones seen in these runs, so a limited environment may need more.
+Tried on 2026-12-28 in a cloud session with codex-cli 0.180.0 and unrestricted network access: the
+install, an approved device sign-in, and that first review, which took 2 minutes and exited 0. Under
+the profile, `git diff` and one `node --test` file ran in the clone, while reads of the original
+checkout, the home folder and the sign-in, a write, and a network request all failed. `node
+.house/check.mjs` fails there, because it cannot start `git`, so Codex cannot list the rules for a
+file with it. `--no-subagents` is refused for a review, and `--base` cannot be combined with a prompt.
+
+Not run: macOS, and an environment with limited network access. The three hosts the skill names are
+the ones seen in these runs, so a limited environment may need more.
 
 ### Using Antigravity
 

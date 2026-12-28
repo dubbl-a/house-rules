@@ -1163,7 +1163,7 @@
       "budgetLines": 500,
       "owns": [],
       "crossRefs": [],
-      "notes": "disable-model-invocation: true (sends repo files to OpenAI and spends the person's ChatGPT allowance). Frontmatter name must equal the directory. Installs a pinned Codex outside the repo, signs in by device code, reviews one diff in a read-only sandbox, and reports each finding as confirmed, wrong or not checked. tests/codex-plugin.test.mjs holds the pin and the sandbox flag."
+      "notes": "disable-model-invocation: true (sends repo files to OpenAI and spends the person's ChatGPT allowance). Frontmatter name must equal the directory. Installs a pinned Codex outside the repo, signs in by device code, reviews a clone of the branch under config.toml beside it, which keeps Codex inside the clone, and reports each finding as confirmed, wrong or not checked. tests/codex-plugin.test.mjs holds the pin and those settings."
     },
     {
       "path": "plugins/house/skills/linear-project/SKILL.md",

@@ -203,34 +203,54 @@ test('the policy check fails a mismatched or malformed pair (negative control)',
   assert.match(policyFindings(skillFixture(true, 'policy:\nallow_implicit_invocation: [false\n')).join(), /so write this file/);
 });
 
-// /house-rules:codex-review runs another vendor's agent in an adopter's repo, so its
-// commands keep an exact version, no install scripts, and a read-only sandbox.
-function codexCommandFindings(text) {
+// /house-rules:codex-review runs another vendor's agent on an adopter's code, so its
+// commands keep an exact version, no install scripts, and the settings that hold Codex
+// inside a clone. A sandbox flag on the command turns those settings off (Codex 0.180.0).
+function codexReviewFindings(skill, config) {
   const out = [];
-  const commands = [...text.matchAll(/^```\n([\s\S]*?)^```$/gm)].flatMap((m) => m[1].trim().split('\n'));
+  const commands = [...skill.matchAll(/^```\n([\s\S]*?)^```$/gm)].flatMap((m) => m[1].trim().split('\n'));
   const installs = commands.filter((c) => c.includes('@openai/codex'));
-  const runs = commands.filter((c) => /\bcodex exec\b/.test(c));
-  if (!installs.length || !runs.length) out.push('no install or no `codex exec` command found');
-  for (const c of installs) if (!/@openai\/codex@\d+\.\d+\.\d+$/.test(c) || !c.includes('--ignore-scripts')) out.push(`pin an exact version and pass --ignore-scripts: ${c}`);
-  for (const c of runs) if (!/ -s read-only /.test(c)) out.push(`run with -s read-only: ${c}`);
-  for (const c of commands) if (c.includes('--dangerously-')) out.push(`drop the --dangerously- flag: ${c}`);
+  const runs = commands.filter((c) => c.includes('/.bin/codex '));
+  if (!installs.length || !runs.some((c) => c.includes(' exec '))) out.push('no install or no `codex exec` command found');
+  for (const c of installs) if (!/^npm install --prefix ~\/\.codex-cli --ignore-scripts --no-audit --no-fund @openai\/codex@\d+\.\d+\.\d+$/.test(c)) out.push(`pin an exact version and pass a bare --ignore-scripts: ${c}`);
+  for (const c of runs) {
+    if (!c.startsWith('CODEX_HOME=~/.codex-review ')) out.push(`run with the skill's own CODEX_HOME: ${c}`);
+    if (/ (-s|--sandbox|--dangerously-\S+)\b/.test(c)) out.push(`drop the flag that turns the profile off: ${c}`);
+  }
+  const lines = config.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  for (const want of ['model_provider = "openai"', 'forced_login_method = "chatgpt"', 'default_permissions = "review"']) {
+    if (!lines.includes(want)) out.push(`config.toml needs the line ${want}`);
+  }
+  for (const l of lines) {
+    if (/= "write"|":root"|sandbox_mode|network/.test(l)) out.push(`config.toml widens what Codex can reach: ${l}`);
+  }
   return out;
 }
 
-const CODEX_REVIEW = readFileSync(join(PLUGIN, 'skills', 'codex-review', 'SKILL.md'), 'utf8');
+const REVIEW_DIR = join(PLUGIN, 'skills', 'codex-review');
+const REVIEW_SKILL = readFileSync(join(REVIEW_DIR, 'SKILL.md'), 'utf8');
+const REVIEW_CONFIG = readFileSync(join(REVIEW_DIR, 'config.toml'), 'utf8');
 
-test('codex-review pins Codex, skips install scripts and runs it read-only', () => {
-  assert.deepEqual(codexCommandFindings(CODEX_REVIEW), []);
+test('codex-review pins Codex, skips install scripts and keeps Codex inside its own settings', () => {
+  assert.deepEqual(codexReviewFindings(REVIEW_SKILL, REVIEW_CONFIG), []);
 });
 
-test('the codex-review command check fails each loosened command (negative control)', () => {
-  const loosen = (from, to) => {
-    assert.ok(CODEX_REVIEW.includes(from), from);
-    return codexCommandFindings(CODEX_REVIEW.replaceAll(from, to)).join('\n');
+test('the codex-review check fails each loosened command or setting (negative control)', () => {
+  const swap = (text, from, to) => {
+    assert.ok(text.includes(from), from);
+    return text.replaceAll(from, to);
   };
-  assert.match(loosen('@openai/codex@0.180.0', '@openai/codex@latest'), /pin an exact version/);
-  assert.match(loosen('--ignore-scripts ', ''), /--ignore-scripts/);
-  assert.match(loosen('exec -s read-only ', 'exec '), /run with -s read-only/);
-  assert.match(loosen('exec -s read-only ', 'exec -s read-only --dangerously-bypass-hook-trust '), /drop the --dangerously- flag/);
-  assert.match(codexCommandFindings('no commands').join(), /no install/);
+  const skill = (from, to) => codexReviewFindings(swap(REVIEW_SKILL, from, to), REVIEW_CONFIG).join('\n');
+  const config = (from, to) => codexReviewFindings(REVIEW_SKILL, swap(REVIEW_CONFIG, from, to)).join('\n');
+  assert.match(skill('@openai/codex@0.180.0', '@openai/codex@latest'), /pin an exact version/);
+  assert.match(skill('--ignore-scripts ', ''), /--ignore-scripts/);
+  assert.match(skill('--ignore-scripts ', '--ignore-scripts false '), /--ignore-scripts/);
+  assert.match(skill('CODEX_HOME=~/.codex-review ', ''), /own CODEX_HOME/);
+  assert.match(skill('codex exec review', 'codex exec -s read-only review'), /turns the profile off/);
+  assert.match(skill('codex exec review', 'codex exec --dangerously-bypass-hook-trust review'), /turns the profile off/);
+  assert.match(config('forced_login_method = "chatgpt"', ''), /needs the line forced_login_method/);
+  assert.match(config('model_provider = "openai"', 'model_provider = "other"'), /needs the line model_provider/);
+  assert.match(config('":minimal" = "read"', '":root" = "read"'), /widens what Codex can reach/);
+  assert.match(config('"." = "read"', '"." = "write"'), /widens what Codex can reach/);
+  assert.match(codexReviewFindings('no commands', REVIEW_CONFIG).join(), /no install/);
 });

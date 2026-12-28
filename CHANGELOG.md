@@ -8,7 +8,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Added
 
-- **`/house-rules:codex-review` has OpenAI's Codex review a diff as a second opinion, including from a Claude Code cloud session (#750).** It installs a pinned Codex outside the repo when none is there, signs you in to your own ChatGPT plan with a device code, runs the review in a read-only sandbox, and checks each finding before reporting it. It runs only when you type it. Codex sends the code it reads to OpenAI and uses your plan's allowance. The sign-in is needed once per cloud session, so a scheduled session cannot use it. Nothing changes in a repo and no hook or session-start text names it. It comes with the plugin update.
+- **`/house-rules:codex-review` has OpenAI's Codex review a branch as a second opinion, including from a Claude Code cloud session (#750).** It installs a pinned Codex outside the repo, signs you in to your own ChatGPT plan with a device code, and checks each finding before reporting it. Codex works in a fresh clone of your committed work: the commands it runs there can write nothing, reach no network, and read no other checkout and nothing in your home folder but Codex itself. It uses none of your own Codex settings. It runs only when you type it. Codex sends the code it reads to OpenAI and uses your plan's allowance. The sign-in is needed once per cloud session, so a scheduled session cannot use it. Nothing changes in a repo and no hook or session-start text names it. It comes with the plugin update.
 
 ## [0.34.2] - 2026-12-28
 
