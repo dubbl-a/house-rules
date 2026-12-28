@@ -212,7 +212,7 @@ const REVIEW_CONFIG = readFileSync(join(REVIEW_DIR, 'config.toml'), 'utf8');
 const CODEX = 'env -u CODEX_API_KEY -u CODEX_ACCESS_TOKEN CODEX_HOME="$HOME/.codex-review" ~/.codex-cli/node_modules/.bin/codex';
 const REVIEW_SETUP = [
   'mkdir -p ~/.codex-review',
-  'cp ${CLAUDE_PLUGIN_ROOT}/skills/codex-review/config.toml ~/.codex-review/config.toml',
+  'cp "${CLAUDE_PLUGIN_ROOT}/skills/codex-review/config.toml" ~/.codex-review/config.toml',
   `${CODEX} login status`,
   `${CODEX} login --device-auth`,
   `${CODEX} exec review --ephemeral --base codex-review-base -o "<clone>.review.md"`,
@@ -252,7 +252,7 @@ test('the codex-review check fails each loosened command or setting (negative co
   const config = (from, to) => codexReviewFindings(REVIEW_SKILL, swap(REVIEW_CONFIG, from, to)).join('\n');
   assert.match(skill('@openai/codex@0.180.0', '@openai/codex@latest'), /^install:/);
   assert.match(skill('--ignore-scripts ', '--ignore-scripts false '), /^install:/);
-  assert.match(skill('cp ${CLAUDE_PLUGIN_ROOT}/skills/codex-review/config.toml ~/.codex-review/config.toml\n', ''), /^commands:/);
+  assert.match(skill('cp "${CLAUDE_PLUGIN_ROOT}/skills/codex-review/config.toml" ~/.codex-review/config.toml\n', ''), /^commands:/);
   assert.match(skill('-u CODEX_API_KEY ', ''), /^commands:/);
   assert.match(skill('codex exec review', 'codex exec -s read-only review'), /^commands:/);
   assert.match(skill('codex exec review', 'codex exec --ignore-user-config review'), /^commands:/);

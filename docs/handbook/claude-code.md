@@ -627,7 +627,8 @@ Tried on 2026-12-28 in a cloud session with codex-cli 0.180.0 and unrestricted n
 install, an approved device sign-in, and reviews that took about 2 to 4 minutes. In a real run under
 the profile, reads of the original checkout and the home folder failed, as did a write. `node` is
 outside what Codex can read there, so it cannot run a repo's tests or `node .house/check.mjs`.
-`--no-subagents` is refused for a review, and `--base` cannot be combined with a prompt.
+`--no-subagents` is refused for a review, and `--base` cannot be combined with a prompt. Skills in the
+person's own `~/.agents/skills` are still listed to the model, whatever `CODEX_HOME` is.
 
 Not run: macOS, and an environment with limited network access. The three hosts the skill names are
 the ones seen in these runs, so a limited environment may need more.

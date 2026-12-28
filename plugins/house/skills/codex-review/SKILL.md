@@ -7,8 +7,8 @@ background: false
 
 # Codex review
 
-Codex gets a clone of the current branch, with the files git tracks and the branch's history. What it
-reads there goes to OpenAI under the person's ChatGPT account and uses their plan's Codex allowance.
+Codex gets a clone with the current branch, the default branch and their history. What it reads there
+goes to OpenAI under the person's ChatGPT account and uses their plan's Codex allowance.
 Typing the command is the go-ahead for that, for this repo only, and for nothing else. If the repo's
 instructions say its contents may not go to another company, stop and ask.
 
@@ -30,7 +30,7 @@ Copy this skill's settings every time, so that an old copy is never used:
 
 ```
 mkdir -p ~/.codex-review
-cp ${CLAUDE_PLUGIN_ROOT}/skills/codex-review/config.toml ~/.codex-review/config.toml
+cp "${CLAUDE_PLUGIN_ROOT}/skills/codex-review/config.toml" ~/.codex-review/config.toml
 ```
 
 An environment with limited network access has to allow `registry.npmjs.org`, `auth.openai.com` and
