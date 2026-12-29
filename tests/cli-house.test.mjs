@@ -3953,6 +3953,32 @@ test('#161 the floor stays where git refuses the repository as of dubious owners
   }
 });
 
+test('#161 the floor hold reads the repo it renders, not one GIT_DIR or GIT_COMMON_DIR names', () => {
+  const { cliPath } = buildFloorFixture();
+  const other = join(buildFloorRepo(), '.git');
+  for (const env of [{ GIT_DIR: other }, { GIT_COMMON_DIR: other }]) {
+    const { clone } = adoptedFloorRemote(cliPath);
+    githubOffInWorkingTree(clone);
+    const r = runCli(cliPath, ['render', '--repo', clone, '--apply'], env);
+    assert.deepEqual(floorPresent(clone), FLOOR_FILES, Object.keys(env) + r.out + r.err);
+    exits(1, r);
+    assert.match(r.err, /origin\/main:house\.json, the policy the remote's default branch runs, does not turn/);
+  }
+});
+
+// With no .git on disk, GIT_DIR is the only way to the repo, and to its remote's policy.
+test('#161 the floor hold follows GIT_DIR where the folder holds no .git', () => {
+  const { cliPath } = buildFloorFixture();
+  const { clone } = adoptedFloorRemote(cliPath);
+  githubOffInWorkingTree(clone);
+  const gitDir = join(tempDir('house-external-git-'), 'repo.git');
+  renameSync(join(clone, '.git'), gitDir);
+  const r = runCli(cliPath, ['render', '--repo', clone, '--apply'], { GIT_DIR: gitDir, GIT_WORK_TREE: clone });
+  assert.deepEqual(floorPresent(clone), FLOOR_FILES, r.out + r.err);
+  exits(1, r);
+  assert.match(r.err, /origin\/main:house\.json, the policy the remote's default branch runs, does not turn/);
+});
+
 test('#161 the floor stays in an offline partial clone that never fetched the remote house.json', () => {
   const { cliPath } = buildFloorFixture();
   const { remote, clone: full } = adoptedFloorRemote(cliPath);
