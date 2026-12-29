@@ -12,7 +12,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Changed
 
-- **The deployment rule has a deploy run the repo's checks instead of asking GitHub whether CI passed, and `assertCiGreen` is deprecated.** The rule now chains `assertMainAtOrigin`, `assertPrProvenance` and `assertChecksPass`. `assertCiGreen` behaves as before and goes in a later release, after deploy scripts have switched. The gap in it that #1056 describes stays for a script that still calls it. It reaches adopters with the next release and `/house-rules:sync`.
+- **The deployment rule has a deploy run the repo's checks instead of asking GitHub whether CI passed, and `assertCiGreen` is deprecated.** The rule now chains `assertMainAtOrigin`, `assertPrProvenance` and `assertChecksPass`. It says to give the last one the pull request gate's checks and to leave out the steps that prepare or clean up the runner, since a step that writes or deletes a settings file would overwrite and delete the real one in a deploy checkout (#1061). `assertCiGreen` behaves as before and goes in a later release, after deploy scripts have switched. The gap in it that #1056 describes stays for a script that still calls it. It reaches adopters with the next release and `/house-rules:sync`.
 
 - **The docs rule names the gate by a command every adopter can run.** It said `npm run check:docs`, a script that a repo with no root `package.json` cannot have; it now says `node .house/check.mjs --only=drift,todo`, which is what that script runs. A repo that has the script can keep using it. It reaches adopters with the next release and `/house-rules:sync`.
 
