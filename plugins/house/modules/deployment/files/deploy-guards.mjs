@@ -56,6 +56,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import {
   acceptedHeadSha,
   assertMainAtOrigin,
+  checkoutEnv,
   remoteTipSha,
   resolveDefaultBranch,
   requireEscapeHatchReason,
@@ -79,6 +80,7 @@ function resolveRepoSlug(scriptName) {
   try {
     return execFileSync('gh', ['repo', 'view', '--json', 'nameWithOwner', '-q', '.nameWithOwner'], {
       encoding: 'utf8',
+      env: checkoutEnv(), // gh asks git which repo this is
     }).trim();
   } catch {
     // gh not installed/authenticated, or not a GitHub remote — fall back to
@@ -86,7 +88,7 @@ function resolveRepoSlug(scriptName) {
     // https://github.com/owner/repo.git).
   }
   try {
-    const url = execFileSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8' }).trim();
+    const url = execFileSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8', env: checkoutEnv() }).trim();
     const m = url.match(/github\.com[:/]([^/]+\/[^/]+?)(\.git)?$/);
     if (m) return m[1];
   } catch {

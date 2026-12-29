@@ -12,7 +12,7 @@
 import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -225,6 +225,77 @@ test('assert-main-at-origin: a git config that hides untracked files does not hi
   const allowed = runGuard(work, "m.assertMainAtOrigin('deploy', { allowUntracked: true }); console.log('OK')");
   assert.equal(allowed.status, 0, allowed.stderr);
 });
+
+/** A second clean checkout of `work`'s origin, on main at the same commit. */
+function cleanTwin({ base, origin }) {
+  const twin = join(base, 'twin');
+  execFileSync('git', ['clone', '-q', '-b', 'main', origin, twin]);
+  return twin;
+}
+
+// Each variable makes git answer about something other than the checkout the deploy runs in.
+for (const [name, redirect] of [
+  ['GIT_DIR and GIT_WORK_TREE', (work, twin) => {
+    writeFileSync(join(work, 'new.txt'), 'untracked\n');
+    return { GIT_DIR: join(twin, '.git'), GIT_WORK_TREE: twin };
+  }],
+  ['GIT_COMMON_DIR', (work, twin) => {
+    writeFileSync(join(work, 'new.txt'), 'untracked\n');
+    writeFileSync(join(twin, '.git', 'info', 'exclude'), 'new.txt\n');
+    return { GIT_COMMON_DIR: join(twin, '.git') };
+  }],
+  ['GIT_INDEX_FILE', (work, twin) => {
+    const index = join(twin, 'other-index');
+    copyFileSync(join(work, '.git', 'index'), index);
+    execFileSync('git', ['-C', work, 'update-index', '--assume-unchanged', 'f'], { env: { ...process.env, GIT_INDEX_FILE: index } });
+    writeFileSync(join(work, 'f'), 'edited\n');
+    return { GIT_INDEX_FILE: index };
+  }],
+]) {
+  test(`assert-main-at-origin: ${name} naming a clean state does not pass a dirty checkout`, () => {
+    const repo = makeRepoWithOrigin('main');
+    const env = redirect(repo.work, cleanTwin(repo));
+    const res = runGuard(repo.work, "m.assertMainAtOrigin('deploy'); console.log('OK')", env);
+    assert.equal(res.status, 1, res.stdout);
+    assert.match(res.stderr, /working tree has uncommitted changes:[^]*(new\.txt| M f)$/m);
+  });
+}
+
+test('assert-main-at-origin: checkoutEnv drops what picks a repository or index, and nothing else', async () => {
+  const { checkoutEnv } = await import(ASSERT_MAIN_URL);
+  const config = ['GIT', 'CONFIG', 'COUNT'].join('_');
+  const kept = { PATH: '/bin', GIT_SSH_COMMAND: 'ssh -i key', [config]: '1' };
+  const picks = { GIT_DIR: 'a', GIT_WORK_TREE: 'b', GIT_COMMON_DIR: 'c', GIT_INDEX_FILE: 'd' };
+  assert.deepEqual(checkoutEnv({ ...kept, ...picks }), kept);
+});
+
+// `gh repo view` reads the repo through git; here the stand-in does the same, or fails so the guard does.
+for (const [via, viewFails] of [['gh repo view', ''], ['git remote get-url', '1']]) {
+  test(`deploy-guards: the slug from ${via} is this checkout's when GIT_DIR names another`, () => {
+    const { work } = makeRepoWithOrigin('main');
+    const { work: other } = makeRepoWithOrigin('main');
+    git(work, 'remote', 'set-url', 'origin', 'https://github.com/acme/right.git');
+    git(other, 'remote', 'set-url', 'origin', 'https://github.com/acme/wrong.git');
+    const dir = mktemp('house-fake-gh-');
+    writeFileSync(join(dir, 'gh'), `#!/bin/sh
+if [ "$1 $2" = "repo view" ]; then
+  [ -n "$REPO_VIEW_FAILS" ] && exit 1
+  git remote get-url origin | sed 's#.*github.com/##; s#[.]git$##'
+  exit 0
+fi
+if [ "$2" = repos/acme/right/commits/abc/pulls ]; then
+  echo '[{"number":1,"merged_at":"2026-01-01T00:00:00Z","base":{"ref":"main"}}]'
+  exit 0
+fi
+echo "asked $2" >&2
+exit 1
+`, { mode: 0o755 });
+    const res = runGuard(work, "m.assertPrProvenance('deploy', { sha: 'abc', branch: 'main', retries: 0 }); console.log('OK')", {
+      PATH: `${dir}:${process.env.PATH}`, GIT_DIR: join(other, '.git'), REPO_VIEW_FAILS: viewFails,
+    });
+    assert.equal(res.status, 0, res.stderr);
+  });
+}
 
 test('assert-main-at-origin: the wrong-branch refusal names the npm script, not a scripts/house path (#179)', () => {
   const { work } = makeRepoWithOrigin('main');
@@ -852,11 +923,25 @@ test('deploy-guards: assertChecksPass runs in its own checkout when GIT_DIR and 
   const { base, work } = makeRepoWithOrigin('main');
   const other = makeRepoWithOrigin('main').work;
   const cwdFile = join(base, 'cwd');
-  const res = runChecks(work, [nodeCheck("require('node:fs').writeFileSync(process.argv[1], process.cwd())", cwdFile)], {
-    env: { GIT_DIR: join(other, '.git'), GIT_WORK_TREE: other },
+  // passEnv hands them to the checks, which is the caller's choice, and never to the guard's own git.
+  for (const passEnv of [[], ['GIT_DIR', 'GIT_WORK_TREE']]) {
+    const res = runChecks(work, [nodeCheck("require('node:fs').writeFileSync(process.argv[1], process.cwd())", cwdFile)], {
+      opts: { passEnv },
+      env: { GIT_DIR: join(other, '.git'), GIT_WORK_TREE: other },
+    });
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(readFileSync(cwdFile, 'utf8'), realpathSync(work), `passEnv: ${passEnv}`);
+  }
+});
+
+// Codex's Linux sandbox refuses a child process a stdin pipe (#1016).
+test('deploy-guards: assertChecksPass asks for no stdin pipe, from git or from a check', () => {
+  const { work } = makeRepoWithOrigin('main');
+  const res = runChecks(work, [nodeCheck('0')], {
+    env: { NODE_OPTIONS: `--require=${join(ROOT, 'tests/check/fixtures/no-stdin-pipe.cjs')}` },
   });
   assert.equal(res.status, 0, res.stderr);
-  assert.equal(readFileSync(cwdFile, 'utf8'), realpathSync(work));
+  assert.match(res.stdout, /OK/);
 });
 
 test('deploy-guards: assertChecksPass gives git none of the deploy variables, so NODE_DEBUG does not print them', () => {

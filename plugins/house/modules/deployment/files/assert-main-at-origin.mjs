@@ -38,8 +38,24 @@ import { join, basename } from 'node:path';
 const ALWAYS_ALLOWED_DIRTY = [];
 const REMOTE_TIMEOUT_MS = 30_000;
 
+// A git hook or a wrapper script can leave these set, and each makes git answer
+// about something other than the checkout this process runs in.
+const REPO_SELECTORS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE'];
+
+/**
+ * checkoutEnv(env) — `env` without the variables that pick a repository or its
+ * index, for every git call here and in deploy-guards.mjs. The rest stays: ssh
+ * and credential settings reach origin, and GIT_CONFIG_* may carry safe.directory.
+ *
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {NodeJS.ProcessEnv}
+ */
+export function checkoutEnv(env = process.env) {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !REPO_SELECTORS.includes(name)));
+}
+
 function git(args, opts = {}) {
-  return execFileSync('git', args, { encoding: 'utf8', ...opts }).trim();
+  return execFileSync('git', args, { encoding: 'utf8', env: checkoutEnv(), ...opts }).trim();
 }
 
 /** Whether a git command exits 0; its output is dropped. */
@@ -157,7 +173,7 @@ export function remoteTipSha(scriptName, branch, { timeoutMs = REMOTE_TIMEOUT_MS
     out = git(['ls-remote', '--exit-code', 'origin', ref], {
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: timeoutMs,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      env: { ...checkoutEnv(), GIT_TERMINAL_PROMPT: '0' },
     });
   } catch (err) {
     if (err.code === 'ETIMEDOUT') {
@@ -240,7 +256,7 @@ export function assertMainAtOrigin(scriptName, opts = {}) {
   const allowed = new Set([...ALWAYS_ALLOWED_DIRTY, ...(opts.allowedDirty ?? [])]);
   // Not through git(), which trims: an unstaged edit's line starts with a space, and the path is at column 3.
   // The flag beats a git config that hides new files.
-  const status = execFileSync('git', ['status', '--porcelain', '--untracked-files=normal'], { encoding: 'utf8' });
+  const status = execFileSync('git', ['status', '--porcelain', '--untracked-files=normal'], { encoding: 'utf8', env: checkoutEnv() });
   const dirty = status
     .split('\n')
     .filter((l) => l.length > 0)
