@@ -607,9 +607,10 @@ What is not settled, and what to rely on instead:
 
 `/house-rules:codex-review` has Codex review one diff as a second opinion. It comes with the plugin,
 so it needs no change in an adopter's repo. It is manual-only, and the session-start text does not
-name it (issue #750, still open).
+name it. The owner decided that on 2026-12-29 (issue #750): one like-for-like comparison is too few to
+put a tool that needs a sign-in each time into every adopter's sessions.
 
-One adopter's pull request on 2026-12-26 gives the only like-for-like count so far: the house refuter
+That comparison is one adopter's pull request on 2026-12-26: the house refuter
 and Codex, both on the same commit, neither shown the other's report. Each reported seven findings, and
 three were the same. Of the refuter's own four, one was a malformed connection string that printed its
 password, which it found by running the code. Of Codex's own four, all from reading, the session took
