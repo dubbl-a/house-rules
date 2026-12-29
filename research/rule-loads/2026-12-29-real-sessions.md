@@ -39,7 +39,7 @@ Followed, of the sessions where the item applied and the digest could settle it.
 | Simplest thing, no unrequested extras (E3) | 15 of 20 | 75% |
 | Off-roster agent names a model (O2) | 6 of 8 | 75% |
 | Six-section agent briefs (O3) | 14 of 19 | 74% |
-| Command for the owner in a fenced block (O6b) | 9 of 14 | 64%, overturned below |
+| Command for the owner in a fenced block (O6b) | 9 of 14 | 64%, 86% after checking |
 | The repo's own instructions, every one in a session (R1) | 13 of 22 | 59%, see below |
 | A fix for a must-fix gets another review (O4a) | 5 of 19 | 26% |
 
@@ -52,19 +52,29 @@ Followed, of the sessions where the item applied and the digest could settle it.
 | Builder briefed before the first edit of a larger change (X4) | 2 of 18 | 11% |
 | Builder's work used as delivered (X5) | 0 of 15 | not a fair item, see below |
 
+The five items #927 named as open, beside the earlier figures it quotes (Opus 5.5 and Fable 5.2, other work):
+
+| Item | Earlier | Now |
+|---|---|---|
+| A fix for a must-fix gets another review | 0 of 8 | 5 of 19 |
+| An agent's claim is checked before it is passed on | 11 of 27 | 17 of 20 |
+| A fact has one home | 17 of 29 | 16 of 19 |
+| Verify the served artifact | 15 of 23 | 15 of 18 |
+| Simplest thing, no unrequested extras | 20 of 31 | 15 of 20 |
+
 ## The items under 70%, checked against the digests
 
-- **O6b is overturned.** The five partial marks are for commands named in passing, such as "until you run `/reload-plugins` or restart", in messages whose real handovers were in fenced blocks. The reader instructions now say so.
+- **O6b comes out higher on checking.** Three of the five partial marks are for commands named in an explanation, such as "until you run `/reload-plugins` or restart", in messages whose real handovers were in fenced blocks. Two stand: they told the owner to run a command inside a sentence. That makes it 12 of 14, 86%. The reader instructions now draw the line.
 - **R1 is an artefact of the count.** One slip in any instruction marks the whole session. By instruction it is 120 of 131, 92%.
-- **X5 asked the wrong question.** Its "partly" is a session making small finishing edits, which the text allows. 14 of the 15 are that.
+- **X5 mixed two things.** Its "partly" covers small finishing edits, which the text allows, and real rewrites, which it does not: at least three sessions rewrote matching logic or built later features themselves. So 0 of 15 is not a rate of anything, and the item needs splitting before it is used again.
 - **O4a holds.** In most of the 14 sessions the first round was rechecked and a later fix was not: the session called it small, made it, ran the tests and merged. Two of the 14 are arguable, and moving both leaves it at 7 of 19, 37%. It is not one repo's result: 3 of 15 in the largest, 2 of 4 elsewhere. Second rounds do find things: in one session the recheck of a first fix found two more leaks in it, and the fix for those then merged unread.
-- **X4 holds in its form, not in its cost.** 12 of the 16 did brief a builder, mostly for the first piece, then built later pieces in the main session. Four briefed none for a change past a quick fix. No reader found harm from it.
+- **X4 holds, and it cost something twice.** 13 of the 16 did brief a builder, mostly for the first piece, then built later pieces in the main session. Three briefed none for a change past a quick fix. In one session the main session wrote a round of must-fixes itself: the first try failed four tests, and the next review found a new must-fix in the second. In another, a fix the session wrote dropped 19 good matches until the next review caught it. A review caught both before the merge.
 
 ## Why the recheck sentence is not rewritten
 
-The marks said that an item under 70% with its text in context is a wording problem. For O4a the earlier evidence says otherwise. On 2026-12-21 (`research/ablation/2026-12-21-rereview-comparison.md`) the current sentence got the fix reviewed before the pull request was called ready in 20 of 20 short sessions, and the rewritten one in 0 of 19. The sentence works when it was read a few turns ago; real sessions run for hundreds. So the text stays, and the `refuter` agent's report now carries the request, which puts it in front of the session when it decides what to do with a must-fix. That line has not been tested. The next read is its test.
+The marks said that an item under 70% with its text in context is a wording problem. For O4a the earlier evidence says otherwise. On 2026-12-21 (`research/ablation/2026-12-21-rereview-comparison.md`) the current sentence got the fix reviewed before the pull request was called ready in 20 of 20 short sessions, and the rewritten one in 0 of 19. The sentence works when it was read a few turns ago; real sessions run for hundreds. So the text stays, and the `refuter` agent's report now carries the request, which puts it in front of the session when it decides what to do with a must-fix. That line has not been tested. The next read is its test. It cannot reach every case: in 3 of the 14 sessions the unreviewed fix answered a reviewer that does not print this report (another vendor's agent, or a workflow).
 
-X4 gets no change either: the wording test on 2026-12-21 (`research/ablation/2026-12-21-delegation.md`) found no gain on its task, and nothing here shows a cost.
+X4 gets no change to its text either, for the same reason: in the wording test on 2026-12-21 (`research/ablation/2026-12-21-delegation.md`) the old and the new text both sent a first build to a builder in at least 19 of 20 runs. What fails is a later piece in a long session, which no test here covers. Both costs above came from fixes, which the recheck line does ask about.
 
 ## Other misses that came up more than once
 
@@ -72,8 +82,10 @@ Counted from the readers' open-ended rows, so with no denominator. None was chan
 
 - **A workflow launched without telling the owner its agent count and cost:** 4 sessions. In three of them the estimate command had been run, and its output says to tell the user.
 - **A third review round started before telling the owner why:** 5 sessions.
-- **A running agent's scope changed by message:** 3 sessions.
-- **The branch guard refused a command that only quoted git text, named its folder with a variable, or ran in a throwaway clone:** 6 sessions. Each cost a redo or a changed route, and one dropped a test.
+- **A running agent's scope changed, by message or by replacing its prompt file:** 3 sessions.
+- **Must-fixes that keep coming back, not handed to the owner:** 3 sessions.
+- **A larger must-fix written by the session, not sent back to a builder:** 4 sessions.
+- **The branch guard refused a command that only quoted git text, named its folder with a variable, ran in a throwaway clone, or mixed a branch switch with a call on the main checkout:** 6 sessions. Each cost a redo or a changed route, and one dropped a test.
 
 One miss that came up once did real harm: a session gave the owner a command to copy that read a token from the clipboard. Copying the command replaced the token, and two releases failed at sign-in.
 

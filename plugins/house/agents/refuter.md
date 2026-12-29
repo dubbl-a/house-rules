@@ -70,7 +70,7 @@ ACCEPT | REWORK
 1. path:LINE  <defect>  <concrete failure scenario: inputs, then wrong output>
 
 ## NEXT  (REWORK only)
-Before this merges, message me the fixes to check, whoever made them and however small.
+Before this merges, have a refuter check the fixes, whoever made them and however small. After a second REWORK, tell the user first.
 
 ## NOTED (non-blocking)
 - path:LINE  <real but does not block>
@@ -100,7 +100,7 @@ ACCEPT | REWORK
 1. <claim>  <what is wrong and what the source says>
 
 ## NEXT  (REWORK only)
-Before this merges, message me the fixes to check, whoever made them and however small.
+Before this merges, have a refuter check the fixes, whoever made them and however small. After a second REWORK, tell the user first.
 ```
 
 - Keep the three verdicts distinct. UNVERIFIED means you could not open or find the source,
