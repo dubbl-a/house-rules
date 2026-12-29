@@ -16,6 +16,8 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 - **The docs rule names the gate by a command every adopter can run.** It said `npm run check:docs`, a script that a repo with no root `package.json` cannot have; it now says `node .house/check.mjs --only=drift,todo`, which is what that script runs. A repo that has the script can keep using it. It reaches adopters with the next release and `/house-rules:sync`.
 
+- **`/house-rules:wrap-up` and `/house-rules:revise-docs` no longer call auto memory machine-local.** Claude Code now offers to keep it in the Claude account, for use from cloud sessions and other computers. What the skills do is unchanged. It comes with the plugin update.
+
 - **`/house-rules:codex-review` gives the sign-in as two numbered steps (#750).** The link and the code were easy to miss inside a paragraph. It comes with the plugin update.
 
 ### Fixed
