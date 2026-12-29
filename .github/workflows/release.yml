@@ -215,6 +215,7 @@ jobs:
           - { repo: arohi-workshop, branch: main, protect: '' }
           - { repo: secondarrow, branch: main, protect: '' }
           - { repo: resume-tailor, branch: main, protect: '' }
+          - { repo: walden, branch: main, protect: '' }
     env:
       VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || needs.release.outputs.version }}
       REPO: dubbl-a/${{ matrix.repo }}

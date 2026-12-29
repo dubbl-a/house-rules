@@ -4,13 +4,20 @@
  * Shared pre-flight guards for any script that pushes effects to a live
  * system (a site deploy, a console/admin deploy, a broadcast send). Re-
  * exports assertMainAtOrigin (assert-main-at-origin.mjs) so callers have one
- * import, and adds two checks. Both judge the tip of the deploy branch as
- * origin holds it now (remoteTipSha in assert-main-at-origin.mjs), unless the
- * caller passes a sha. Every one honors the shared DEPLOY_FROM=any
- * escape hatch (see assert-main-at-origin.mjs) — a bypass prints its reason
- * (or a notice when none was given), so it's visible after the fact:
+ * import, and adds three checks. assertCiGreen and assertPrProvenance judge
+ * the tip of the deploy branch as origin holds it now (remoteTipSha in
+ * assert-main-at-origin.mjs), unless the caller passes a sha;
+ * assertChecksPass judges the current checkout. Every one honors the shared
+ * DEPLOY_FROM=any escape hatch (see assert-main-at-origin.mjs) — a bypass
+ * prints its reason (or a notice when none was given), so it's visible after
+ * the fact:
  *
- *   assertCiGreen — origin/<branch>'s tip commit must have at least one CI
+ *   assertChecksPass — the repo's own check commands, run here, must all exit
+ *     0 and must leave HEAD and `git status` as they were. They get an
+ *     allowlisted environment, not the deploy's.
+ *   assertCiGreen — deprecated in favour of assertChecksPass (#1056). It still
+ *     works, and goes in a later release.
+ *     origin/<branch>'s tip commit must have at least one CI
  *     check run and every one must have concluded 'success' or 'neutral'
  *     (GitHub's non-failing conclusion; hosted Code Review always concludes
  *     neutral). Fails CLOSED on zero runs — a commit nothing has checked yet
@@ -44,7 +51,7 @@
  * is never hardcoded, so this file is safe to vendor into any repo as-is.
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   assertMainAtOrigin,
   remoteTipSha,
@@ -409,4 +416,82 @@ export function assertPrProvenance(scriptName, opts = {}) {
       ...escapeHatchLines(scriptName),
     ]);
   }
+}
+
+// A check gets these variables from the deploy's environment, plus CI=true as
+// on a hosted runner, and nothing else: the deploy's own variables name live
+// systems, and some tests write to the database a variable names. The limit: a
+// check that loads a settings file from the checkout, or reads a credential
+// from HOME, still can.
+const CHECK_ENV = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TERM'];
+
+const isCommand = (c) => Array.isArray(c) && c.length > 0 && c.every((word) => typeof word === 'string' && word !== '');
+
+/** HEAD and the `git status` lines of the checkout at `root`; the flag beats a git config that hides new files. */
+function checkoutState(root) {
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+  return { head: git('rev-parse', 'HEAD').trim(), status: git('status', '--porcelain', '--untracked-files=normal') };
+}
+
+/**
+ * assertChecksPass — run the repo's own check commands in the current checkout
+ * and require every one to exit 0. They run in order from the repo root, with
+ * no shell, and the first that fails stops the run. HEAD and `git status` must
+ * read the same afterwards, since the build must be of the tree that was tested
+ * and another session can move a shared checkout while the checks run. Not seen:
+ * a change to an ignored file, or to one already modified or untracked.
+ *
+ * @param {string} scriptName
+ * @param {string[][]} commands each the program, then its arguments, e.g. [['npm', 'test']]
+ * @param {{ passEnv?: string[] }} [opts] passEnv names more variables the checks get
+ */
+export function assertChecksPass(scriptName, commands, opts = {}) {
+  if (requireEscapeHatchReason(scriptName)) return;
+
+  if (!Array.isArray(commands) || commands.length === 0 || !commands.every(isCommand)) {
+    fail(scriptName, [
+      `refuses: the check commands must be a non-empty list, each entry a program and its arguments as strings.`,
+      `Got: ${JSON.stringify(commands)}`,
+      `Write:  assertChecksPass('${scriptName}', [['npm', 'test'], ['npm', 'run', 'build']])`,
+    ]);
+  }
+  const env = { CI: 'true' };
+  for (const name of [...CHECK_ENV, ...(opts.passEnv ?? [])]) {
+    if (process.env[name] !== undefined) env[name] = process.env[name];
+  }
+  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+  const before = checkoutState(root);
+
+  for (const [program, ...args] of commands) {
+    const shown = [program, ...args].join(' ');
+    process.stderr.write(`${scriptName}: running ${shown}\n`);
+    const result = spawnSync(program, args, { cwd: root, env, stdio: ['ignore', 'inherit', 'inherit'] });
+    if (result.error || result.status !== 0) {
+      let how = `exited with code ${result.status}`;
+      if (result.signal) how = `was killed by ${result.signal}`;
+      const error = /** @type {NodeJS.ErrnoException | undefined} */ (result.error);
+      if (error) how = `could not be started (${error.code ?? error.message})`;
+      fail(scriptName, [
+        `refuses: check \`${shown}\` ${how}.`,
+        `Checks do not get the deploy's own variables. If it needs one, name it:  { passEnv: ['NAME'] }`,
+        ...escapeHatchLines(scriptName),
+      ]);
+    }
+  }
+
+  const after = checkoutState(root);
+  if (after.head !== before.head || after.status !== before.status) {
+    const lines = (status) => (status ? status.trimEnd().split('\n').map((l) => `  ${l}`) : ['  (clean)']);
+    fail(scriptName, [
+      `refuses: the checkout changed while the checks ran, so this is not the tree they tested.`,
+      `A check changed the checkout, or another session did. Commit or discard the change, then deploy again.`,
+      ``,
+      ...(after.head !== before.head ? [`HEAD: ${before.head} -> ${after.head}`] : []),
+      ...(after.status !== before.status
+        ? [`\`git status --porcelain\` before:`, ...lines(before.status), `after:`, ...lines(after.status)]
+        : []),
+      ...escapeHatchLines(scriptName),
+    ]);
+  }
+  process.stderr.write(`${scriptName}: ${commands.length} check command(s) passed\n`);
 }

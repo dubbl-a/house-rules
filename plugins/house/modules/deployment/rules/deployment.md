@@ -9,8 +9,8 @@ State in the repo whether a merge deploys, and name every surface where merged i
 
 ## Chain the deploy guards before building anything, and give them one named escape hatch
 
-As the deploy script's first step, before the build starts, call `assertMainAtOrigin`, `assertCiGreen` and `assertPrProvenance` from `scripts/house/deploy-guards.mjs`, each with the script's name: checkout clean and level with the remote, CI green on the tip, and the tip commit belonging to a pull request merged into the deploy branch. The guards ask the remote for the tip and refuse when they cannot reach it. That file is a library; run as a command it checks nothing and exits 0.
-Refuse a tip with no check runs unless the merged pull request whose merge commit is the tip had at least one check run on its head, all passing, on a tree equal to the tip's, and say which condition failed.
+As the deploy script's first step, before the build starts, call `assertMainAtOrigin`, `assertPrProvenance` and then `assertChecksPass` from `scripts/house/deploy-guards.mjs`, each with the script's name: checkout clean and level with the remote, the tip commit belonging to a pull request merged into the deploy branch, and the repo's own checks passing on this checkout. The guards ask the remote for the tip and refuse when they cannot reach it. That file is a library; run as a command it checks nothing and exits 0.
+Give `assertChecksPass` the commands the pull request gate runs, and add to the list when the gate gains one: what ships is this checkout, while a green hosted run tested another one. It withholds the deploy's own variables, so a test cannot reach a live system through them; a test that loads a settings file from the checkout still can.
 Ask what else has written to the shared state the build reads, because a deploy publishes that store as it is now.
 Give the chain exactly one escape hatch, the `DEPLOY_FROM=any` environment variable, described at every call site as rare and deliberate. It prints its reason when `DEPLOY_FROM_REASON` gives one and a plain notice when not.
 <!-- Anchor: `scripts/house/deploy-guards.mjs`. -->
