@@ -3894,6 +3894,42 @@ test('#161 with no remote, or a remote default branch with no house.json, render
   assert.deepEqual(floorPresent(repo), [], 'origin/main has no house.json: nothing to protect');
 });
 
+// Codex's Linux sandbox refuses a stdin pipe (#1016): a git call that asked for one failed, the failure
+// read as "no remote policy", and the floor went.
+test('#161 the floor hold reads the remote policy on a host that refuses a stdin pipe', () => {
+  const { cliPath } = buildFloorFixture();
+  const { clone } = adoptedFloorRemote(cliPath);
+  githubOffInWorkingTree(clone);
+  const held = { NODE_OPTIONS: `--require=${join(HERE, 'check', 'fixtures', 'no-stdin-pipe.cjs')}` };
+  const r = exits(1, runCli(cliPath, ['render', '--repo', clone, '--apply'], held));
+  assert.match(r.err, /origin\/main:house\.json, the policy the remote's default branch runs, does not turn/);
+  assert.deepEqual(floorPresent(clone), FLOOR_FILES);
+});
+
+test('#161 the floor stays when git cannot be run to read the remote policy, and the message says what to do', () => {
+  const { cliPath } = buildFloorFixture();
+  const preload = join(tempDir('house-failing-git-'), 'fail-git.cjs');
+  writeFileSync(preload, `const cp = require('node:child_process');
+const { spawnSync } = cp;
+cp.spawnSync = (cmd, args, opts) => (cmd === 'git' && args.includes(process.env.FAIL_GIT)
+  ? { error: Object.assign(new Error('spawnSync git EAGAIN'), { code: 'EAGAIN' }), status: null, stdout: null, stderr: null }
+  : spawnSync(cmd, args, opts));
+require('node:module').syncBuiltinESMExports();
+`);
+  // One call of each of the two functions that read the policy.
+  for (const failing of ['symbolic-ref', 'cat-file']) {
+    const { clone } = adoptedFloorRemote(cliPath);
+    githubOffInWorkingTree(clone);
+    const before = gitStatusShort(clone);
+    const env = { NODE_OPTIONS: `--require=${preload}`, FAIL_GIT: failing };
+    const r = exits(1, runCli(cliPath, ['render', '--repo', clone, '--apply'], env), failing);
+    assert.match(r.out, /^REFUSE\s+\.githooks\/pre-push\s+\(git-hook floor; git could not run \(EAGAIN\)/m, failing);
+    assert.match(r.err, /git could not run \(EAGAIN\).*Nothing was written.*Run `house render` again where git can run/, failing);
+    assert.deepEqual(floorPresent(clone), FLOOR_FILES, failing);
+    assert.equal(gitStatusShort(clone), before, failing);
+  }
+});
+
 test('#161 doctor with github off reports a core.hooksPath naming a directory that does not exist', () => {
   const { cliPath } = buildFloorFixture();
   const repo = buildFloorRepo();

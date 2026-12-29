@@ -1811,22 +1811,27 @@ function floorPathsLeftLines(repoRoot, modules, handled) {
 // floor before a merge, or a push to a protected branch meets nothing. Removal
 // waits until the remote-tracking default branch's house.json has it off; no
 // network call.
+// { ref: null } means no such ref; { notRun } means git gave no answer, which is not the same.
 function remoteDefaultRef(repoRoot) {
-  const head = spawnSync('git', ['-C', repoRoot, 'symbolic-ref', '-q', 'refs/remotes/origin/HEAD'], { encoding: 'utf8' });
+  const head = spawnSync('git', ['-C', repoRoot, 'symbolic-ref', '-q', 'refs/remotes/origin/HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  if (head.error) return { notRun: head.error.code };
   const named = head.status === 0 ? (head.stdout || '').trim() : '';
   for (const ref of [named, 'refs/remotes/origin/main', 'refs/remotes/origin/master'].filter(Boolean)) {
-    const ok = spawnSync('git', ['-C', repoRoot, '--no-replace-objects', 'rev-parse', '--verify', '-q', `${ref}^{commit}`], { encoding: 'utf8' });
-    if (ok.status === 0) return ref;
+    const ok = spawnSync('git', ['-C', repoRoot, '--no-replace-objects', 'rev-parse', '--verify', '-q', `${ref}^{commit}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    if (ok.error) return { notRun: ok.error.code };
+    if (ok.status === 0) return { ref };
   }
-  return null;
+  return { ref: null };
 }
 
 // Only a literal modules.github.enabled false releases it, as the floor's own
 // reader does; an unreadable house.json holds.
 function remoteFloorHold(repoRoot) {
-  const ref = remoteDefaultRef(repoRoot);
+  const { ref, notRun } = remoteDefaultRef(repoRoot);
+  if (notRun) return { notRun };
   if (!ref) return null;
-  const blob = spawnSync('git', ['-C', repoRoot, '--no-replace-objects', 'cat-file', 'blob', `${ref}:house.json`], { encoding: 'utf8' });
+  const blob = spawnSync('git', ['-C', repoRoot, '--no-replace-objects', 'cat-file', 'blob', `${ref}:house.json`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  if (blob.error) return { notRun: blob.error.code };
   if (blob.status !== 0) return null;
   const source = `${ref.replace(/^refs\/remotes\//, '')}:house.json`;
   let data;
@@ -1845,10 +1850,14 @@ function heldFloorRemovals(repoRoot, modules, removals) {
 }
 
 function floorHoldReason(hold) {
+  if (hold.notRun) return `git could not run (${hold.notRun}), so the remote's policy is unread`;
   return hold.unreadable ? `${hold.source} cannot be read` : `${hold.source} does not turn the github module off`;
 }
 
 function floorHoldMessage(cmd, hold, tail) {
+  if (hold.notRun) {
+    return `house ${cmd}: git could not run (${hold.notRun}), so the policy the remote's default branch runs is unread and may still have the github module on, and the git-hook floor files marked REFUSE above stay. Nothing was written. Run \`house ${cmd}\` again where git can run (outside a sandbox that stops it).`;
+  }
   const what = hold.unreadable
     ? `${hold.source}, the policy the remote's default branch runs, cannot be read, so it may still have the github module on`
     : `${hold.source}, the policy the remote's default branch runs, does not turn the github module off`;
@@ -2141,7 +2150,7 @@ function removedScriptReferenceLines(repoRoot, removedPaths) {
     if (/[\n\r]/.test(rel)) { lines.push(`  ${reportPath(rel)}: not searched for tracked references, its name holds a newline`); continue; }
     const esc = (s) => s.replace(/[.*+?^$()[\]{}|\\]/g, '\\$&');
     const names = base.includes('.') ? `(${esc(rel)}|${esc(base)})` : esc(rel);
-    const res = spawnSync('git', ['-C', repoRoot, 'grep', '--cached', '-I', '-l', '-z', '-E', '-e', `(^|[^A-Za-z0-9_.-])${names}([^A-Za-z0-9_-]|$)`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    const res = spawnSync('git', ['-C', repoRoot, 'grep', '--cached', '-I', '-l', '-z', '-E', '-e', `(^|[^A-Za-z0-9_.-])${names}([^A-Za-z0-9_-]|$)`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
     if (res.error || (res.status !== 0 && res.status !== 1)) {
       lines.push(`  ${reportPath(rel)}: the search for tracked files that reference it could not run (git grep failed here), so check for importers yourself before applying`);
       continue;
@@ -3335,7 +3344,7 @@ function canonicalPath(abs) {
 
 // A scope can hold several values; git uses the last.
 function hooksPathAt(repoRoot, flag) {
-  const res = spawnSync('git', ['-C', repoRoot, 'config', flag, '--show-origin', '--get-all', 'core.hooksPath'], { encoding: 'utf8' });
+  const res = spawnSync('git', ['-C', repoRoot, 'config', flag, '--show-origin', '--get-all', 'core.hooksPath'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   if (res.error || res.status !== 0) return null;
   let origin = '';
   const values = res.stdout.replace(/\n$/, '').split('\n').map((line) => {
@@ -3382,7 +3391,7 @@ function hooksPathPlan(repoRoot, floorIsHouses = true) {
 function unsetFloorValues(repoRoot, h) {
   for (const v of h.values.filter((x) => x.isFloor)) {
     const pattern = `^${v.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
-    const res = spawnSync('git', ['-C', repoRoot, 'config', h.flag, '--unset-all', 'core.hooksPath', pattern], { encoding: 'utf8' });
+    const res = spawnSync('git', ['-C', repoRoot, 'config', h.flag, '--unset-all', 'core.hooksPath', pattern], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     if (res.error) return res.error;
     if (res.status !== 0 && res.status !== 5) return new Error((res.stderr || `git exited ${res.status}`).trim());
   }
@@ -3724,7 +3733,7 @@ function cmdUninstall(args) {
   // Only tracked, unchanged files come back from history.
   const changed = new Set();
   if (removing.size) {
-    const st = spawnSync('git', ['-C', repoRoot, 'status', '--porcelain', '-z', '--untracked-files=all', '--', ...removing], { encoding: 'utf8' });
+    const st = spawnSync('git', ['-C', repoRoot, 'status', '--porcelain', '-z', '--untracked-files=all', '--', ...removing], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     for (const ent of (st.stdout || '').split('\0')) if (ent.length > 3) changed.add(ent.slice(3));
   }
   const unrecoverable = [...removing].filter((p) => !tracked.has(p) || changed.has(p)).sort();

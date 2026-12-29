@@ -132,6 +132,9 @@ export function requireEscapeHatchReason(scriptName) {
 
 const remoteTips = new Map();
 
+/** The commit assertMainAtOrigin last accepted in this process; assertChecksPass compares HEAD with it. */
+export let acceptedHeadSha = null;
+
 /**
  * remoteTipSha(scriptName, branch) — the commit origin's <branch> points at
  * now, shared by every guard in this file and in deploy-guards.mjs and looked
@@ -236,7 +239,8 @@ export function assertMainAtOrigin(scriptName, opts = {}) {
 
   const allowed = new Set([...ALWAYS_ALLOWED_DIRTY, ...(opts.allowedDirty ?? [])]);
   // Not through git(), which trims: an unstaged edit's line starts with a space, and the path is at column 3.
-  const status = execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' });
+  // The flag beats a git config that hides new files.
+  const status = execFileSync('git', ['status', '--porcelain', '--untracked-files=normal'], { encoding: 'utf8' });
   const dirty = status
     .split('\n')
     .filter((l) => l.length > 0)
@@ -253,6 +257,7 @@ export function assertMainAtOrigin(scriptName, opts = {}) {
       `  git stash push -u -m "pre-deploy stash"`,
     ]);
   }
+  acceptedHeadSha = headSha;
 }
 
 function fail(scriptName, lines) {

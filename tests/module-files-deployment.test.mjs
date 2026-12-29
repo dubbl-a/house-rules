@@ -215,6 +215,17 @@ test('assert-main-at-origin: allowedDirty lets a listed file through, staged or 
   assert.match(other.stderr, /^ {3}M other\.txt$/m);
 });
 
+test('assert-main-at-origin: a git config that hides untracked files does not hide them from the guard', () => {
+  const { work } = makeRepoWithOrigin('main');
+  git(work, 'config', 'status.showUntrackedFiles', 'no');
+  writeFileSync(join(work, 'new.txt'), 'untracked\n');
+  const res = runGuard(work, "m.assertMainAtOrigin('deploy'); console.log('OK')");
+  assert.equal(res.status, 1, res.stdout);
+  assert.match(res.stderr, /^ {2}\?\? new\.txt$/m);
+  const allowed = runGuard(work, "m.assertMainAtOrigin('deploy', { allowUntracked: true }); console.log('OK')");
+  assert.equal(allowed.status, 0, allowed.stderr);
+});
+
 test('assert-main-at-origin: the wrong-branch refusal names the npm script, not a scripts/house path (#179)', () => {
   const { work } = makeRepoWithOrigin('main');
   execFileSync('git', ['-C', work, 'checkout', '-q', '-b', 'feature/x']);
@@ -835,6 +846,62 @@ test('deploy-guards: assertChecksPass sees a new file where the git config hides
   const res = runChecks(work, [nodeCheck("require('node:fs').writeFileSync('new.txt', 'changed')")]);
   assert.equal(res.status, 1, res.stdout);
   assert.match(res.stderr, /^ {2}\?\? new\.txt$/m);
+});
+
+test('deploy-guards: assertChecksPass runs in its own checkout when GIT_DIR and GIT_WORK_TREE name another', () => {
+  const { base, work } = makeRepoWithOrigin('main');
+  const other = makeRepoWithOrigin('main').work;
+  const cwdFile = join(base, 'cwd');
+  const res = runChecks(work, [nodeCheck("require('node:fs').writeFileSync(process.argv[1], process.cwd())", cwdFile)], {
+    env: { GIT_DIR: join(other, '.git'), GIT_WORK_TREE: other },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(readFileSync(cwdFile, 'utf8'), realpathSync(work));
+});
+
+test('deploy-guards: assertChecksPass gives git none of the deploy variables, so NODE_DEBUG does not print them', () => {
+  const { work } = makeRepoWithOrigin('main');
+  const res = runChecks(work, [nodeCheck('0')], {
+    opts: { passEnv: ['CHECK_WANTED'] },
+    env: { NODE_DEBUG: 'child_process', FAKE_API_TOKEN: 'not-a-real-token', CHECK_WANTED: 'for-the-check-only' },
+  });
+  // No assertion here prints stderr: on a failure it holds this process's whole environment.
+  assert.equal(res.status, 0);
+  assert.ok(res.stderr.includes('rev-parse'), 'control: the git launches were printed');
+  assert.ok(!res.stderr.includes('not-a-real-token'), 'a git launch printed a deploy variable');
+});
+
+/** assertMainAtOrigin, then `between`, then assertChecksPass with one check that writes `log`, all in one process. */
+function runChain(work, log, between, env = {}) {
+  const code = `m.assertMainAtOrigin('deploy'); ${between}; m.assertChecksPass('deploy', ${JSON.stringify([markCheck(log, 'a')])}); console.log('OK')`;
+  return runGuard(work, code, env);
+}
+
+test('deploy-guards: assertChecksPass refuses a HEAD that moved since assertMainAtOrigin accepted it, before running a check', () => {
+  const { base, work } = makeRepoWithOrigin('main');
+  const log = join(base, 'log');
+  const accepted = git(work, 'rev-parse', 'HEAD');
+  const commit = "process.getBuiltinModule('node:child_process').execFileSync('git', ['commit', '--allow-empty', '-q', '-m', 'another session'])";
+  const res = runChain(work, log, commit);
+  assert.equal(res.status, 1, res.stdout);
+  const moved = git(work, 'rev-parse', 'HEAD');
+  assert.match(res.stderr, new RegExp(`HEAD is ${moved}, not ${accepted}`));
+  assert.match(res.stderr, /Run the deploy again/);
+  assert.match(res.stderr, /DEPLOY_FROM=any/);
+  assert.equal(existsSync(log), false);
+});
+
+test('deploy-guards: assertChecksPass passes after assertMainAtOrigin when HEAD stayed, or with nothing accepted', () => {
+  const { base, work } = makeRepoWithOrigin('main');
+  const stayed = runChain(work, join(base, 'stayed'), '0');
+  assert.equal(stayed.status, 0, stayed.stderr);
+  // The override skips assertMainAtOrigin, so there is no accepted commit to compare with.
+  const bypass = "process.env.DEPLOY_FROM = 'any'";
+  const back = "delete process.env.DEPLOY_FROM";
+  const code = `${bypass}; m.assertMainAtOrigin('deploy'); ${back}; m.assertChecksPass('deploy', ${JSON.stringify([nodeCheck('0')])})`;
+  git(work, 'commit', '--allow-empty', '-q', '-m', 'not on origin');
+  const res = runGuard(work, code);
+  assert.equal(res.status, 0, res.stderr);
 });
 
 test('deploy-guards: DEPLOY_FROM=any skips assertChecksPass without running a check', () => {

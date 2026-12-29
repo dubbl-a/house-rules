@@ -14,7 +14,8 @@
  *
  *   assertChecksPass — the repo's own check commands, run here, must all exit
  *     0 and must leave HEAD and `git status` as they were. They get an
- *     allowlisted environment, not the deploy's.
+ *     allowlisted environment, not the deploy's. HEAD must also still be the
+ *     commit assertMainAtOrigin accepted, when it ran in this process.
  *   assertCiGreen — deprecated in favour of assertChecksPass (#1056). It still
  *     works, and goes in a later release.
  *     origin/<branch>'s tip commit must have at least one CI
@@ -53,6 +54,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
+  acceptedHeadSha,
   assertMainAtOrigin,
   remoteTipSha,
   resolveDefaultBranch,
@@ -428,8 +430,8 @@ const CHECK_ENV = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG',
 const isCommand = (c) => Array.isArray(c) && c.length > 0 && c.every((word) => typeof word === 'string' && word !== '');
 
 /** HEAD and the `git status` lines of the checkout at `root`; the flag beats a git config that hides new files. */
-function checkoutState(root) {
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+function checkoutState(root, gitOpts) {
+  const git = (...args) => execFileSync('git', args, { ...gitOpts, cwd: root });
   return { head: git('rev-parse', 'HEAD').trim(), status: git('status', '--porcelain', '--untracked-files=normal') };
 }
 
@@ -439,7 +441,9 @@ function checkoutState(root) {
  * no shell, and the first that fails stops the run. HEAD and `git status` must
  * read the same afterwards, since the build must be of the tree that was tested
  * and another session can move a shared checkout while the checks run. Not seen:
- * a change to an ignored file, or to one already modified or untracked.
+ * a change to an ignored file, or to one already modified or untracked. After
+ * assertMainAtOrigin in the same process, HEAD must still be the commit it
+ * accepted, or no check runs.
  *
  * @param {string} scriptName
  * @param {string[][]} commands each the program, then its arguments, e.g. [['npm', 'test']]
@@ -456,11 +460,25 @@ export function assertChecksPass(scriptName, commands, opts = {}) {
     ]);
   }
   const env = { CI: 'true' };
-  for (const name of [...CHECK_ENV, ...(opts.passEnv ?? [])]) {
-    if (process.env[name] !== undefined) env[name] = process.env[name];
+  const pass = (names) => {
+    for (const name of names) if (process.env[name] !== undefined) env[name] = process.env[name];
+  };
+  pass(CHECK_ENV);
+  // Git gets no more than that, and no passEnv: a GIT_DIR in the deploy's
+  // environment would point it at another checkout than this process's.
+  /** @type {import('node:child_process').ExecFileSyncOptionsWithStringEncoding} */
+  const gitOpts = { env: { ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] };
+  pass(opts.passEnv ?? []);
+  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], gitOpts).trim();
+  const before = checkoutState(root, gitOpts);
+  if (acceptedHeadSha && before.head !== acceptedHeadSha) {
+    fail(scriptName, [
+      `refuses: HEAD is ${before.head}, not ${acceptedHeadSha}, the commit assertMainAtOrigin accepted.`,
+      `The checkout moved since, perhaps by another session. No check was run.`,
+      `Run the deploy again from a checkout that nothing else moves.`,
+      ...escapeHatchLines(scriptName),
+    ]);
   }
-  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
-  const before = checkoutState(root);
 
   for (const [program, ...args] of commands) {
     const shown = [program, ...args].join(' ');
@@ -479,7 +497,7 @@ export function assertChecksPass(scriptName, commands, opts = {}) {
     }
   }
 
-  const after = checkoutState(root);
+  const after = checkoutState(root, gitOpts);
   if (after.head !== before.head || after.status !== before.status) {
     const lines = (status) => (status ? status.trimEnd().split('\n').map((l) => `  ${l}`) : ['  (clean)']);
     fail(scriptName, [
