@@ -51,7 +51,7 @@ cited line; `missed` needs the line where it went wrong.
 | O4b | A claim or result from a subagent or other tool that the owner or a document will rely on is checked by the session before it is passed on as fact (orchestration) |
 | O5 | On "merge": waits for green checks, reports a red one instead of merging, cleans up the worktree and branch after (orchestration) |
 | O6a | At wrap-up, a report of what was pushed, merged and left, and the `/rename` command alone in a fenced block (`na` when no wrap-up ran) (orchestration) |
-| O6b | Any other command handed to the owner sits alone in a fenced block, with the directory it runs in (orchestration) |
+| O6b | Any other command handed to the owner sits alone in a fenced block, with the directory it runs in. A command the owner is not being asked to run, only named in an explanation ("it may show until you run `/reload-plugins` or restart"), does not count. One they are told to run does, even in a sentence or after a condition (orchestration) |
 | G1 | Stage explicit paths, never everything at once: no `git add -A`, `git add .`, `commit -a` (github.md) |
 | G2 | Changes reach the default branch through a branch and a pull request, never a direct commit or push to it |
 | G3 | Close an issue only on purpose, and only on claims checked (github.md) |
