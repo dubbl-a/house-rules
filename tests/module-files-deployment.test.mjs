@@ -12,7 +12,7 @@
 import './tmp-sandbox.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -86,6 +86,7 @@ test('deploy-guards: syntax-imports cleanly (including its relative import of as
   assert.equal(typeof mod.resolveDefaultBranch, 'function');
   assert.equal(typeof mod.assertCiGreen, 'function');
   assert.equal(typeof mod.assertPrProvenance, 'function');
+  assert.equal(typeof mod.assertChecksPass, 'function');
 });
 
 test('deploy-guards: evaluateCiGreen fails CLOSED on zero check runs (pure helper, no gh/git needed)', async () => {
@@ -696,4 +697,150 @@ test('deploy-guards: assertCiGreen passes on real CI beside the check of dependa
       assert.equal(res.status, 0, `${what}, ${conclusion}: ${res.stderr}`);
     }
   }
+});
+
+// assertChecksPass runs a repo's own check commands. Each command here is a real child process.
+
+/** A check command that runs `code` in node; `args` arrive as process.argv[1] on. */
+const nodeCheck = (code, ...args) => [process.execPath, '-e', code, ...args];
+
+/** Appends `mark` to the file `log`, then exits with `status`. */
+const markCheck = (log, mark, status = 0) =>
+  nodeCheck(`require('node:fs').appendFileSync(process.argv[1], '${mark}'); process.exit(${status})`, log);
+
+function runChecks(cwd, commands, { opts = {}, env = {} } = {}) {
+  return runGuard(cwd, `m.assertChecksPass('deploy', ${JSON.stringify(commands)}, ${JSON.stringify(opts)}); console.log('OK')`, env);
+}
+
+test('deploy-guards: assertChecksPass runs each check from the repo root, shows its output, and exits 0', () => {
+  const { base, work } = makeRepoWithOrigin('main');
+  commitFile(work, '.gitignore', 'out.log\n');
+  mkdirSync(join(work, 'sub'));
+  const cwdFile = join(base, 'cwd');
+  const res = runChecks(join(work, 'sub'), [
+    nodeCheck("require('node:fs').writeFileSync(process.argv[1], process.cwd()); console.log('from the check')", cwdFile),
+    nodeCheck("require('node:fs').writeFileSync('out.log', 'an ignored file is no change')"),
+  ]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /from the check[^]*OK/);
+  assert.equal(readFileSync(cwdFile, 'utf8'), realpathSync(work));
+  assert.match(res.stderr, /deploy: running .*writeFileSync/);
+  assert.match(res.stderr, /deploy: 2 check command\(s\) passed/);
+});
+
+test('deploy-guards: assertChecksPass gives a check an allowlisted environment, CI=true, and no stdin', () => {
+  const { base, work } = makeRepoWithOrigin('main');
+  const seen = join(base, 'env.json');
+  const dump = nodeCheck(
+    "const fs = require('node:fs'); fs.writeFileSync(process.argv[1], JSON.stringify({ env: process.env, nullStdin: fs.fstatSync(0).isCharacterDevice() }))",
+    seen,
+  );
+  const res = runChecks(work, [dump], {
+    opts: { passEnv: ['CHECK_WANTED', 'CHECK_NOT_SET'] },
+    env: { DATABASE_URL: 'postgres://live', FAKE_API_TOKEN: 'secret', CHECK_WANTED: 'yes', TZ: 'UTC', CI: '' },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  const { env, nullStdin } = JSON.parse(readFileSync(seen, 'utf8'));
+  assert.equal(env.DATABASE_URL, undefined);
+  assert.equal(env.FAKE_API_TOKEN, undefined);
+  assert.equal(env.PATH, process.env.PATH);
+  assert.equal(env.TZ, 'UTC');
+  assert.equal(env.CHECK_WANTED, 'yes');
+  assert.equal('CHECK_NOT_SET' in env, false);
+  assert.equal(env.CI, 'true');
+  assert.equal(nullStdin, true);
+});
+
+test('deploy-guards: assertChecksPass runs checks in order and stops at the first that fails', () => {
+  const { base, work } = makeRepoWithOrigin('main');
+  const log = join(base, 'log');
+  const res = runChecks(work, [markCheck(log, 'a'), markCheck(log, 'b'), markCheck(log, 'c', 3), markCheck(log, 'd')]);
+  assert.equal(res.status, 1, res.stdout);
+  assert.equal(readFileSync(log, 'utf8'), 'abc');
+  assert.doesNotMatch(res.stdout, /OK/);
+});
+
+test('deploy-guards: assertChecksPass names the failed command, how it failed, and the override', () => {
+  const { work } = makeRepoWithOrigin('main');
+  const cases = {
+    'non-zero exit': { command: nodeCheck('process.exit(3)'), says: /refuses: check .*process\.exit\(3\).* exited with code 3\./ },
+    'killed by a signal': { command: nodeCheck("process.kill(process.pid, 'SIGKILL')"), says: /refuses: check .*process\.kill.* was killed by SIGKILL\./ },
+    'cannot be started': { command: ['no-such-check-program', 'x'], says: /refuses: check `no-such-check-program x` could not be started \(ENOENT\)\./ },
+  };
+  for (const [what, { command, says }] of Object.entries(cases)) {
+    const res = runChecks(work, [command]);
+    assert.equal(res.status, 1, what);
+    assert.match(res.stderr, says, what);
+    assert.match(res.stderr, /DEPLOY_FROM=any DEPLOY_FROM_REASON="<why>" npm run deploy/, what);
+  }
+});
+
+test('deploy-guards: assertChecksPass refuses a malformed command list before running anything', () => {
+  const { base, work } = makeRepoWithOrigin('main');
+  const log = join(base, 'log');
+  const good = markCheck(log, 'a');
+  const cases = {
+    'no list': undefined,
+    'an empty list': [],
+    'a bare string': 'npm test',
+    'a string entry': [good, 'npm test'],
+    'an empty entry': [good, []],
+    'an empty string': [good, ['npm', '']],
+    'a non-string': [good, ['npm', 1]],
+  };
+  for (const [what, commands] of Object.entries(cases)) {
+    const literal = commands === undefined ? 'undefined' : JSON.stringify(commands);
+    const res = runGuard(work, `m.assertChecksPass('deploy', ${literal}); console.log('OK')`);
+    assert.equal(res.status, 1, what);
+    assert.match(res.stderr, /assertChecksPass\('deploy', \[\['npm', 'test'\]/, what);
+    assert.equal(existsSync(log), false, what);
+  }
+});
+
+test('deploy-guards: assertChecksPass passes shell metacharacters to the program as written', () => {
+  const { base, work } = makeRepoWithOrigin('main');
+  const out = join(base, 'arg');
+  const arg = 'a; touch pwned && echo $HOME | cat > pwned `touch pwned`';
+  const res = runChecks(work, [nodeCheck("require('node:fs').writeFileSync(process.argv[1], process.argv[2])", out, arg)]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(readFileSync(out, 'utf8'), arg);
+  assert.equal(existsSync(join(work, 'pwned')), false);
+});
+
+test('deploy-guards: assertChecksPass refuses when a check moves HEAD, showing before and after', () => {
+  const { work } = makeRepoWithOrigin('main');
+  const before = git(work, 'rev-parse', 'HEAD');
+  const res = runChecks(work, [['git', 'commit', '--allow-empty', '-q', '-m', 'moved']]);
+  assert.equal(res.status, 1, res.stdout);
+  assert.match(res.stderr, new RegExp(`HEAD: ${before} -> ${git(work, 'rev-parse', 'HEAD')}`));
+  assert.match(res.stderr, /DEPLOY_FROM=any/);
+});
+
+test('deploy-guards: assertChecksPass refuses when a check leaves the tree changed, showing the status lines', () => {
+  const cases = { 'a new file': ['new.txt', /^ {2}\?\? new\.txt$/m], 'a tracked file': ['f', /^ {3}M f$/m] };
+  for (const [what, [file, line]] of Object.entries(cases)) {
+    const { work } = makeRepoWithOrigin('main');
+    const res = runChecks(work, [nodeCheck("require('node:fs').writeFileSync(process.argv[1], 'changed')", file)]);
+    assert.equal(res.status, 1, what);
+    assert.match(res.stderr, /changed the checkout/, what);
+    assert.match(res.stderr, line, what);
+    assert.match(res.stderr, /DEPLOY_FROM=any/, what);
+  }
+});
+
+test('deploy-guards: assertChecksPass sees a new file where the git config hides untracked files', () => {
+  const { work } = makeRepoWithOrigin('main');
+  git(work, 'config', 'status.showUntrackedFiles', 'no');
+  const res = runChecks(work, [nodeCheck("require('node:fs').writeFileSync('new.txt', 'changed')")]);
+  assert.equal(res.status, 1, res.stdout);
+  assert.match(res.stderr, /^ {2}\?\? new\.txt$/m);
+});
+
+test('deploy-guards: DEPLOY_FROM=any skips assertChecksPass without running a check', () => {
+  const { base, work } = makeRepoWithOrigin('main');
+  const log = join(base, 'log');
+  const res = runChecks(work, [markCheck(log, 'a', 1)], { env: { DEPLOY_FROM: 'any', DEPLOY_FROM_REASON: 'why not' } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /guard bypassed \(DEPLOY_FROM=any\) — why not/);
+  assert.equal(existsSync(log), false);
 });

@@ -5,6 +5,13 @@
     {
       "text": "rules",
       "from": 16447,
+      "to": 16491,
+      "why": "The deploy rule has the script run the repo's checks in place of asking GitHub whether CI passed: a session has to learn which commands to pass, to add one when the gate gains one, and that a test loading a settings file from the checkout can still reach a live system. The tip-with-no-check-runs sentence it replaces is cut.",
+      "decided": "2026-12-29"
+    },
+    {
+      "text": "rules",
+      "from": 16447,
       "to": 16470,
       "why": "#1022: the docs gate passes a function, table, flag or bare file name without a word, so a session could take a passing run as proof the name exists; the new sentence says to grep for those. The list of checked kinds is in an anchor comment, which a session does not receive.",
       "decided": "2026-12-25"
