@@ -30,7 +30,7 @@ Added from an adopter, dated 2026-10-25 (#487): following "leave learnings to au
 operational facts in memory over two weeks (credential scopes and their grant dates, approved
 write carve-outs, decisions with alternatives, process facts). An audit of 43 entries sorted
 them as 13 personal, 15 already in the repo, 11 memory-only operational facts, 2 stale, and 2
-in flight. Anthropic's memory page says auto memory is machine-local ("Files are not shared
+in flight. Anthropic's memory page said then that auto memory is machine-local ("Files are not shared
 across machines or cloud environments") and that a project CLAUDE.md is "Team-shared
 instructions for the project", so the rule now sends personal preferences and collaboration
 feedback to memory and every operational fact to its repo home by PR
@@ -144,15 +144,24 @@ watches it warns and never fails; ADR 0008 records that boundary and the two env
 variables it honors.
 
 Machine-local also means unbacked. Auto memory and the user-scope `~/.claude/CLAUDE.md` hold the
-user's standing preferences and corrections, nothing syncs or versions either one, and a lost disk
-loses both. Back them up outside house, which vendors no rule for it because these are the user's
-own facts, not a repo's practice. The traps found on 2026-10-24 against Claude Code 2.1.310: a
+user's standing preferences and corrections, nothing versions either one, nothing syncs the second,
+and a lost disk loses both unless the memory was moved to the account (next paragraph). Back them up
+outside house, which vendors no rule for it because these are the user's own facts, not a repo's
+practice. The traps found on 2026-10-24 against Claude Code 2.1.310: a
 user-scope `autoMemoryDirectory` is one folder every project shares (the per-project path is
 skipped once it is set), and a checked-in `.claude/settings.json` cannot set it at all; Edit and
 Write refuse to write through a symlinked CLAUDE.md; and a live git checkout must not sit in a
 synced folder. What holds up is mirroring real copies of both stores into a private repo on a
 schedule or a file watch, with a secret scan before each commit. The research and its sources are
 in #219.
+
+Memory can also live in the Claude account, dated 2026-12-29. Claude Code 2.1.358 carries a `/memory`
+choice that, by its own text, moves a folder's notes there "so Claude remembers across devices and cloud
+sessions". It was read in the binary, not tried. Anthropic's docs and changelog do not mention it, and
+its memory page has dropped the sentence that files are not shared across machines. For a folder that has moved, no `MEMORY.md` is in use: the server builds the index, so
+the checker's warning and `/house-rules:trim-memory` have nothing to read there. The account is not a
+backup, because resetting memory on claude.ai cannot be undone, and a mirror job stops seeing new
+notes. The evidence, the risks and the steps are in `research/memory-sync/2026-12-29.md`.
 
 Native floor, as of 2026-09-02: the MEMORY.md index and its documented load limit, which the
 harness asks Claude to shorten after a write and errors on once the index sits over the ceiling
@@ -2355,6 +2364,9 @@ cloud session, or subagent (https://code.claude.com/docs/en/memory, re-read 2026
 The docs still said the main conversation's auto memory "isn't loaded into subagents" (a fork
 excepted), but #342 observed it in 77 of 78 plugin `house-rules:researcher` runs on Claude Code
 2.1.305, so the rule claims only that the docs promise it to no other subagent.
+Memory kept in the Claude account is meant to reach other computers and cloud sessions (2026-12-29, under
+"Keep the auto-memory index to hooks, and hold it under its cap"). The rule stands: another person, another
+tool and a reviewer still cannot read it.
 
 Added from an adopter, dated 2026-10-25 (#488): a repo whose handoff carried workflow IDs, test
 record IDs, and rollback snapshot paths, none of which can go in an issue, a tracker, or a

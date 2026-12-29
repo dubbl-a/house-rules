@@ -278,7 +278,7 @@ take. A merged and finished pull request needs none; say so in the report.
   that picks the work up comments as it goes and clears the pointer.
 
 **Fields**, about one screen, pointers and not copies, carrying what a fresh session cannot get
-from the repo or machine-local auto memory. Never copy in a gate verdict or a count table, which a
+from the repo or auto memory. Never copy in a gate verdict or a count table, which a
 re-run reproduces; any other fact that is costly to re-derive goes in Findings.
 
 - Updated date and commit SHA.
