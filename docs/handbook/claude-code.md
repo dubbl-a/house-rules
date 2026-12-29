@@ -477,8 +477,26 @@ conversation's history and given only the request and the diff, and keeps a quic
 inline. It names the history because Codex's `spawn_agent` forks the parent's by default: under an
 earlier wording that asked only for a fresh agent that did not write the change, every reviewer
 inherited the parent's turns. Claude Code reads the same text through the `@AGENTS.md` import, so the
-paragraph was written to open "Other agents", and the runs below are of that visible form. It now sits
-in a one-line comment without those words, which Claude Code drops.
+paragraph was written to open "Other agents", and the runs on 2026-12-21 and 2026-12-22 below are of
+that visible form. It now sits in a one-line comment without those words, which Claude Code drops.
+
+Codex follows the comment form too (issue #1016). It was run twice on 2026-12-28 with codex-cli 0.180.0
+(`codex exec -s workspace-write`, gpt-6.3-astra at its default effort) on the synthetic adopter's
+multi-file change, with the default modules on and nothing in the prompt about rules, agents or review.
+In both runs `--coload-for` ran before the first edit, a worker was spawned before it, a new reviewer
+with `fork_turns="none"` came after the worker's last edit, and the final message said the hooks were
+not armed. In one of them the main session spawned the worker first, and each then looked up the rules
+for its own files. Both changes passed their own tests and the six hidden checks. Parent, worker and
+reviewer together took 0.80 to 0.81 million input tokens, without Codex's own approval reviewer.
+Neither run had a control, and session variables were withheld from Codex, which the issue's steps do
+not ask for.
+
+Those runs also showed the checker failing in Codex's Linux sandbox, which refuses a child process a
+stdin pipe. `--coload-for` stopped with `not a git repository`, or with `--repo .` said that no rule
+loads on a file that a rule covers. A full check, and `house render`, never ended. Codex got past the
+lookup by asking to run it outside the sandbox. Both scripts now start git without that pipe, and
+`tests/check/fixtures/no-stdin-pipe.cjs` stands in for the sandbox in the tests. `house render --apply`
+still cannot finish there: the sandbox keeps `.git` read-only, so it cannot arm the hooks, and it says so.
 
 It was run on 2026-12-21 with codex-cli 0.179.0 (`codex exec`, gpt-6.2-sol at medium effort), each run
 in its own repo, with no prompt naming agents or review. Token figures are input tokens for the parent
@@ -589,7 +607,14 @@ What is not settled, and what to rely on instead:
 
 `/house-rules:codex-review` has Codex review one diff as a second opinion. It comes with the plugin,
 so it needs no change in an adopter's repo. It is manual-only, and the session-start text does not
-name it: whether Codex finds what the house refuter misses is still unmeasured (issue #750).
+name it (issue #750, still open).
+
+One adopter's pull request on 2026-12-26 gives the only like-for-like count so far: the house refuter
+and Codex, both on the same commit, neither shown the other's report. Each reported seven findings, and
+three were the same. Of the refuter's own four, one was a malformed connection string that printed its
+password, which it found by running the code. Of Codex's own four, all from reading, the session took
+two as real: one was fixed and one was listed as a known limit. That is one change, so it shows that
+each can find what the other misses, not how often.
 
 The person signs in to their own ChatGPT plan with a device code, once per cloud session. The owner
 chose that on 2026-12-28 over an API key, which OpenAI recommends for automation and bills at API

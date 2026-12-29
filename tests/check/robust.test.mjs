@@ -108,3 +108,37 @@ test('robust: a full run ends with a FIFO at any file the checker reads by name'
     assert.equal(r.error, undefined, `checker hung on ${rel}`);
   }
 });
+
+// Codex runs the checker inside a sandbox that refuses a stdin pipe. The lookup then said "no rule
+// loads" for a path that a rule covers, and a full run never ended.
+test('robust: a host that refuses a stdin pipe gets the same answers', () => {
+  const dir = sandbox({
+    'src/a.ts': 'export const x = 1;\n',
+    '.gitignore': 'out/\n',
+    '.claude/rules/house/one.md': '---\npaths:\n  - "src/**"\n---\n\n# One\n',
+    'house.json': houseJson(),
+  });
+  const preload = join(import.meta.dirname, 'fixtures', 'no-stdin-pipe.cjs');
+  const check = (pre, args) => spawnSync(process.execPath, [...pre, CHECK_SRC, ...args], { cwd: dir, encoding: 'utf8', timeout: 60000 });
+  for (const args of [['--coload-for', 'src/a.ts'], ['--repo', '.', '--coload-for', 'src/a.ts'], ['--floor-status'], ['--repo', '.']]) {
+    const free = check([], args);
+    const held = check(['--require', preload], args);
+    assert.equal(held.status, free.status, `${args.join(' ')}: ${held.stderr}`);
+    assert.equal(held.stdout, free.stdout, args.join(' '));
+  }
+  assert.match(check(['--require', preload], ['--coload-for', 'src/a.ts']).stdout, /one\.md/);
+});
+
+test('robust: the ignore check is answered on a host that refuses a stdin pipe', () => {
+  const dir = sandbox({
+    'README.md': 'Build output lands in `scripts/reports/`.\n',
+    'scripts/build.mjs': 'export const x = 1;\n',
+    '.gitignore': 'scripts/reports\n',
+  });
+  const preload = join(import.meta.dirname, 'fixtures', 'no-stdin-pipe.cjs');
+  const drift = () => spawnSync(process.execPath, ['--require', preload, CHECK_SRC, '--repo', dir, '--only=drift'], { encoding: 'utf8' });
+  assert.equal(drift().status, 0, drift().stdout);
+  execFileSync('git', ['rm', '-q', '--cached', '.gitignore'], { cwd: dir });
+  rmSync(join(dir, '.gitignore'));
+  assert.match(drift().stdout, /scripts\/reports/, 'control: the path is a finding once nothing ignores it');
+});

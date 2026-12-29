@@ -1583,6 +1583,16 @@ test('#18 render: warns about an ignored destination in dry run and --apply, sti
   assert.ok(existsSync(join(repo, '.house', 'check.mjs')), 'the file is still written; the warning is advisory');
 });
 
+// Codex's Linux sandbox refuses a stdin pipe; the preload stands in for it. Render never ended there.
+test('render: a host that refuses a stdin pipe gets the same plan and ignore warnings', () => {
+  const { cliPath, repo } = fixtureAndRepo({ 'README.md': '# hi\n', 'src/a.js': '//a\n', 'scripts/b.mjs': '//b\n', '.gitignore': '.house/\n' });
+  writeHouseJson(repo, { ...BASE_HOUSE_JSON, modules: { alpha: { enabled: true, config: {} } } });
+  const held = { NODE_OPTIONS: `--require=${join(HERE, 'check', 'fixtures', 'no-stdin-pipe.cjs')}` };
+  const free = runCli(cliPath, ['render', '--repo', repo]);
+  assert.match(free.out, /\.gitignore:1/, 'control: this plan needs the ignore check');
+  assert.deepEqual(runCli(cliPath, ['render', '--repo', repo], held), free);
+});
+
 test('#18 doctor: reports git-ignored house destinations in both states', () => {
   const { cliPath } = buildFixturePlugin();
 

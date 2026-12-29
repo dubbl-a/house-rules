@@ -49,9 +49,17 @@ background command:
 env -u CODEX_API_KEY -u CODEX_ACCESS_TOKEN CODEX_HOME="$HOME/.codex-review" ~/.codex-cli/node_modules/.bin/codex login --device-auth
 ```
 
-Read its output, give the person the link and the one-time code, and end the turn. The command exits
-when they approve, which brings you back; the code lasts 15 minutes. If ChatGPT refuses the code, they
-turn on device code login in ChatGPT's security settings, or a workspace admin does.
+Read its output, then end the turn with a message that opens like this, since a link inside a paragraph
+is easy to miss:
+
+> The review is ready to go and only needs your ChatGPT sign-in:
+>
+> 1. Open <the link, in full>
+> 2. Enter `<the code>`
+
+Repeat both steps in full in any later message that still waits on the sign-in. The command exits when
+they approve, which brings you back; the code lasts 15 minutes. If ChatGPT refuses the code, they turn
+on device code login in ChatGPT's security settings, or a workspace admin does.
 
 ## 3. Clone the branch
 
