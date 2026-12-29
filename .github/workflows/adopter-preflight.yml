@@ -47,6 +47,7 @@ jobs:
           - { repo: arohi-workshop, branch: main }
           - { repo: secondarrow, branch: main }
           - { repo: resume-tailor, branch: main }
+          - { repo: walden, branch: main }
     env:
       REPO: dubbl-a/${{ matrix.repo }}
     steps:
