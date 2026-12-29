@@ -3892,6 +3892,110 @@ test('#161 with no remote, or a remote default branch with no house.json, render
   const repo = adoptedAfterRemote(cliPath);
   exits(0, runCli(cliPath, ['render', '--repo', repo, '--apply']));
   assert.deepEqual(floorPresent(repo), [], 'origin/main has no house.json: nothing to protect');
+
+  // git exits 128 here too, as it does for a repository it will not read.
+  const plain = adoptedFloorFixture();
+  rmSync(join(plain.repo, '.git'), { recursive: true });
+  githubOffInWorkingTree(plain.repo);
+  exits(0, runCli(plain.cliPath, ['render', '--repo', plain.repo, '--apply']));
+  assert.deepEqual(floorPresent(plain.repo), [], 'no git repository: no remote policy to protect');
+});
+
+// Codex's Linux sandbox refuses a stdin pipe (#1016): a git call that asked for one failed, the failure
+// read as "no remote policy", and the floor went.
+test('#161 the floor hold reads the remote policy on a host that refuses a stdin pipe', () => {
+  const { cliPath } = buildFloorFixture();
+  const { clone } = adoptedFloorRemote(cliPath);
+  githubOffInWorkingTree(clone);
+  const held = { NODE_OPTIONS: `--require=${join(HERE, 'check', 'fixtures', 'no-stdin-pipe.cjs')}` };
+  const r = exits(1, runCli(cliPath, ['render', '--repo', clone, '--apply'], held));
+  assert.match(r.err, /origin\/main:house\.json, the policy the remote's default branch runs, does not turn/);
+  assert.deepEqual(floorPresent(clone), FLOOR_FILES);
+});
+
+// Every call that reads the policy, not started or killed: neither is git saying there is none.
+for (const [failing, why] of [['symbolic-ref', 'EAGAIN'], ['--verify', 'killed by SIGKILL'], ['ls-tree', 'EAGAIN'], ['cat-file', 'killed by SIGKILL']]) {
+  test(`#161 the floor stays when git ${failing} is ${why}, and the message says what to do`, () => {
+    const { cliPath } = buildFloorFixture();
+    const preload = join(tempDir('house-failing-git-'), 'fail-git.cjs');
+    writeFileSync(preload, `const cp = require('node:child_process');
+const { spawnSync } = cp;
+cp.spawnSync = (cmd, args, opts) => {
+  if (cmd !== 'git' || !args.includes(${JSON.stringify(failing)})) return spawnSync(cmd, args, opts);
+  if (${JSON.stringify(why)} !== 'EAGAIN') return spawnSync('sh', ['-c', 'kill -KILL $$'], opts);
+  return { error: Object.assign(new Error('spawnSync git EAGAIN'), { code: 'EAGAIN' }), status: null, stdout: null, stderr: null };
+};
+require('node:module').syncBuiltinESMExports();
+`);
+    const { clone } = adoptedFloorRemote(cliPath);
+    githubOffInWorkingTree(clone);
+    const before = gitStatusShort(clone);
+    const r = runCli(cliPath, ['render', '--repo', clone, '--apply'], { NODE_OPTIONS: `--require=${preload}` });
+    assert.deepEqual(floorPresent(clone), FLOOR_FILES, r.out + r.err);
+    exits(1, r);
+    assert.match(r.out, new RegExp(`^REFUSE\\s+\\.githooks/pre-push\\s+\\(git-hook floor; git did not answer \\(${why}\\)`, 'm'));
+    assert.match(r.err, new RegExp(`git did not answer \\(${why}\\).*Nothing was written.*\`git [^\`]*${failing}.*run \`house render\` again`));
+    assert.equal(gitStatusShort(clone), before);
+  });
+}
+
+// git ran and exited 128, which is not "no such ref".
+test('#161 the floor stays where git refuses the repository as of dubious ownership', () => {
+  const { cliPath } = buildFloorFixture();
+  const env = { ...isolatedGitEnv(), GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' };
+  for (const [cmd, ...rest] of [['render'], ['disable', 'github', '--why', 'fixture'], ['uninstall']]) {
+    const { clone } = adoptedFloorRemote(cliPath);
+    if (cmd === 'render') githubOffInWorkingTree(clone);
+    const r = runCli(cliPath, [cmd, ...rest, '--repo', clone, '--apply'], env);
+    assert.deepEqual(floorPresent(clone), FLOOR_FILES, `${cmd}: ${r.out}${r.err}`);
+    exits(1, r, cmd);
+    assert.match(r.err, /git did not answer \(exit status 128\).*Nothing was written/, cmd);
+  }
+});
+
+test('#161 the floor hold reads the repo it renders, not one GIT_DIR or GIT_COMMON_DIR names', () => {
+  const { cliPath } = buildFloorFixture();
+  const other = join(buildFloorRepo(), '.git');
+  for (const env of [{ GIT_DIR: other }, { GIT_COMMON_DIR: other }]) {
+    const { clone } = adoptedFloorRemote(cliPath);
+    githubOffInWorkingTree(clone);
+    const r = runCli(cliPath, ['render', '--repo', clone, '--apply'], env);
+    assert.deepEqual(floorPresent(clone), FLOOR_FILES, Object.keys(env) + r.out + r.err);
+    exits(1, r);
+    assert.match(r.err, /origin\/main:house\.json, the policy the remote's default branch runs, does not turn/);
+  }
+});
+
+// With no .git on disk, GIT_DIR is the only way to the repo, and to its remote's policy.
+test('#161 the floor hold follows GIT_DIR where the folder holds no .git', () => {
+  const { cliPath } = buildFloorFixture();
+  const { clone } = adoptedFloorRemote(cliPath);
+  githubOffInWorkingTree(clone);
+  const gitDir = join(tempDir('house-external-git-'), 'repo.git');
+  renameSync(join(clone, '.git'), gitDir);
+  const r = runCli(cliPath, ['render', '--repo', clone, '--apply'], { GIT_DIR: gitDir, GIT_WORK_TREE: clone });
+  assert.deepEqual(floorPresent(clone), FLOOR_FILES, r.out + r.err);
+  exits(1, r);
+  assert.match(r.err, /origin\/main:house\.json, the policy the remote's default branch runs, does not turn/);
+});
+
+test('#161 the floor stays in an offline partial clone that never fetched the remote house.json', () => {
+  const { cliPath } = buildFloorFixture();
+  const { remote, clone: full } = adoptedFloorRemote(cliPath);
+  execFileSync('git', ['-C', remote, 'config', 'uploadpack.allowFilter', 'true']);
+  const clone = join(tempDir('house-partial-161-'), 'clone');
+  execFileSync('git', ['clone', '-q', '--filter=blob:none', `file://${remote}`, clone]);
+  // The remote's house.json moves on, and the fetch brings its commit without the file.
+  editJson(full, 'house.json', (house) => { house.moved = true; });
+  commitAll(full, 'move house.json');
+  execFileSync('git', ['-C', full, 'push', '-q', 'origin', 'HEAD:main']);
+  execFileSync('git', ['-C', clone, 'fetch', '-q', 'origin']);
+  renameSync(remote, `${remote}.offline`);
+  githubOffInWorkingTree(clone);
+  const r = runCli(cliPath, ['render', '--repo', clone, '--apply']);
+  assert.deepEqual(floorPresent(clone), FLOOR_FILES, r.out + r.err);
+  exits(1, r);
+  assert.match(r.err, /git did not answer \(exit status 128\).*cat-file blob refs\/remotes\/origin\/\S+:house\.json/);
 });
 
 test('#161 doctor with github off reports a core.hooksPath naming a directory that does not exist', () => {

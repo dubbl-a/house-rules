@@ -1811,23 +1811,60 @@ function floorPathsLeftLines(repoRoot, modules, handled) {
 // floor before a merge, or a push to a protected branch meets nothing. Removal
 // waits until the remote-tracking default branch's house.json has it off; no
 // network call.
+// { ref: null } means no such ref; { noAnswer } means git did not say, which is not the same.
 function remoteDefaultRef(repoRoot) {
-  const head = spawnSync('git', ['-C', repoRoot, 'symbolic-ref', '-q', 'refs/remotes/origin/HEAD'], { encoding: 'utf8' });
-  const named = head.status === 0 ? (head.stdout || '').trim() : '';
+  const head = askPolicyGit(repoRoot, ['symbolic-ref', '-q', 'refs/remotes/origin/HEAD'], 1);
+  if (head.noAnswer) return head;
+  const named = head.status === 0 ? head.stdout.trim() : '';
   for (const ref of [named, 'refs/remotes/origin/main', 'refs/remotes/origin/master'].filter(Boolean)) {
-    const ok = spawnSync('git', ['-C', repoRoot, '--no-replace-objects', 'rev-parse', '--verify', '-q', `${ref}^{commit}`], { encoding: 'utf8' });
-    if (ok.status === 0) return ref;
+    const ok = askPolicyGit(repoRoot, ['--no-replace-objects', 'rev-parse', '--verify', '-q', `${ref}^{commit}`], 1);
+    if (ok.noAnswer) return ok;
+    if (ok.status === 0) return { ref };
   }
-  return null;
+  return { ref: null };
+}
+
+// Exit 0, and `no` where the command has such a status, are answers. A git that
+// was not started, was killed, or exited otherwise (a repository it will not
+// trust, an object it cannot fetch) is not, so the floor holds. Outside any
+// repository git exits 128 too, and there is no remote policy to protect. A
+// GIT_DIR counts only where no .git on disk says which repo this is.
+function askPolicyGit(repoRoot, args, no) {
+  const { GIT_DIR, GIT_COMMON_DIR, ...own } = process.env;
+  const env = hasDotGit(repoRoot) ? own : process.env;
+  const res = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (!res.error && (res.status === 0 || res.status === no)) return res;
+  if (!res.error && res.status === 128 && !hasDotGit(repoRoot)) return res;
+  const noAnswer = res.error?.code || (res.signal ? `killed by ${res.signal}` : `exit status ${res.status}`);
+  return { noAnswer, command: ['git', ...args.map((a) => (a.includes('^{') ? `'${a}'` : a))].join(' ') };
+}
+
+// Read from disk, since git's exit status does not tell this apart.
+function hasDotGit(dir) {
+  let at;
+  try { at = realpathSync.native(dir); } catch { return true; }
+  for (;;) {
+    if (existsSync(path.join(at, '.git'))) return true;
+    const up = path.dirname(at);
+    if (up === at) return false;
+    at = up;
+  }
 }
 
 // Only a literal modules.github.enabled false releases it, as the floor's own
 // reader does; an unreadable house.json holds.
 function remoteFloorHold(repoRoot) {
-  const ref = remoteDefaultRef(repoRoot);
+  const found = remoteDefaultRef(repoRoot);
+  if (found.noAnswer) return found;
+  const { ref } = found;
   if (!ref) return null;
-  const blob = spawnSync('git', ['-C', repoRoot, '--no-replace-objects', 'cat-file', 'blob', `${ref}:house.json`], { encoding: 'utf8' });
-  if (blob.status !== 0) return null;
+  // cat-file fails alike for a commit with no house.json and one it cannot read;
+  // ls-tree exits 0 with no output for the first.
+  const listed = askPolicyGit(repoRoot, ['--no-replace-objects', 'ls-tree', '--full-tree', ref, '--', 'house.json']);
+  if (listed.noAnswer) return listed;
+  if (!listed.stdout) return null;
+  const blob = askPolicyGit(repoRoot, ['--no-replace-objects', 'cat-file', 'blob', `${ref}:house.json`]);
+  if (blob.noAnswer) return blob;
   const source = `${ref.replace(/^refs\/remotes\//, '')}:house.json`;
   let data;
   try { data = JSON.parse(blob.stdout); } catch { return { source, unreadable: true }; }
@@ -1845,10 +1882,14 @@ function heldFloorRemovals(repoRoot, modules, removals) {
 }
 
 function floorHoldReason(hold) {
+  if (hold.noAnswer) return `git did not answer (${hold.noAnswer}), so the remote's policy is unread`;
   return hold.unreadable ? `${hold.source} cannot be read` : `${hold.source} does not turn the github module off`;
 }
 
 function floorHoldMessage(cmd, hold, tail) {
+  if (hold.noAnswer) {
+    return `house ${cmd}: git did not answer (${hold.noAnswer}), so the policy the remote's default branch runs is unread and may still have the github module on, and the git-hook floor files marked REFUSE above stay. Nothing was written. Run \`${hold.command}\` in this repo to see why. Once it works (where nothing stops git, in a repository git trusts, online if a partial clone has to fetch house.json), run \`house ${cmd}\` again.`;
+  }
   const what = hold.unreadable
     ? `${hold.source}, the policy the remote's default branch runs, cannot be read, so it may still have the github module on`
     : `${hold.source}, the policy the remote's default branch runs, does not turn the github module off`;
@@ -2141,7 +2182,7 @@ function removedScriptReferenceLines(repoRoot, removedPaths) {
     if (/[\n\r]/.test(rel)) { lines.push(`  ${reportPath(rel)}: not searched for tracked references, its name holds a newline`); continue; }
     const esc = (s) => s.replace(/[.*+?^$()[\]{}|\\]/g, '\\$&');
     const names = base.includes('.') ? `(${esc(rel)}|${esc(base)})` : esc(rel);
-    const res = spawnSync('git', ['-C', repoRoot, 'grep', '--cached', '-I', '-l', '-z', '-E', '-e', `(^|[^A-Za-z0-9_.-])${names}([^A-Za-z0-9_-]|$)`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    const res = spawnSync('git', ['-C', repoRoot, 'grep', '--cached', '-I', '-l', '-z', '-E', '-e', `(^|[^A-Za-z0-9_.-])${names}([^A-Za-z0-9_-]|$)`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
     if (res.error || (res.status !== 0 && res.status !== 1)) {
       lines.push(`  ${reportPath(rel)}: the search for tracked files that reference it could not run (git grep failed here), so check for importers yourself before applying`);
       continue;
@@ -3335,7 +3376,7 @@ function canonicalPath(abs) {
 
 // A scope can hold several values; git uses the last.
 function hooksPathAt(repoRoot, flag) {
-  const res = spawnSync('git', ['-C', repoRoot, 'config', flag, '--show-origin', '--get-all', 'core.hooksPath'], { encoding: 'utf8' });
+  const res = spawnSync('git', ['-C', repoRoot, 'config', flag, '--show-origin', '--get-all', 'core.hooksPath'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   if (res.error || res.status !== 0) return null;
   let origin = '';
   const values = res.stdout.replace(/\n$/, '').split('\n').map((line) => {
@@ -3382,7 +3423,7 @@ function hooksPathPlan(repoRoot, floorIsHouses = true) {
 function unsetFloorValues(repoRoot, h) {
   for (const v of h.values.filter((x) => x.isFloor)) {
     const pattern = `^${v.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
-    const res = spawnSync('git', ['-C', repoRoot, 'config', h.flag, '--unset-all', 'core.hooksPath', pattern], { encoding: 'utf8' });
+    const res = spawnSync('git', ['-C', repoRoot, 'config', h.flag, '--unset-all', 'core.hooksPath', pattern], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     if (res.error) return res.error;
     if (res.status !== 0 && res.status !== 5) return new Error((res.stderr || `git exited ${res.status}`).trim());
   }
@@ -3724,7 +3765,7 @@ function cmdUninstall(args) {
   // Only tracked, unchanged files come back from history.
   const changed = new Set();
   if (removing.size) {
-    const st = spawnSync('git', ['-C', repoRoot, 'status', '--porcelain', '-z', '--untracked-files=all', '--', ...removing], { encoding: 'utf8' });
+    const st = spawnSync('git', ['-C', repoRoot, 'status', '--porcelain', '-z', '--untracked-files=all', '--', ...removing], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     for (const ent of (st.stdout || '').split('\0')) if (ent.length > 3) changed.add(ent.slice(3));
   }
   const unrecoverable = [...removing].filter((p) => !tracked.has(p) || changed.has(p)).sort();
