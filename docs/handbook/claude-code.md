@@ -565,6 +565,13 @@ session's container on 2026-12-25 (Claude Code 2.1.358, one `claude -p` run on H
 clone), the link survived the clone and Claude Code used the skill through it; a folder without the
 skill did not know its answer. Not tried: Windows checkouts where the link becomes a text file.
 
+A shared skill whose commands need the network needs Codex's network access too. On 2026-12-29 one
+question that did not name the skill went to each agent, one run each, in a repo whose skill looks
+things up in a hosted database. `agy` 1.6.4 picked the skill by itself, ran its commands and
+answered with quotes that all matched the source. Codex 0.180.0 also picked it by itself, but under
+`-s read-only` each lookup failed with `getaddrinfo ENOTFOUND`; it searched the files instead,
+answered without quotes and said the check was unavailable. Not tried: Codex with network access.
+
 At Codex 0.179.0, a skill whose
 `agents/openai.yaml` sets `policy.allow_implicit_invocation: false` left the list the model sees
 (`codex debug prompt-input`, with a real and with a symlinked skill folder), and per source an

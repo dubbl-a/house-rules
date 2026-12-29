@@ -69,6 +69,9 @@ ACCEPT | REWORK
 ## MUST-FIX  (REWORK only)
 1. path:LINE  <defect>  <concrete failure scenario: inputs, then wrong output>
 
+## NEXT  (REWORK only)
+Before this merges, message me the fixes to check, whoever made them and however small.
+
 ## NOTED (non-blocking)
 - path:LINE  <real but does not block>
 ```
@@ -77,6 +80,8 @@ ACCEPT | REWORK
   what breaks and when, it is NOTED, not MUST-FIX. Name the simplest fix that closes the
   failure; added machinery is a cost the fix must justify.
 - If you could not verify something, say so explicitly. Silence reads as verified.
+- Copy the NEXT line into every REWORK as it stands. The session reads it at the moment it decides
+  what to do with your must-fixes, and a fix nobody but its author has read is where the next fault hides.
 
 ## Document review
 
@@ -93,6 +98,9 @@ ACCEPT | REWORK
 
 ## MUST-FIX  (REWORK only)
 1. <claim>  <what is wrong and what the source says>
+
+## NEXT  (REWORK only)
+Before this merges, message me the fixes to check, whoever made them and however small.
 ```
 
 - Keep the three verdicts distinct. UNVERIFIED means you could not open or find the source,

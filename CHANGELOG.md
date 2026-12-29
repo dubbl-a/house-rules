@@ -18,6 +18,8 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 - **`/house-rules:wrap-up` and `/house-rules:revise-docs` no longer call auto memory machine-local.** Claude Code now offers to keep it in the Claude account, for use from cloud sessions and other computers. What the skills do is unchanged. It comes with the plugin update.
 
+- **A reviewer that returns REWORK asks for the fixes back before the merge (#927).** In 12 to 14 of 19 real sessions where a reviewer returned a must-fix, at least one fix went on without a second review, though the orchestration text asks for one. A rewrite of that text was tested on 2026-12-21 and did worse, so the text stays, and the `refuter` agent's report now ends its must-fixes with one line asking for the fixes. Its effect is not measured yet. It comes with the plugin update.
+
 - **`/house-rules:codex-review` gives the sign-in as two numbered steps (#750).** The link and the code were easy to miss inside a paragraph. It comes with the plugin update.
 
 ### Fixed
