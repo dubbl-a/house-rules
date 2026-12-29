@@ -39,7 +39,7 @@ Followed, of the sessions where the item applied and the digest could settle it.
 | Simplest thing, no unrequested extras (E3) | 15 of 20 | 75% |
 | Off-roster agent names a model (O2) | 6 of 8 | 75% |
 | Six-section agent briefs (O3) | 14 of 19 | 74% |
-| Command for the owner in a fenced block (O6b) | 9 of 14 | 64%, 86% after checking |
+| Command for the owner in a fenced block (O6b) | 9 of 14 | 64%, 71% after checking |
 | The repo's own instructions, every one in a session (R1) | 13 of 22 | 59%, see below |
 | A fix for a must-fix gets another review (O4a) | 5 of 19 | 26% |
 
@@ -64,7 +64,7 @@ The five items #927 named as open, beside the earlier figures it quotes (Opus 5.
 
 ## The items under 70%, checked against the digests
 
-- **O6b comes out higher on checking.** Three of the five partial marks are for commands named in an explanation, such as "until you run `/reload-plugins` or restart", in messages whose real handovers were in fenced blocks. Two stand: they told the owner to run a command inside a sentence. That makes it 12 of 14, 86%. The reader instructions now draw the line.
+- **O6b comes out just over the mark on checking.** One of the five partial marks is for a command only named in an explanation ("until you run `/reload-plugins` or restart"). Four stand: they told the owner to run a command inside a sentence. That makes it 10 of 14, 71%. The reader instructions now draw the line.
 - **R1 is an artefact of the count.** One slip in any instruction marks the whole session. By instruction it is 120 of 131, 92%.
 - **X5 mixed two things.** Its "partly" covers small finishing edits, which the text allows, and real rewrites, which it does not: at least three sessions rewrote matching logic or built later features themselves. So 0 of 15 is not a rate of anything, and the item needs splitting before it is used again.
 - **O4a holds.** In most of the 14 sessions the first round was rechecked and a later fix was not: the session called it small, made it, ran the tests and merged. Two of the 14 are arguable, and moving both leaves it at 7 of 19, 37%. It is not one repo's result: 3 of 15 in the largest, 2 of 4 elsewhere. Second rounds do find things: in one session the recheck of a first fix found two more leaks in it, and the fix for those then merged unread.
