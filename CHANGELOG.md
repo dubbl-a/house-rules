@@ -14,6 +14,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Fixed
 
+- **`assertCiGreen` no longer reads GitHub's check of `.github/dependabot.yml` as CI (#1054).** GitHub puts that check on a commit that changes the file, and it says only that the settings are valid. In a repo whose CI runs on pull requests only, it was the one passing run on the merged commit, so the guard never looked at the pull request and let one merged with failing tests be deployed. The guard now leaves the check out, passed or failed, and prints a line when it does. A deploy it used to pass this way is now judged by the pull request's own checks. No new `gh` call. `deploy-guards.mjs` is vendored, so it reaches a repo at its next `/house-rules:sync`.
 - **`.house/check.mjs` and `house render` work inside Codex's Linux sandbox (#1016).** The sandbox refuses a child process a stdin pipe, so `--coload-for` stopped with `not a git repository`, or with `--repo .` said that no rule loads on a file that a rule covers, and a full check or a render never ended. Neither script gives git that pipe now. The ignore check is now `sh -c 'printf ... | git check-ignore --no-index --stdin -z -v'`, with the old direct call kept for a host with no `sh`, so a test that stands in for `git` sees the same arguments. `house render --apply` still cannot arm the git hooks from inside the sandbox, and says so. The checker is vendored, so it reaches a repo at its next `/house-rules:sync`.
 
 ## [0.34.3] - 2026-12-28

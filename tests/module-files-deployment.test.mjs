@@ -642,3 +642,51 @@ test('deploy-guards: assertCiGreen looks nothing up when a real run already pass
   assert.equal(res.status, 0, res.stderr);
   assert.doesNotMatch(res.stderr, /left out/);
 });
+
+// #1054: GitHub's own check of .github/dependabot.yml, on every commit that
+// changes the file. The shape is the one GitHub gave this repo's own commits.
+const settingsRun = (conclusion = 'success') => ({
+  name: '.github/dependabot.yml',
+  conclusion,
+  app: { slug: 'dependabot' },
+  details_url: 'https://dependabot-api.githubapp.com',
+});
+
+test('deploy-guards: assertCiGreen does not read the check of dependabot.yml as CI, so a failing PR head refuses (#1054)', () => {
+  const badHead = { headRuns: [{ name: 'test', conclusion: 'failure' }] };
+  const cases = {
+    'alone on the tip': ciAnswers({ ...badHead, tipRuns: [settingsRun()] }),
+    'beside an update job': { ...ciAnswers({ ...badHead, tipRuns: [settingsRun(), dependabotRun('success')] }), ...workflowRun(DEPENDABOT_PATH) },
+  };
+  for (const [what, answers] of Object.entries(cases)) {
+    const res = runCiGreen(answers);
+    assert.equal(res.status, 1, what);
+    assert.match(res.stderr, /PR #7 head 12345678 is not CI-green/, what);
+    assert.match(res.stderr, /left out 1 check\(s\) of the Dependabot settings file/, what);
+  }
+});
+
+test('deploy-guards: assertCiGreen refuses a PR head whose only run is the check of dependabot.yml (#1054)', () => {
+  const res = runCiGreen(ciAnswers({ headRuns: [settingsRun()] }));
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stderr, /head 12345678 has zero CI check runs too/);
+});
+
+test('deploy-guards: assertCiGreen still refuses an unidentified Dependabot run beside the check of dependabot.yml (#1054)', () => {
+  const res = runCiGreen(ciAnswers({ tipRuns: [settingsRun(), dependabotRun('success')] }));
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stderr, /could not identify/);
+});
+
+test('deploy-guards: assertCiGreen passes on real CI beside the check of dependabot.yml, passed or failed (#1054)', () => {
+  for (const conclusion of ['success', 'failure', null]) {
+    const cases = {
+      'green tip': ciAnswers({ tipRuns: [okRun, settingsRun(conclusion)] }),
+      'certified by the PR head': ciAnswers({ tipRuns: [settingsRun(conclusion)], headRuns: [okRun, settingsRun(conclusion)] }),
+    };
+    for (const [what, answers] of Object.entries(cases)) {
+      const res = runCiGreen(answers);
+      assert.equal(res.status, 0, `${what}, ${conclusion}: ${res.stderr}`);
+    }
+  }
+});

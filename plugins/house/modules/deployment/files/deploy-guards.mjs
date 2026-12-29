@@ -22,7 +22,9 @@
  *     pending it is left out of the count, on the tip and on the PR head, with a
  *     line saying how many. Its workflow run's path tells it apart, not its
  *     name. If that lookup fails the run stays counted, and the guard refuses
- *     when such runs are the only passing ones. Every page of a commit's check
+ *     when such runs are the only passing ones. GitHub's own check of
+ *     .github/dependabot.yml, which says only that the settings file is valid,
+ *     is left out the same way, by its app. Every page of a commit's check
  *     runs is read, and the guard refuses when the distinct runs read do not
  *     number what GitHub reports. GitHub serves runs from a commit's newest
  *     1000 check suites only. Commit statuses, the older API some outside CI
@@ -199,6 +201,10 @@ function ghApiJsonOrNull(apiPath) {
 // file in a repo sits under .github/workflows/, so none can have this path.
 const DEPENDABOT_RUN_PATH = 'dynamic/dependabot/dependabot-updates';
 
+// GitHub's check of .github/dependabot.yml comes from the Dependabot app itself;
+// update jobs run in Actions. A repo cannot post a check under this app.
+const isDependabotSettingsCheck = (checkRun) => checkRun.app?.slug === 'dependabot';
+
 const mayBeDependabotJob = (checkRun) => checkRun.app?.slug === 'github-actions' && checkRun.name === 'Dependabot';
 
 /** The workflow path of a check run's Actions run; null when it cannot be read. */
@@ -209,10 +215,18 @@ function workflowPathOf(repo, checkRun) {
 
 /**
  * The check runs on a commit that say something about it: all of them, less
- * Dependabot's update jobs. Exits via fail() when the rest would read as green
- * on runs that could not be told apart from an update job.
+ * Dependabot's update jobs and the check of its settings file. Exits via fail()
+ * when the rest would read as green on runs that could not be told apart from an
+ * update job.
  */
-function checkRunsToCount(scriptName, repo, sha, checkRuns = []) {
+function checkRunsToCount(scriptName, repo, sha, allRuns = []) {
+  const short = sha.slice(0, 8);
+  // Dropped before anything reads them: a passing one would look like CI (#1054).
+  const checkRuns = allRuns.filter((r) => !isDependabotSettingsCheck(r));
+  const settingsChecks = allRuns.length - checkRuns.length;
+  if (settingsChecks > 0) {
+    process.stderr.write(`${scriptName}: left out ${settingsChecks} check(s) of the Dependabot settings file on ${short}, not a check of the code\n`);
+  }
   // Green with a passing run that is no update job: no lookup can change that.
   if (evaluateCiGreen(checkRuns).ok && checkRuns.some((r) => !mayBeDependabotJob(r))) return checkRuns;
   const counted = [];
@@ -223,7 +237,6 @@ function checkRunsToCount(scriptName, repo, sha, checkRuns = []) {
     counted.push(run);
     if (path !== null) identified = true;
   }
-  const short = sha.slice(0, 8);
   const left = checkRuns.length - counted.length;
   if (left > 0) {
     process.stderr.write(`${scriptName}: left out ${left} Dependabot update job(s) on ${short}, not a check of the commit\n`);
@@ -315,8 +328,8 @@ function certifyByMergedPrHead(scriptName, repo, sha, branch) {
 
 /**
  * assertCiGreen — require every CI check run on a commit (origin/<branch>'s
- * tip by default) to have concluded 'success' or 'neutral', Dependabot update
- * jobs aside (checkRunsToCount). Fails closed on zero runs.
+ * tip by default) to have concluded 'success' or 'neutral', Dependabot's own
+ * runs aside (checkRunsToCount). Fails closed on zero runs.
  *
  * @param {string} scriptName
  * @param {{ sha?: string, branch?: string, repo?: string }} [opts] sha
