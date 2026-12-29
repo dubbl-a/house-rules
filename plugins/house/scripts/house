@@ -1827,9 +1827,11 @@ function remoteDefaultRef(repoRoot) {
 // Exit 0, and `no` where the command has such a status, are answers. A git that
 // was not started, was killed, or exited otherwise (a repository it will not
 // trust, an object it cannot fetch) is not, so the floor holds. Outside any
-// repository git exits 128 too, and there is no remote policy to protect.
+// repository git exits 128 too, and there is no remote policy to protect. A
+// GIT_DIR or GIT_COMMON_DIR would have git read another repo's policy.
 function askPolicyGit(repoRoot, args, no) {
-  const res = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const { GIT_DIR, GIT_COMMON_DIR, ...env } = process.env;
+  const res = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
   if (!res.error && (res.status === 0 || res.status === no)) return res;
   if (!res.error && res.status === 128 && !hasDotGit(repoRoot)) return res;
   const noAnswer = res.error?.code || (res.signal ? `killed by ${res.signal}` : `exit status ${res.status}`);
