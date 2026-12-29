@@ -771,6 +771,7 @@ test('deploy-guards: assertChecksPass names the failed command, how it failed, a
     const res = runChecks(work, [command]);
     assert.equal(res.status, 1, what);
     assert.match(res.stderr, says, what);
+    assert.match(res.stderr, /passEnv: \['NAME'\]/, what);
     assert.match(res.stderr, /DEPLOY_FROM=any DEPLOY_FROM_REASON="<why>" npm run deploy/, what);
   }
 });

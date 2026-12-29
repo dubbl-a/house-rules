@@ -43,6 +43,8 @@ One run each on Node 26 in a 4-core container, on 2026-12-29, of the pull reques
 * Bad, because there is no clean install. A stale `node_modules` can pass. A repo can list its install command first.
 * Bad, because a check that only the hosted gate runs is not covered.
 * Bad, because the list can drift from the gate, since nothing compares them.
+* Bad, because the before and after comparison reads `git status`, so it misses a change to an ignored file, a further change to a file that was already modified or untracked, and a new file in a folder that was already untracked. `assertMainAtOrigin` first, without `allowUntracked`, leaves only the ignored files.
+* Bad, because a merge that lands while the checks run is not noticed. The deploy ships the commit that was tested, which is then one behind.
 * Bad, because a deploy takes longer by the length of the checks.
 * Bad, because a check that loads a settings file from the checkout, or reads a credential from HOME, can still reach a live system.
 * Bad, because a deploy script has to be edited to call it.
@@ -78,5 +80,5 @@ One run each on Node 26 in a 4-core container, on 2026-12-29, of the pull reques
 
 ### Run the checks in the deploy script
 
-* Good, because the tested tree is the built tree, with no network call to decide it.
+* Good, because the tested checkout is the one that ships, apart from the changes the comparison misses, with no network call to decide it.
 * Bad, because of the gaps under Consequences.

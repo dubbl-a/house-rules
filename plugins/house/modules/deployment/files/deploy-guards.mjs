@@ -438,7 +438,8 @@ function checkoutState(root) {
  * and require every one to exit 0. They run in order from the repo root, with
  * no shell, and the first that fails stops the run. HEAD and `git status` must
  * read the same afterwards, since the build must be of the tree that was tested
- * and another session can move a shared checkout while the checks run.
+ * and another session can move a shared checkout while the checks run. Not seen:
+ * a change to an ignored file, or to one already modified or untracked.
  *
  * @param {string} scriptName
  * @param {string[][]} commands each the program, then its arguments, e.g. [['npm', 'test']]
@@ -470,7 +471,11 @@ export function assertChecksPass(scriptName, commands, opts = {}) {
       if (result.signal) how = `was killed by ${result.signal}`;
       const error = /** @type {NodeJS.ErrnoException | undefined} */ (result.error);
       if (error) how = `could not be started (${error.code ?? error.message})`;
-      fail(scriptName, [`refuses: check \`${shown}\` ${how}.`, ...escapeHatchLines(scriptName)]);
+      fail(scriptName, [
+        `refuses: check \`${shown}\` ${how}.`,
+        `Checks do not get the deploy's own variables. If it needs one, name it:  { passEnv: ['NAME'] }`,
+        ...escapeHatchLines(scriptName),
+      ]);
     }
   }
 
