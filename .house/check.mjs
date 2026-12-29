@@ -172,7 +172,9 @@ function escapeRegExp(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 function git(cwd, args) {
   // Node's 1 MiB default overflows on a large ls-files listing, and the callers swallow the error.
-  return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
+  // No stdin pipe: Codex's Linux sandbox refuses to close one (EPERM), and a swallowed error
+  // there read as "no rule loads".
+  return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 function gitLsFilesZ(repoRoot, extraArgs = []) {
   let out;
@@ -199,9 +201,17 @@ function gitIndexModes(repoRoot, paths) {
 // tracked path too.
 function gitIgnoredMap(repoRoot, paths) {
   if (!paths.length) return new Map();
-  const res = spawnSync('git', ['check-ignore', '--no-index', '--stdin', '-z', '-v'], {
-    cwd: repoRoot, input: `${paths.join('\0')}\0`, encoding: 'utf8',
+  // The shell makes the pipe, for the reason in git() above: with one from Node, git waits
+  // there forever for the end of its input. Node's own pipe is for a host with no `sh`, or a
+  // list too long for its arguments.
+  let res = spawnSync('sh', ['-c', 'printf "%s\\0" "$@" | git check-ignore --no-index --stdin -z -v', 'sh', ...paths], {
+    cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   });
+  if (res.error) {
+    res = spawnSync('git', ['check-ignore', '--no-index', '--stdin', '-z', '-v'], {
+      cwd: repoRoot, input: `${paths.join('\0')}\0`, encoding: 'utf8',
+    });
+  }
   if (res.error || (res.status !== 0 && res.status !== 1)) return null;
   const f = (res.stdout || '').split('\0');
   const out = new Map();

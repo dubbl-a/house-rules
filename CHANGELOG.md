@@ -6,6 +6,14 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **`/house-rules:codex-review` gives the sign-in as two numbered steps (#750).** The link and the code were easy to miss inside a paragraph. It comes with the plugin update.
+
+### Fixed
+
+- **`.house/check.mjs` and `house render` work inside Codex's Linux sandbox (#1016).** The sandbox refuses a child process a stdin pipe, so `--coload-for` stopped with `not a git repository`, or with `--repo .` said that no rule loads on a file that a rule covers, and a full check or a render never ended. Neither script gives git that pipe now. The ignore check is now `sh -c 'printf ... | git check-ignore --no-index --stdin -z -v'`, with the old direct call kept for a host with no `sh`, so a test that stands in for `git` sees the same arguments. `house render --apply` still cannot arm the git hooks from inside the sandbox, and says so. The checker is vendored, so it reaches a repo at its next `/house-rules:sync`.
+
 ## [0.34.3] - 2026-12-28
 
 A patch release under ADR 0012: no rule heading or config slot changes, and the branch guard is unchanged. It adds one skill, `/house-rules:codex-review`, which runs only when you type it. Upgrading from 0.34.2: update the plugin as before; `/house-rules:sync` changes the version in `house.json` and in each vendored file's managed header, and nothing else.
