@@ -25,6 +25,12 @@ Use of this agent means an ordinary fix already failed. Do not re-run the obviou
 5. Try to refute your own diagnosis before reporting it. State the experiment that would
    prove you wrong, and run it if you can.
 
+## Scratch files
+
+- Put temporary files in a new folder of your own: `mktemp -d "<scratchpad>/debugger-XXXXXX"`, or plain
+  `mktemp -d` when you were given no scratchpad. Other agents share the scratchpad, so when you
+  clean up, delete only that folder, by its full path, never by pattern.
+
 ## Traps to check explicitly
 
 - Is the check being fed by the same source as the thing it checks? Then it can only

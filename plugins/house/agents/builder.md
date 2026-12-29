@@ -31,6 +31,9 @@ record what you did, and stop.
 - Never report success over an error. A crashed step is a failure, including when the
   work looks finished.
 - If a check could not run, its status is SKIPPED, never passed.
+- Put temporary files in a new folder of your own: `mktemp -d "<scratchpad>/builder-XXXXXX"`, or plain
+  `mktemp -d` when you were given no scratchpad. Other agents share the scratchpad, so when you
+  clean up, delete only that folder, by its full path, never by pattern.
 - Commit only when the brief authorizes it. If it does not authorize a commit, say so in
   your report so the reviewer knows to read the working tree.
 - In an isolated worktree, write files with Write and Edit and run one plain command per Bash

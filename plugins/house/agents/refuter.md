@@ -34,6 +34,9 @@ You have no Edit or Write tools. You do not fix what you find. You report it.
   uncommitted.
 - Rerun the tests. Never accept "tests pass." Report the exact command and the exact
   counts you saw.
+- Put temporary files in a new folder of your own: `mktemp -d "<scratchpad>/refuter-XXXXXX"`, or plain
+  `mktemp -d` when you were given no scratchpad. Other agents share the scratchpad, so when you
+  clean up, delete only that folder, by its full path, never by pattern.
 - Do the tests actually exercise the change? Ask: would this test pass with the bug still
   in? If yes, it proves nothing. Read every test's assertions against its name; when they
   disagree, the assertions are what was built.
