@@ -54,6 +54,18 @@ test('roster: no agent runs on Fable or inherits, and none can spawn an agent', 
   }
 });
 
+// #1053: a refuter tidied up with `rm -rf` on patterns in the scratch folder
+// every agent of the session shares.
+test('roster: every agent that can run a command works in a scratch folder of its own and deletes only that', () => {
+  const withBash = Object.keys(SHIPPED).filter((n) => frontmatter(join(AGENTS, `${n}.md`)).fm.tools.split(',').some((t) => t.trim() === 'Bash'));
+  assert.deepEqual(withBash.sort(), ['builder', 'debugger', 'refuter']);
+  for (const n of withBash) {
+    const body = frontmatter(join(AGENTS, `${n}.md`)).body.replace(/\s+/g, ' ');
+    assert.match(body, /`mktemp -d "<scratchpad>\/[^"]*XXXXXX"`/, `${n}: makes its own folder`);
+    assert.match(body, /delete only that folder, by its full path, never by pattern/, `${n}: deletes only that`);
+  }
+});
+
 test('roster: only the builder can edit; refuter and debugger are read-and-run only', () => {
   const tools = (n) => frontmatter(join(AGENTS, `${n}.md`)).fm.tools.split(',').map((t) => t.trim());
   for (const n of ['scout', 'researcher', 'refuter', 'debugger', 'deep-research-stage']) {
