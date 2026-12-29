@@ -14,8 +14,9 @@
 // field overridable via args.budget. It also stops verifiers refuting a
 // faithfully quoted claim for a weak source: they label it weak-source
 // instead, the tally keeps it, and the run reports the split (issue #295). It
-// refuses a run above a capped deep run (every all-claims run) unless args
-// carry confirmedMaxAgents, so a user sees the size before it starts (#873).
+// refuses a run above a capped deep run (at the presets' fetch budgets, an
+// all-claims run at standard or deep) unless args carry confirmedMaxAgents, so
+// a user sees the size before it starts (#873).
 // This tool keeps that fork honest without
 // vendoring Anthropic's script text into a repo: it reads the script out of
 // the locally installed binary.
@@ -135,19 +136,23 @@ const MAX_VERIFY_CLAIMS = BUDGET.maxVerifyClaims
 // plus one refill round of at most as many again, stopping the total at
 // the 36 results six searches return (the search schema's maxItems, six) unless
 // the first round alone is allowed more;
-// at most maxVerifyCeiling claims verified, each by votes agents, and each of
-// those votes rerun once when it made no web lookup (the retry pass), so
-// twice that; 1 synthesis. A harness-level retry of a failed agent is not
+// at most maxVerifyCeiling claims verified, and no more than the run can
+// extract, which is 5 (the extract schema's maxItems) from each of maxFetch +
+// fetchOverflow sources, since a refill fetch only replaces one that gave none;
+// each claim by votes agents, and each of those votes rerun once when it made
+// no web lookup (the retry pass), so twice that; 1 synthesis. A harness-level retry of a failed agent is not
 // counted. A real run is usually far below it, because the claim count is
 // unknown until the run.
 const mostFetches = (first) => Math.max(first, Math.min(2 * first, 6 * 6))
-const upperBoundAgents = (b) => 1 + 6 + mostFetches(b.maxFetch + b.fetchOverflow) + 2 * b.maxVerifyCeiling * b.votes + 1
+const mostClaims = (b) => Math.min(b.maxVerifyCeiling, 5 * (b.maxFetch + b.fetchOverflow))
+const upperBoundAgents = (b) => 1 + 6 + mostFetches(b.maxFetch + b.fetchOverflow) + 2 * mostClaims(b) * b.votes + 1
 const UPPER_BOUND_AGENTS = upperBoundAgents(BUDGET)
 log("Depth: " + DEPTH + " (fetch<=" + (MAX_FETCH + BUDGET.fetchOverflow) + " plus a refill of empty ones, verify " + MAX_VERIFY_CLAIMS + " claims or " + BUDGET.minPerAngle + " per angle, ceiling " + BUDGET.maxVerifyCeiling + ", x " + VOTES_PER_CLAIM + " votes; at most ~" + UPPER_BOUND_AGENTS + " agents)")
 // Per issue #873: a run whose upper bound is above a deep run at its default
-// verify cap, which is every all-claims run, needs the caller to pass the
-// user's explicit confirmation as args.confirmedMaxAgents, a number at least
-// the run's upper bound. The line is the deep preset's own upper bound, so it
+// verify cap, which at the presets' fetch budgets an all-claims run is at
+// standard and deep and not at light, needs the caller to pass the user's
+// explicit confirmation as args.confirmedMaxAgents, a number at least the
+// run's upper bound. The line is the deep preset's own upper bound, so it
 // moves when the presets do. This check sees one run: a batch of runs proposed
 // together is totalled against the same line by the skill, not here. The
 // refusal returns before any agent starts. Below the line the field is ignored.

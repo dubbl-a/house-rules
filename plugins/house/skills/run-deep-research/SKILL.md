@@ -55,19 +55,21 @@ plugin was updated does not have that agent, so its run stops at the first one w
 Ask the user for the depth and the verify setting together. Give each option its agents, its total
 tokens and its dollars, from `node ${CLAUDE_PLUGIN_ROOT}/scripts/house cost --workflow-estimate <agents>`,
 which never changes the option you recommend. An all-claims option gives both the expected figure and
-the upper bound, the fork's `at most ~N agents` figure (3044 at `maxVerifyClaims: 500`). The estimate's
+the upper bound, the fork's `at most ~N agents` figure (at `maxVerifyClaims: 500`, 228 light, 644
+standard, 1034 deep). The estimate's
 tokens are the mean of every past workflow agent on this account, so say it can run high for a
 deep-research run. **Launch only on the answer.**
 
 A run's agents number about 7, plus `maxFetch`, plus `fetchOverflow`, plus votes times the claims
 verified; an empty fetch can add a refill fetch, and a failed lookup a retry. The upper bound counts
-six angles, a full refill and a rerun of every verify vote, so a preset comes to at most 76 (light),
-194 (standard) and 284 (deep). For all claims the number of claims is unknown before the run, so say
+six angles, a full refill, a rerun of every verify vote and at most 5 claims for each of `maxFetch`
+plus `fetchOverflow` sources, so a preset comes to at most 76 (light), 194 (standard) and 284 (deep). For all claims the number of claims is unknown before the run, so say
 the count is an estimate and what you based it on.
 
 **Above the line.** The line is the upper bound of a deep run at its default verify cap (284 agents).
-A run whose upper bound is at or under it goes ahead on the normal ask. Any run above it, which is every
-all-claims run, and any batch of runs proposed together whose upper bounds sum above it, never carries
+A run whose upper bound is at or under it goes ahead on the normal ask. Any run above it, which at the
+presets' fetch budgets includes an all-claims run at `standard` or `deep` and not one at `light`, and
+any batch of runs proposed together whose upper bounds sum above it, never carries
 "(Recommended)" and needs its own message, separate from picking an option, that states the token
 total (the batch's sum) and waits for a yes. Only then launch with `confirmedMaxAgents` in the args, at
 least the run's upper bound: the fork refuses an above-line run without it and says how to proceed.
