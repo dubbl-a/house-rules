@@ -678,6 +678,13 @@ test('deploy-guards: assertCiGreen still refuses an unidentified Dependabot run 
   assert.match(res.stderr, /could not identify/);
 });
 
+test('deploy-guards: assertCiGreen counts a workflow job that only borrows the name .github/dependabot.yml (#1054)', () => {
+  const borrowed = { ...settingsRun('failure'), app: { slug: 'github-actions' } };
+  const res = runCiGreen(ciAnswers({ tipRuns: [okRun, borrowed] }));
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stderr, /\.github\/dependabot\.yml: failure/);
+});
+
 test('deploy-guards: assertCiGreen passes on real CI beside the check of dependabot.yml, passed or failed (#1054)', () => {
   for (const conclusion of ['success', 'failure', null]) {
     const cases = {
