@@ -5,6 +5,13 @@
     {
       "text": "rules",
       "from": 16447,
+      "to": 16528,
+      "why": "#1061, on top of the 16491 raise below: the deploy rule told a session to copy the gate's commands, and some gate steps write or delete a settings file that in a deploy checkout is the real, ignored one. The new words say the list is the gate's checks, which steps to leave out and why the guard would not notice.",
+      "decided": "2026-12-29"
+    },
+    {
+      "text": "rules",
+      "from": 16447,
       "to": 16491,
       "why": "The deploy rule has the script run the repo's checks in place of asking GitHub whether CI passed: a session has to learn which commands to pass, to add one when the gate gains one, and that a test loading a settings file from the checkout can still reach a live system. The tip-with-no-check-runs sentence it replaces is cut.",
       "decided": "2026-12-29"

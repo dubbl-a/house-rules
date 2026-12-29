@@ -1017,6 +1017,16 @@ more than the 36 results six searches can return (`maxItems: 6`), or the first r
 full count (#981). `stats.sourcesWithClaimsPerAngle` counts, per angle, the sources that gave a
 claim, on every result returned after the fetch round, and the skill's result check reads it.
 
+The all-claims bound counted claims no run can produce, 2026-12-29 (#1059). `upperBoundAgents`
+counted `maxVerifyCeiling` claims, which `maxVerifyClaims: 500` lifts to 500, so the 3044 above was
+out of reach. Claims come from at most `maxFetch` plus `fetchOverflow` sources, since a refill fetch
+only replaces one that gave none, and `EXTRACT_SCHEMA` allows 5 from each (`maxItems: 5`). The bound
+now counts the lower of the two figures, which puts all claims at 228 (light), 644 (standard) and
+1034 (deep) and leaves the presets at 76, 194 and 284, so an all-claims light run is under the
+confirmation line. The 5 is a literal in the fork, as the 6 and the 36 are, because the schema is
+declared after the budget block. A changed native script shows as drift in the checker, which hashes
+the whole script, but a rebuild does not compare these literals with the schemas.
+
 A broad question spreads a fixed verify cap thin, 2026-12-14 (#741). Two `standard` runs at the
 default cap read 19 sources and extracted 73 claims, and 20 sources and 87 claims, and each
 verified 15. Fifteen claims over every sub-topic leaves each two or three and some none, so one
