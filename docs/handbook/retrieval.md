@@ -15,6 +15,10 @@ Measuring the agent, from the answer key to the eval session, stays in `evals.md
 
 Issue #111 orders the check: was the answer in the corpus, was it surfaced, was it read, and only then did the model misuse it. Receipt: in the consuming repo's first run, almost every diagnosable failure was after the document had been read, which reversed the planned order of work.
 
+The split of a not-surfaced failure was added on 2026-12-29. Lin, Nogueira and Yates, *Pretrained Transformers for Text Ranking* (arXiv 2010.06467, section 3.2, read in the PDF text): "if first-stage retrieval fails to return relevant passages, the reranker cannot conjure relevant results out of thin air." Receipt: in one consuming repo, replayed over 420 saved agent runs on 21 real questions, the results list held 39.5% of the needed passages and the first 50 results held 62.7%. So about a quarter of the needed passages were ranked too low, and over a third were missing even from the first 50, where a reranker reading those 50 could not reach them.
+
+The line on which questions to judge by was added the same day. Karpukhin et al., *Dense Passage Retrieval* (arXiv 2004.04906, section 5.1, read in the PDF text), on one dataset: "the annotators wrote questions after seeing the passage. As a result, there is a high lexical overlap between passages and questions, which gives BM25 a clear advantage." Receipt: in a second repo, one keyword search put the answer in its first five results for 27 of 36 questions written from the documents, and for 7 of 36 that came out of a real work session. Searching by meaning instead answered 34 and 22, so the same change was worth 7 questions on the first set and 15 on the second.
+
 ## Label every failed run with its stage from the transcript, and keep an undetermined outcome
 
 Issue #111 labels every failed run with its stage from the transcript, using what was surfaced, what was opened and what was cited, and keeps an explicit undetermined outcome. A final answer alone cannot tell "never found" from "found and ignored"; the transcript's record of what was surfaced, opened, and cited can. The issue's comment adds that a failure label in a log is a summary to be read behind and corrected (the evals chapter's section on splitting a score gap carries its receipt).
@@ -37,3 +41,4 @@ Issue #111: lessons and reference material cite primary sources only, with the q
 
 - Issue #111, Part 2 and its reservations, and the comment's item 6 on failure labels.
 - The eleven arXiv papers and the Anthropic engineering posts the issue lists behind the quality-problem map; cited as the issue names them, not read for this chapter.
+- Lin, Nogueira and Yates (arXiv 2010.06467) and Karpukhin et al. (arXiv 2004.04906), each quoted from the PDF text on 2026-12-29.

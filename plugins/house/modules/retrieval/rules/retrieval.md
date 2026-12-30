@@ -7,6 +7,8 @@ For repos answering questions from a corpus. Measuring the agent that answers, f
 
 Check the stages in order: was the answer in the corpus, was it surfaced, was it read, and only then did the model misuse it.
 Count failures per stage, in a report that groups the failed runs, before choosing what to build, and build for the stage the count points at.
+Split a not-surfaced failure before choosing its fix: search far past the cutoff. A source that turns up there was ranked too low, which a reranker can help; one still missing needs a change to the query, a filter, the index or the embedding model.
+Judge a search change on questions people asked in their own words, or that someone wrote without seeing the documents: one written from the passage repeats its words and flatters keyword search.
 <!-- Anchor: that report; the package ships none. -->
 
 ## Label every failed run with its stage from the transcript, and keep an undetermined outcome
