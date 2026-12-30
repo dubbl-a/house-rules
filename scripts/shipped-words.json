@@ -5,6 +5,13 @@
     {
       "text": "rules",
       "from": 16447,
+      "to": 16697,
+      "why": "On top of the 16665 raise below: the stage rule could find that an answer left out what the agent had read, and said nothing about what to do then. In one consuming repo 92% of the facts that matter had been on the screen and 56% were stated in full; listing the points before writing raised that share by 9 points on 21 of its questions, by a key a model wrote, and three other changes tried after it showed no clear gain. Only a repo that turned the retrieval module on receives it.",
+      "decided": "2026-12-30"
+    },
+    {
+      "text": "rules",
+      "from": 16447,
       "to": 16665,
       "why": "On top of the 16605 raise below: the stage rule had no word for a result that never reached the model whole, and in one consuming repo 114 of 177 searches came back as a file path and a preview; the first new line names the limit. The second keeps a repo from buying or dropping a reranker on the wrong test: the same one changed nothing for sessions that could search again and was worth 11 of 162 answers from a single search. Only a repo that turned the retrieval module on receives them.",
       "decided": "2026-12-30"
