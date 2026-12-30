@@ -4,31 +4,31 @@
       "path": ".claude/rules/house/claude-code.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code.md",
-      "bodySha256": "f5a836998d0765036089788df8d5e2c222f0881e537b693fd1277068c9eafcb1"
+      "bodySha256": "744e72c76b7ff7edce3a6d8bed06b3d8d9b453887661b6cabf6a3112551e1c25"
     },
     {
       "path": ".claude/rules/house/claude-code-hooks.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code-hooks.md",
-      "bodySha256": "58f40e199455726010c0c78b119027d108f6a700187d28f522a530d487d82d73"
+      "bodySha256": "fe4196932f417e8eb2d8f81e0d4d0c2a2b4258561ef7f481f671024c96f5f75d"
     },
     {
       "path": ".claude/rules/house/claude-code-sessions.md",
       "module": "claude-code",
       "source": "modules/claude-code/rules/claude-code-sessions.md",
-      "bodySha256": "7e2da81d6fb6fd9a9c24980e2b2b4af328d00fe41e4ff909254b27d67d46d0d2"
+      "bodySha256": "baa84f3521af53748cfbd2e9b98cd5b82ddb8f32937f4262f0e2968cf598490e"
     },
     {
       "path": ".claude/rules/house/docs.md",
       "module": "docs",
       "source": "modules/docs/rules/docs.md",
-      "bodySha256": "7992fc44531b2356b5eda547207954828c7272c95504c6c54c54832ab4993521"
+      "bodySha256": "3a6f63a00958b20c54dc9038915b6f23cf7c9d38a1bf6c830954368f7ff80153"
     },
     {
       "path": ".claude/rules/house/engineering.md",
       "module": "engineering",
       "source": "modules/engineering/rules/engineering.md",
-      "bodySha256": "4872b217ecfc498427f2d333bfb598b23cafa4557798aaee77529f32a61bc809"
+      "bodySha256": "e4ce769039c52d1d9041b9f96db126031052bdf429af31a1ef537913c9bd1ded"
     },
     {
       "path": "scripts/house/is-main.mjs",
@@ -40,13 +40,13 @@
       "path": ".claude/rules/house/evals.md",
       "module": "evals",
       "source": "modules/evals/rules/evals.md",
-      "bodySha256": "5c57dd624b4dfdcc13a833211341a4081e8c427c41aafd6b1c16dcb2b25ad9f2"
+      "bodySha256": "a9c5e8d34e10f93841db0e753ba3a20fc20e67b1278f5e468a0cf5636044ae54"
     },
     {
       "path": ".claude/rules/house/github.md",
       "module": "github",
       "source": "modules/github/rules/github.md",
-      "bodySha256": "5a9180fe62bd047188bfb4c8784dae39e585ae1ea6eda750a4e8bd4ba2c06b9b"
+      "bodySha256": "6b92f32b1c270669d7146f184c85a247e87edf1661c013e34edaf6c3c0021af1"
     },
     {
       "path": "scripts/house/scan-dist-secrets.mjs",
@@ -112,19 +112,19 @@
       "path": ".claude/rules/house/security.md",
       "module": "security",
       "source": "modules/security/rules/security.md",
-      "bodySha256": "84de8707d4e5b28002978ebcf57321e073b06d52d10a510a33e21e9d21edbfb2"
+      "bodySha256": "4e9d5d8326c7886839173581ae1e0e5b6959be04d1dd5a5fec3f2dc2549fd2d2"
     },
     {
       "path": ".claude/rules/house/security-server.md",
       "module": "security",
       "source": "modules/security/rules/security-server.md",
-      "bodySha256": "8f79052751b0b098395efc42b5dcd95c929a9c2947fbf7410f9a72552c3c4c2f"
+      "bodySha256": "4c9d0e7c45961cf37555266f29f198cdc74327a67daea2ad815610e1c0372b6a"
     },
     {
       "path": ".claude/rules/house/testing.md",
       "module": "testing",
       "source": "modules/testing/rules/testing.md",
-      "bodySha256": "07c133af1be7c868d811efdc238d11e875ddeb7829d805da48511cf735289e5b"
+      "bodySha256": "c425493a6f911474e2870eb4a9149c5a33f803e8b80b9c16f984cdc9cb95aafe"
     },
     {
       "path": "scripts/house/gate-slot.mjs",
