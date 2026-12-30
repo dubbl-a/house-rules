@@ -5,8 +5,8 @@
     {
       "text": "rules",
       "from": 16447,
-      "to": 16693,
-      "why": "On top of the 16665 raise below: the stage rule could find that an answer left out what the agent had read, and said nothing about what to do then. In one consuming repo 92% of the facts that matter had been on the screen and 56% were stated in full; listing the points before writing raised that share by 9 points on 21 of its questions, and three other changes tried after it gained 1.3 or less. Only a repo that turned the retrieval module on receives it.",
+      "to": 16697,
+      "why": "On top of the 16665 raise below: the stage rule could find that an answer left out what the agent had read, and said nothing about what to do then. In one consuming repo 92% of the facts that matter had been on the screen and 56% were stated in full; listing the points before writing raised that share by 9 points on 21 of its questions, by a key a model wrote, and three other changes tried after it showed no clear gain. Only a repo that turned the retrieval module on receives it.",
       "decided": "2026-12-30"
     },
     {
