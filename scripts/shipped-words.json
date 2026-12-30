@@ -5,6 +5,13 @@
     {
       "text": "rules",
       "from": 16447,
+      "to": 16605,
+      "why": "On top of the 16528 raise below: the stage rule stopped at \"was it surfaced\", so a session could buy a reranker for a source the first search never returned, which was over a third of the needed passages in one consuming repo; the first new line says how to tell the two apart. The second says which questions to judge a change on: in another repo the same change was worth 7 of 36 questions written from the documents and 15 of 36 real ones. Only a repo that turned the retrieval module on receives them.",
+      "decided": "2026-12-29"
+    },
+    {
+      "text": "rules",
+      "from": 16447,
       "to": 16528,
       "why": "#1061, on top of the 16491 raise below: the deploy rule told a session to copy the gate's commands, and some gate steps write or delete a settings file that in a deploy checkout is the real, ignored one. The new words say the list is the gate's checks, which steps to leave out and why the guard would not notice.",
       "decided": "2026-12-29"

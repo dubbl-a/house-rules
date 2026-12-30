@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **The retrieval rule splits a "not surfaced" failure in two, and says which questions to judge a search change on.** Searching far past the cutoff shows whether a source was ranked too low, which a reranker can help, or never found, which it cannot. A question written from the passage repeats its words, so the rule asks for questions people asked themselves or that someone wrote without seeing the documents. No heading changes, so nothing a session always loads grows. It reaches only a repo that has turned `retrieval` on.
+
 ## [0.34.4] - 2026-12-29
 
 A patch release under ADR 0012: no rule heading or config slot changes, and the branch guard is unchanged. It adds `assertChecksPass`, which has a deploy run the repo's own checks, and deprecates `assertCiGreen`, which still works and still ships. `house render`, `enable`, `disable` and `uninstall` no longer remove the git-hook floor when `git` gives no answer about the remote's policy. Upgrading from 0.34.3: update the plugin, run `/house-rules:sync`, then in each deploy script that calls `assertCiGreen`, call `assertChecksPass` with the pull request gate's checks instead. Nothing breaks before you do, but the old guard can pass a commit whose tests never ran (#1056). The deploy guards make `git` calls with new arguments, named in their entries, so a test that stands in for `git` may need to answer them.
