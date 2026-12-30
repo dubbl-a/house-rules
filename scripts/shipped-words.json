@@ -5,7 +5,7 @@
     {
       "text": "rules",
       "from": 16447,
-      "to": 16656,
+      "to": 16665,
       "why": "On top of the 16605 raise below: the stage rule had no word for a result that never reached the model whole, and in one consuming repo 114 of 177 searches came back as a file path and a preview; the first new line names the limit. The second keeps a repo from buying or dropping a reranker on the wrong test: the same one changed nothing for sessions that could search again and was worth 11 of 162 answers from a single search. Only a repo that turned the retrieval module on receives them.",
       "decided": "2026-12-30"
     },
