@@ -115,7 +115,8 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
   comparison agent reads both sides in full. Count a population before claiming it covered.
 - Never accept "done" or "tests pass". The refuter reruns them, else the session does.
 - Run `git status --short` before and after a refuter or debugger; if it differs, the agent edited
-  files: discard its verdict. Where another agent can still write the branch, run status in a
+  files: discard its verdict, and check what status does not show: `git config --local --list`, tags
+  and `.git/info`. Where another agent can still write the branch, run status in a
   detached checkout at the pinned sha, whose path and sha go in the brief, then drop it.
 - Say which findings came from an agent, which the session confirmed, and which nobody tested.
 - Every launched agent must have a recorded result. An absent result is UNKNOWN, not failed or finished.

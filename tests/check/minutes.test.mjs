@@ -54,3 +54,21 @@ test('minutes: no scheduled workflows at all is silent', () => {
   assert.equal(code, 0, out);
   assert.doesNotMatch(out, /\[minutes\]/);
 });
+
+test('#1100 minutes: a commented-out cron costs nothing, and the same cron live is counted', () => {
+  const live = workflow('*/5 * * * *');
+  const off = live.replace('    - cron:', '    # - cron:');
+  const flush = live.replace('    - cron:', '#    - cron:');
+  assert.notEqual(off, live);
+  assert.notEqual(flush, live);
+  for (const text of [off, flush]) {
+    const { code, out } = run(sandbox({ '.github/workflows/off.yml': text }), ['--only=minutes']);
+    assert.equal(code, 0, out);
+    assert.doesNotMatch(out, /\[minutes\]/);
+  }
+  // Beside a live one, only the live one is counted: 12 * 24 * 30 runs, not twice that.
+  const both = live.replace(/( {4})(- cron: .*\n)/, '$1# $2$1$2');
+  assert.equal(both.match(/cron:/g).length, 2);
+  const { out } = run(sandbox({ '.github/workflows/both.yml': both }), ['--only=minutes']);
+  assert.match(out, /~8640 min\/month/);
+});

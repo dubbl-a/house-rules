@@ -30,6 +30,10 @@ Use of this agent means an ordinary fix already failed. Do not re-run the obviou
 - Put temporary files in a new folder of your own: `mktemp -d "<scratchpad>/debugger-XXXXXX"`, or plain
   `mktemp -d` when you were given no scratchpad. Other agents share the scratchpad, so when you
   clean up, delete only that folder, by its full path, never by pattern.
+- A script that writes to a test repo runs in the real checkout if a `cd` in it fails. Start each one with:
+  `set -euo pipefail; d=$(mktemp -d); cd "$d"; d=$(pwd -P); git init -q; [ "$(git rev-parse --show-toplevel)" = "$d" ]`
+- Run tests by the repo's own command, or name each file: a bare `node --test` also runs every
+  `test-*.mjs` script in the tree, and one can reach a live database.
 
 ## Traps to check explicitly
 

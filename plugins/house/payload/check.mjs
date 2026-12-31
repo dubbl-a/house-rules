@@ -2789,7 +2789,8 @@ function checkManifest(ctx) {
 
 function extractCronLines(raw) {
   const out = [];
-  const re = /-\s*cron:\s*['"]([^'"]+)['"]/g;
+  // Anchored to the line, so a commented-out schedule (#1100) is not counted.
+  const re = /^[^\S\n]*-\s*cron:\s*['"]([^'"]+)['"]/gm;
   let m;
   while ((m = re.exec(raw))) out.push(m[1]);
   return out;
