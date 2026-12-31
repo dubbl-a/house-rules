@@ -267,7 +267,7 @@ while read -r _ i <&3; do
 
   # The carve-outs the other two guards honour, or one would be unusable here.
   if git --no-replace-objects cat-file -e "$old_sha^{commit}" 2>/dev/null && git --no-replace-objects cat-file -e "$new_sha^{commit}" 2>/dev/null; then
-    changed=$(git --no-replace-objects diff --name-only "$old_sha" "$new_sha" 2>/dev/null || printf '')
+    changed=$(git --no-replace-objects diff --name-only --no-renames "$old_sha" "$new_sha" 2>/dev/null || printf '')
     house_carve_out_satisfied "$changed" && continue
   fi
 
