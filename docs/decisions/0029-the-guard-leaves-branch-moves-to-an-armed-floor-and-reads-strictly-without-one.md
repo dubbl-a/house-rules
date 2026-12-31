@@ -89,7 +89,9 @@ passes a clause that is one `git log`, `git blame`, `git --version` or `git conf
 words: its `-c` settings, global options, environment and flags, with only paths, plain revisions and formats free. The
 setting ends with that one process, and none of these moves a ref. Any other word, a command inside it or a write
 leaves the clause to the disable list, as does the setting in an alias. A new Claude Code version that words its
-commands another way is refused again until the list follows it.
+commands another way is refused again until the list follows it. In a repo with the shipped settings the audit still
+runs without history, because the deny rule `Bash(git -c *)` covers those commands after the guard has passed them
+(#1102). The owner kept that rule on 2026-12-31: `git -c` can run any command through an alias.
 
 **Accepted false refusals, in every floor state:**
 

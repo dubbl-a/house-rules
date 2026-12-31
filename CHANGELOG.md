@@ -6,6 +6,15 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **The `refuter`, `builder` and `debugger` agents keep their test runs out of the real checkout (#1103).** A reviewer's script meant for a throwaway repo ran in a live one, because a `cd` in it had failed. Each agent file now gives the line such a script starts with, which clears git's own environment variables and stops unless it could make and enter a new folder, and says to run tests by the repo's own command or with each file named, since a bare `node --test` also runs every `test-*.mjs` script in the tree. The orchestration text says what else to check when a reviewer's before and after differ: local git config, tags and `.git/info`. It comes with the plugin update.
+
+### Fixed
+
+- **Correction to 0.36.0: `/doctor prompt-audit` still runs without git history in an adopted repo (#1102).** The branch guard lets its git commands through, but the shipped `settings.json` denies `Bash(git -c *)`, which covers every one of them. A real audit on 0.36.0 finished and reported that it had no history. The deny rule stays, because `git -c` can run any command through an alias, and the doctor skill now says what to expect. It comes with the plugin update.
+- **The `minutes` check no longer counts a commented-out cron (#1100).** Turning a schedule off by commenting it out, as the github rule asks, left a warning that only deleting the line could clear. It reaches a repo at the next release and `/house-rules:sync`.
+
 ## [0.36.0] - 2026-12-31
 
 A minor release under ADR 0012, because the git hooks and the branch guard now refuse changes they used to pass: a move out of a protected path into a carve-out (#1094), changes that git settings hid beside a carve-out file (#1096), and everything they are asked about where bash cannot write a temporary file (#1098). No rule heading or config slot changes. A deploy tip that touches only `carveOuts` paths now ships (#1083), the guard is faster on long commands (#1090), `/doctor prompt-audit` can read git history (#1088), and a new adoption sees its checklist on the first render (#1084). Upgrading from 0.35.0: update the plugin, then run `/house-rules:sync`. Three things can newly stop work. A script or test that still imports `assertCiGreen`, `evaluateCiGreen` or `findMergedPrForTip` fails to load (#1056): call `assertChecksPass` instead. A test that stands in for `git` or `gh` may need to answer the calls named in the entries below. And on a full disk Claude cannot run any command or edit a file until you free space from your own shell.

@@ -103,7 +103,7 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
 - Send agents to refute, not confirm; agreement without stated attacks is nothing.
 - Send a refuter when a wrong change would cost something the gates cannot catch: logic, a guard
   or hook, facts or numbers someone will act on, or text many repos follow. For a small change a
-  gate covers, reading the diff yourself is usually enough. Judgment, not a category.
+  gate covers, reading the diff yourself is usually enough.
 - A must-fix names a concrete failure: unsafe, irreversible, or wrong or unfollowable work. Added
   machinery is a cost the fix must justify; the refuter names the simplest fix.
 - Review until a round returns no must-fix, each checking only the prior round's fixes; the
@@ -114,8 +114,9 @@ Six sections, nothing else, plus an output budget ("Under N tokens. Cite file:li
 - To check a finding, restate its conclusion without the disputed detail and test that; a
   comparison agent reads both sides in full. Count a population before claiming it covered.
 - Never accept "done" or "tests pass". The refuter reruns them, else the session does.
-- Run `git status --short` before and after a refuter or debugger; if it differs, the agent edited
-  files: discard its verdict. Where another agent can still write the branch, run status in a
-  detached checkout at the pinned sha, whose path and sha go in the brief, then drop it.
+- Run `git status --short` before and after a refuter or debugger; if it differs, discard its verdict
+  and check local git config, tags and the git folder's `info/` too. Where another agent can still
+  write the branch, run status in a detached checkout at the pinned sha, named in the brief, then
+  drop it.
 - Say which findings came from an agent, which the session confirmed, and which nobody tested.
 - Every launched agent must have a recorded result. An absent result is UNKNOWN, not failed or finished.
