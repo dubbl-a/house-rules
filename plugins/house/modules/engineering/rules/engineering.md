@@ -1,7 +1,7 @@
 <!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/engineering.md`. -->
 # Engineering
 
-How this repo measures, from the answer key to the eval session, lives in evals.md.
+How this repo measures lives in evals.md, if enabled.
 
 ## Build the simplest thing that answers the question
 

@@ -1,7 +1,7 @@
 <!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/testing.md`. -->
 # Testing
 
-The evals that measure a rule's effect, and the measurement rules they share, live in evals.md.
+Evals, and the measurement rules they share, live in evals.md, if enabled.
 
 ## Give the agent a check it can run before you walk away
 

@@ -103,6 +103,15 @@ const CATALOGUE = [
   { re: /^head-branch deletion: on( \(\S+\))?; the at-adoption step head-branch-deletion counts as met by this setting$/, next: /^only if you want it on record: `house confirm github head-branch-deletion`$/ },
   { re: /^head-branch deletion: OFF( for \S+)?, so every merged PR leaves a remote branch behind$/, next: /^the owner can turn it on with: gh repo edit \S+ --delete-branch-on-merge$/ },
   { re: /^head-branch deletion: unknown \(/, next: /^check `gh auth status`/ },
+  { re: /^branch protection: on \(.+ requires a pull request; doctor does not read whether checks are required\)$/, next: false },
+  { re: /^branch protection: on \(.+\); the at-adoption step branch-protection counts as met by this setting$/, next: /^only if you want it on record: `house confirm (github|security) branch-protection`$/ },
+  { re: /^branch protection: OFF for .+, so nothing at the remote requires a pull request before it moves$/, next: /^the owner protects it under the repository's Settings, / },
+  { re: /^branch protection: refused by the plan \(/, next: /`house decline (github|security) branch-protection --why "<reason>"`$/ },
+  { re: /^branch protection: unknown \(/, next: /^check `gh auth status`/ },
+  { re: /^dependency alerts: on \(\S+\); the at-adoption step code-scanning also covers code scanning, /, next: false },
+  { re: /^dependency alerts: OFF for \S+$/, next: /^the owner can turn them on with: gh api -X PUT repos\/\S+\/vulnerability-alerts$/ },
+  { re: /^dependency alerts: refused by the plan \(/, next: /^the plan does not offer them; decide the code-scanning step/ },
+  { re: /^dependency alerts: unknown \(/, next: /^check `gh auth status`/ },
   { re: RP_LINE('match: (vitest|node --test), (.+ found|no vitest need found)$'), next: false },
   { re: RP_LINE('mismatch: runs vitest, but no need for it was found($|;)'), next: /consider `?node --test.+to record a reason, the owner adds to house\.json deviations: \{.+\}$/ },
   { re: RP_LINE('mismatch: runs vitest, but no need for it was found \\(spies, vi\\.fn and vi\\.spyOn, are not a need'), next: /consider `?node --test.+to record a reason, the owner adds to house\.json deviations: \{.+\}$/ },
@@ -390,6 +399,25 @@ function driveDoctor() {
   doctor('head-branch deletion on, step confirmed', ghConfirmed, { env: ghAnswering('{"deleteBranchOnMerge":true,"nameWithOwner":"o/r"}') });
   doctor('head-branch deletion off', ghRepo, { env: ghAnswering('{"deleteBranchOnMerge":false,"nameWithOwner":"o/r"}') });
   doctor('head-branch deletion unreadable', ghRepo, { env: ghAnswering('not json') });
+
+  // Branch protection and dependency alerts (#1086), answered by endpoint.
+  const liveRepo = rendered();
+  editHouse(liveRepo, (h) => { h.modules.security = { enabled: true }; });
+  const reply = (status, message) => `echo '{"message":"${message}"}'; echo 'gh: x (HTTP ${status})' >&2; exit 1`;
+  const live = (protection, rules, alerts) => {
+    const dir = scratch('doctor-skill-gh-');
+    writeFileSync(join(dir, 'gh'), `#!/bin/sh\ncase "$*" in\n'repo view'*) echo '{"deleteBranchOnMerge":false,"nameWithOwner":"o/r","defaultBranchRef":{"name":"main"}}';;\n*/protection) ${protection};;\n*/rules/branches/*) ${rules};;\n*/vulnerability-alerts) ${alerts};;\nesac\n`, { mode: 0o755 });
+    return { PATH: `${dir}${delimiter}${process.env.PATH}` };
+  };
+  const unprotected = reply(404, 'Branch not protected');
+  const upgrade = reply(403, 'Upgrade to GitHub Pro or make this repository public to enable this feature.');
+  doctor('branch protection on', liveRepo, { env: live('echo \'{"required_pull_request_reviews":{}}\'', "echo '[]'", 'true') });
+  doctor('branch protection off, alerts off', liveRepo, { env: live(unprotected, "echo '[]'", reply(404, 'Vulnerability alerts are disabled.')) });
+  doctor('refused by the plan', liveRepo, { env: live(upgrade, upgrade, upgrade) });
+  doctor('dependency alerts unreadable', liveRepo, { env: live(unprotected, "echo '[]'", reply(403, 'Resource not accessible by personal access token')) });
+  const liveConfirmed = rendered();
+  editHouse(liveConfirmed, (h) => { h.modules.github.confirmed = { 'branch-protection': '2026-11-01' }; });
+  doctor('branch protection on, step confirmed', liveConfirmed, { env: live(unprotected, 'echo \'[{"type":"pull_request"}]\'', 'true') });
 
   // The rule-load line from the plugin's hook, a log that saw some rules, and the
   // legacy worktree logs pooled in; and the target lines of every agent.

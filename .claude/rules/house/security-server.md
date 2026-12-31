@@ -4,7 +4,7 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.35.0 module=security source=modules/security/rules/security-server.md body-sha256=148fc06340fa0b48d8532fdb955afa5612be6ff5f03dbc93b19a1f035ebe6bd5 DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
+<!-- house-managed v0.35.0 module=security source=modules/security/rules/security-server.md body-sha256=1c3033073b69ae65038a14679a1f11b27ee8852d8f24092ae6985d202cc06472 DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/security.md`. -->
 # Security: server code
 
@@ -38,7 +38,7 @@ Limit attempts on a credential, offer a second factor where the platform has one
 
 ## Fail closed, and tell an outside caller little
 
-Deny when a security decision errors, return a generic message to an untrusted caller, and log the detail on the server. engineering.md's teach-the-fix rule is for an operator reading a tool's output, not for a response crossing the trust boundary.
+Deny when a security decision errors, return a generic message to an untrusted caller, and log the detail on the server. The teach-the-fix rule (engineering.md, if enabled) is for an operator reading a tool's output, not for a response crossing the trust boundary.
 Enforced by a test that forces each error path and asserts a denial and a response body with no stack trace, file path, or query text.
 Log sign-ins, denials, and validation failures with who and when. Log ids, amounts, and outcomes, never a whole customer, charge, or row object. Keep secrets and personal data out of logs, addresses, caches, and responses, and collect and return only what the feature needs.
 <!-- Anchor: that test. -->

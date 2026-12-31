@@ -4,7 +4,7 @@ paths:
   - "CLAUDE.md"
   - "AGENTS.md"
 ---
-<!-- house-managed v0.35.0 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=ae440df41d0364b07fa6642bb4ff7087fd1d62cda6b9a322ca6fe9afbd43cc3a DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
+<!-- house-managed v0.35.0 module=claude-code source=modules/claude-code/rules/claude-code-sessions.md body-sha256=db71721120f218141efce3d4f028d0528682c9c38aaaf93be06bbf1fe9857522 DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/claude-code.md`. -->
 # Claude Code: sessions
 
@@ -56,7 +56,7 @@ After a branch is pushed and the tree is clean, run `git fetch`, then start the 
 Never create a branch in the main checkout, not even for a one-commit change; leave it on the default branch for reading, merging, and cleanup.
 Read the current branch immediately before every commit and push.
 Squash-merge another session's branch, not rebase it, and never force-clean a checkout you do not own.
-<!-- Anchor: the pre-tool branch guard at `plugins/house/hooks/no-direct-master.sh`, which refuses a `checkout -b` or `switch -c` in a main checkout. A cloud session runs the guard only for an account that added the plugin on claude.ai; github.md's branch-policy rule says what holds there without it. -->
+<!-- Anchor: the pre-tool branch guard at `plugins/house/hooks/no-direct-master.sh`, which refuses a `checkout -b` or `switch -c` in a main checkout. A cloud session runs the guard only for an account that added the plugin on claude.ai; github.md's branch-policy rule, if enabled, says what holds there without it. -->
 
 ## Hand off through the repo, not a standing issue
 

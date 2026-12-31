@@ -1,7 +1,7 @@
 <!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/retrieval.md`. -->
 # Retrieval
 
-For repos answering questions from a corpus. Measuring the agent that answers, from the answer key to the eval session, is in evals.md.
+For repos answering questions from a corpus. Measuring the agent that answers is in evals.md, if enabled.
 
 ## Diagnose a failed answer by stage before fixing anything
 

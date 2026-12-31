@@ -4,11 +4,11 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.35.0 module=engineering source=modules/engineering/rules/engineering.md body-sha256=5911cac31bbf49381fc661031c632ad40d51d75b27596f028b39260f8effd232 DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
+<!-- house-managed v0.35.0 module=engineering source=modules/engineering/rules/engineering.md body-sha256=1b15b8056b8a066a90fc5236cf6023ff03cbdb491a7c71bd0a638d52adec16f2 DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/engineering.md`. -->
 # Engineering
 
-How this repo measures, from the answer key to the eval session, lives in evals.md.
+How this repo measures lives in evals.md, if enabled.
 
 ## Build the simplest thing that answers the question
 
