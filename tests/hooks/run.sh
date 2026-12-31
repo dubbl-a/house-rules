@@ -243,6 +243,28 @@ for _s in config .gitmodules; do
   mkdir "$p/docs"; echo 1 >"$p/docs/a.md"; git -C "$p" add docs
   deny_cmds "carve-out: a submodule moves too, hidden by $_s" "$p" "$NEEDS_PR" 'git commit -m x'
 done
+# Answered right before #1096 too. A sparse index holds a folder outside the cone as one
+# entry, and what is staged there has to be listed file by file all the same.
+sparse() { # <dir> <carveOuts JSON> <path>: sets p to a repo with that staged in a sparse index
+  local why=''
+  staged "$1" "$2" in/a; git -C "$p" commit -q -m in
+  mkdir -p "$p/$(dirname "$3")"; echo 1 >"$p/$3"; git -C "$p" add "$3"; git -C "$p" commit -q -m "$3"
+  git -C "$p" sparse-checkout set --cone --sparse-index in 2>/dev/null
+  git -C "$p" reset -q --soft HEAD~1
+  grep -qx "${3%%/*}/" <<<"$(git -C "$p" ls-files --sparse)" || why="$(git -C "$p" ls-files --sparse)"
+  row "carve-out: the fixture's index holds ${3%%/*}/ as one entry" "$why"
+}
+if [[ "$(git --version)" =~ ([0-9]+)\.([0-9]+) ]] && (( BASH_REMATCH[1] > 2 || BASH_REMATCH[2] >= 35 )); then
+  sparse carve-sparse '["*.md"]' docs/x/r.md
+  allow_cmds "carve-out: a carved file in a sparse index" "$p" 'git commit -m x'
+  sparse carve-sparse-src '["docs/*","*/gen"]' src/gen/1.js
+  deny_cmds "carve-out: a file in a folder that a glob names, in a sparse index" "$p" "$NEEDS_PR" 'git commit -m x'
+else
+  printf '  skip  carve-out: a sparse index -- %s cannot show one (ls-files --sparse needs 2.35)\n' "$(git --version)"
+fi
+# Answered right before #1096 too: git commits nothing of a file added with -N.
+staged carve-intent '["docs/*"]' docs/a.md; echo 1 >"$p/new"; git -C "$p" add -N new
+allow_cmds "carve-out: another path is added with -N" "$p" 'git commit -m x'
 staged carve-fails '["docs/*"]' docs/a.md
 mkdir "$T/badlist"
 printf '#!/bin/sh\nfor a in "$@"; do case "$a" in diff|diff-index) printf "docs/a.md\\0"; exit 128 ;; esac; done\nexec %s "$@"\n' "$(command -v git)" >"$T/badlist/git"; chmod +x "$T/badlist/git"

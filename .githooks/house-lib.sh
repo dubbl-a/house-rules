@@ -333,14 +333,15 @@ EOF
 #
 # Plumbing, because the user's config bends what `git diff` lists (#1096). -z, or a name
 # that is not plain ASCII comes quoted. --no-renames, so a move lists the path it left as
-# well as the one it took. No --diff-filter: every kind of change counts.
+# well as the one it took. No --diff-filter: every kind of change counts. -r for what is
+# staged too, or a sparse index gives a folder in place of the files in it.
 house_only_carve_outs() {
   local list base
   [ -n "$HOUSE_CARVEOUTS" ] || return 1
   if [ "$#" -eq 2 ]; then
     list=(diff-tree -r)
   else
-    list=(diff-index --cached --ita-invisible-in-index)
+    list=(diff-index -r --cached --ita-invisible-in-index)
     # Before the first commit there is no HEAD, and what is staged is new to an empty tree.
     # Asked by hash-object, since a SHA-256 repo has another name for that.
     base=$(git -C "$HOUSE_TOPLEVEL" rev-parse --verify --quiet HEAD 2>/dev/null </dev/null) ||

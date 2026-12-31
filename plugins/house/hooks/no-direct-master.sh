@@ -53,7 +53,8 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 # When bash cannot write that file, a loop over a here-string never runs, and every scan
 # below would find nothing to refuse (#1098). Asked with the payload, since bash 5.1 and
-# newer use a file only for a long text, and what is read below comes from it or is short.
+# newer use a file only for a long text, and little that is read below is longer: the
+# targets of an MCP call that lists many `~/` paths, each with $HOME put in, can be.
 if ! { : <<<"$payload"; } 2>/dev/null; then
   plain_deny "This hook could not check the tool call: bash could not write a temporary file, which it needs to read one. A full disk or a read-only temporary folder is the usual cause. Refusing rather than letting commands through unchecked. The user has to free some space from their own shell, since this refusal meets every command here; then retry."
 fi
@@ -296,15 +297,15 @@ carve_out_satisfied() {
 }
 # True when what is staged touches carve-out paths and nothing else; false when git fails,
 # also partway through its list (pipefail). house_only_carve_outs in the floor's
-# house-lib.sh says why it is this command. From the top of the checkout, since
-# diff.relative cuts the list to the folder the command runs in. `trap - ERR` in both
-# halves, so that neither can answer for this shell with a refusal and exit 0.
+# house-lib.sh says why it is this command, which also ignores diff.relative: `git diff`
+# lists only the folder the command runs in there. `trap - ERR` in both halves, so that
+# neither can answer for this shell with a refusal and exit 0.
 staged_only_carve_outs() {
   local base
   [[ -n "$carve_outs" ]] || return 1
   base=$(trap - ERR; git -C "$toplevel" rev-parse --verify --quiet HEAD 2>/dev/null ||
     git -C "$toplevel" hash-object -t tree /dev/null 2>/dev/null) || return 1
-  { trap - ERR; git -C "$toplevel" --no-replace-objects diff-index --cached -z --name-only --no-renames \
+  { trap - ERR; git -C "$toplevel" --no-replace-objects diff-index -r --cached -z --name-only --no-renames \
       --ignore-submodules=none --ita-invisible-in-index "$base" -- 2>/dev/null; } |
     { trap - ERR; carve_out_satisfied; }
 }

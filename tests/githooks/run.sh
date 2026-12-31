@@ -482,6 +482,34 @@ stub "$TMP_ROOT/c1096-bin" git "for a in \"\$@\"; do case \"\$a\" in diff|diff-i
 each_hook "the control for the next case" ok
 PATH="$TMP_ROOT/c1096-bin:$PATH" each_hook "a docs/ change that git fails to list to the end" refused
 
+# Answered right before #1096 too. A sparse index holds a folder outside the cone as one
+# entry, and what is staged there has to be listed file by file all the same.
+if git_at_least 2 35; then
+  for c in "docs/x/r.md ok *.md" "src/gen/1.js refused docs/*\", \"*/gen"; do
+    read -r path want globs <<<"$c"
+    new_repo "c1096-sparse-$want" pr "[\"$globs\"]"
+    mkdir "$r/in"
+    stage "$r" "in/a"
+    unguarded "$r" commit -m "a folder for the cone"
+    stage "$r" "$path"
+    unguarded "$r" commit -m "$path"
+    git -C "$r" sparse-checkout set --cone --sparse-index in .githooks 2>/dev/null
+    unguarded "$r" reset -q --soft HEAD~1
+    grep -qx "${path%%/*}/" <<<"$(git -C "$r" ls-files --sparse)"; held=$?
+    check "carve-out: the fixture's index holds ${path%%/*}/ as one entry" "$(git -C "$r" ls-files --sparse)"
+    each_hook "$path, staged in a sparse index," "$want"
+  done
+else
+  skip "carve-out: what is staged in a sparse index" "git $GIT_VERSION cannot show one (ls-files --sparse needs 2.35)"
+fi
+
+# Answered right before #1096 too: git commits nothing of a file added with -N.
+new_repo c1096-intent pr '["docs/*"]'
+stage "$r" "docs/a.md"
+echo new >"$r/src/new.js"
+git -C "$r" add -N src/new.js
+each_hook "a docs/ change beside a src/ file added with -N" ok
+
 # These answers are older than #1096 and stay: git hands pre-commit an index of its own
 # for -a and for a path, and a first commit has no HEAD.
 new_repo c1096-same pr '["docs/*"]'
