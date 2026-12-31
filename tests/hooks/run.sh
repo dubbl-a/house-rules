@@ -63,10 +63,15 @@ mcp_call() { # <tool> <tool_input JSON> <cwd>
 
 # ── one row ──────────────────────────────────────────────────────────────
 # HOOK_ENV holds VAR=value words for the hook alone; HOOK_FILE the script to run,
-# RUN_DIR the directory it is started in (the project, in a session).
-HOOK_ENV=(); HOOK_FILE="$HOOK"; RUN_DIR=/
+# RUN_DIR the directory it is started in (the project, in a session), UNDER a function
+# that its subshell calls first.
+HOOK_ENV=(); HOOK_FILE="$HOOK"; RUN_DIR=/; UNDER=:
+# Nothing under it can write a file, a temporary one of bash's included, and no signal
+# ends it for trying: what a full disk does, without root.
+# shellcheck disable=SC2329 # named by UNDER
+no_files() { trap '' XFSZ; ulimit -f 0; }
 ask() { # <payload>: sets OUT, CODE, REASON
-  OUT=$(cd "$RUN_DIR" && printf '%s' "$1" | env ${HOOK_ENV[@]+"${HOOK_ENV[@]}"} bash "$HOOK_FILE" 2>/dev/null); CODE=$?
+  OUT=$("$UNDER"; cd "$RUN_DIR" &&printf '%s' "$1" | env ${HOOK_ENV[@]+"${HOOK_ENV[@]}"} bash "$HOOK_FILE" 2>/dev/null); CODE=$?
   REASON=$(printf '%s' "$OUT" | jq -r '.hookSpecificOutput | select(.permissionDecision == "deny") | .permissionDecisionReason' 2>/dev/null)
 }
 allow() { # <label> <payload>
@@ -212,6 +217,49 @@ mkdir "$p/docs"; git -C "$p" mv seed docs/seed
 deny_cmds "carve-out: a move into a carved path" "$p" "$NEEDS_PR" 'git commit -m x'
 git -C "$p" commit -q -m move; git -C "$p" mv docs/seed docs/moved
 allow_cmds "carve-out: a move inside a carved path" "$p" 'git commit -m x'
+# What the list of staged paths has to survive (#1096): a name git quotes, a kind of
+# change, the person's own diff settings, a git that fails.
+staged() { # <dir> <carveOuts JSON> <path>...: sets p to a repo with those staged on master
+  local f
+  p="$T/$1"; new_repo "$p" "{\"carveOuts\":$2}"; other_hooks "$p"; shift 2
+  for f in "$@"; do mkdir -p "$p/$(dirname "$f")"; echo 1 >"$p/$f"; git -C "$p" add "$f"; done
+}
+staged carve-names '["docs/*"]' $'docs/caf\303\251.md' 'docs/a"b.md' $'docs/a\nb.md'
+allow_cmds "carve-out: names git would quote" "$p" 'git commit -m x'
+staged carve-newline '["docs/*"]' $'src/a\ndocs/b.md'
+deny_cmds "carve-out, unchanged: a newline in a name before a carved path" "$p" "$NEEDS_PR" 'git commit -m x'
+staged carve-type '["docs/*"]' docs/a.md; ln -sf docs "$p/seed"; git -C "$p" add seed
+deny_cmds "carve-out, unchanged: another path becomes a symlink" "$p" "$NEEDS_PR" 'git commit -m x'
+staged carve-relative '["*.md"]' docs/a.md src.js; git -C "$p" config diff.relative true
+deny_cmds "carve-out: another path outside the folder diff.relative cuts to" "$p/docs" "$NEEDS_PR" 'git commit -m x'
+for _s in config .gitmodules; do
+  staged "carve-sub-$_s" '["docs/*"]'
+  printf '[submodule "mod"]\n\tpath = mod\n\turl = ./mod\n' >"$p/.gitmodules"
+  if [[ "$_s" == config ]]; then git -C "$p" config diff.ignoreSubmodules all; else printf '\tignore = all\n' >>"$p/.gitmodules"; fi
+  git -C "$p" add .gitmodules
+  git -C "$p" update-index --add --cacheinfo "160000,$(printf '%040d' 1),mod"
+  git -C "$p" commit -q -m mod
+  git -C "$p" update-index --cacheinfo "160000,$(printf '%040d' 2),mod"
+  mkdir "$p/docs"; echo 1 >"$p/docs/a.md"; git -C "$p" add docs
+  deny_cmds "carve-out: a submodule moves too, hidden by $_s" "$p" "$NEEDS_PR" 'git commit -m x'
+done
+staged carve-fails '["docs/*"]' docs/a.md
+mkdir "$T/badlist"
+printf '#!/bin/sh\nfor a in "$@"; do case "$a" in diff|diff-index) printf "docs/a.md\\0"; exit 128 ;; esac; done\nexec %s "$@"\n' "$(command -v git)" >"$T/badlist/git"; chmod +x "$T/badlist/git"
+HOOK_ENV=(PATH="$T/badlist:$PATH")
+deny_cmds "carve-out: git fails before the end of its list" "$p" "$NEEDS_PR" 'git commit -m x'
+HOOK_ENV=()
+# These answers are older than #1096 and stay: the command's own paths are not read, and a
+# first commit has no HEAD.
+echo 2 >"$p/seed"
+allow_cmds "carve-out, unchanged: a carved path is staged" "$p" 'git commit -am x' 'git commit seed -m x' 'git commit --amend -m x'
+for _s in docs src; do
+  p="$T/carve-first-$_s"; git init -q "$p"; git -C "$p" symbolic-ref HEAD refs/heads/master; other_hooks "$p"
+  echo '{"carveOuts":["docs/*"]}' >"$p/house.json"
+  mkdir "$p/$_s"; echo 1 >"$p/$_s/a"; git -C "$p" add "$_s"
+done
+allow_cmds "carve-out, unchanged: a first commit" "$T/carve-first-docs" 'git checkout master; git commit -m x'
+deny_cmds "carve-out, unchanged: a first commit of another path" "$T/carve-first-src" "$NEEDS_PR" 'git checkout master; git commit -m x'
 
 # ── what turns the floor off ─────────────────────────────────────────────
 # From the armed worktree on a feature branch, so nothing else can refuse a row.
@@ -562,6 +610,22 @@ for _c in bash git cat sed env sh cmp; do ln -s "$(command -v "$_c")" "$T/nojq/$
 HOOK_ENV=(PATH="$T/nojq")
 deny "no jq: a command" "$(bash_call 'git status' "$na")" "could not find jq"
 deny "no jq: a payload that is no JSON" 'this is not json' "could not find jq"
+
+# bash keeps a here-string in a temporary file, and a loop over one it could not write
+# never runs (#1098). Bash 5.1 and newer do so only past 64 KB, so the calls are longer.
+HOOK_ENV=()
+NO_FILE="could not write a temporary file"
+_pad="$(printf '%070000d' 0)"
+_write="$(file_call Write "$ar/.githooks/pre-push" "$ar" | jq -c --arg c "$_pad" '.tool_input.content = $c')"
+_commit="$(bash_call "git commit -m x; echo $_pad" "$un")"
+deny "no temporary file, the control: a Write into the floor" "$_write" "$HOOKS_FILE" "!$NO_FILE"
+deny "no temporary file, the control: a commit on master" "$_commit" "$NEEDS_PR" "!$NO_FILE"
+UNDER=no_files
+deny "no temporary file: a Write into the floor" "$_write" "$NO_FILE"
+deny "no temporary file: a commit on master" "$_commit" "$NO_FILE"
+HOOK_ENV=(PATH="$T/nojq")
+deny "no temporary file, and no jq" "$(bash_call 'git status' "$na")" "could not find jq"
+UNDER=:
 
 CRASHED="house guard internal error"
 HOOK_ENV=(HOUSE_TEST_CRASH=1)

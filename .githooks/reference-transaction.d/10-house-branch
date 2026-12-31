@@ -36,6 +36,8 @@ top=$(house_toplevel) || exit 0
 # shellcheck disable=SC2034 # read by house_refuse in house-lib.sh
 HOUSE_TOPLEVEL="$top"
 
+house_can_read_back "$lines" || exit 1
+
 # Each branch is judged by the house.json of its own current commit, by the rule in
 # house-lib.sh (ADR 0027), so what is checked out cannot loosen another branch's policy.
 # A HEAD manifest that cannot be read refuses every branch move.
@@ -267,8 +269,7 @@ while read -r _ i <&3; do
 
   # The carve-outs the other two guards honour, or one would be unusable here.
   if git --no-replace-objects cat-file -e "$old_sha^{commit}" 2>/dev/null && git --no-replace-objects cat-file -e "$new_sha^{commit}" 2>/dev/null; then
-    changed=$(git --no-replace-objects diff --name-only --no-renames "$old_sha" "$new_sha" 2>/dev/null || printf '')
-    house_carve_out_satisfied "$changed" && continue
+    house_only_carve_outs "$old_sha" "$new_sha" && continue
   fi
 
   refused[i]="$ref -> $new_sha"

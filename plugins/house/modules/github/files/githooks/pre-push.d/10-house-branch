@@ -55,6 +55,7 @@ split_ref_line() {
   local_ref="${rest% *}"
 }
 
+house_can_read_back "$payload" || exit 1
 house_head_read "$top"
 [ "$HOUSE_HEAD_RC" -eq 2 ] && exit 1
 
@@ -159,8 +160,7 @@ while read -r line; do
     continue
   fi
 
-  changed=$(git -C "$top" --no-replace-objects diff --name-only --no-renames "$remote_sha" "$local_sha" 2>/dev/null </dev/null || printf '')
-  house_carve_out_satisfied "$changed" && continue
+  house_only_carve_outs "$remote_sha" "$local_sha" && continue
   refused[refused_n]="$remote_ref (from ${local_ref:-HEAD})"
   refused_n=$((refused_n + 1))
 done 3<<ANSWERS <<EOF

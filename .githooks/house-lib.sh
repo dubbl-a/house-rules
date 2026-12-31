@@ -104,6 +104,20 @@ house_manifest_read() {
   house_manifest_parse "$json"
 }
 
+# house_can_read_back <text>: bash keeps a here-document in a temporary file, and when it
+# cannot write one the loop that reads it never runs, which would pass as "nothing to
+# refuse" (#1098). So the caller asks first, with the text it is about to read, and
+# refuses on 1; the message is already on stderr. Bash 5.1 and newer use a file only for
+# a long text, so it is asked for twice the length: the lists made from <text> can be
+# longer than it is.
+house_can_read_back() {
+  { : <<<"$1$1"; } 2>/dev/null && return 0
+  printf 'house: bash could not write a temporary file, so this hook cannot check the branch policy.\n' >&2
+  printf 'house: refusing rather than guessing; a full disk or a read-only temporary folder is the usual cause.\n' >&2
+  printf 'house: free some space from your own shell, then run the git command again.\n' >&2
+  return 1
+}
+
 # house_manifest_parse <json>: for a caller that holds the text and has set
 # HOUSE_MANIFEST_SOURCE. Returns 0 or 2, as house_manifest_read does.
 house_manifest_parse() {
@@ -137,6 +151,7 @@ house_manifest_parse() {
     return 2
   fi
 
+  house_can_read_back "$raw" || return 2
   while IFS= read -r line; do
     case "$line" in
       P*) HOUSE_POLICY="${line#P}" ;;
@@ -292,15 +307,11 @@ EOF
   return "$found"
 }
 
-# house_carve_out_satisfied <newline-separated paths>: true only when every path
-# matches a carve-out glob. An empty list is NOT satisfied. Same predicate as
-# carve_out_satisfied in the PreToolUse hook.
-house_carve_out_satisfied() {
-  local paths="$1" path glob ok
-  [ -z "$HOUSE_CARVEOUTS" ] && return 1
-  [ -z "$paths" ] && return 1
-  while IFS= read -r path; do
-    [ -z "$path" ] && continue
+# Reads NUL-ended paths on stdin: true only when there is one and every one matches a
+# carve-out glob. Same predicate as carve_out_satisfied in the PreToolUse hook.
+house_paths_carved_out() {
+  local path glob ok=1
+  while IFS= read -r -d '' path; do
     ok=1
     while IFS= read -r glob; do
       [ -z "$glob" ] && continue
@@ -312,10 +323,33 @@ house_carve_out_satisfied() {
 $HOUSE_CARVEOUTS
 EOF
     [ "$ok" -ne 0 ] && return 1
-  done <<EOF
-$paths
-EOF
-  return 0
+  done
+  return "$ok"
+}
+
+# house_only_carve_outs [<old> <new>]: true only when a change touches carve-out paths and
+# nothing else: the one from commit <old> to <new>, or what is staged. False when git
+# fails, also partway through its list. For the caller's HOUSE_TOPLEVEL.
+#
+# Plumbing, because the user's config bends what `git diff` lists (#1096). -z, or a name
+# that is not plain ASCII comes quoted. --no-renames, so a move lists the path it left as
+# well as the one it took. No --diff-filter: every kind of change counts.
+house_only_carve_outs() {
+  local list base
+  [ -n "$HOUSE_CARVEOUTS" ] || return 1
+  if [ "$#" -eq 2 ]; then
+    list=(diff-tree -r)
+  else
+    list=(diff-index --cached --ita-invisible-in-index)
+    # Before the first commit there is no HEAD, and what is staged is new to an empty tree.
+    # Asked by hash-object, since a SHA-256 repo has another name for that.
+    base=$(git -C "$HOUSE_TOPLEVEL" rev-parse --verify --quiet HEAD 2>/dev/null </dev/null) ||
+      base=$(git -C "$HOUSE_TOPLEVEL" hash-object -t tree /dev/null 2>/dev/null) || return 1
+    set -- "$base"
+  fi
+  git -C "$HOUSE_TOPLEVEL" --no-replace-objects "${list[@]}" -z --name-only --no-renames \
+    --ignore-submodules=none "$@" -- 2>/dev/null </dev/null | house_paths_carved_out
+  [ "${PIPESTATUS[*]}" = "0 0" ]
 }
 
 # house_refuse <hook> <first line> [more lines...]: always returns 1.
