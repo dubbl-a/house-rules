@@ -17,6 +17,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 ### Fixed
 
 - **`cleanup-worktree.sh` no longer deletes an ignored `out/` unchecked (#1075).** `out` was one of the built-in rebuildable names, so a file that existed only in the worktree's `out/` went with the worktree, and the one sign was the folder's name in the output. An ignored `out/` now gets the check every other ignored entry gets: a worktree with files in it is refused with exit 3, and an empty one still removes. A repo whose `out/` is build output adds `out` to `modules.github.config.worktreeRebuildableFolders` in `house.json`, which restores the old behaviour. `dist` and the other built-in names are unchanged. The script is vendored, so it reaches a repo at its next `/house-rules:sync`.
+- **The adopter sync no longer reads a cut-short list of runs as green (#1067).** It reads one page of up to 100 workflow runs, so a failed run past it was not seen. `release-run-state.mjs` now answers `pending` when GitHub counts more runs than it returned and none of those returned failed, so the wait times out and leaves the pull request open. This is this repo's release workflow only; nothing reaches adopters.
 
 ## [0.34.4] - 2026-12-29
 
