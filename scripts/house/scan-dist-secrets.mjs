@@ -731,14 +731,15 @@ async function runGitMode(mode, args) {
     const patternsArg = args.find((a) => a.startsWith('--patterns='));
     const patternsFile = patternsArg ? resolve(top, patternsArg.slice('--patterns='.length)) : null;
     const varsMarkers = markersFromVarsFile(varsFile, true);
-    const markers = [
-      ...varsMarkers,
-      ...markersFromConfig(patternsFile, process.env.SCAN_DIST_SECRETS_PATTERNS),
-    ];
+    const patternMarkers = markersFromConfig(patternsFile, process.env.SCAN_DIST_SECRETS_PATTERNS);
+    const markers = [...varsMarkers, ...patternMarkers];
     const result = await scanGit(mode, top, markers, rev);
     reportWaived(result.waived);
     if (result.hits.length) {
-      reportHits(result.hits, { varsFile, fromVars: new Set(varsMarkers.map((m) => m.name)) });
+      // A name a pattern also holds cannot be traced to either.
+      const fromVars = new Set(varsMarkers.map((m) => m.name));
+      for (const m of patternMarkers) fromVars.delete(m.name);
+      reportHits(result.hits, { varsFile, fromVars });
       process.exit(1);
     }
     const skipped = [result.binary && `${result.binary} binary`, result.large && `${result.large} over ${MAX_BLOB_BYTES} bytes`].filter(Boolean);

@@ -577,6 +577,12 @@ test('deploy-guards: assertPrProvenance never passes over a merge commit (#1083)
   assert.match(above.stderr, refusal(merge));
   const own = judge(work, merge, [merge]);
   assert.equal(own.status, 0, own.stderr);
+  // git reads a parent sha in either case, so both lines are parents.
+  const raw = execFileSync('git', ['-C', work, 'cat-file', 'commit', merge], { encoding: 'utf8' }).replace(later, later.toUpperCase());
+  const shouting = execFileSync('git', ['-C', work, 'hash-object', '-t', 'commit', '-w', '--stdin'], { input: raw, encoding: 'utf8' }).trim();
+  const upper = judge(work, shouting, [merged, later]);
+  assert.equal(upper.status, 1, upper.stderr);
+  assert.match(upper.stderr, refusal(shouting));
 });
 
 test('deploy-guards: assertPrProvenance reads file names whole, and gives none of them to a shell (#1083)', () => {
@@ -585,6 +591,17 @@ test('deploy-guards: assertPrProvenance reads file names whole, and gives none o
   const res = judge(work, tip, [merged]);
   assert.equal(res.status, 0, res.stderr);
   assert.equal(existsSync(join(work, 'pwned')), false);
+  // A name that is not UTF-8 reaches bash altered, so it matches nothing. Not
+  // every filesystem holds one, so it goes into the tree directly.
+  const mktree = (input) => execFileSync('git', ['-C', work, 'mktree', '-z'], { input, encoding: 'utf8' }).trim();
+  const blob = git(work, 'rev-parse', `${tip}:docs/a b`);
+  const docs = mktree(Buffer.concat([Buffer.from(`100644 blob ${blob}\ta`), Buffer.from([0xff, 0])]));
+  const others = git(work, 'ls-tree', '-z', tip).split('\0').filter((entry) => entry && !entry.endsWith('\tdocs'));
+  const tree = mktree([...others, `040000 tree ${docs}\tdocs`, ''].join('\0'));
+  const odd = git(work, 'commit-tree', tree, '-p', tip, '-m', 'not UTF-8');
+  const unread = judge(work, odd, [tip]);
+  assert.equal(unread.status, 1, unread.stderr);
+  assert.match(unread.stderr, refusal(odd));
 });
 
 test('deploy-guards: assertPrProvenance judges the tip itself where no carveOuts can be read (#1083)', () => {
@@ -729,9 +746,28 @@ test('deploy-guards: assertChecksPass gives a check an allowlisted environment, 
   assert.equal(env.TZ, 'UTC');
   assert.equal(env.CHECK_WANTED, 'yes');
   assert.equal('CHECK_NOT_SET' in env, false);
-  assert.match(res.stderr, /^deploy: passEnv names CHECK_NOT_SET, not set, so no check gets it$/m);
+  assert.match(res.stderr, /^deploy: passEnv entry 2 names no variable that is set/m);
   assert.equal(env.CI, 'true');
   assert.equal(nullStdin, true);
+});
+
+test('deploy-guards: assertChecksPass reports a passEnv entry that names no set variable by position, never by its text', () => {
+  const { work } = makeRepoWithOrigin('main');
+  const url = 'postgres' + '://zzuser:Zz9madeupPassw0rd@zzhost.internal/zzdbname';
+  const texts = [url, ['sk', 'live', 'zzmadeup123'].join('_'), 'CHECK_NOT_SET'];
+  const run = (passEnv) =>
+    runGuard(work, `m.assertChecksPass('deploy', ${JSON.stringify([nodeCheck('0')])}, { passEnv: ${passEnv} })`, { CHECK_WANTED: 'yes' });
+  const reported = (res) => Array.from(res.stderr.matchAll(/^deploy: passEnv entry (\d+) names no variable that is set/gm), (m) => Number(m[1]));
+  const res = run(JSON.stringify(['CHECK_WANTED', ...texts]));
+  assert.equal(res.status, 0);
+  assert.deepEqual(reported(res), [2, 3, 4]);
+  for (const text of texts) assert.ok(!`${res.stdout}${res.stderr}`.includes(text), 'an entry was printed');
+  // Neither a string nor undefined threw before the line was added.
+  for (const passEnv of ["'CHECK_NOT_SET'", '[undefined]']) {
+    const odd = run(passEnv);
+    assert.equal(odd.status, 0, `${passEnv}: ${odd.stderr}`);
+    assert.deepEqual(reported(odd), [1], passEnv);
+  }
 });
 
 test('deploy-guards: assertChecksPass runs checks in order and stops at the first that fails', () => {

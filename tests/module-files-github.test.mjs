@@ -345,6 +345,12 @@ test('scan-dist-secrets: a hit on a vars-file value says which file held it, in 
   assert.equal(others.status, 1, others.stderr);
   assert.match(others.stderr, /"github-token"[^]*"pattern#0"|"pattern#0"[^]*"github-token"/);
   assert.doesNotMatch(others.stderr, /is a value from/);
+
+  // A name a pattern also holds cannot be traced to the vars file.
+  writeFileSync(join(dir, 'patterns.json'), '[{"name":"MY_API_TOKEN","value":"zz_pattern_value_0123456789"}]');
+  const shared = scanGitMode(dir, '--staged', `--vars-file=${vars}`, `--patterns=${join(dir, 'patterns.json')}`);
+  assert.match(shared.stderr, /other\.js.*matches "MY_API_TOKEN"/);
+  assert.doesNotMatch(shared.stderr, /is a value from/);
 });
 
 test('scan-dist-secrets --staged: 200 small staged files scan in under 2 s of CPU', () => {

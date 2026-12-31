@@ -134,8 +134,10 @@ export function evaluatePrProvenance(pulls = [], branch = undefined) {
 // BASH_ENV from changing how case matches.
 const CASE_SCRIPT = 'path=$1; shift; for glob; do case "$path" in $glob) exit 0 ;; esac; done; exit 1';
 
+// A name that is not UTF-8 arrives with U+FFFD for its bytes, and bash would
+// judge that text, not the name, so it matches nothing.
 const matchesCarveOut = (path, globs) =>
-  globs.length > 0 && spawnSync('bash', ['-p', '-c', CASE_SCRIPT, 'bash', path, ...globs], { stdio: 'ignore' }).status === 0;
+  globs.length > 0 && !path.includes('\uFFFD') && spawnSync('bash', ['-p', '-c', CASE_SCRIPT, 'bash', path, ...globs], { stdio: 'ignore' }).status === 0;
 
 /**
  * The commit that must belong to a merged pull request for `sha`, which has none
@@ -181,7 +183,7 @@ function commitNeedingPr(scriptName, sha, branch) {
     for (;;) {
       // The raw commit names its parent even where a shallow clone hides it.
       const header = git('cat-file', 'commit', commit).split('\n\n')[0];
-      const [parent = '', ...mergedIn] = Array.from(header.matchAll(/^parent ([0-9a-f]+)$/gm), (m) => m[1]);
+      const [parent = '', ...mergedIn] = Array.from(header.matchAll(/^parent ([0-9a-fA-F]+)$/gm), (m) => m[1]);
       if (!parent) break;
       git('cat-file', 'commit', parent);
       const globs = carveOutsAt(parent);
@@ -314,8 +316,12 @@ export function assertChecksPass(scriptName, commands, opts = {}) {
   const gitOpts = { env: { ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] };
   pass(opts.passEnv ?? []);
   // A misspelled name would otherwise pass unnoticed, and a check that skips without it looks green.
-  const unset = (opts.passEnv ?? []).filter((name) => process.env[name] === undefined);
-  if (unset.length > 0) process.stderr.write(`${scriptName}: passEnv names ${unset.join(', ')}, not set, so no check gets it\n`);
+  // By position, never by text: an entry can be a value, as in
+  // [process.env.DATABASE_URL], and an API key has the shape of a name.
+  [opts.passEnv ?? []].flat().forEach((entry, i) => {
+    if (typeof entry === 'string' && process.env[entry] !== undefined) return;
+    process.stderr.write(`${scriptName}: passEnv entry ${i + 1} names no variable that is set, so no check gets it. Give the variable's name in quotes; its text is not shown in case it is a value.\n`);
+  });
   const root = execFileSync('git', ['rev-parse', '--show-toplevel'], gitOpts).trim();
   const before = checkoutState(root, gitOpts);
   if (acceptedHeadSha && before.head !== acceptedHeadSha) {
