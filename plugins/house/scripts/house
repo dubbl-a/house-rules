@@ -4639,7 +4639,7 @@ function dependencyAlertsState(repoRoot, view) {
 
 const LIVE_UNKNOWN_NEXT = 'check `gh auth status` and that the account has admin access to this repository, then re-run doctor';
 
-// `step` is null once house.json settles it, so a decision made is not asked again.
+// `unsettled` is false once house.json settles the step, so a decision made is not asked again.
 function branchProtectionStatus(state, view, { owner, unsettled, syncFirst }) {
   const at = view && view.repo && view.branch ? `${view.repo} ${view.branch}` : 'the default branch';
   const result = (line, next) => [{ state, repo: view ? view.repo : null, line: `branch protection: ${line}` }, next];
