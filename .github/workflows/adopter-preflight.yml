@@ -48,7 +48,6 @@ jobs:
           - { repo: secondarrow, branch: main }
           - { repo: resume-tailor, branch: main }
           - { repo: walden, branch: main }
-          - { repo: south-bay-data, branch: main }
     env:
       REPO: dubbl-a/${{ matrix.repo }}
     steps:
