@@ -17,7 +17,7 @@ A line that needs something done has a `next:` line under it. Report those lines
 
 This skill is read-only. A `next:` action is for the person to run or decide: name it, and never run `house render --apply`, `house confirm`, `house decline`, `house defer` or `house upgrade --apply` from here, confirm, decline or defer a step for them, edit a setting or `package.json`, or record a deviation. `/house-rules:sync` is the skill that writes files.
 
-This reports house state only. Installation, settings and instruction-file health belong to the harness's own `/doctor` and `/doctor prompt-audit`. In an adopted repo, `/doctor prompt-audit` runs without git history because the branch guard refuses its git flags, and that is expected.
+This reports house state only. Installation, settings and instruction-file health belong to the harness's own `/doctor` and `/doctor prompt-audit`. In an adopted repo the branch guard lets the git reads of `/doctor prompt-audit` through. Run it from the main checkout: in a linked worktree the audit itself skips git history.
 
 What no line can tell you:
 

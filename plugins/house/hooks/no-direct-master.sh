@@ -557,6 +557,23 @@ disable_scan() {
   done
   return 0
 }
+# True for a clause that is one git read of Claude Code's `/doctor prompt-audit`, which puts
+# `-c core.hooksPath=/dev/null` on each (ADR 0029): the setting ends with that process, and
+# none of these moves a ref. An allowlist of the words the audit types, so any other word
+# leaves the clause to disable_scan. The config pattern stops at its first `|`, where
+# split_clauses cut it. `--output`, `&>` and a backtick are looked for in the command as
+# typed, since each can be gone from the clause.
+audit_read() {
+  local toks=() p='[A-Za-z0-9._/-]+' w='[A-Za-z0-9%._/][A-Za-z0-9%._/:,-]*' re
+  case "$1" in *core.hooksPath=/dev/null*) ;; *) return 1 ;; esac
+  case "$targets" in *--output*|*'&>'*|*'`'*) return 1 ;; esac
+  re="^(GIT_DIR=($p|[$] mktemp -d) |GIT_WORK_TREE=$p |GIT_INDEX_FILE=/dev/null |GIT_NO_LAZY_FETCH=1 )*git"
+  re+="( --no-pager| --attr-source=HEAD| -c (core[.](fsmonitor=|hooksPath=/dev/null|multiPackIndex=false|attributesFile=/dev/null)|log[.](follow|showSignature)=false))*"
+  re+="( --version| config --file [$]PWD/$p --no-includes --name-only --get-regexp \\^ include"
+  re+="| (log|blame)( -[0-9]+| --| --format=$w| --no-textconv| --no-ignore-revs-file| $w)*)( 2>/dev/null)?\$"
+  tokens "$1"
+  [[ "${toks[*]}" =~ $re ]]
+}
 # Plumbing that moves a protected branch, which no hook sees on a git older than 2.28.
 # Deleting a local branch is not here: the remote still has it.
 git_scan() {
@@ -875,7 +892,7 @@ run_early_scans() {
       *[hH][oO][oO][kK]*|*[iI][nN][cC][lL][uU][dD][eE]*|*.[gG][iI][tT]*) ;;
       *) continue ;;
     esac
-    disable_scan "$clause"
+    audit_read "$clause" || disable_scan "$clause"
     git_scan "$clause"
   done <<<"$CLAUSES"
   alias_scans

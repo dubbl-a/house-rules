@@ -229,6 +229,40 @@ deny_cmds "a refusal over the hooks path says how to ask instead" "$arw" "--floo
 deny_cmds "ACCEPTED FALSE DENY" "$arw" "Refusing" 'git status # not --no-verify' 'git push origin feat/w && gh pr create --title "drop --no-verify"' \
   'git config --get include.path' 'git replace -l' 'git grep send-pack'
 
+# The commands of Claude Code's `/doctor prompt-audit`, as it types them, then the first
+# call a session made of them.
+_off='git -c core.fsmonitor= -c core.hooksPath=/dev/null'
+_read='GIT_DIR=./.git GIT_WORK_TREE=. GIT_INDEX_FILE=/dev/null GIT_NO_LAZY_FETCH=1 git --no-pager --attr-source=HEAD -c core.fsmonitor= -c core.hooksPath=/dev/null -c core.multiPackIndex=false -c core.attributesFile=/dev/null -c log.follow=false -c log.showSignature=false'
+_config="GIT_DIR=\"\$(mktemp -d)\" $_off config --file \"\$PWD/./.git/config\" --no-includes --name-only --get-regexp '^(include|includeif)\\.|^mailmap\\.|^extensions\\.(worktreeconfig|refstorage)\$|^diff\\.orderfile\$'"
+IFS= read -r -d '' _call <<'EOF'
+cd "$REPO"; echo "## project links"; find . \( -name .git -o -name node_modules \) -prune -o -type l -print
+echo "## git"; $OFF --version
+test -L ./.git && echo LINK; test -d ./.git && echo dir; test -O ./.git && test -O . && echo owned
+find ./.git -path ./.git/hooks -prune -o ! -type f ! -type d ! -type s -print; echo "find $?"
+test -e ./.git/commondir && echo commondir; test -e ./.git/objects/info/alternates && echo alternates; test -L ./.mailmap && echo mm; test -e ./.mailmap && echo mm2
+$CONFIG; echo "config exit $?"
+EOF
+_call="${_call/\$OFF/$_off}"; _call="${_call/\$CONFIG/$_config}"
+for _d in "$ar" "$arw" "$un" "$unw"; do
+  allow_cmds "prompt-audit in ${_d##*/}" "$_d" "$_off --version" "$_config"
+  allow "prompt-audit in ${_d##*/}: blame" "$(bash_call "$_read blame --no-textconv --no-ignore-revs-file HEAD -- CLAUDE.md 2>/dev/null" "$_d")"
+  allow "prompt-audit in ${_d##*/}: log" "$(bash_call "$_read log --format='%h %ad %s' -- CLAUDE.md 2>/dev/null" "$_d")"
+  allow "prompt-audit in ${_d##*/}: log of one commit" "$(bash_call "$_read log -1 --format='%h %ad%n%B' 1a2b3c4 -- 2>/dev/null" "$_d")"
+  allow "prompt-audit in ${_d##*/}: the whole call" "$(bash_call "${_call/\"\$REPO\"/$_d}" "$_d")"
+done
+# Anything else that carries the setting is refused as before.
+deny_cmds "prompt-audit's flag on another verb" "$arw" "$FLOOR" "$_off commit -m x" "$_off push origin feat/w" "$_off merge x" "$_off rebase x" "$_off checkout x" "$_off am x" "$_off show HEAD" "$_off nosuchverb" \
+  "$_off config user.name x" "$_off config --file \"\$PWD/./.git/config\" core.hooksPath /dev/null" 'git config core.hooksPath /dev/null'
+deny_cmds "prompt-audit's flag with another value" "$arw" "$FLOOR" 'git -c core.hooksPath= log -1' 'git -c core.hooksPath=/dev/null/x log -1' 'git -c core.hooksPath=/x log -1' 'git -c core.hooksPath log -1' 'git -c core.hooksPath=/dev/null -c core.hooksPath=/x log -1'
+deny_cmds "a prompt-audit read, then a commit" "$arw" "$FLOOR" "$_off log -1 && $_off commit -m x" "$_off log -1; $_off commit -m x" "$_off log -1 | $_off commit -m x" "$_off log -1$NL$_off commit -m x" \
+  "$_off --version && $_off commit -m x" "$_config; $_off commit -m x"
+deny_cmds "a prompt-audit read with a command inside" "$arw" "$FLOOR" "$_off log -1 \$(git commit -m x)" "$_off log -1 \"\$($_off commit -m x)\"" "$_off log -1 \`git commit\`" "$_off log -1 -- \`touch x\`" "GIT_DIR=\"\$(git commit -m x)\" $_off --version" \
+  "$_off log -1 $_off commit" "$_off log -1 git -c user.name=x commit" "bash -c '$_off log -1'"
+deny_cmds "a prompt-audit read that writes" "$arw" "$FLOOR" "$_off log --output=x -- a" "$_off log --output x -- a" "$_off log -F --output=x -- a" "$_off log --format='%h|%s' --output=x" "$_off log -1 > x" "$_off log -1 >x" "$_off log -1 >> x" "$_off log -1 2>x" "$_off log -1 2>/dev/null >x" "$_off log -1 &>x" "$_off log -1 &>> x" "$_off --version &> x"
+deny_cmds "a prompt-audit read with a setting added" "$arw" "$FLOOR" "$_off -c alias.x=commit log -1" "$_off -c core.pager=x log -1" "$_off -c diff.external=x log -1" "$_off -c core.fsmonitor=x log -1" "$_off -C .. log -1" "$_off -p log -1" "$_off log --ext-diff -1" \
+  "GIT_CONFIG_COUNT=1 $_off log -1" "GIT_CONFIG_GLOBAL=x $_off log -1" "$_off --config-env=core.pager=X log -1" "GIT_PAGER=x $_off log -1" "env $_off log -1"
+deny_cmds "a prompt-audit read, then a commit, not armed" "$un" "$NEEDS_PR" "$_off log -1 && git commit -m x"
+
 # What no hook sees, or none on a git older than 2.28.
 deny_cmds "plumbing" "$arw" "$FLOOR" \
   'git update-ref refs/heads/master HEAD~1' 'git update-ref refs/remotes/origin/master HEAD' 'git symbolic-ref HEAD refs/heads/main' \
@@ -248,7 +282,8 @@ git -C "$ar" config alias.nuke '!rm -rf .githooks'
 git -C "$ar" config alias.sp send-pack
 git -C "$ar" config alias.lg "log --oneline"
 git -C "$ar" config alias.again ur
-deny_cmds "an alias body is read" "$arw" "Refusing" 'git hp origin feat/w' 'git ur' 'git nuke' 'git sp origin feat/w'
+git -C "$ar" config alias.al "-c core.hooksPath=/dev/null log"
+deny_cmds "an alias body is read" "$arw" "Refusing" 'git hp origin feat/w' 'git ur' 'git nuke' 'git sp origin feat/w' 'git al --output=x'
 allow_cmds "an alias body is read" "$arw" 'git lg -3'
 
 deny_cmds "a push no hook sees" "$arw" "git runs no hook for it" 'git send-pack origin feat/w:feat/w'
@@ -419,7 +454,8 @@ deny_cmds "a command beside a message or a comment" "$unw" "$FLOOR" "# a note \\
 # ── the gaps ADR 0029 lists, one row a class ─────────────────────────────
 allow_cmds "RESIDUE, armed" "$arw" 'git -C "" replace a b' 'git -c "user.name=a log" replace a b' 'git -C "$(pwd)" replace a b' 'git >log replace a b' 'git>log replace a b' \
   "bash -c \$'ls\\ngit replace a b'" "cat > f <<EOF${NL}# \$(git replace a b)${NL}EOF" 'git checkout --ignore-other-worktrees -B master' 'git --git-di=/x commit -m x' \
-  '/usr/lib/git-core/git-send-pack origin master' 'git again' 'rm -rf .githoo*' '/bin/rm .githooks/pre-push' 'find .githooks -delete' 'echo x >|.githooks/pre-push'
+  '/usr/lib/git-core/git-send-pack origin master' 'git again' 'rm -rf .githoo*' '/bin/rm .githooks/pre-push' 'find .githooks -delete' 'echo x >|.githooks/pre-push' \
+  "$_off log --format='%h|%s' > x" 'git -c "core.hooksPath=/dev/null log" push origin feat/w'
 allow_cmds "RESIDUE, not armed" "$unw" 'bash -c "$(cat s.sh)" -m git push origin master' 'git checkout - && git commit -m x' 'git checkout master && git push origin HEAD' "cd $T/bare.git && git push origin x:master"
 allow_cmds "RESIDUE, not armed, on master" "$un" 'git push origin > "my log"'
 
