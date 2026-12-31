@@ -320,6 +320,33 @@ test('scan-dist-secrets --staged: a vars-file value pasted into a staged file is
   assert.match(res.stderr, /config\.js.*matches "MY_API_TOKEN"/);
 });
 
+test('scan-dist-secrets: a hit on a vars-file value says which file held it, in both git modes, and no other hit does (#1083)', () => {
+  const value = 'zz_vars_value_0123456789';
+  const vars = join(mktemp('house-vars-'), 'main.dev.vars');
+  writeFileSync(vars, `MY_API_TOKEN=${value}\n`);
+  const dir = newScanRepo();
+  writeFileSync(join(dir, 'config.js'), `const t = "${value}";\n`);
+  gitIn(dir, 'add', 'config.js');
+  const run = (mode) => scanGitMode(dir, mode, `--vars-file=${vars}`);
+  const staged = run('--staged');
+  gitIn(dir, 'commit', '-q', '-m', 'add');
+  for (const res of [staged, run('--history')]) {
+    assert.equal(res.status, 1, res.stderr);
+    assert.ok(res.stderr.includes(`"MY_API_TOKEN" is a value from ${vars}`), res.stderr);
+    assert.match(res.stderr, /CI and a worktree do not have[^]*rotate[^]*public[^]*\.house\/secret-allow/);
+    assert.ok(!res.stderr.includes(value) && !res.stdout.includes(value), 'the value must never be printed');
+  }
+
+  writeFileSync(join(dir, 'config.js'), `const t = "${SECRET_CANARIES['github-token'][0]}";\n`);
+  writeFileSync(join(dir, 'other.js'), 'zz_pattern_value_0123456789\n');
+  writeFileSync(join(dir, 'patterns.json'), '["zz_pattern_value_0123456789"]');
+  gitIn(dir, 'add', 'config.js', 'other.js');
+  const others = scanGitMode(dir, '--staged', `--vars-file=${vars}`, `--patterns=${join(dir, 'patterns.json')}`);
+  assert.equal(others.status, 1, others.stderr);
+  assert.match(others.stderr, /"github-token"[^]*"pattern#0"|"pattern#0"[^]*"github-token"/);
+  assert.doesNotMatch(others.stderr, /is a value from/);
+});
+
 test('scan-dist-secrets --staged: 200 small staged files scan in under 2 s of CPU', () => {
   const dir = newScanRepo();
   for (let i = 0; i < 200; i++) writeFileSync(join(dir, `f${i}.txt`), `file ${i}\nconst x = ${i};\n`);

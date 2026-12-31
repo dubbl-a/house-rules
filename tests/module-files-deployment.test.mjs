@@ -14,7 +14,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT, mktemp, runNode, makeRepoWithOrigin } from './module-files-helpers.mjs';
 
@@ -276,6 +276,7 @@ for (const [via, viewFails] of [['gh repo view', ''], ['git remote get-url', '1'
     const { work: other } = makeRepoWithOrigin('main');
     git(work, 'remote', 'set-url', 'origin', 'https://github.com/acme/right.git');
     git(other, 'remote', 'set-url', 'origin', 'https://github.com/acme/wrong.git');
+    const sha = commitFile(work, 'g', 'y\n');
     const dir = mktemp('house-fake-gh-');
     writeFileSync(join(dir, 'gh'), `#!/bin/sh
 if [ "$1 $2" = "repo view" ]; then
@@ -283,14 +284,14 @@ if [ "$1 $2" = "repo view" ]; then
   git remote get-url origin | sed 's#.*github.com/##; s#[.]git$##'
   exit 0
 fi
-if [ "$2" = repos/acme/right/commits/abc/pulls ]; then
+if [ "$2" = repos/acme/right/commits/${sha}/pulls ]; then
   echo '[{"number":1,"merged_at":"2026-01-01T00:00:00Z","base":{"ref":"main"}}]'
   exit 0
 fi
 echo "asked $2" >&2
 exit 1
 `, { mode: 0o755 });
-    const res = runGuard(work, "m.assertPrProvenance('deploy', { sha: 'abc', branch: 'main', retries: 0 }); console.log('OK')", {
+    const res = runGuard(work, `m.assertPrProvenance('deploy', { sha: '${sha}', branch: 'main', retries: 0 }); console.log('OK')`, {
       PATH: `${dir}:${process.env.PATH}`, GIT_DIR: join(other, '.git'), REPO_VIEW_FAILS: viewFails,
     });
     assert.equal(res.status, 0, res.stderr);
@@ -360,6 +361,8 @@ test('assert-main-at-origin: remoteTipSha gives up on a remote that does not ans
 
 test('deploy guards: all three share one lookup, which never prompts (#1005)', () => {
   const { work } = makeRepoWithOrigin('main');
+  commitFile(work, 'g', 'y\n');
+  git(work, 'push', '-q', 'origin', 'main');
   const { env, calls } = fakeGitEnv();
   const ghDir = fakeGhEnv(greenEverywhere).PATH.split(':')[0];
   const res = runGuard(
@@ -372,7 +375,9 @@ test('deploy guards: all three share one lookup, which never prompts (#1005)', (
 });
 
 test('deploy guards: assertCiGreen and assertPrProvenance judge the remote tip, not the last fetched one (#1005)', () => {
-  const { work, tip } = repoBehindOrigin();
+  const { work, origin, tip } = repoBehindOrigin();
+  // By path, so the objects arrive and origin/main stays where the last fetch left it.
+  git(work, 'fetch', '-q', origin, 'main');
   // Only the remote tip has an answer; asking about any other commit fails.
   const env = fakeGhEnv({ [`/commits/${tip}/check-runs`]: { check_runs: [okRun] }, [`/commits/${tip}/pulls`]: [mergedPr] });
   for (const guard of ['assertCiGreen', 'assertPrProvenance']) {
@@ -383,9 +388,10 @@ test('deploy guards: assertCiGreen and assertPrProvenance judge the remote tip, 
 
 test('deploy guards: an explicit sha asks the remote nothing (#1005)', () => {
   const { work } = makeRepoWithOrigin('main');
+  const sha = commitFile(work, 'g', 'y\n');
   git(work, 'remote', 'remove', 'origin');
   for (const guard of ['assertCiGreen', 'assertPrProvenance']) {
-    const res = runGuard(work, `m.${guard}('t', { repo: 'o/r', sha: 'abc', retries: 0 })`, fakeGhEnv(greenEverywhere));
+    const res = runGuard(work, `m.${guard}('t', { repo: 'o/r', sha: '${sha}', retries: 0 })`, fakeGhEnv(greenEverywhere));
     assert.equal(res.status, 0, `${guard}: ${res.stderr}`);
   }
 });
@@ -456,13 +462,27 @@ process.exit(1);
   return { PATH: `${dir}:${process.env.PATH}` };
 }
 
+/** Commits `files` (path to body), directories made as needed, and returns the new HEAD. */
+function commitFiles(dir, files) {
+  for (const [path, body] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), body);
+    git(dir, 'add', path);
+  }
+  git(dir, 'commit', '-q', '-m', `add ${Object.keys(files).join(' ')}`);
+  return git(dir, 'rev-parse', 'HEAD');
+}
+
 // The retry delay is injected as 0 so no test waits real seconds; the production default is ~30 s in total.
+function provenance(cwd, sha, answers, opts = {}) {
+  const guardOpts = { sha, branch: 'main', repo: 'o/r', retryDelayMs: 0, ...opts };
+  return runGuard(cwd, `m.assertPrProvenance('t', ${JSON.stringify(guardOpts)}); console.log('OK')`, fakeGhEnv(answers));
+}
+
+/** `answers` for a commit on top of the root one, in a repo of its own. */
 function runProvenance(answers, opts = {}) {
-  const guardOpts = { sha: 'abcdef1234567890', branch: 'main', repo: 'o/r', retryDelayMs: 0, ...opts };
-  return runNode(
-    `import(${JSON.stringify(DEPLOY_GUARDS_URL)}).then((m) => { m.assertPrProvenance('t', ${JSON.stringify(guardOpts)}); console.log('OK'); });`,
-    { env: fakeGhEnv(answers) },
-  );
+  const { work } = makeRepoWithOrigin('main');
+  return provenance(work, commitFile(work, 'g', 'y\n'), answers, opts);
 }
 
 test('deploy-guards: assertPrProvenance checks the PR whatever the remote requires (#1006)', () => {
@@ -509,6 +529,183 @@ test('deploy-guards: assertPrProvenance does not retry a failed lookup (#859)', 
   assert.equal(res.status, 1);
   assert.match(res.stderr, /`gh api` failed while checking PR provenance/);
   assert.doesNotMatch(res.stderr, /retrying/);
+});
+
+// A tip that touches only carveOuts paths needs no pull request of its own.
+
+/** A repo whose base commit, the one a pull request merged, holds house.json with `carveOuts`. */
+function carveRepo(carveOuts = ['docs/*', 'notes.md'], files = {}) {
+  const repo = makeRepoWithOrigin('main');
+  const house = carveOuts === null ? {} : { carveOuts };
+  const merged = commitFiles(repo.work, { 'house.json': JSON.stringify(house), 'src/app.js': 'one\n', ...files });
+  return { ...repo, merged };
+}
+
+/** Runs the guard on `tip` where only the commits in `merged` belong to a merged pull request. */
+function judge(work, tip, merged, opts = { retries: 0 }) {
+  const answers = Object.fromEntries(merged.map((sha) => [`/commits/${sha}/pulls`, [mergedPr]]));
+  return provenance(work, tip, { ...answers, '/pulls': [] }, opts);
+}
+
+const refusal = (sha) => new RegExp(`refuses: ${sha.slice(0, 8)} does not belong to a merged pull request`);
+const passedOver = (n, sha) => new RegExp(`passed over ${n} commit\\(s\\) that touch only carveOuts paths; judging ${sha.slice(0, 8)}`);
+
+test('deploy-guards: assertPrProvenance passes over carve-out commits to the merged pull request below, without waiting for theirs (#1083)', () => {
+  const { work, merged } = carveRepo();
+  const one = commitFiles(work, { 'docs/a.md': '1\n' });
+  const first = judge(work, one, [merged], { retries: 3 });
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stderr, passedOver(1, merged));
+  assert.doesNotMatch(first.stderr, /retrying/);
+  commitFiles(work, { 'notes.md': '2\n' });
+  const three = judge(work, commitFiles(work, { 'docs/deep/er/b.md': '3\n', 'notes.md': '3\n' }), [merged]);
+  assert.equal(three.status, 0, three.stderr);
+  assert.match(three.stderr, passedOver(3, merged));
+});
+
+test('deploy-guards: assertPrProvenance refuses a direct push that is not all carve-out paths, or sits under carve-out commits (#1083)', () => {
+  const cases = {
+    'an ordinary direct push': (work) => [commitFiles(work, { 'src/app.js': 'two\n' })],
+    'a mixed commit': (work) => [commitFiles(work, { 'docs/a.md': '1\n', 'src/app.js': 'two\n' })],
+    'a commit that changes nothing': (work) => {
+      git(work, 'commit', '--allow-empty', '-q', '-m', 'empty');
+      return [git(work, 'rev-parse', 'HEAD')];
+    },
+    'a carve-out commit on top of one': (work) => [commitFiles(work, { 'src/app.js': 'two\n' }), commitFiles(work, { 'docs/a.md': '1\n' })],
+    // Renames are off: the move out of src/ is a change to src/ too.
+    'a move out of a path no glob matches': (work) => {
+      mkdirSync(join(work, 'docs'));
+      git(work, 'mv', 'src/app.js', 'docs/app.js');
+      git(work, 'commit', '-q', '-m', 'move');
+      return [git(work, 'rev-parse', 'HEAD')];
+    },
+  };
+  for (const [what, push] of Object.entries(cases)) {
+    const { work, merged } = carveRepo();
+    const [direct, tip = direct] = push(work);
+    const res = judge(work, tip, [merged]);
+    assert.equal(res.status, 1, `${what}: ${res.stderr}`);
+    assert.match(res.stderr, refusal(direct), what);
+  }
+});
+
+// The list that judges a commit is its first parent's, or a direct push could widen it and excuse itself.
+test('deploy-guards: assertPrProvenance refuses a direct push that widens carveOuts, and what follows it (#1083)', () => {
+  const { work, merged } = carveRepo();
+  const widen = commitFiles(work, { 'house.json': JSON.stringify({ carveOuts: ['docs/*', 'src/*', 'house.json'] }) });
+  const alone = judge(work, widen, [merged]);
+  assert.equal(alone.status, 1, alone.stderr);
+  assert.match(alone.stderr, refusal(widen));
+  const after = judge(work, commitFiles(work, { 'src/app.js': 'two\n' }), [merged]);
+  assert.equal(after.status, 1, after.stderr);
+  assert.match(after.stderr, passedOver(1, widen));
+  assert.match(after.stderr, refusal(widen));
+});
+
+// A merge can match its first parent but for carve-out paths and still drop what its second parent holds.
+test('deploy-guards: assertPrProvenance never passes over a merge commit (#1083)', () => {
+  const { work, merged } = carveRepo();
+  const later = commitFiles(work, { 'src/app.js': 'two\n' });
+  git(work, 'checkout', '-q', '--detach', merged);
+  const withDocs = commitFiles(work, { 'docs/a.md': '1\n' });
+  const merge = git(work, 'commit-tree', `${withDocs}^{tree}`, '-p', merged, '-p', later, '-m', 'merge');
+  const res = judge(work, merge, [merged, later]);
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stderr, refusal(merge));
+  git(work, 'checkout', '-q', '--detach', merge);
+  const above = judge(work, commitFiles(work, { 'docs/b.md': '2\n' }), [merged, later]);
+  assert.equal(above.status, 1, above.stderr);
+  assert.match(above.stderr, passedOver(1, merge));
+  assert.match(above.stderr, refusal(merge));
+  const own = judge(work, merge, [merge]);
+  assert.equal(own.status, 0, own.stderr);
+});
+
+test('deploy-guards: assertPrProvenance reads file names whole, and gives none of them to a shell (#1083)', () => {
+  const { work, merged } = carveRepo(['docs/*']);
+  const tip = commitFiles(work, { 'docs/a b': '1\n', 'docs/c\nd': '2\n', 'docs/$(touch pwned)': '3\n', 'docs/*': '4\n' });
+  const res = judge(work, tip, [merged]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(existsSync(join(work, 'pwned')), false);
+});
+
+test('deploy-guards: assertPrProvenance judges the tip itself where no carveOuts can be read (#1083)', () => {
+  const cases = {
+    'house.json without carveOuts': null,
+    'an empty list': [],
+    'a list that is no list': 'docs/*',
+  };
+  for (const [what, carveOuts] of Object.entries(cases)) {
+    const { work, merged } = carveRepo(carveOuts);
+    const tip = commitFiles(work, { 'docs/a.md': '1\n' });
+    const res = judge(work, tip, [merged]);
+    assert.equal(res.status, 1, what);
+    assert.match(res.stderr, refusal(tip), what);
+    assert.doesNotMatch(res.stderr, /passed over/, what);
+    const own = judge(work, tip, [tip]);
+    assert.equal(own.status, 0, `${what}: ${own.stderr}`);
+  }
+  for (const [what, body] of [['no house.json', null], ['a house.json that is not JSON', '{']]) {
+    const { work } = makeRepoWithOrigin('main');
+    const base = commitFiles(work, body === null ? { g: 'y\n' } : { 'house.json': body });
+    const tip = commitFiles(work, { 'docs/a.md': '1\n' });
+    const res = judge(work, tip, [base]);
+    assert.equal(res.status, 1, what);
+    assert.match(res.stderr, refusal(tip), what);
+  }
+});
+
+test('deploy-guards: assertPrProvenance reads the commit as pushed, whatever git is told to show in its place (#1083)', () => {
+  const { work, merged } = carveRepo();
+  const direct = commitFiles(work, { 'src/app.js': 'two\n' });
+  git(work, 'checkout', '-q', '--detach', merged);
+  git(work, 'replace', direct, commitFiles(work, { 'docs/a.md': '1\n' }));
+  const res = judge(work, direct, [merged]);
+  assert.equal(res.status, 1, res.stdout);
+  assert.match(res.stderr, refusal(direct));
+});
+
+test('deploy-guards: assertPrProvenance sees a submodule change that .gitmodules tells git to ignore (#1083)', () => {
+  const ignored = '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n\tignore = all\n';
+  const { work, merged } = carveRepo(['docs/*'], { '.gitmodules': ignored });
+  const bump = (digit) => git(work, 'update-index', '--add', '--cacheinfo', `160000,${digit.repeat(40)},lib`);
+  bump('1');
+  git(work, 'commit', '-q', '-m', 'add lib');
+  const added = git(work, 'rev-parse', 'HEAD');
+  bump('2');
+  mkdirSync(join(work, 'docs'));
+  writeFileSync(join(work, 'docs/a.md'), '1\n');
+  git(work, 'add', 'docs/a.md');
+  git(work, 'commit', '-q', '-m', 'bump lib');
+  const tip = git(work, 'rev-parse', 'HEAD');
+  const res = judge(work, tip, [merged, added]);
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stderr, refusal(tip));
+});
+
+test('deploy-guards: assertPrProvenance refuses where git lacks a commit it must read, with the fetch to run (#1083)', () => {
+  const { base, work, origin } = carveRepo();
+  const tip = commitFiles(work, { 'docs/a.md': '1\n' });
+  git(work, 'push', '-q', 'origin', 'main');
+  const shallow = join(base, 'shallow');
+  execFileSync('git', ['clone', '-q', '--depth', '1', '-b', 'main', pathToFileURL(origin).href, shallow]);
+  const cut = judge(shallow, tip, [tip]);
+  assert.equal(cut.status, 1, cut.stdout);
+  assert.match(cut.stderr, /git does not have[^]*git fetch --unshallow origin/);
+  assert.match(cut.stderr, /DEPLOY_FROM=any/);
+
+  const behind = repoBehindOrigin();
+  const unfetched = judge(behind.work, behind.tip, [behind.tip]);
+  assert.equal(unfetched.status, 1, unfetched.stdout);
+  assert.match(unfetched.stderr, /git does not have[^]*git fetch origin main/);
+});
+
+test('deploy-guards: assertPrProvenance refuses a commit with no parent, saying why (#1083)', () => {
+  const { work } = makeRepoWithOrigin('main');
+  const root = git(work, 'rev-parse', 'HEAD');
+  const res = judge(work, root, [root]);
+  assert.equal(res.status, 1, res.stdout);
+  assert.match(res.stderr, /has no parent[^]*through a pull request/);
 });
 
 const TIP = 'abcdef1234567890';

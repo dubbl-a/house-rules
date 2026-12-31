@@ -37,7 +37,8 @@
 //   each applied waiver is printed). --staged reads the allowlist from the
 //   index. In the git modes a vars-file value that is one plain word or a bare
 //   number is not a marker, and a URL contributes its password, not its
-//   hostname. CI has no .dev.vars, so those markers act in a local hook only.
+//   hostname. CI has no .dev.vars, so those markers act in a local hook only,
+//   and a hit on one says which file held it.
 //   Binary blobs and blobs over MAX_BLOB_BYTES are skipped and counted. A git
 //   error or unreadable blob is an error, never a pass.
 //   What it misses against a broad scanner: any key format not in RULES, a
@@ -547,8 +548,10 @@ async function scanGit(mode, root, markers, rev = null) {
 
 // One line per (path, rule): a secret that survives 19 commits is one leak.
 // The commit named is the one with the earliest commit date; a tie goes to the
-// one listed later, which is the older in log order.
-function reportHits(hits) {
+// one listed later, which is the older in log order. `fromVars` holds the marker
+// names taken from `varsFile`: a scan without that file cannot reproduce such a
+// hit, so the report says where the value came from.
+function reportHits(hits, { varsFile = '', fromVars = new Set() } = {}) {
   const grouped = new Map();
   for (const h of hits) {
     const key = `${h.path}\0${h.name}`;
@@ -561,6 +564,9 @@ function reportHits(hits) {
     const more = h.count > 1 ? `, and ${h.count - 1} later` : '';
     const at = h.commit ? ` (oldest commit ${h.commit.slice(0, 12)}${more})` : '';
     console.error(`scan-dist-secrets: LEAK — ${h.path}${at} matches "${h.name}"`);
+  }
+  for (const name of new Set(hits.map((h) => h.name).filter((n) => fromVars.has(n)))) {
+    console.error(`scan-dist-secrets: "${name}" is a value from ${varsFile}, a file CI and a worktree do not have, so their scan cannot see this hit. If it is a real secret, rotate it; if it is public, waive it in ${ALLOW_FILE} with "${name}" as the rule name.`);
   }
   console.error(`scan-dist-secrets: if a hit is a known false positive, add "<path-glob> <rule-name>  # reason" to ${ALLOW_FILE}`);
 }
@@ -724,14 +730,15 @@ async function runGitMode(mode, args) {
     const varsFile = varsArg ? resolve(top, varsArg.slice('--vars-file='.length)) : join(top, '.dev.vars');
     const patternsArg = args.find((a) => a.startsWith('--patterns='));
     const patternsFile = patternsArg ? resolve(top, patternsArg.slice('--patterns='.length)) : null;
+    const varsMarkers = markersFromVarsFile(varsFile, true);
     const markers = [
-      ...markersFromVarsFile(varsFile, true),
+      ...varsMarkers,
       ...markersFromConfig(patternsFile, process.env.SCAN_DIST_SECRETS_PATTERNS),
     ];
     const result = await scanGit(mode, top, markers, rev);
     reportWaived(result.waived);
     if (result.hits.length) {
-      reportHits(result.hits);
+      reportHits(result.hits, { varsFile, fromVars: new Set(varsMarkers.map((m) => m.name)) });
       process.exit(1);
     }
     const skipped = [result.binary && `${result.binary} binary`, result.large && `${result.large} over ${MAX_BLOB_BYTES} bytes`].filter(Boolean);

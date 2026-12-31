@@ -40,7 +40,10 @@
  *   assertPrProvenance — origin/<branch>'s tip commit must belong to a
  *     pull request merged into that branch; one merged into another branch
  *     does not count. Always checked, also where the remote requires a pull
- *     request, because an admin can bypass that requirement.
+ *     request, because an admin can bypass that requirement. Commits that
+ *     touch only house.json carveOuts paths, which may be pushed straight to
+ *     the branch, are passed over unless they are merges, and the first commit
+ *     below them that is not passed over must belong to one.
  *
  * Configure branch protection or a ruleset too where the plan offers it: it
  * stops a direct push before it lands, and this guard only refuses the deploy.
@@ -372,9 +375,96 @@ export function assertCiGreen(scriptName, opts = {}) {
   }
 }
 
+// One bash `case` per path, as the git hooks match a carve-out, so `*` crosses
+// `/`. Path and globs are arguments, never part of the script, and -p keeps
+// BASH_ENV from changing how case matches.
+const CASE_SCRIPT = 'path=$1; shift; for glob; do case "$path" in $glob) exit 0 ;; esac; done; exit 1';
+
+const matchesCarveOut = (path, globs) =>
+  globs.length > 0 && spawnSync('bash', ['-p', '-c', CASE_SCRIPT, 'bash', path, ...globs], { stdio: 'ignore' }).status === 0;
+
+/**
+ * The commit that must belong to a merged pull request for `sha` to deploy:
+ * walking down first parents from it, the first that is a merge, changes nothing
+ * against its parent, or changes a path no carveOuts glob matches. The globs are those
+ * in house.json at that parent, so a push that widens the list cannot excuse
+ * itself. Exits via fail() at a commit with no parent, and where git lacks a
+ * commit it must read.
+ */
+function commitNeedingPr(scriptName, sha, branch) {
+  // --no-replace-objects: `git replace` changes what a commit reads as, with no push.
+  const git = (...args) =>
+    execFileSync('git', ['--no-replace-objects', ...args], {
+      encoding: 'utf8',
+      env: checkoutEnv(),
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  const mustGit = (commit, ...args) => {
+    try {
+      return git(...args);
+    } catch {
+      let shallow = false;
+      try {
+        shallow = git('rev-parse', '--is-shallow-repository').trim() === 'true';
+      } catch {
+        // Not a repository: the fetch below is still the first thing to try.
+      }
+      fail(scriptName, [
+        `refuses: git does not have ${commit.slice(0, 8)} here, so it cannot tell which commit needs a merged pull request.`,
+        ``,
+        `Fetch the history, then deploy again:`,
+        shallow ? `  git fetch --unshallow origin` : `  git fetch origin ${branch}`,
+        ...escapeHatchLines(scriptName),
+      ]);
+      return ''; // unreachable (fail() exits)
+    }
+  };
+  const carveOutsAt = (commit) => {
+    try {
+      const { carveOuts } = JSON.parse(git('cat-file', 'blob', `${commit}:house.json`));
+      return Array.isArray(carveOuts) ? carveOuts.filter((g) => typeof g === 'string' && g !== '') : [];
+    } catch {
+      return []; // no house.json, or one that cannot be read: nothing qualifies
+    }
+  };
+
+  let commit = sha;
+  for (let passed = 0; ; passed += 1) {
+    // The raw commit names its parent even where a shallow clone hides it.
+    const header = mustGit(commit, 'cat-file', 'commit', commit).split('\n\n')[0];
+    const [parent = '', ...mergedIn] = Array.from(header.matchAll(/^parent ([0-9a-f]+)$/gm), (m) => m[1]);
+    if (!parent) {
+      fail(scriptName, [
+        `refuses: ${commit.slice(0, 8)} has no parent, so no pull request can have merged it.`,
+        ``,
+        `Merge a change into ${branch} through a pull request, then deploy that.`,
+        ...escapeHatchLines(scriptName),
+      ]);
+    }
+    mustGit(parent, 'cat-file', 'commit', parent);
+    const globs = carveOutsAt(parent);
+    // --ignore-submodules=none: .gitmodules can otherwise hide a submodule's change.
+    const paths = mustGit(parent, 'diff-tree', '-r', '-z', '--name-only', '--no-renames', '--ignore-submodules=none', parent, commit)
+      .split('\0')
+      .filter(Boolean);
+    // A merge is never passed over: it can match its first parent but for
+    // carve-out paths and still drop what the other parent holds.
+    if (mergedIn.length > 0 || paths.length === 0 || !paths.every((path) => matchesCarveOut(path, globs))) {
+      if (passed > 0) {
+        process.stderr.write(`${scriptName}: passed over ${passed} commit(s) that touch only carveOuts paths; judging ${commit.slice(0, 8)} instead\n`);
+      }
+      return commit;
+    }
+    commit = parent;
+  }
+}
+
 /**
  * assertPrProvenance — require a commit (origin/<branch>'s tip by default) to
- * belong to a pull request merged into <branch>.
+ * belong to a pull request merged into <branch>. A commit that touches only
+ * carveOuts paths needs none, so the one commitNeedingPr finds below it is
+ * asked about instead.
  *
  * GitHub can take a few seconds after a squash merge to link the commit to its
  * pull request, so an answer with no merged pull request is asked again
@@ -388,7 +478,7 @@ export function assertPrProvenance(scriptName, opts = {}) {
   if (requireEscapeHatchReason(scriptName)) return;
 
   const branch = opts.branch ?? resolveDefaultBranch();
-  const sha = opts.sha ?? remoteTipSha(scriptName, branch);
+  const sha = commitNeedingPr(scriptName, opts.sha ?? remoteTipSha(scriptName, branch), branch);
   const repo = opts.repo ?? resolveRepoSlug(scriptName);
   const retries = opts.retries ?? 6;
   const retryDelayMs = opts.retryDelayMs ?? 5000;
