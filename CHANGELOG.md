@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.36.1] - 2026-12-31
+
+A patch release under ADR 0012: no rule text, rule heading, config slot or guard decision changes. The agent files keep a reviewer's test scripts out of the real checkout (#1103), the `minutes` check skips a commented-out cron (#1100), and the docs no longer claim that `/doctor prompt-audit` gets git history (#1102). Upgrading from 0.36.0: update the plugin, then run `/house-rules:sync`. Nothing should newly stop work.
+
 ### Changed
 
 - **The `refuter`, `builder` and `debugger` agents keep their test runs out of the real checkout (#1103).** A reviewer's script meant for a throwaway repo ran in a live one, because a `cd` in it had failed. Each agent file now gives the line such a script starts with, which clears git's own environment variables and stops unless it could make and enter a new folder, and says to run tests by the repo's own command or with each file named, since a bare `node --test` also runs every `test-*.mjs` script in the tree. The orchestration text says what else to check when a reviewer's before and after differ: local git config, tags and `.git/info`. It comes with the plugin update.

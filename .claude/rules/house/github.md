@@ -4,7 +4,7 @@ paths:
   - ".githooks/**"
   - ".env.example"
 ---
-<!-- house-managed v0.36.0 module=github source=modules/github/rules/github.md body-sha256=adc4556eef2d1b1a9b1f1cd8531c11e9576169aeb8d7513707c0c7c62e3d558f DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
+<!-- house-managed v0.36.1 module=github source=modules/github/rules/github.md body-sha256=adc4556eef2d1b1a9b1f1cd8531c11e9576169aeb8d7513707c0c7c62e3d558f DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/github.md`. -->
 
 # GitHub, CI, and credentials
