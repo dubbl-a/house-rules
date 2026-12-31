@@ -456,6 +456,9 @@ allow_cmds "RESIDUE, armed" "$arw" 'git -C "" replace a b' 'git -c "user.name=a 
   "bash -c \$'ls\\ngit replace a b'" "cat > f <<EOF${NL}# \$(git replace a b)${NL}EOF" 'git checkout --ignore-other-worktrees -B master' 'git --git-di=/x commit -m x' \
   '/usr/lib/git-core/git-send-pack origin master' 'git again' 'rm -rf .githoo*' '/bin/rm .githooks/pre-push' 'find .githooks -delete' 'echo x >|.githooks/pre-push' \
   "$_off log --format='%h|%s' > x" 'git -c "core.hooksPath=/dev/null log" push origin feat/w'
+# #1081. What is refused after such a write: the "floor is not intact" rows above.
+allow_cmds "RESIDUE, a hook file's path is not beside the writer" "$arw" 'f=.githooks/pre-push; cp new $f' 'f=.githooks/pre-push; echo x > "$f"' \
+  'f=.githooks/pre-push; sed -i s/a/b/ ${f}' 'for f in .githooks/*; do cp new $f; done' 'cd .githooks && cp new pre-push'
 allow_cmds "RESIDUE, not armed" "$unw" 'bash -c "$(cat s.sh)" -m git push origin master' 'git checkout - && git commit -m x' 'git checkout master && git push origin HEAD' "cd $T/bare.git && git push origin x:master"
 allow_cmds "RESIDUE, not armed, on master" "$un" 'git push origin > "my log"'
 

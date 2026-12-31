@@ -123,7 +123,19 @@ commands another way is refused again until the list follows it.
 * text that reads as a push with no refspec or as an unknown git verb, as in `--title "a git push fix"` or
   `--title "which git hooks run"`: pass the text in a file, or word it another way
 
-**Gaps that stay, each a spelling no ordinary command has.** In every floor state:
+**One gap that ordinary commands do reach (#1081).** A write to a hook file whose path is not spelled out beside
+the writer passes, in every floor state: through a variable (`f=.githooks/pre-push; cp new $f`), a `for` loop
+over the folder, or a `cd` into it. It is recorded and not coded for:
+
+* Joining a variable to its value would still miss the loop, the `cd` and any script, and would refuse reads such
+  as `cp $f /tmp/backup`.
+* `floor_is_armed` reads the folder itself, so while a changed, added or deleted file is there uncommitted, the
+  guard refuses the next commit on a protected branch and push to one, however the write was spelled.
+* Until then git runs the changed hook, and a write and a commit in one command both pass.
+* Only a sandbox that denies writes to the folder would stop the write itself. That is a setting for the user to
+  choose, and it has not been tried here.
+
+**The other gaps that stay, each a spelling no ordinary command has.** In every floor state:
 
 * an empty or blank value of a git option (`git -C "" replace a b`), and a value with a blank or a separator in
   it, except a path with spaces after `-C`, `cd` or `pushd`, which is read
