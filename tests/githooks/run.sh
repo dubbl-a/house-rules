@@ -299,12 +299,18 @@ run_git() {
   RUN_CODE=$?
 }
 
+# no_files -- nothing under it can write a file, a temporary one of bash's included, and
+# no signal ends it for trying: what a full disk does, without root.
+# shellcheck disable=SC2329 # named by UNDER
+no_files() { trap '' XFSZ; ulimit -f 0; }
+
 # feed <dir> <hook under .githooks> <stdin> [args...] -- one hook, run as git runs
-# it.
+# it. UNDER names a function that its subshell calls first.
+UNDER=:
 feed() {
   local dir="$1" hook="$2" lines="$3"
   shift 3
-  RUN_OUT=$(cd "$dir" && printf '%s\n' "$lines" | bash ".githooks/$hook" "$@" 2>&1)
+  RUN_OUT=$("$UNDER"; cd "$dir" &&printf '%s\n' "$lines" | bash ".githooks/$hook" "$@" 2>&1)
   RUN_CODE=$?
 }
 
@@ -415,6 +421,160 @@ fi
 unguarded "$r" commit -m "move into docs"
 expect_refused "carve-out: pre-push refuses a move from src/ into docs/" \
   "house pre-push: refusing" "$r" push origin master
+
+# What the list of changed paths has to survive (#1096): a name git quotes, a kind of
+# change, the person's own diff settings, a git that fails. Each hook is fed what is
+# staged in `r`, the last two as a commit on no branch, so that none of them has to let
+# the one before it through.
+each_hook() { # <label> <ok|refused>
+  local old new hook
+  old=$(sha "$r")
+  new=$(git -C "$r" commit-tree "$(git -C "$r" write-tree)" -p HEAD -m "$1")
+  for hook in pre-commit pre-push reference-transaction; do
+    case "$hook" in
+      pre-commit) feed "$r" "$hook" "" ;;
+      pre-push) feed "$r" "$hook" "refs/heads/x $new refs/heads/master $old" origin "$r.git" ;;
+      *) feed "$r" "$hook" "$old $new refs/heads/master" prepared ;;
+    esac
+    if [[ "$2" == ok ]]; then
+      judge "carve-out, $hook: $1 passes" ok
+    else
+      judge "carve-out, $hook: $1 is refused" 1 "house $hook: refusing"
+    fi
+  done
+}
+
+new_repo c1096 pr '["docs/*"]'
+stage "$r" $'docs/caf\303\251.md'
+each_hook "a non-ASCII name in docs/" ok
+stage "$r" 'docs/a"b.md'
+stage "$r" $'docs/a\nb.md'
+each_hook "a quote and a newline in names in docs/" ok
+stage "$r" $'src/a\ndocs/b.md'
+# Unchanged, like the pre-push and reference-transaction halves of the next one.
+each_hook "a name in src/ with a newline before docs/" refused
+
+new_repo c1096-type pr '["docs/*"]'
+stage "$r" "docs/a.md"
+ln -sf ../docs/a.md "$r/src/seed.js"
+git -C "$r" add src
+each_hook "a file in src/ that becomes a symlink" refused
+
+for hidden in config .gitmodules; do
+  new_repo "c1096-$hidden" pr '["docs/*"]'
+  printf '[submodule "mod"]\n\tpath = mod\n\turl = ./mod\n' >"$r/.gitmodules"
+  if [[ "$hidden" == config ]]; then
+    git -C "$r" config diff.ignoreSubmodules all
+  else
+    printf '\tignore = all\n' >>"$r/.gitmodules"
+  fi
+  git -C "$r" add .gitmodules
+  git -C "$r" update-index --add --cacheinfo "160000,$(printf '%040d' 1),mod"
+  unguarded "$r" commit -m "a submodule"
+  git -C "$r" update-index --cacheinfo "160000,$(printf '%040d' 2),mod"
+  stage "$r" "docs/a.md"
+  each_hook "a submodule that moves, hidden by $hidden," refused
+done
+
+new_repo c1096-fails pr '["docs/*"]'
+stage "$r" "docs/a.md"
+stub "$TMP_ROOT/c1096-bin" git "for a in \"\$@\"; do case \"\$a\" in diff|diff-index|diff-tree) printf 'docs/a.md\\0'; exit 128 ;; esac; done; exec '$(command -v git)' \"\$@\""
+each_hook "the control for the next case" ok
+PATH="$TMP_ROOT/c1096-bin:$PATH" each_hook "a docs/ change that git fails to list to the end" refused
+
+# Answered right before #1096 too. A sparse index holds a folder outside the cone as one
+# entry, and what is staged there has to be listed file by file all the same.
+if git_at_least 2 35; then
+  for c in "docs/x/r.md ok *.md" "src/gen/1.js refused docs/*\", \"*/gen"; do
+    read -r path want globs <<<"$c"
+    new_repo "c1096-sparse-$want" pr "[\"$globs\"]"
+    mkdir "$r/in"
+    stage "$r" "in/a"
+    unguarded "$r" commit -m "a folder for the cone"
+    stage "$r" "$path"
+    unguarded "$r" commit -m "$path"
+    git -C "$r" sparse-checkout set --cone --sparse-index in .githooks 2>/dev/null
+    unguarded "$r" reset -q --soft HEAD~1
+    grep -qx "${path%%/*}/" <<<"$(git -C "$r" ls-files --sparse)"; held=$?
+    check "carve-out: the fixture's index holds ${path%%/*}/ as one entry" "$(git -C "$r" ls-files --sparse)"
+    each_hook "$path, staged in a sparse index," "$want"
+  done
+else
+  skip "carve-out: what is staged in a sparse index" "git $GIT_VERSION cannot show one (ls-files --sparse needs 2.35)"
+fi
+
+# Answered right before #1096 too: git commits nothing of a file added with -N.
+new_repo c1096-intent pr '["docs/*"]'
+stage "$r" "docs/a.md"
+echo new >"$r/src/new.js"
+git -C "$r" add -N src/new.js
+each_hook "a docs/ change beside a src/ file added with -N" ok
+
+# These answers are older than #1096 and stay: git hands pre-commit an index of its own
+# for -a and for a path, and a first commit has no HEAD.
+new_repo c1096-same pr '["docs/*"]'
+printf 'more\n' >>"$r/docs/seed.md"
+expect_ok "carve-out, unchanged: commit -a of docs/ passes" "$r" commit -a -m "docs"
+printf 'more\n' >>"$r/docs/seed.md"
+printf 'more\n' >>"$r/src/seed.js"
+expect_ok "carve-out, unchanged: commit <path> in docs/ passes beside an edit in src/" \
+  "$r" commit -m "docs" docs/seed.md
+expect_refused "carve-out, unchanged: commit -a of src/ is refused" "house pre-commit: refusing" \
+  "$r" commit -a -m "src"
+expect_refused "carve-out, unchanged: --amend with nothing staged is refused" "house pre-commit: refusing" \
+  "$r" commit --amend -m "again"
+for first in docs/a.md src/a.js; do
+  r="$TMP_ROOT/c1096-first-${first%%/*}"
+  init_repo "$r"
+  write_manifest "$r" pr '["docs/*"]'
+  install_floor "$r"
+  arm "$r"
+  stage "$r" "$first"
+done
+expect_ok "carve-out, unchanged: a first commit of docs/ passes" "$TMP_ROOT/c1096-first-docs" commit -m "first"
+expect_refused "carve-out, unchanged: a first commit of src/ is refused" "house pre-commit: refusing" \
+  "$TMP_ROOT/c1096-first-src" commit -m "first"
+
+# --- 2b. no temporary file ----------------------------------------------------
+echo "-- no temporary file --"
+
+# bash keeps a here-document in a temporary file, and a loop over one it could not write
+# never runs (#1098). Bash 5.1 and newer do so only past 64 KB, so what a hook reads here
+# is longer: the house.json on master for pre-commit, the lines git hands the other two,
+# from a checkout with no house.json, so that nothing else can stop them.
+new_repo c1098
+git -C "$r" checkout -q -b bare
+commit_policy "$r" none
+git -C "$r" checkout -q master
+write_manifest "$r" pr "[\"$(printf '%070000d' 0)\"]"
+git -C "$r" add house.json
+unguarded "$r" commit -m "a long house.json"
+long=$(sha "$r")
+stage "$r" "src/b.js"
+new=$(git -C "$r" commit-tree "$(git -C "$r" write-tree)" -p HEAD -m "src")
+zero=$(printf '%040d' 0)
+pushed="" moved=""
+for ((i = 1000; i < 1700; i++)); do
+  pushed+=$'\n'"refs/tags/v$i $new refs/tags/v$i $zero"
+  moved+=$'\n'"$zero $new refs/tags/v$i"
+done
+for hook in pre-commit pre-push reference-transaction; do
+  args=() lines="" tags=""
+  case "$hook" in
+    pre-push)
+      git -C "$r" symbolic-ref HEAD refs/heads/bare; rm "$r/house.json"
+      args=(origin "$r.git") tags="$pushed" lines="refs/heads/x $new refs/heads/master $long$tags" ;;
+    reference-transaction)
+      args=(prepared) tags="$moved" lines="$long $new refs/heads/master$tags" ;;
+  esac
+  feed "$r" "$hook" "$lines" ${args[@]+"${args[@]}"}
+  judge "$hook, the control: a change to master is refused as such" 1 "house $hook: refusing"
+  UNDER=no_files feed "$r" "$hook" "$lines" ${args[@]+"${args[@]}"}
+  judge "$hook refuses when bash cannot write a temporary file" 1 "could not write a temporary file"
+  [[ -n "$tags" ]] || continue
+  UNDER=no_files feed "$r" "$hook" "${tags#?}" "${args[@]}"
+  judge "$hook, unchanged: what touches no branch passes all the same" ok
+done
 
 # --- 3. pre-push ------------------------------------------------------------
 echo "-- pre-push --"

@@ -20,9 +20,10 @@
 #
 # Fails OPEN (exit 0, no output) for a tool it does not decide, a command that names no
 # git or hook, and a target outside a git repo or with no house.json (ADR 0002).
-# Fails CLOSED (deny) without jq, on a payload or a house.json it cannot read, and on any
-# internal failure (the ERR and EXIT traps). hooks.json's onFailure blocks what never got
-# to decide, a timeout included (ADR 0018).
+# Fails CLOSED (deny), in any repo, without jq or when bash cannot write a temporary file;
+# and on a payload or a house.json it cannot read, and on any internal failure (the ERR
+# and EXIT traps). hooks.json's onFailure blocks what never got to decide, a timeout
+# included (ADR 0018).
 #
 # Bash 3.2 and BSD tools (macOS): no associative arrays, no `mapfile`.
 #
@@ -33,18 +34,29 @@ set -Euf -o pipefail
 
 payload=$(cat)
 
-# Hand-written JSON, since jq is what is missing.
-if ! command -v jq >/dev/null 2>&1; then
-  cat <<'EOF'
-{
+# A refusal for when jq or a temporary file may be what is missing: hand-written JSON, so
+# the reason holds no quote or backslash, and by printf, since bash keeps a here-document
+# in such a file.
+plain_deny() {
+  printf '{
   "hookSpecificOutput": {
     "hookEventName": "PreToolUse",
     "permissionDecision": "deny",
-    "permissionDecisionReason": "This hook could not find jq, so it cannot parse the tool call to check whether it disables the git-hook floor or targets a protected branch. Refusing until jq is installed, rather than letting commands through unchecked. Install jq: 'brew install jq' (macOS) or 'apt-get install jq' (Debian/Ubuntu), then retry."
+    "permissionDecisionReason": "%s"
   }
 }
-EOF
+' "$1"
   exit 0
+}
+if ! command -v jq >/dev/null 2>&1; then
+  plain_deny "This hook could not find jq, so it cannot parse the tool call to check whether it disables the git-hook floor or targets a protected branch. Refusing until jq is installed, rather than letting commands through unchecked. Install jq: 'brew install jq' (macOS) or 'apt-get install jq' (Debian/Ubuntu), then retry."
+fi
+# When bash cannot write that file, a loop over a here-string never runs, and every scan
+# below would find nothing to refuse (#1098). Asked with the payload, since bash 5.1 and
+# newer use a file only for a long text, and little that is read below is longer: the
+# targets of an MCP call that lists many `~/` paths, each with $HOME put in, can be.
+if ! { : <<<"$payload"; } 2>/dev/null; then
+  plain_deny "This hook could not check the tool call: bash could not write a temporary file, which it needs to read one. A full disk or a read-only temporary folder is the usual cause. Refusing rather than letting commands through unchecked. The user has to free some space from their own shell, since this refusal meets every command here; then retry."
 fi
 
 # With builtins: each process this hook starts is latency on every call.
@@ -162,20 +174,10 @@ deny() {
   exit 0
 }
 
-# Hand-written JSON, since jq may be what failed.
 # shellcheck disable=SC2329 # invoked indirectly via `trap crashed ERR`
 crashed() {
   trap - ERR EXIT
-  cat <<'EOF'
-{
-  "hookSpecificOutput": {
-    "hookEventName": "PreToolUse",
-    "permissionDecision": "deny",
-    "permissionDecisionReason": "house guard internal error in plugins/house/hooks/no-direct-master.sh; refusing rather than guessing. This is a bug in the guard, not a policy refusal: report the command that hit it."
-  }
-}
-EOF
-  exit 0
+  plain_deny "house guard internal error in plugins/house/hooks/no-direct-master.sh; refusing rather than guessing. This is a bug in the guard, not a policy refusal: report the command that hit it."
 }
 
 # A fatal shell error (an unset variable) exits non-zero without firing ERR, which the
@@ -278,19 +280,34 @@ is_protected_branch() {
   [[ "$IGNORECASE" == true ]]
 }
 
-# `*` crosses `/`. No paths at all is not carve-out-only.
+# Reads NUL-ended paths on stdin: true only when there is one and every one matches a
+# carve-out glob, where `*` crosses `/`.
 carve_out_satisfied() {
-  local path glob
-  [[ -n "$carve_outs" && -n "$1" ]] || return 1
-  while IFS= read -r path; do
+  local path glob seen=0
+  while IFS= read -r -d '' path; do
+    seen=1
     while IFS= read -r glob; do
       [[ -n "$glob" ]] || continue
       # shellcheck disable=SC2254 # $glob is a house.json pattern
       case "$path" in $glob) continue 2 ;; esac
     done <<<"$carve_outs"
     return 1
-  done <<<"$1"
-  return 0
+  done
+  [[ "$seen" -eq 1 ]]
+}
+# True when what is staged touches carve-out paths and nothing else; false when git fails,
+# also partway through its list (pipefail). house_only_carve_outs in the floor's
+# house-lib.sh says why it is this command, which also ignores diff.relative: `git diff`
+# lists only the folder the command runs in there. `trap - ERR` in both halves, so that
+# neither can answer for this shell with a refusal and exit 0.
+staged_only_carve_outs() {
+  local base
+  [[ -n "$carve_outs" ]] || return 1
+  base=$(trap - ERR; git -C "$toplevel" rev-parse --verify --quiet HEAD 2>/dev/null ||
+    git -C "$toplevel" hash-object -t tree /dev/null 2>/dev/null) || return 1
+  { trap - ERR; git -C "$toplevel" --no-replace-objects diff-index -r --cached -z --name-only --no-renames \
+      --ignore-submodules=none --ita-invisible-in-index "$base" -- 2>/dev/null; } |
+    { trap - ERR; carve_out_satisfied; }
 }
 
 # ── Reading one clause ───────────────────────────────────────────────────
@@ -833,9 +850,8 @@ unreadable_deny() {
   deny "Refusing $1: this hook cannot tell what it does to a protected branch, and the git-hook floor that would decide $floor. Aliases are never resolved here by design. ${QUOTED_TEXT_HINT}${arm_suffix}"
 }
 commit_decision() {
-  local staged exempt=''
-  staged=$(trap - ERR; git "${git_dir_arg[@]}" diff --cached --name-only --no-renames 2>/dev/null || true)
-  if carve_out_satisfied "$staged"; then return 0; fi
+  local exempt=''
+  if staged_only_carve_outs; then return 0; fi
   if [[ -n "$carve_outs" ]]; then
     exempt="${carve_outs%$'\n'}"
     exempt=" (paths matching a house.json carveOuts glob are exempt: ${exempt//$'\n'/ })"
