@@ -14,7 +14,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT, mktemp, runNode, makeRepoWithOrigin } from './module-files-helpers.mjs';
 
@@ -84,50 +84,8 @@ test('deploy-guards: syntax-imports cleanly (including its relative import of as
   const mod = await import(DEPLOY_GUARDS_URL);
   assert.equal(typeof mod.assertMainAtOrigin, 'function');
   assert.equal(typeof mod.resolveDefaultBranch, 'function');
-  assert.equal(typeof mod.assertCiGreen, 'function');
   assert.equal(typeof mod.assertPrProvenance, 'function');
   assert.equal(typeof mod.assertChecksPass, 'function');
-});
-
-test('deploy-guards: evaluateCiGreen fails CLOSED on zero check runs (pure helper, no gh/git needed)', async () => {
-  const { evaluateCiGreen } = await import(DEPLOY_GUARDS_URL);
-  const result = evaluateCiGreen([]);
-  assert.equal(result.ok, false, 'zero runs must never read as passing');
-  assert.equal(result.total, 0);
-  assert.deepEqual(result.failing, []);
-});
-
-test('deploy-guards: evaluateCiGreen passes only when every run concluded success', async () => {
-  const { evaluateCiGreen } = await import(DEPLOY_GUARDS_URL);
-  assert.equal(evaluateCiGreen([{ name: 'a', conclusion: 'success' }]).ok, true);
-  const mixed = evaluateCiGreen([{ name: 'a', conclusion: 'success' }, { name: 'b', conclusion: 'failure' }]);
-  assert.equal(mixed.ok, false);
-  assert.equal(mixed.failing.length, 1);
-  assert.equal(mixed.failing[0].name, 'b');
-});
-
-test('deploy-guards: evaluateCiGreen counts neutral as passing, and nothing else beside success', async () => {
-  const { evaluateCiGreen } = await import(DEPLOY_GUARDS_URL);
-  const neutral = evaluateCiGreen([{ name: 'a', conclusion: 'success' }, { name: 'review', conclusion: 'neutral' }]);
-  assert.equal(neutral.ok, true, 'GitHub defines neutral as non-failing');
-  assert.equal(neutral.passing, 2);
-  const withFailure = evaluateCiGreen([{ name: 'review', conclusion: 'neutral' }, { name: 'b', conclusion: 'failure' }]);
-  assert.equal(withFailure.ok, false);
-  assert.deepEqual(withFailure.failing.map((f) => f.name), ['b']);
-  const skipped = evaluateCiGreen([{ name: 'a', conclusion: 'skipped' }]);
-  assert.equal(skipped.ok, false, 'skipped is not a pass');
-  const pending = evaluateCiGreen([{ name: 'a', conclusion: 'success' }, { name: 'b', conclusion: null }]);
-  assert.equal(pending.ok, false, 'a run still in progress (null conclusion) is not a pass');
-  assert.equal(pending.failing[0].conclusion, null);
-});
-
-test('deploy-guards: evaluateCiGreen fails stale, action_required, cancelled, and an upper-case NEUTRAL', async () => {
-  const { evaluateCiGreen } = await import(DEPLOY_GUARDS_URL);
-  for (const conclusion of ['stale', 'action_required', 'cancelled', 'NEUTRAL']) {
-    const result = evaluateCiGreen([{ name: 'a', conclusion: 'success' }, { name: 'b', conclusion }]);
-    assert.equal(result.ok, false, `${conclusion} is not a pass`);
-    assert.deepEqual(result.failing, [{ name: 'b', conclusion }]);
-  }
 });
 
 test('deploy-guards: evaluatePrProvenance requires at least one merged PR', async () => {
@@ -276,6 +234,7 @@ for (const [via, viewFails] of [['gh repo view', ''], ['git remote get-url', '1'
     const { work: other } = makeRepoWithOrigin('main');
     git(work, 'remote', 'set-url', 'origin', 'https://github.com/acme/right.git');
     git(other, 'remote', 'set-url', 'origin', 'https://github.com/acme/wrong.git');
+    const sha = commitFile(work, 'g', 'y\n');
     const dir = mktemp('house-fake-gh-');
     writeFileSync(join(dir, 'gh'), `#!/bin/sh
 if [ "$1 $2" = "repo view" ]; then
@@ -283,14 +242,14 @@ if [ "$1 $2" = "repo view" ]; then
   git remote get-url origin | sed 's#.*github.com/##; s#[.]git$##'
   exit 0
 fi
-if [ "$2" = repos/acme/right/commits/abc/pulls ]; then
+if [ "$2" = repos/acme/right/commits/${sha}/pulls ]; then
   echo '[{"number":1,"merged_at":"2026-01-01T00:00:00Z","base":{"ref":"main"}}]'
   exit 0
 fi
 echo "asked $2" >&2
 exit 1
 `, { mode: 0o755 });
-    const res = runGuard(work, "m.assertPrProvenance('deploy', { sha: 'abc', branch: 'main', retries: 0 }); console.log('OK')", {
+    const res = runGuard(work, `m.assertPrProvenance('deploy', { sha: '${sha}', branch: 'main', retries: 0 }); console.log('OK')`, {
       PATH: `${dir}:${process.env.PATH}`, GIT_DIR: join(other, '.git'), REPO_VIEW_FAILS: viewFails,
     });
     assert.equal(res.status, 0, res.stderr);
@@ -339,8 +298,8 @@ test('deploy guards: a remote tip that cannot be read refuses, says which way it
   for (const [what, { act, says }] of Object.entries(cases)) {
     const repo = makeRepoWithOrigin('main');
     act(repo);
-    for (const guard of ['assertMainAtOrigin', 'assertCiGreen', 'assertPrProvenance']) {
-      const res = runGuard(repo.work, `m.${guard}('deploy', { repo: 'o/r', retries: 0 })`, fakeGhEnv(greenEverywhere));
+    for (const guard of ['assertMainAtOrigin', 'assertPrProvenance']) {
+      const res = runGuard(repo.work, `m.${guard}('deploy', { repo: 'o/r', retries: 0 })`, fakeGhEnv(mergedEverywhere));
       assert.equal(res.status, 1, `${what}, ${guard}: ${res.stderr}`);
       assert.match(res.stderr, says, `${what}, ${guard}`);
       assert.match(res.stderr, /DEPLOY_FROM=any/, `${what}, ${guard}`);
@@ -358,36 +317,37 @@ test('assert-main-at-origin: remoteTipSha gives up on a remote that does not ans
   assert.match(res.stderr, /did not answer within 0\.3s/);
 });
 
-test('deploy guards: all three share one lookup, which never prompts (#1005)', () => {
+test('deploy guards: both share one lookup, which never prompts (#1005)', () => {
   const { work } = makeRepoWithOrigin('main');
+  commitFile(work, 'g', 'y\n');
+  git(work, 'push', '-q', 'origin', 'main');
   const { env, calls } = fakeGitEnv();
-  const ghDir = fakeGhEnv(greenEverywhere).PATH.split(':')[0];
+  const ghDir = fakeGhEnv(mergedEverywhere).PATH.split(':')[0];
   const res = runGuard(
     work,
-    "m.assertMainAtOrigin('t'); m.assertCiGreen('t', { repo: 'o/r' }); m.assertPrProvenance('t', { repo: 'o/r' })",
+    "m.assertMainAtOrigin('t'); m.assertPrProvenance('t', { repo: 'o/r' })",
     { PATH: `${ghDir}:${env.PATH}` },
   );
   assert.equal(res.status, 0, res.stderr);
   assert.deepEqual(calls(), ['ls-remote --exit-code origin refs/heads/main prompt=0']);
 });
 
-test('deploy guards: assertCiGreen and assertPrProvenance judge the remote tip, not the last fetched one (#1005)', () => {
-  const { work, tip } = repoBehindOrigin();
+test('deploy guards: assertPrProvenance judges the remote tip, not the last fetched one (#1005)', () => {
+  const { work, origin, tip } = repoBehindOrigin();
+  // By path, so the objects arrive and origin/main stays where the last fetch left it.
+  git(work, 'fetch', '-q', origin, 'main');
   // Only the remote tip has an answer; asking about any other commit fails.
-  const env = fakeGhEnv({ [`/commits/${tip}/check-runs`]: { check_runs: [okRun] }, [`/commits/${tip}/pulls`]: [mergedPr] });
-  for (const guard of ['assertCiGreen', 'assertPrProvenance']) {
-    const res = runGuard(work, `m.${guard}('t', { repo: 'o/r', retries: 0 })`, env);
-    assert.equal(res.status, 0, `${guard}: ${res.stderr}`);
-  }
+  const env = fakeGhEnv({ [`/commits/${tip}/pulls`]: [mergedPr] });
+  const res = runGuard(work, "m.assertPrProvenance('t', { repo: 'o/r', retries: 0 })", env);
+  assert.equal(res.status, 0, res.stderr);
 });
 
 test('deploy guards: an explicit sha asks the remote nothing (#1005)', () => {
   const { work } = makeRepoWithOrigin('main');
+  const sha = commitFile(work, 'g', 'y\n');
   git(work, 'remote', 'remove', 'origin');
-  for (const guard of ['assertCiGreen', 'assertPrProvenance']) {
-    const res = runGuard(work, `m.${guard}('t', { repo: 'o/r', sha: 'abc', retries: 0 })`, fakeGhEnv(greenEverywhere));
-    assert.equal(res.status, 0, `${guard}: ${res.stderr}`);
-  }
+  const res = runGuard(work, `m.assertPrProvenance('t', { repo: 'o/r', sha: '${sha}', retries: 0 })`, fakeGhEnv(mergedEverywhere));
+  assert.equal(res.status, 0, res.stderr);
 });
 
 test('assert-main-at-origin: DEPLOY_FROM=any without DEPLOY_FROM_REASON proceeds and prints a plain notice', () => {
@@ -418,27 +378,16 @@ test('assert-main-at-origin: DEPLOY_FROM=any with a reason bypasses the check an
  * A fake `gh` on PATH: `answers` maps an api path suffix to a JSON body; any other path exits 1.
  * A suffix whose value is `{ sequence: [...] }` answers each successive call with the next body
  * (the last one repeats), counting calls in a file so the answers survive separate gh processes.
- * A plain `/check-runs` body is paged as GitHub pages it: `per_page` 30 unless asked, 100 at most,
- * `page`, and a `total_count` (the list's length unless the body names one). Each run without an
- * `id` gets one. A `sequence` body is sent as written.
  */
 function fakeGhEnv(answers) {
   const dir = mktemp('house-fake-gh-');
   const script = `#!/usr/bin/env node
 const { existsSync, readFileSync, writeFileSync } = require('node:fs');
 const answers = ${JSON.stringify(answers)};
-const [p, query] = process.argv[3].split('?');
+const p = process.argv[3];
 for (const [suffix, body] of Object.entries(answers)) {
   if (!p.endsWith(suffix)) continue;
   let out = body;
-  if (p.endsWith('/check-runs') && body.check_runs) {
-    const params = new URLSearchParams(query);
-    const size = Math.min(Number(params.get('per_page') || 30), 100);
-    const start = (Number(params.get('page') || 1) - 1) * size;
-    const all = body.check_runs.map((run, i) => ({ id: i + 1, ...run }));
-    const total = 'total_count' in body ? body.total_count : all.length;
-    out = { total_count: total, check_runs: all.slice(start, start + size) };
-  }
   if (body && Array.isArray(body.sequence)) {
     const counter = ${JSON.stringify(join(dir, 'count-'))} + encodeURIComponent(suffix);
     const n = existsSync(counter) ? Number(readFileSync(counter, 'utf8')) : 0;
@@ -456,13 +405,31 @@ process.exit(1);
   return { PATH: `${dir}:${process.env.PATH}` };
 }
 
+/** Commits `files` (path to body), directories made as needed, and returns the new HEAD. */
+function commitFiles(dir, files) {
+  for (const [path, body] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), body);
+    git(dir, 'add', path);
+  }
+  git(dir, 'commit', '-q', '-m', `add ${Object.keys(files).join(' ')}`);
+  return git(dir, 'rev-parse', 'HEAD');
+}
+
+const mergedPr = { number: 7, merged_at: '2026-01-01T00:00:00Z', base: { ref: 'main' } };
+// Answers for any commit, so only the tip lookup can make a guard refuse.
+const mergedEverywhere = { '/pulls': [mergedPr] };
+
 // The retry delay is injected as 0 so no test waits real seconds; the production default is ~30 s in total.
+function provenance(cwd, sha, answers, opts = {}) {
+  const guardOpts = { sha, branch: 'main', repo: 'o/r', retryDelayMs: 0, ...opts };
+  return runGuard(cwd, `m.assertPrProvenance('t', ${JSON.stringify(guardOpts)}); console.log('OK')`, fakeGhEnv(answers));
+}
+
+/** `answers` for a commit on top of the root one, in a repo of its own. */
 function runProvenance(answers, opts = {}) {
-  const guardOpts = { sha: 'abcdef1234567890', branch: 'main', repo: 'o/r', retryDelayMs: 0, ...opts };
-  return runNode(
-    `import(${JSON.stringify(DEPLOY_GUARDS_URL)}).then((m) => { m.assertPrProvenance('t', ${JSON.stringify(guardOpts)}); console.log('OK'); });`,
-    { env: fakeGhEnv(answers) },
-  );
+  const { work } = makeRepoWithOrigin('main');
+  return provenance(work, commitFile(work, 'g', 'y\n'), answers, opts);
 }
 
 test('deploy-guards: assertPrProvenance checks the PR whatever the remote requires (#1006)', () => {
@@ -511,274 +478,224 @@ test('deploy-guards: assertPrProvenance does not retry a failed lookup (#859)', 
   assert.doesNotMatch(res.stderr, /retrying/);
 });
 
-const TIP = 'abcdef1234567890';
-const HEAD = '1234567890abcdef';
-const mergedPr = { number: 7, merged_at: '2026-01-01T00:00:00Z', merge_commit_sha: TIP, head: { sha: HEAD }, base: { ref: 'main' } };
-const okRun = { name: 'ci', conclusion: 'success' };
-// Answers for any commit, so only the tip lookup can make a guard refuse.
-const greenEverywhere = { '/check-runs': { check_runs: [okRun] }, '/pulls': [mergedPr] };
+// A tip that touches only carveOuts paths needs no pull request of its own.
 
-function runCiGreen(answers, { branch = 'main' } = {}) {
-  return runNode(
-    `import(process.env.GUARDS_URL).then((m) => { m.assertCiGreen('t', { sha: process.env.TIP_SHA, branch: process.env.TIP_BRANCH, repo: 'o/r' }); console.log('OK'); });`,
-    { env: { ...fakeGhEnv(answers), GUARDS_URL: DEPLOY_GUARDS_URL, TIP_SHA: TIP, TIP_BRANCH: branch } },
-  );
+/** A repo whose base commit, the one a pull request merged, holds house.json with `carveOuts`. */
+function carveRepo(carveOuts = ['docs/*', 'notes.md'], files = {}) {
+  const repo = makeRepoWithOrigin('main');
+  const house = carveOuts === null ? {} : { carveOuts };
+  const merged = commitFiles(repo.work, { 'house.json': JSON.stringify(house), 'src/app.js': 'one\n', ...files });
+  return { ...repo, merged };
 }
 
-function ciAnswers({ tipRuns = [], pulls = [mergedPr], headRuns = [okRun], headTree = 'tree1', tipTree = 'tree1' } = {}) {
-  return {
-    [`/commits/${TIP}/check-runs`]: { check_runs: tipRuns },
-    [`/commits/${TIP}/pulls`]: pulls,
-    [`/commits/${HEAD}/check-runs`]: { check_runs: headRuns },
-    [`/git/commits/${TIP}`]: { tree: { sha: tipTree } },
-    [`/git/commits/${HEAD}`]: { tree: { sha: headTree } },
-  };
+/** Runs the guard on `tip` where only the commits in `merged` belong to a merged pull request. */
+function judge(work, tip, merged, opts = { retries: 0 }) {
+  const answers = Object.fromEntries(merged.map((sha) => [`/commits/${sha}/pulls`, [mergedPr]]));
+  return provenance(work, tip, { ...answers, '/pulls': [] }, opts);
 }
 
-test('deploy-guards: assertCiGreen certifies a zero-run tip by the merged PR head when the trees match', () => {
-  const res = runCiGreen(ciAnswers());
-  assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stderr, /tip has no check runs; certified by PR #7 head 12345678, same tree/);
+const refusal = (sha) => new RegExp(`refuses: ${sha.slice(0, 8)} does not belong to a merged pull request`);
+const passedOver = (n, sha) => new RegExp(`passed over ${n} commit\\(s\\) that touch only carveOuts paths; judging ${sha.slice(0, 8)}`);
+
+test('deploy-guards: assertPrProvenance passes over carve-out commits to the merged pull request below, without waiting for theirs (#1083)', () => {
+  const { work, merged } = carveRepo();
+  const one = commitFiles(work, { 'docs/a.md': '1\n' });
+  const first = judge(work, one, [merged], { retries: 3 });
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stderr, passedOver(1, merged));
+  assert.doesNotMatch(first.stderr, /retrying/);
+  commitFiles(work, { 'notes.md': '2\n' });
+  const three = judge(work, commitFiles(work, { 'docs/deep/er/b.md': '3\n', 'notes.md': '3\n' }), [merged]);
+  assert.equal(three.status, 0, three.stderr);
+  assert.match(three.stderr, passedOver(3, merged));
 });
 
-test('deploy-guards: assertCiGreen refuses a zero-run tip whose tree differs from the PR head, naming both shas', () => {
-  const res = runCiGreen(ciAnswers({ headTree: 'tree2' }));
-  assert.equal(res.status, 1);
-  assert.match(res.stderr, /abcdef12/);
-  assert.match(res.stderr, /12345678/);
-  assert.match(res.stderr, /tree/);
-});
-
-test('deploy-guards: assertCiGreen refuses a zero-run tip when the PR head has zero runs or a failure', () => {
-  const none = runCiGreen(ciAnswers({ headRuns: [] }));
-  assert.equal(none.status, 1);
-  assert.match(none.stderr, /head 12345678 has zero CI check runs too/);
-  assert.match(none.stderr, /gh workflow run <workflow file> --ref main/, 'names the command that starts CI (#985)');
-  const failed = runCiGreen(ciAnswers({ headRuns: [okRun, { name: 'test', conclusion: 'failure' }] }));
-  assert.equal(failed.status, 1);
-  assert.match(failed.stderr, /test: failure/);
-  assert.doesNotMatch(failed.stderr, /gh workflow run/, 'a head that ran and failed needs no new run');
-});
-
-test('deploy-guards: assertCiGreen refuses a zero-run tip with no merged PR whose merge commit is the tip', () => {
-  const noPulls = runCiGreen(ciAnswers({ pulls: [] }));
-  assert.equal(noPulls.status, 1);
-  assert.match(noPulls.stderr, /zero CI check runs/);
-  const otherMerge = runCiGreen(ciAnswers({ pulls: [{ ...mergedPr, merge_commit_sha: 'ffffffff' }] }));
-  assert.equal(otherMerge.status, 1);
-  const unmerged = runCiGreen(ciAnswers({ pulls: [{ ...mergedPr, merged_at: null }] }));
-  assert.equal(unmerged.status, 1);
-});
-
-test('deploy-guards: a zero-run refusal names the command that starts CI before the one that watches it (#969)', () => {
+test('deploy-guards: assertPrProvenance refuses a direct push that is not all carve-out paths, or sits under carve-out commits (#1083)', () => {
   const cases = {
-    'different tree': ciAnswers({ headTree: 'tree2' }),
-    'no merged PR': ciAnswers({ pulls: [] }),
+    'an ordinary direct push': (work) => [commitFiles(work, { 'src/app.js': 'two\n' })],
+    'a mixed commit': (work) => [commitFiles(work, { 'docs/a.md': '1\n', 'src/app.js': 'two\n' })],
+    'a commit that changes nothing': (work) => {
+      git(work, 'commit', '--allow-empty', '-q', '-m', 'empty');
+      return [git(work, 'rev-parse', 'HEAD')];
+    },
+    'a carve-out commit on top of one': (work) => [commitFiles(work, { 'src/app.js': 'two\n' }), commitFiles(work, { 'docs/a.md': '1\n' })],
+    // Renames are off: the move out of src/ is a change to src/ too.
+    'a move out of a path no glob matches': (work) => {
+      mkdirSync(join(work, 'docs'));
+      git(work, 'mv', 'src/app.js', 'docs/app.js');
+      git(work, 'commit', '-q', '-m', 'move');
+      return [git(work, 'rev-parse', 'HEAD')];
+    },
   };
-  for (const [what, answers] of Object.entries(cases)) {
-    const res = runCiGreen(answers, { branch: 'trunk' });
-    assert.equal(res.status, 1, what);
-    assert.match(res.stderr, /gh workflow run <workflow file> --ref trunk\n\s+gh run watch\n/, what);
-    assert.match(res.stderr, /workflow_dispatch/, what);
-  }
-  assert.match(runCiGreen(cases['no merged PR']).stderr, /push run/, 'a push run may still be coming');
-});
-
-test('deploy-guards: assertCiGreen still passes on a green tip without asking for the PR', () => {
-  const res = runCiGreen({ [`/commits/${TIP}/check-runs`]: { check_runs: [okRun] } });
-  assert.equal(res.status, 0, res.stderr);
-});
-
-// #935: GitHub answers check runs a page at a time, so a failure can sit on a
-// later page.
-const lateFailure = [...Array(100).fill(okRun), { name: 'late', conclusion: 'failure' }];
-
-test('deploy-guards: assertCiGreen refuses a failed run past the first page, on the tip and on the PR head (#935)', () => {
-  const cases = {
-    'on the tip': ciAnswers({ tipRuns: lateFailure }),
-    'on the PR head': ciAnswers({ headRuns: lateFailure }),
-  };
-  for (const [what, answers] of Object.entries(cases)) {
-    const res = runCiGreen(answers);
-    assert.equal(res.status, 1, what);
-    assert.match(res.stderr, /late: failure/, what);
+  for (const [what, push] of Object.entries(cases)) {
+    const { work, merged } = carveRepo();
+    const [direct, tip = direct] = push(work);
+    const res = judge(work, tip, [merged]);
+    assert.equal(res.status, 1, `${what}: ${res.stderr}`);
+    assert.match(res.stderr, refusal(direct), what);
   }
 });
 
-test('deploy-guards: assertCiGreen passes a tip whose pages are all green (#935)', () => {
-  const res = runCiGreen({ [`/commits/${TIP}/check-runs`]: { check_runs: Array(250).fill(okRun) } });
-  assert.equal(res.status, 0, res.stderr);
+test('deploy-guards: assertPrProvenance accepts a carve-out tip with a merged pull request of its own, whatever is below (#1083)', () => {
+  const { work, merged } = carveRepo();
+  const direct = commitFiles(work, { 'src/app.js': 'two\n' });
+  const tip = commitFiles(work, { 'docs/a.md': '1\n' });
+  const own = judge(work, tip, [tip]);
+  assert.equal(own.status, 0, own.stderr);
+  const none = judge(work, tip, [merged]);
+  assert.equal(none.status, 1, none.stderr);
+  assert.match(none.stderr, refusal(direct));
 });
 
-test('deploy-guards: assertCiGreen reads a page of check runs larger than 1 MB (#935)', () => {
-  const longRun = { ...okRun, output: { text: 'x'.repeat(30_000) } };
-  const res = runCiGreen({ [`/commits/${TIP}/check-runs`]: { check_runs: Array(50).fill(longRun) } });
-  assert.equal(res.status, 0, res.stderr);
+// The list that judges a commit is its first parent's, or a direct push could widen it and excuse itself.
+test('deploy-guards: assertPrProvenance refuses a direct push that widens carveOuts, and what follows it (#1083)', () => {
+  const { work, merged } = carveRepo();
+  const widen = commitFiles(work, { 'house.json': JSON.stringify({ carveOuts: ['docs/*', 'src/*', 'house.json'] }) });
+  const alone = judge(work, widen, [merged]);
+  assert.equal(alone.status, 1, alone.stderr);
+  assert.match(alone.stderr, refusal(widen));
+  const after = judge(work, commitFiles(work, { 'src/app.js': 'two\n' }), [merged]);
+  assert.equal(after.status, 1, after.stderr);
+  assert.match(after.stderr, passedOver(1, widen));
+  assert.match(after.stderr, refusal(widen));
 });
 
-test('deploy-guards: assertCiGreen refuses when the distinct runs read do not number total_count (#935)', () => {
-  const firstPage = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, ...okRun }));
-  const cases = {
-    'a higher total_count': { total_count: 2, check_runs: [okRun] },
-    'a lower total_count': { total_count: 0, check_runs: [okRun] },
-    'a non-numeric total_count': { total_count: '1', check_runs: [okRun] },
-    'no total_count': { sequence: [{ check_runs: [{ id: 1, ...okRun }] }] },
-    'a repeated page': { sequence: [{ total_count: 200, check_runs: firstPage }] },
-  };
-  for (const [what, body] of Object.entries(cases)) {
-    const res = runCiGreen({ [`/commits/${TIP}/check-runs`]: body });
-    assert.equal(res.status, 1, what);
-    assert.match(res.stderr, /could not read every check run/, what);
-  }
-});
-
-// #933: the check run of a Dependabot update job sits on the default branch's
-// tip but checks nothing about the commit. Its workflow run's path says what it
-// is; the check run's name alone could come from any workflow.
-const DEPENDABOT_PATH = 'dynamic/dependabot/dependabot-updates';
-const dependabotRun = (conclusion, id = 111) => ({
-  name: 'Dependabot',
-  conclusion,
-  app: { slug: 'github-actions' },
-  details_url: `https://github.com/o/r/actions/runs/${id}/job/222`,
-});
-const workflowRun = (path, id = 111) => ({ [`/actions/runs/${id}`]: { event: 'dynamic', path } });
-
-test('deploy-guards: assertCiGreen leaves a failed or pending Dependabot update job out of the count (#933)', () => {
-  for (const conclusion of ['failure', null]) {
-    const res = runCiGreen({ ...ciAnswers({ tipRuns: [okRun, dependabotRun(conclusion)] }), ...workflowRun(DEPENDABOT_PATH) });
-    assert.equal(res.status, 0, res.stderr);
-    assert.match(res.stderr, /left out 1 Dependabot update job/);
-  }
-});
-
-test('deploy-guards: assertCiGreen certifies a tip whose only runs are Dependabot update jobs by the merged PR head (#933)', () => {
-  const res = runCiGreen({
-    ...ciAnswers({ tipRuns: [dependabotRun('failure'), dependabotRun('success', 333)] }),
-    ...workflowRun(DEPENDABOT_PATH),
-    ...workflowRun(DEPENDABOT_PATH, 333),
-  });
-  assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stderr, /left out 2 Dependabot update job/);
-  assert.match(res.stderr, /certified by PR #7/);
-});
-
-test('deploy-guards: assertCiGreen leaves a Dependabot update job out of the PR head runs too (#933)', () => {
-  const res = runCiGreen({ ...ciAnswers({ headRuns: [okRun, dependabotRun('failure')] }), ...workflowRun(DEPENDABOT_PATH) });
-  assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stderr, /certified by PR #7/);
-});
-
-test('deploy-guards: assertCiGreen still refuses a failed real check beside a Dependabot update job (#933)', () => {
-  const res = runCiGreen({
-    ...ciAnswers({ tipRuns: [{ name: 'test', conclusion: 'failure' }, dependabotRun('failure')] }),
-    ...workflowRun(DEPENDABOT_PATH),
-  });
-  assert.equal(res.status, 1);
-  assert.match(res.stderr, /test: failure/);
-  assert.doesNotMatch(res.stderr, /Dependabot: failure/);
-});
-
-test('deploy-guards: assertCiGreen counts a run named Dependabot unless its workflow path says it is an update job (#933)', () => {
-  const cases = {
-    'a workflow file in the repo': workflowRun('.github/workflows/dependabot.yml'),
-    'another dynamic run': workflowRun('dynamic/github-code-scanning/codeql'),
-    'a failed run lookup': {},
-  };
-  for (const [what, lookup] of Object.entries(cases)) {
-    const res = runCiGreen({ ...ciAnswers({ tipRuns: [okRun, dependabotRun('failure')] }), ...lookup });
-    assert.equal(res.status, 1, what);
-    assert.match(res.stderr, /Dependabot: failure/, what);
-  }
-});
-
-test('deploy-guards: assertCiGreen does not read a lone successful Dependabot update job as CI (#933)', () => {
-  const only = { tipRuns: [dependabotRun('success')] };
-  const badHead = runCiGreen({ ...ciAnswers({ ...only, headRuns: [{ name: 'test', conclusion: 'failure' }] }), ...workflowRun(DEPENDABOT_PATH) });
-  assert.equal(badHead.status, 1, badHead.stderr);
-  assert.match(badHead.stderr, /test: failure/);
-});
-
-test('deploy-guards: assertCiGreen certifies a lone successful Dependabot update job by a passing PR head (#933)', () => {
-  const only = { tipRuns: [dependabotRun('success')] };
-  const goodHead = runCiGreen({ ...ciAnswers(only), ...workflowRun(DEPENDABOT_PATH) });
-  assert.equal(goodHead.status, 0, goodHead.stderr);
-  assert.match(goodHead.stderr, /certified by PR #7/);
-});
-
-test('deploy-guards: assertCiGreen refuses when the only passing run is one it cannot identify (#933)', () => {
-  const cases = {
-    'alone on the tip': ciAnswers({ tipRuns: [dependabotRun('success')] }),
-    'beside a failed update job': { ...ciAnswers({ tipRuns: [dependabotRun('failure'), dependabotRun('success', 333)] }), ...workflowRun(DEPENDABOT_PATH) },
-    'alone on the PR head': ciAnswers({ headRuns: [dependabotRun('success')] }),
-  };
-  for (const [what, answers] of Object.entries(cases)) {
-    const res = runCiGreen(answers);
-    assert.equal(res.status, 1, what);
-    assert.match(res.stderr, /could not identify/, what);
-  }
-});
-
-test('deploy-guards: assertCiGreen looks nothing up when a real run already passed beside a Dependabot one (#933)', () => {
-  // An answered lookup would leave the run out and say so.
-  const res = runCiGreen({ [`/commits/${TIP}/check-runs`]: { check_runs: [okRun, dependabotRun('success')] }, ...workflowRun(DEPENDABOT_PATH) });
-  assert.equal(res.status, 0, res.stderr);
-  assert.doesNotMatch(res.stderr, /left out/);
-});
-
-// #1054: GitHub's own check of .github/dependabot.yml, on every commit that
-// changes the file. The shape is the one GitHub gave this repo's own commits.
-const settingsRun = (conclusion = 'success') => ({
-  name: '.github/dependabot.yml',
-  conclusion,
-  app: { slug: 'dependabot' },
-  details_url: 'https://dependabot-api.githubapp.com',
-});
-
-test('deploy-guards: assertCiGreen does not read the check of dependabot.yml as CI, so a failing PR head refuses (#1054)', () => {
-  const badHead = { headRuns: [{ name: 'test', conclusion: 'failure' }] };
-  const cases = {
-    'alone on the tip': ciAnswers({ ...badHead, tipRuns: [settingsRun()] }),
-    'beside an update job': { ...ciAnswers({ ...badHead, tipRuns: [settingsRun(), dependabotRun('success')] }), ...workflowRun(DEPENDABOT_PATH) },
-  };
-  for (const [what, answers] of Object.entries(cases)) {
-    const res = runCiGreen(answers);
-    assert.equal(res.status, 1, what);
-    assert.match(res.stderr, /PR #7 head 12345678 is not CI-green/, what);
-    assert.match(res.stderr, /left out 1 check\(s\) of the Dependabot settings file/, what);
-  }
-});
-
-test('deploy-guards: assertCiGreen refuses a PR head whose only run is the check of dependabot.yml (#1054)', () => {
-  const res = runCiGreen(ciAnswers({ headRuns: [settingsRun()] }));
+// A merge can match its first parent but for carve-out paths and still drop what its second parent holds.
+test('deploy-guards: assertPrProvenance never passes over a merge commit (#1083)', () => {
+  const { work, merged } = carveRepo();
+  const later = commitFiles(work, { 'src/app.js': 'two\n' });
+  git(work, 'checkout', '-q', '--detach', merged);
+  const withDocs = commitFiles(work, { 'docs/a.md': '1\n' });
+  const merge = git(work, 'commit-tree', `${withDocs}^{tree}`, '-p', merged, '-p', later, '-m', 'merge');
+  const res = judge(work, merge, [merged, later]);
   assert.equal(res.status, 1, res.stderr);
-  assert.match(res.stderr, /head 12345678 has zero CI check runs too/);
+  assert.match(res.stderr, refusal(merge));
+  git(work, 'checkout', '-q', '--detach', merge);
+  const above = judge(work, commitFiles(work, { 'docs/b.md': '2\n' }), [merged, later]);
+  assert.equal(above.status, 1, above.stderr);
+  assert.match(above.stderr, passedOver(1, merge));
+  assert.match(above.stderr, refusal(merge));
+  const own = judge(work, merge, [merge]);
+  assert.equal(own.status, 0, own.stderr);
+  // git reads a parent sha in either case, so both lines are parents.
+  const raw = execFileSync('git', ['-C', work, 'cat-file', 'commit', merge], { encoding: 'utf8' }).replace(later, later.toUpperCase());
+  const shouting = execFileSync('git', ['-C', work, 'hash-object', '-t', 'commit', '-w', '--stdin'], { input: raw, encoding: 'utf8' }).trim();
+  const upper = judge(work, shouting, [merged, later]);
+  assert.equal(upper.status, 1, upper.stderr);
+  assert.match(upper.stderr, refusal(shouting));
 });
 
-test('deploy-guards: assertCiGreen still refuses an unidentified Dependabot run beside the check of dependabot.yml (#1054)', () => {
-  const res = runCiGreen(ciAnswers({ tipRuns: [settingsRun(), dependabotRun('success')] }));
-  assert.equal(res.status, 1, res.stderr);
-  assert.match(res.stderr, /could not identify/);
+test('deploy-guards: assertPrProvenance reads file names whole, and gives none of them to a shell (#1083)', () => {
+  const { work, merged } = carveRepo(['docs/*']);
+  const tip = commitFiles(work, { 'docs/a b': '1\n', 'docs/c\nd': '2\n', 'docs/$(touch pwned)': '3\n', 'docs/*': '4\n' });
+  const res = judge(work, tip, [merged]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(existsSync(join(work, 'pwned')), false);
+  // A name that is not UTF-8 reaches bash altered, so it matches nothing. Not
+  // every filesystem holds one, so it goes into the tree directly.
+  const mktree = (input) => execFileSync('git', ['-C', work, 'mktree', '-z'], { input, encoding: 'utf8' }).trim();
+  const blob = git(work, 'rev-parse', `${tip}:docs/a b`);
+  const docs = mktree(Buffer.concat([Buffer.from(`100644 blob ${blob}\ta`), Buffer.from([0xff, 0])]));
+  const others = git(work, 'ls-tree', '-z', tip).split('\0').filter((entry) => entry && !entry.endsWith('\tdocs'));
+  const tree = mktree([...others, `040000 tree ${docs}\tdocs`, ''].join('\0'));
+  const odd = git(work, 'commit-tree', tree, '-p', tip, '-m', 'not UTF-8');
+  const unread = judge(work, odd, [tip]);
+  assert.equal(unread.status, 1, unread.stderr);
+  assert.match(unread.stderr, refusal(odd));
 });
 
-test('deploy-guards: assertCiGreen counts a workflow job that only borrows the name .github/dependabot.yml (#1054)', () => {
-  const borrowed = { ...settingsRun('failure'), app: { slug: 'github-actions' } };
-  const res = runCiGreen(ciAnswers({ tipRuns: [okRun, borrowed] }));
-  assert.equal(res.status, 1, res.stderr);
-  assert.match(res.stderr, /\.github\/dependabot\.yml: failure/);
-});
-
-test('deploy-guards: assertCiGreen passes on real CI beside the check of dependabot.yml, passed or failed (#1054)', () => {
-  for (const conclusion of ['success', 'failure', null]) {
-    const cases = {
-      'green tip': ciAnswers({ tipRuns: [okRun, settingsRun(conclusion)] }),
-      'certified by the PR head': ciAnswers({ tipRuns: [settingsRun(conclusion)], headRuns: [okRun, settingsRun(conclusion)] }),
-    };
-    for (const [what, answers] of Object.entries(cases)) {
-      const res = runCiGreen(answers);
-      assert.equal(res.status, 0, `${what}, ${conclusion}: ${res.stderr}`);
-    }
+test('deploy-guards: assertPrProvenance judges the tip itself where no carveOuts can be read (#1083)', () => {
+  const cases = {
+    'house.json without carveOuts': null,
+    'an empty list': [],
+    'a list that is no list': 'docs/*',
+  };
+  for (const [what, carveOuts] of Object.entries(cases)) {
+    const { work, merged } = carveRepo(carveOuts);
+    const tip = commitFiles(work, { 'docs/a.md': '1\n' });
+    const res = judge(work, tip, [merged]);
+    assert.equal(res.status, 1, what);
+    assert.match(res.stderr, refusal(tip), what);
+    assert.doesNotMatch(res.stderr, /passed over/, what);
+    const own = judge(work, tip, [tip]);
+    assert.equal(own.status, 0, `${what}: ${own.stderr}`);
   }
+  for (const [what, body] of [['no house.json', null], ['a house.json that is not JSON', '{']]) {
+    const { work } = makeRepoWithOrigin('main');
+    const base = commitFiles(work, body === null ? { g: 'y\n' } : { 'house.json': body });
+    const tip = commitFiles(work, { 'docs/a.md': '1\n' });
+    const res = judge(work, tip, [base]);
+    assert.equal(res.status, 1, what);
+    assert.match(res.stderr, refusal(tip), what);
+  }
+});
+
+test('deploy-guards: assertPrProvenance reads the commit as pushed, whatever git is told to show in its place (#1083)', () => {
+  const { work, merged } = carveRepo();
+  const direct = commitFiles(work, { 'src/app.js': 'two\n' });
+  git(work, 'checkout', '-q', '--detach', merged);
+  git(work, 'replace', direct, commitFiles(work, { 'docs/a.md': '1\n' }));
+  const res = judge(work, direct, [merged]);
+  assert.equal(res.status, 1, res.stdout);
+  assert.match(res.stderr, refusal(direct));
+});
+
+test('deploy-guards: assertPrProvenance sees a submodule change that .gitmodules tells git to ignore (#1083)', () => {
+  const ignored = '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n\tignore = all\n';
+  const { work, merged } = carveRepo(['docs/*'], { '.gitmodules': ignored });
+  const bump = (digit) => git(work, 'update-index', '--add', '--cacheinfo', `160000,${digit.repeat(40)},lib`);
+  bump('1');
+  git(work, 'commit', '-q', '-m', 'add lib');
+  const added = git(work, 'rev-parse', 'HEAD');
+  bump('2');
+  mkdirSync(join(work, 'docs'));
+  writeFileSync(join(work, 'docs/a.md'), '1\n');
+  git(work, 'add', 'docs/a.md');
+  git(work, 'commit', '-q', '-m', 'bump lib');
+  const tip = git(work, 'rev-parse', 'HEAD');
+  const res = judge(work, tip, [merged, added]);
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stderr, refusal(tip));
+});
+
+/** Pushes `work`'s main and returns a depth-1 clone of it. */
+function shallowClone({ base, work, origin }) {
+  git(work, 'push', '-q', 'origin', 'main');
+  const shallow = join(base, 'shallow');
+  execFileSync('git', ['clone', '-q', '--depth', '1', '-b', 'main', pathToFileURL(origin).href, shallow]);
+  return shallow;
+}
+
+const noCarveOutCheck = (fetch) => new RegExp(`carve-out check could not run here[^\\n]*\`${fetch}\``);
+
+test('deploy-guards: assertPrProvenance judges the commit itself where git cannot go below it, and a refusal then names the fetch (#1083)', () => {
+  const plain = carveRepo(null);
+  const direct = commitFiles(plain.work, { 'docs/a.md': '1\n' });
+  const behind = repoBehindOrigin();
+  const rooted = makeRepoWithOrigin('main').work;
+  const cases = {
+    'a shallow clone': [shallowClone(plain), direct, noCarveOutCheck('git fetch --unshallow origin')],
+    'an unfetched tip': [behind.work, behind.tip, noCarveOutCheck('git fetch origin main')],
+    'a commit with no parent': [rooted, git(rooted, 'rev-parse', 'HEAD'), null],
+  };
+  for (const [what, [cwd, tip, says]] of Object.entries(cases)) {
+    const merged = judge(cwd, tip, [tip]);
+    assert.equal(merged.status, 0, `${what}: ${merged.stderr}`);
+    const refused = judge(cwd, tip, []);
+    assert.equal(refused.status, 1, what);
+    assert.match(refused.stderr, refusal(tip), what);
+    if (says) assert.match(refused.stderr, says, what);
+    else assert.doesNotMatch(refused.stderr, /carve-out check/, what);
+  }
+});
+
+test('deploy-guards: assertPrProvenance refuses a carve-out tip whose parent a shallow clone lacks (#1083)', () => {
+  const repo = carveRepo();
+  const tip = commitFiles(repo.work, { 'docs/a.md': '1\n' });
+  const res = judge(shallowClone(repo), tip, [repo.merged]);
+  assert.equal(res.status, 1, res.stdout);
+  assert.match(res.stderr, refusal(tip));
+  assert.match(res.stderr, noCarveOutCheck('git fetch --unshallow origin'));
 });
 
 // assertChecksPass runs a repo's own check commands. Each command here is a real child process.
@@ -829,8 +746,33 @@ test('deploy-guards: assertChecksPass gives a check an allowlisted environment, 
   assert.equal(env.TZ, 'UTC');
   assert.equal(env.CHECK_WANTED, 'yes');
   assert.equal('CHECK_NOT_SET' in env, false);
+  assert.match(res.stderr, /^deploy: passEnv entry 2 names no variable that is set/m);
   assert.equal(env.CI, 'true');
   assert.equal(nullStdin, true);
+});
+
+test('deploy-guards: assertChecksPass reports a passEnv entry that names no set variable by position, never by its text', () => {
+  const { work } = makeRepoWithOrigin('main');
+  const url = 'postgres' + '://zzuser:Zz9madeupPassw0rd@zzhost.internal/zzdbname';
+  const texts = [url, ['sk', 'live', 'zzmadeup123'].join('_'), 'CHECK_NOT_SET'];
+  const run = (passEnv) =>
+    runGuard(work, `m.assertChecksPass('deploy', ${JSON.stringify([nodeCheck('0')])}, { passEnv: ${passEnv} })`, { CHECK_WANTED: 'yes' });
+  const reported = (res) => Array.from(res.stderr.matchAll(/^deploy: passEnv entry (\d+) names no variable that is set/gm), (m) => Number(m[1]));
+  const res = run(JSON.stringify(['CHECK_WANTED', ...texts]));
+  assert.equal(res.status, 0);
+  assert.deepEqual(reported(res), [2, 3, 4]);
+  for (const text of texts) assert.ok(!`${res.stdout}${res.stderr}`.includes(text), 'an entry was printed');
+  // Neither a string nor undefined threw before the line was added.
+  for (const passEnv of ["'CHECK_NOT_SET'", '[undefined]']) {
+    const odd = run(passEnv);
+    assert.equal(odd.status, 0, `${passEnv}: ${odd.stderr}`);
+    assert.deepEqual(reported(odd), [1], passEnv);
+  }
+  // A name given as plain text reaches the check whole, and no letter of it does.
+  const plain = `process.exit(process.env.CHECK_WANTED === 'yes' && !('C' in process.env) ? 0 : 1)`;
+  const text = runGuard(work, `m.assertChecksPass('deploy', ${JSON.stringify([nodeCheck(plain)])}, { passEnv: 'CHECK_WANTED' })`, { CHECK_WANTED: 'yes', C: 'x' });
+  assert.equal(text.status, 0, text.stderr);
+  assert.deepEqual(reported(text), []);
 });
 
 test('deploy-guards: assertChecksPass runs checks in order and stops at the first that fails', () => {
