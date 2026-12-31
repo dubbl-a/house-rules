@@ -142,8 +142,11 @@ const matchesCarveOut = (path, globs) =>
  * walking down first parents from it, the first that is a merge, changes nothing
  * against its parent, or changes a path no carveOuts glob matches. The globs are those
  * in house.json at that parent, so a push that widens the list cannot excuse
- * itself. Exits via fail() at a commit with no parent, and where git lacks a
- * commit it must read.
+ * itself. The walk also stops at a commit with no parent, and where git cannot
+ * read what the next step needs; `fetch` is then the command that would let it
+ * go on, and empty otherwise.
+ *
+ * @returns {{ commit: string, fetch: string }}
  */
 function commitNeedingPr(scriptName, sha, branch) {
   // --no-replace-objects: `git replace` changes what a commit reads as, with no push.
@@ -154,25 +157,13 @@ function commitNeedingPr(scriptName, sha, branch) {
       maxBuffer: 64 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'ignore'],
     });
-  const mustGit = (commit, ...args) => {
+  const fetchCommand = () => {
     try {
-      return git(...args);
+      if (git('rev-parse', '--is-shallow-repository').trim() === 'true') return 'git fetch --unshallow origin';
     } catch {
-      let shallow = false;
-      try {
-        shallow = git('rev-parse', '--is-shallow-repository').trim() === 'true';
-      } catch {
-        // Not a repository: the fetch below is still the first thing to try.
-      }
-      fail(scriptName, [
-        `refuses: git does not have ${commit.slice(0, 8)} here, so it cannot tell which commit needs a merged pull request.`,
-        ``,
-        `Fetch the history, then deploy again:`,
-        shallow ? `  git fetch --unshallow origin` : `  git fetch origin ${branch}`,
-        ...escapeHatchLines(scriptName),
-      ]);
-      return ''; // unreachable (fail() exits)
+      // Not a repository: the plain fetch is still the first thing to try.
     }
+    return `git fetch origin ${branch}`;
   };
   const carveOutsAt = (commit) => {
     try {
@@ -184,34 +175,33 @@ function commitNeedingPr(scriptName, sha, branch) {
   };
 
   let commit = sha;
-  for (let passed = 0; ; passed += 1) {
-    // The raw commit names its parent even where a shallow clone hides it.
-    const header = mustGit(commit, 'cat-file', 'commit', commit).split('\n\n')[0];
-    const [parent = '', ...mergedIn] = Array.from(header.matchAll(/^parent ([0-9a-f]+)$/gm), (m) => m[1]);
-    if (!parent) {
-      fail(scriptName, [
-        `refuses: ${commit.slice(0, 8)} has no parent, so no pull request can have merged it.`,
-        ``,
-        `Merge a change into ${branch} through a pull request, then deploy that.`,
-        ...escapeHatchLines(scriptName),
-      ]);
+  let passed = 0;
+  let fetch = '';
+  try {
+    for (;;) {
+      // The raw commit names its parent even where a shallow clone hides it.
+      const header = git('cat-file', 'commit', commit).split('\n\n')[0];
+      const [parent = '', ...mergedIn] = Array.from(header.matchAll(/^parent ([0-9a-f]+)$/gm), (m) => m[1]);
+      if (!parent) break;
+      git('cat-file', 'commit', parent);
+      const globs = carveOutsAt(parent);
+      // --ignore-submodules=none: .gitmodules can otherwise hide a submodule's change.
+      const paths = git('diff-tree', '-r', '-z', '--name-only', '--no-renames', '--ignore-submodules=none', parent, commit)
+        .split('\0')
+        .filter(Boolean);
+      // A merge is never passed over: it can match its first parent but for
+      // carve-out paths and still drop what the other parent holds.
+      if (mergedIn.length > 0 || paths.length === 0 || !paths.every((path) => matchesCarveOut(path, globs))) break;
+      commit = parent;
+      passed += 1;
     }
-    mustGit(parent, 'cat-file', 'commit', parent);
-    const globs = carveOutsAt(parent);
-    // --ignore-submodules=none: .gitmodules can otherwise hide a submodule's change.
-    const paths = mustGit(parent, 'diff-tree', '-r', '-z', '--name-only', '--no-renames', '--ignore-submodules=none', parent, commit)
-      .split('\0')
-      .filter(Boolean);
-    // A merge is never passed over: it can match its first parent but for
-    // carve-out paths and still drop what the other parent holds.
-    if (mergedIn.length > 0 || paths.length === 0 || !paths.every((path) => matchesCarveOut(path, globs))) {
-      if (passed > 0) {
-        process.stderr.write(`${scriptName}: passed over ${passed} commit(s) that touch only carveOuts paths; judging ${commit.slice(0, 8)} instead\n`);
-      }
-      return commit;
-    }
-    commit = parent;
+  } catch {
+    fetch = fetchCommand();
   }
+  if (passed > 0) {
+    process.stderr.write(`${scriptName}: passed over ${passed} commit(s) that touch only carveOuts paths; judging ${commit.slice(0, 8)} instead\n`);
+  }
+  return { commit, fetch };
 }
 
 /**
@@ -232,7 +222,7 @@ export function assertPrProvenance(scriptName, opts = {}) {
   if (requireEscapeHatchReason(scriptName)) return;
 
   const branch = opts.branch ?? resolveDefaultBranch();
-  const sha = commitNeedingPr(scriptName, opts.sha ?? remoteTipSha(scriptName, branch), branch);
+  const { commit: sha, fetch } = commitNeedingPr(scriptName, opts.sha ?? remoteTipSha(scriptName, branch), branch);
   const repo = opts.repo ?? resolveRepoSlug(scriptName);
   const retries = opts.retries ?? 6;
   const retryDelayMs = opts.retryDelayMs ?? 5000;
@@ -258,6 +248,7 @@ export function assertPrProvenance(scriptName, opts = {}) {
       `refuses: ${sha.slice(0, 8)} does not belong to a merged pull request, after ${attempts} checks over ${Math.round(((attempts - 1) * retryDelayMs) / 1000)}s.`,
       ``,
       ...(elsewhere ? [`PR #${elsewhere.number} was merged into ${elsewhere.base?.ref ?? 'an unknown branch'}, not ${branch}.`] : []),
+      ...(fetch ? [`The carve-out check could not run here, for want of history. Run \`${fetch}\`, then deploy again.`] : []),
       `A fresh merge can take a moment to register with GitHub; if you just merged, run this again.`,
       `Merge into ${branch} via a PR, or use the escape hatch below only when you know`,
       `the state is right.`,

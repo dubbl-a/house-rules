@@ -630,29 +630,44 @@ test('deploy-guards: assertPrProvenance sees a submodule change that .gitmodules
   assert.match(res.stderr, refusal(tip));
 });
 
-test('deploy-guards: assertPrProvenance refuses where git lacks a commit it must read, with the fetch to run (#1083)', () => {
-  const { base, work, origin } = carveRepo();
-  const tip = commitFiles(work, { 'docs/a.md': '1\n' });
+/** Pushes `work`'s main and returns a depth-1 clone of it. */
+function shallowClone({ base, work, origin }) {
   git(work, 'push', '-q', 'origin', 'main');
   const shallow = join(base, 'shallow');
   execFileSync('git', ['clone', '-q', '--depth', '1', '-b', 'main', pathToFileURL(origin).href, shallow]);
-  const cut = judge(shallow, tip, [tip]);
-  assert.equal(cut.status, 1, cut.stdout);
-  assert.match(cut.stderr, /git does not have[^]*git fetch --unshallow origin/);
-  assert.match(cut.stderr, /DEPLOY_FROM=any/);
+  return shallow;
+}
 
+const noCarveOutCheck = (fetch) => new RegExp(`carve-out check could not run here[^\\n]*\`${fetch}\``);
+
+test('deploy-guards: assertPrProvenance judges the commit itself where git cannot go below it, and a refusal then names the fetch (#1083)', () => {
+  const plain = carveRepo(null);
+  const direct = commitFiles(plain.work, { 'docs/a.md': '1\n' });
   const behind = repoBehindOrigin();
-  const unfetched = judge(behind.work, behind.tip, [behind.tip]);
-  assert.equal(unfetched.status, 1, unfetched.stdout);
-  assert.match(unfetched.stderr, /git does not have[^]*git fetch origin main/);
+  const rooted = makeRepoWithOrigin('main').work;
+  const cases = {
+    'a shallow clone': [shallowClone(plain), direct, noCarveOutCheck('git fetch --unshallow origin')],
+    'an unfetched tip': [behind.work, behind.tip, noCarveOutCheck('git fetch origin main')],
+    'a commit with no parent': [rooted, git(rooted, 'rev-parse', 'HEAD'), null],
+  };
+  for (const [what, [cwd, tip, says]] of Object.entries(cases)) {
+    const merged = judge(cwd, tip, [tip]);
+    assert.equal(merged.status, 0, `${what}: ${merged.stderr}`);
+    const refused = judge(cwd, tip, []);
+    assert.equal(refused.status, 1, what);
+    assert.match(refused.stderr, refusal(tip), what);
+    if (says) assert.match(refused.stderr, says, what);
+    else assert.doesNotMatch(refused.stderr, /carve-out check/, what);
+  }
 });
 
-test('deploy-guards: assertPrProvenance refuses a commit with no parent, saying why (#1083)', () => {
-  const { work } = makeRepoWithOrigin('main');
-  const root = git(work, 'rev-parse', 'HEAD');
-  const res = judge(work, root, [root]);
+test('deploy-guards: assertPrProvenance refuses a carve-out tip whose parent a shallow clone lacks (#1083)', () => {
+  const repo = carveRepo();
+  const tip = commitFiles(repo.work, { 'docs/a.md': '1\n' });
+  const res = judge(shallowClone(repo), tip, [repo.merged]);
   assert.equal(res.status, 1, res.stdout);
-  assert.match(res.stderr, /has no parent[^]*through a pull request/);
+  assert.match(res.stderr, refusal(tip));
+  assert.match(res.stderr, noCarveOutCheck('git fetch --unshallow origin'));
 });
 
 // assertChecksPass runs a repo's own check commands. Each command here is a real child process.
