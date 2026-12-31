@@ -353,3 +353,34 @@ test('frontmatter: quoted values, block scalar headers and ordinary text pass (p
     assert.deepEqual(plainScalarFindings('s', `---\nk: ${v}\n---\n`), [], v);
   }
 });
+
+// #1103: a reviewer's script meant for a throwaway repo wrote to the real checkout.
+test('#1103 the script opening in the three agent files never writes to the repo it was started in', () => {
+  const lines = ['refuter', 'builder', 'debugger'].map((n) => {
+    const m = readFileSync(join(AGENTS, `${n}.md`), 'utf8').match(/^ {2}`(set -euo pipefail; .*)`$/m);
+    assert.ok(m, `${n}.md: no script opening found`);
+    return m[1];
+  });
+  assert.equal(new Set(lines).size, 1, 'the three files give different openings');
+  const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+  // In a function behind `||`, where the shell ignores `set -e`.
+  const run = (opening, env) => {
+    const real = mkdtempSync(join(tmpdir(), 'opening-real-'));
+    const bin = mkdtempSync(join(tmpdir(), 'opening-bin-'));
+    git(real, 'init', '-q');
+    writeFileSync(join(bin, 'mktemp'), '#!/bin/sh\necho /nonexistent/x\n', { mode: 0o755 });
+    const script = `setup() { ${opening}\ntouch stray; git add stray; echo ran; }\nsetup || true\n`;
+    const { stdout } = spawnSync('bash', ['-c', script], { cwd: real, encoding: 'utf8', env: { ...process.env, ...env(real, bin) } });
+    return { ran: stdout.includes('ran'), hit: git(real, 'status', '--porcelain') !== '' };
+  };
+  const healthy = () => ({});
+  const cdFails = (_, bin) => ({ PATH: `${bin}:${process.env.PATH}` });
+  const gitDir = (real) => ({ GIT_DIR: join(real, '.git') });
+  assert.deepEqual(run(lines[0], healthy), { ran: true, hit: false });
+  assert.deepEqual(run(lines[0], cdFails), { ran: false, hit: false });
+  assert.deepEqual(run(lines[0], gitDir), { ran: true, hit: false });
+  // Negative control: the same script with a plain opening does write there.
+  const plain = 'set -euo pipefail; d=$(mktemp -d); cd "$d"; git init -q';
+  assert.equal(run(plain, cdFails).hit, true);
+  assert.equal(run(plain, gitDir).hit, true);
+});

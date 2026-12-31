@@ -8,7 +8,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Changed
 
-- **The `refuter`, `builder` and `debugger` agents keep their test runs out of the real checkout (#1103).** A reviewer's script meant for a throwaway repo ran in a live one, because a `cd` in it had failed. Each agent file now gives the line such a script starts with, which stops it unless it is in a repo it just made, and says to run tests by the repo's own command or with each file named, since a bare `node --test` also runs every `test-*.mjs` script in the tree. The orchestration text says what else to check when a reviewer's before and after differ: local git config, tags and `.git/info`. It comes with the plugin update.
+- **The `refuter`, `builder` and `debugger` agents keep their test runs out of the real checkout (#1103).** A reviewer's script meant for a throwaway repo ran in a live one, because a `cd` in it had failed. Each agent file now gives the line such a script starts with, which clears git's own environment variables and stops unless it could make and enter a new folder, and says to run tests by the repo's own command or with each file named, since a bare `node --test` also runs every `test-*.mjs` script in the tree. The orchestration text says what else to check when a reviewer's before and after differ: local git config, tags and `.git/info`. It comes with the plugin update.
 
 ### Fixed
 
