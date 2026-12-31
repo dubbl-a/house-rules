@@ -4,7 +4,7 @@ paths:
   - ".githooks/**"
   - ".env.example"
 ---
-<!-- house-managed v0.35.0 module=github source=modules/github/rules/github.md body-sha256=1a78376c53ed4b9089790186c39b1213c787006d67ece7d8292b82dd022f17c5 DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
+<!-- house-managed v0.35.0 module=github source=modules/github/rules/github.md body-sha256=adc4556eef2d1b1a9b1f1cd8531c11e9576169aeb8d7513707c0c7c62e3d558f DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/github.md`. -->
 
 # GitHub, CI, and credentials
@@ -139,7 +139,7 @@ Take issue intake through YAML forms with blank issues disabled.
 Enforce a protected-branch policy inside `.githooks/pre-commit` and `.githooks/pre-push` (the floor), not by reading a command's text.
 Arm the floor with `core.hooksPath`, set by `house render --apply` and every session start.
 Read the policy from `HEAD:house.json`, never the working tree, so a flipped `branchPolicy` counts only once landed.
-Keep the PreToolUse hook's job to verifying the floor is intact and refusing its disable/bypass list (`--no-verify`, `core.hooksPath` or `include.path` in any form, `GIT_CONFIG_*`, `git replace`, `send-pack`, a `GIT_DIR`-named repo), never inferring a branch or tree from text where the floor is armed.
+Keep the PreToolUse hook's job to verifying the floor is intact and refusing its disable/bypass list (`--no-verify`, `core.hooksPath` or `include.path` outside a known read, `GIT_CONFIG_*`, `git replace`, `send-pack`, a `GIT_DIR`-named repo), never inferring a branch or tree from text where the floor is armed.
 Read `house doctor` for whether the floor is armed here, or `node .house/check.mjs --floor-status` where `house` is not on PATH (a cloud session, say).
 A single-repo cloud session arms the floor through the `SessionStart` entry render writes into the committed `.claude/settings.json` (`cloudArming: false` removes it). In an Anthropic-hosted cloud environment a project thread or a multi-repo session applies no repo hooks, so there the remote branch rule above is the only guard unless the claude.ai account added the plugin.
 <!-- Anchor: `.githooks/pre-commit` and `.githooks/pre-push`, the floor. -->
