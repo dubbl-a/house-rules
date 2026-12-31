@@ -52,7 +52,7 @@
       "path": "scripts/house/scan-dist-secrets.mjs",
       "module": "github",
       "source": "modules/github/files/scan-dist-secrets.mjs",
-      "bodySha256": "fe891bda9d10391ddc01b2b6ce13b83ef80767f5a55986d6d1977807083b7980"
+      "bodySha256": "0a682168d17ed7a2a4719813e88fa618d7816ad840ff8f10e214a03e756bedbc"
     },
     {
       "path": "scripts/house/cleanup-worktree.sh",

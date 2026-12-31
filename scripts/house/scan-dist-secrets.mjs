@@ -49,7 +49,7 @@
 //   reads as a placeholder or sits in a query parameter, a user or password
 //   holding a quote, backtick, raw slash, raw @ or space, an address that is
 //   URL-encoded as a whole, and a host that is single-label, IPv6, reserved, or
-//   does not end in letters (db.v2). The postgres-url-password rule lists the
+//   whose last part does not start with two letters (db.v2). The postgres-url-password rule lists the
 //   placeholders and the reserved hosts.
 //
 // Dist-mode markers:
