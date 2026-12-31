@@ -736,9 +736,9 @@ async function runGitMode(mode, args) {
     const result = await scanGit(mode, top, markers, rev);
     reportWaived(result.waived);
     if (result.hits.length) {
-      // A name a pattern also holds cannot be traced to either.
+      // A name that a pattern or a built-in rule also has cannot be traced to one of them.
       const fromVars = new Set(varsMarkers.map((m) => m.name));
-      for (const m of patternMarkers) fromVars.delete(m.name);
+      for (const m of [...patternMarkers, ...RULES]) fromVars.delete(m.name);
       reportHits(result.hits, { varsFile, fromVars });
       process.exit(1);
     }

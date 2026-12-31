@@ -768,6 +768,11 @@ test('deploy-guards: assertChecksPass reports a passEnv entry that names no set 
     assert.equal(odd.status, 0, `${passEnv}: ${odd.stderr}`);
     assert.deepEqual(reported(odd), [1], passEnv);
   }
+  // A name given as plain text reaches the check whole, and no letter of it does.
+  const plain = `process.exit(process.env.CHECK_WANTED === 'yes' && !('C' in process.env) ? 0 : 1)`;
+  const text = runGuard(work, `m.assertChecksPass('deploy', ${JSON.stringify([nodeCheck(plain)])}, { passEnv: 'CHECK_WANTED' })`, { CHECK_WANTED: 'yes', C: 'x' });
+  assert.equal(text.status, 0, text.stderr);
+  assert.deepEqual(reported(text), []);
 });
 
 test('deploy-guards: assertChecksPass runs checks in order and stops at the first that fails', () => {

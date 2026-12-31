@@ -314,11 +314,13 @@ export function assertChecksPass(scriptName, commands, opts = {}) {
   // environment would point it at another checkout than this process's.
   /** @type {import('node:child_process').ExecFileSyncOptionsWithStringEncoding} */
   const gitOpts = { env: { ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] };
-  pass(opts.passEnv ?? []);
+  // One name given as plain text is a list of one, not a list of its letters.
+  const passEnv = [opts.passEnv ?? []].flat();
+  pass(passEnv);
   // A misspelled name would otherwise pass unnoticed, and a check that skips without it looks green.
   // By position, never by text: an entry can be a value, as in
   // [process.env.DATABASE_URL], and an API key has the shape of a name.
-  [opts.passEnv ?? []].flat().forEach((entry, i) => {
+  passEnv.forEach((entry, i) => {
     if (typeof entry === 'string' && process.env[entry] !== undefined) return;
     process.stderr.write(`${scriptName}: passEnv entry ${i + 1} names no variable that is set, so no check gets it. Give the variable's name in quotes; its text is not shown in case it is a value.\n`);
   });

@@ -351,6 +351,12 @@ test('scan-dist-secrets: a hit on a vars-file value says which file held it, in 
   const shared = scanGitMode(dir, '--staged', `--vars-file=${vars}`, `--patterns=${join(dir, 'patterns.json')}`);
   assert.match(shared.stderr, /other\.js.*matches "MY_API_TOKEN"/);
   assert.doesNotMatch(shared.stderr, /is a value from/);
+
+  // Nor can the name of a built-in rule.
+  writeFileSync(vars, 'github-token=zz_unrelated_0123456789\n');
+  const builtIn = scanGitMode(dir, '--staged', `--vars-file=${vars}`);
+  assert.match(builtIn.stderr, /config\.js.*matches "github-token"/);
+  assert.doesNotMatch(builtIn.stderr, /is a value from/);
 });
 
 test('scan-dist-secrets --staged: 200 small staged files scan in under 2 s of CPU', () => {
