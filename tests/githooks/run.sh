@@ -415,6 +415,29 @@ expect_refused "deleting master on the remote is refused" "needs a PR" \
 git -C "$r" tag v1.0.0
 expect_ok "push --tags from master passes" "$r" push -q --tags
 
+# #1073: git hands the hook the source as it was typed, which may hold spaces, so the
+# other three fields are read from the right. Fed on stdin: no push is run.
+new_repo c1073
+landed=$(sha "$r")
+zero=0000000000000000000000000000000000000000
+spaced="HEAD^{/fix the thing}"
+git -C "$r" checkout -q -b rel
+commit_policy "$r" direct
+direct=$(sha "$r")
+push_line() { feed "$r" pre-push.d/10-house-branch "$1" origin; }
+push_line "$spaced $direct refs/heads/main $landed"
+judge "c1073: a source with spaces pushed to main is refused" 1 "refs/heads/main (from $spaced)"
+push_line "$spaced $direct refs/heads/topic $landed"
+judge "c1073: a source with spaces pushed to a topic branch passes" 0
+push_line "(delete) $zero refs/heads/main $landed"
+judge "c1073: deleting main is still refused" 1 "refs/heads/main (deleting a protected branch)"
+# The manifests are asked for in one batch before the lines are judged. Were that pass to
+# skip the spaced line, it would take the next line's answers, here a direct manifest.
+push_line "$spaced $direct refs/heads/main $landed
+refs/heads/rel $direct refs/heads/rel $direct"
+judge "c1073: a spaced source is judged by its own remote commit, not the next line's" \
+  1 "refs/heads/main (from $spaced)"
+
 # --- 5. the dispatcher ------------------------------------------------------
 echo "-- dispatcher --"
 

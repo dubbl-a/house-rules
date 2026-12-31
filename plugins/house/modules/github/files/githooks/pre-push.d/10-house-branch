@@ -43,6 +43,18 @@ is_zero_sha() {
   esac
 }
 
+# The local ref is the source as it was typed, which may hold spaces
+# (`HEAD^{/fix the thing}`), so the other three fields are read from the right.
+split_ref_line() {
+  local rest="$1"
+  remote_sha="${rest##* }"
+  rest="${rest% *}"
+  remote_ref="${rest##* }"
+  rest="${rest% *}"
+  local_sha="${rest##* }"
+  local_ref="${rest% *}"
+}
+
 house_head_read "$top"
 [ "$HOUSE_HEAD_RC" -eq 2 ] && exit 1
 
@@ -60,7 +72,8 @@ EOF
 # Only a positive answer is used; anything else, a batch that died on an unfetched
 # object included, is asked again for that line below.
 answers=$(
-  printf '%s\n' "$payload" | while read -r _ _ remote_ref remote_sha; do
+  printf '%s\n' "$payload" | while read -r line; do
+    split_ref_line "$line"
     # bash 3.2 needs the leading parenthesis on a pattern inside $( ).
     case "${remote_ref:-}" in (refs/heads/*) ;; (*) continue ;; esac
     is_zero_sha "$remote_sha" && continue
@@ -73,7 +86,8 @@ refused=()
 refused_n=0
 
 # The batch's answers are read on fd 3, two for each line that asked.
-while read -r local_ref local_sha remote_ref remote_sha; do
+while read -r line; do
+  split_ref_line "$line"
   [ -z "${remote_ref:-}" ] && continue
   case "$remote_ref" in
     refs/heads/*) ;;

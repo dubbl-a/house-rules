@@ -196,4 +196,104 @@ else
 fi
 rm -rf "$repo"
 
+# --- #1074: a linked worktree's commit runs the main checkout's hook ----------
+self=.githooks/pre-commit.d/20-secrets
+
+# Sets `main`, whose core.hooksPath holds the hook, and `wt`, a linked worktree of
+# it on a branch. Both track $self; only the main checkout's copy runs.
+new_worktree() {
+  main=$(new_repo)
+  rm "$main/.git/hooks/pre-commit"
+  mkdir -p "$main/.githooks/pre-commit.d"
+  install -m 0755 "$HOOK_SRC" "$main/.githooks/pre-commit"
+  cp "$HOOK_SRC" "$main/$self"
+  git -C "$main" add .githooks
+  git -C "$main" commit -q -m seed
+  git -C "$main" config core.hooksPath "$main/.githooks"
+  wt="$main-wt"
+  git -C "$main" worktree add -q -b try "$wt"
+}
+
+add_line() { # <file> <array name> <line>
+  LINE="$3" awk -v open="$2=(" '{ print } $0 == open { print ENVIRON["LINE"] }' "$1" >"$1.new"
+  mv "$1.new" "$1"
+}
+
+schema_line="  '^db/schema\\.sql\$' # structure only"
+add_schema() { mkdir -p "$wt/db" && echo "-- schema" >"$wt/db/schema.sql" && git -C "$wt" add db/schema.sql; }
+
+new_worktree
+add_schema
+assert_blocked "$wt" "worktree: a .sql with no ALLOWLIST line"
+add_line "$wt/$self" ALLOWLIST "$schema_line"
+assert_blocked "$wt" "worktree: an ALLOWLIST line that is not staged"
+git -C "$wt" add "$self"
+assert_passed "$wt" "worktree: a file and its staged ALLOWLIST line together"
+
+# The union: a branch that lacks a pattern of the main checkout's cannot drop it.
+new_worktree
+add_line "$main/$self" PIIPATTERNS "  '\\.private\$'"
+cp "$main/$self" "$main/.githooks/pre-commit"
+echo x >"$wt/notes.private"
+git -C "$wt" add notes.private
+assert_blocked "$wt" "worktree: a pattern only the main copy has"
+
+new_worktree
+add_line "$wt/$self" PIIPATTERNS "  '\\.private\$'"
+echo x >"$wt/notes.private"
+git -C "$wt" add notes.private "$self"
+assert_blocked "$wt" "worktree: a pattern only the branch's staged copy has"
+
+# The staged copy is read as text, so nothing in it runs. The one good entry shows
+# that it was read.
+new_worktree
+add_schema
+ran="$main-ran"
+add_line "$wt/$self" ALLOWLIST "  \$(touch '$ran.bare')"
+add_line "$wt/$self" ALLOWLIST "  \"\$(touch '$ran.double')\""
+add_line "$wt/$self" ALLOWLIST "  'x\$(touch $ran.single)'"
+add_line "$wt/$self" PIIPATTERNS "\$(touch '$ran.pii')"
+printf 'touch "%s"\n' "$ran.top" >>"$wt/$self"
+add_line "$wt/$self" ALLOWLIST "$schema_line"
+git -C "$wt" add "$self"
+assert_passed "$wt" "worktree: a staged copy holding commands"
+if compgen -G "$ran*" >/dev/null; then
+  echo "FAIL: a staged copy holding commands — one of them ran"
+  fail=1
+else
+  echo "ok: a staged copy holding commands — none ran"
+fi
+
+# The layout around a list may vary, and one list never runs into the next.
+new_worktree
+sed "s/^PIIPATTERNS=(\$/PIIPATTERNS=( # Project files/" "$wt/$self" | awk '{ print } /^PIIPATTERNS=\(/ { print "  \047\\.private$\047" }' >"$wt/$self.new"
+mv "$wt/$self.new" "$wt/$self"
+echo x >"$wt/notes.private"
+git -C "$wt" add notes.private "$self"
+assert_blocked "$wt" "worktree: a comment after the opening ("
+
+for close in '  )' '# never closed'; do
+  new_worktree
+  printf "ALLOWLIST=(\n  '^db/schema\\.sql\$'\n%s\nOTHER=(\n  '\\.csv\$'\n)\n" "$close" >"$wt/$self"
+  echo "a,b" >"$wt/data.csv"
+  git -C "$wt" add data.csv "$self"
+  assert_blocked "$wt" "worktree: another array after ALLOWLIST ($close)"
+done
+
+# A list with no closing ) adds nothing.
+new_worktree
+add_schema
+printf 'ALLOWLIST=(\n%s\n' "$schema_line" >"$wt/$self"
+git -C "$wt" add "$self"
+assert_blocked "$wt" "worktree: a staged list that never closes"
+
+# So does a missing file, and the main copy's lists still apply.
+new_worktree
+git -C "$wt" rm -q "$self"
+echo "a,b" >"$wt/data.csv"
+git -C "$wt" add data.csv
+assert_blocked "$wt" "worktree: no copy of the file, a .csv"
+git -C "$wt" rm -q --cached data.csv
+assert_passed "$wt" "worktree: no copy of the file, its deletion alone"
+
 exit $fail

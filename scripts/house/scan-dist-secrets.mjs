@@ -44,7 +44,13 @@
 //   secret with no recognisable prefix, base64 or otherwise encoded content
 //   (URL-encoded and \n-escaped keys are matched), a key split across lines,
 //   and (known gap) a tag on a tree; a tag chain is followed only as far as
-//   the installed git's %(*objecttype) peels it.
+//   the installed git's %(*objecttype) peels it. Of database addresses it also
+//   misses a password with no letter, no digit or under 12 characters, one that
+//   reads as a placeholder or sits in a query parameter, a user or password
+//   holding a quote, backtick, raw slash, raw @ or space, an address that is
+//   URL-encoded as a whole, and a host that is single-label, IPv6, reserved, or
+//   does not end in letters (db.v2). The postgres-url-password rule lists the
+//   placeholders and the reserved hosts.
 //
 // Dist-mode markers:
 //   - every value in a vars file (--vars-file=<path>, default .dev.vars) that
@@ -119,8 +125,12 @@ const UNCONDITIONAL_PATTERNS = [
 // literal \n, \r or \t escape inside a quoted string. Add a rule here and a
 // canary to CANARIES below; --self-test fails for a rule with no canary.
 const START = String.raw`(?:(?<![A-Za-z0-9])|(?<=%[0-9A-Fa-f]{2})|(?<=\\[nrt]))`;
-const rule = (name, source) => ({ name, re: new RegExp(source.replaceAll('<S>', START)) });
+const rule = (name, source, flags) => ({ name, re: new RegExp(source.replaceAll('<S>', START), flags) });
 const PEM_HEADER = String.raw`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`;
+// One character of a password in an address; \x60 is a backtick. Every lookahead
+// over a password stays inside this class: one that runs past it reads to the end
+// of the file from each address, which is quadratic.
+const PW = String.raw`[^\s@/"'\x60]`;
 export const RULES = [
   rule('aws-access-key-id', String.raw`<S>(?:AKIA|ASIA)(?!IOSFODNN7EXAMPLE)[0-9A-Z]{16}(?![A-Za-z0-9])`),
   rule('github-token', String.raw`<S>(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{70,})`),
@@ -132,6 +142,17 @@ export const RULES = [
   rule('private-key-header', PEM_HEADER),
   rule('anthropic-key', String.raw`<S>sk-ant-[a-z]{2,6}\d{2}-[A-Za-z0-9_-]{40,}`),
   rule('openai-key', String.raw`<S>sk-proj-[A-Za-z0-9_-]{40,}`),
+  // An address with its password, in any letter case, with or without a user or a
+  // +driver. The password has 12 or more characters with a letter and a digit and
+  // is no placeholder: it does not start with $ or hold ${, <, {{, %3C or %(. The
+  // host is a dotted name or IPv4, and not 127.x.x.x, 0.0.0.0, host.docker.internal,
+  // example.com/.net/.org or a .example, .test, .invalid or .localhost name.
+  rule('postgres-url-password', String.raw`<S>postgres(?:ql)?(?:\+[a-z0-9_]+)?://[^\s:@/"'\x60]*:`
+    + String.raw`(?!\$)(?!${PW}*(?:\$\{|<|\{\{|%3c|%\())(?=${PW}*[0-9])(?=${PW}*[a-z])${PW}{12,}@`
+    + String.raw`(?!(?:127(?:\.[0-9]{1,3}){3}|0\.0\.0\.0|host\.docker\.internal`
+    + String.raw`|(?:[a-z0-9_-]+\.)*example\.(?:com|net|org)`
+    + String.raw`|(?:[a-z0-9_-]+\.)+(?:example|test|invalid|localhost))(?!\.?[a-z0-9_-]))`
+    + String.raw`(?:(?:[a-z0-9_-]+\.)+[a-z]{2,}|(?:[0-9]{1,3}\.){3}[0-9]{1,3})`, 'i'),
 ];
 
 // The 200 characters leave room for an escaped newline or a Proc-Type line
@@ -574,6 +595,10 @@ const CANARIES = {
   ],
   'anthropic-key': [['sk-', 'ant-', 'api03-', 'x'.repeat(40)].join('')],
   'openai-key': [['sk-', 'proj-', 'y'.repeat(40)].join('')],
+  'postgres-url-password': [
+    ['postgres', 'ql://app:', 'npg_', 'a1'.repeat(6), '@ep-selftest.us-east-2.aws.neon.tech/main'].join(''),
+    ['postgres', '://app.selftest:', 'a1'.repeat(8), '@pooler.selftest.supabase.com:6543/main'].join(''),
+  ],
 };
 
 function selfTestFail(message) {

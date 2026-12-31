@@ -46,19 +46,19 @@
       "path": ".claude/rules/house/github.md",
       "module": "github",
       "source": "modules/github/rules/github.md",
-      "bodySha256": "6b92f32b1c270669d7146f184c85a247e87edf1661c013e34edaf6c3c0021af1"
+      "bodySha256": "7e12b6efbaecae02786c4566b3dc0a9ba9aa7d0e579bac77e2d0a3340a0f014a"
     },
     {
       "path": "scripts/house/scan-dist-secrets.mjs",
       "module": "github",
       "source": "modules/github/files/scan-dist-secrets.mjs",
-      "bodySha256": "b94435ebfbb97706f3179d7f839c456d5bb1ebd429ce35a9a3061b3399abf53e"
+      "bodySha256": "fe891bda9d10391ddc01b2b6ce13b83ef80767f5a55986d6d1977807083b7980"
     },
     {
       "path": "scripts/house/cleanup-worktree.sh",
       "module": "github",
       "source": "modules/github/files/cleanup-worktree.sh",
-      "bodySha256": "94f493884533f98c49a68a343fbe42e5b7099fd8aa1c8d89b6d6816e103d6fd5"
+      "bodySha256": "55b7429e1ee264a0bff31c794827e83ec925b523fd59342d4f5fda2c3e0d96eb"
     },
     {
       "path": "scripts/house/arm-git-hooks.sh",
@@ -100,7 +100,7 @@
       "path": ".githooks/pre-push.d/10-house-branch",
       "module": "github",
       "source": "modules/github/files/githooks/pre-push.d/10-house-branch",
-      "bodySha256": "089ba0a26b159d14cd807ea681a4b95d2a2be3a4d8fa388388560f2f3712af52"
+      "bodySha256": "fad50cf5a6c959af9506efc6741b3c3a574f11abb393471fd3cc3bc0b3038a84"
     },
     {
       "path": ".githooks/reference-transaction.d/10-house-branch",

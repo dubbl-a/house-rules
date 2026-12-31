@@ -101,6 +101,9 @@ test('scan-dist-secrets: --patterns extends detection with a project-specific ma
 // literal that push protection or the scanner itself would flag.
 // ---------------------------------------------------------------------------
 
+const pgUrl = (password, host, scheme = 'postgresql') => scheme + '://' + 'app_user:' + password + '@' + host + '/main';
+const PG_PASSWORD = 'Zz9made' + 'upPassw0rd';
+
 const SECRET_CANARIES = {
   'aws-access-key-id': ['AK' + 'IA' + 'ZZTESTKEY0000000'],
   'github-token': ['gh' + 'p_' + 'a'.repeat(36), 'gh' + 'o_' + 'a'.repeat(36), 'gh' + 'u_' + 'a'.repeat(36),
@@ -115,6 +118,10 @@ const SECRET_CANARIES = {
   'private-key-header': ['-----BEGIN ' + 'RSA PRIVATE' + ' KEY-----', '-----BEGIN ' + 'OPENSSH PRIVATE' + ' KEY-----'],
   'anthropic-key': ['sk-' + 'ant-' + 'api03-' + 'x'.repeat(40)],
   'openai-key': ['sk-' + 'proj-' + 'y'.repeat(40)],
+  'postgres-url-password': [
+    pgUrl('npg_' + 'Ab3'.repeat(4), 'ep-made-up-000000.us-east-2.aws.neon.tech'),
+    pgUrl(PG_PASSWORD, 'ep-made-up-000000-pooler.us-east-2.aws.neon.tech:6543', 'postgres'),
+  ],
 };
 
 // One-character-short or wrong-prefix lookalikes: the rules anchor on prefix and length.
@@ -160,7 +167,7 @@ test('scan-dist-secrets: --self-test covers every rule, --staged, --history, --r
   const res = spawnSync(process.execPath, [SCAN_SECRETS, '--self-test'], { encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /self-test OK/);
-  assert.match(res.stdout, /8 rules, --staged, --history, --rev, allowlist/);
+  assert.match(res.stdout, /9 rules, --staged, --history, --rev, allowlist/);
 });
 
 for (const [rule, values] of Object.entries(SECRET_CANARIES)) {
@@ -184,6 +191,99 @@ test('scan-dist-secrets --staged: clean content and near-miss lookalikes pass (n
   const res = scanGitMode(dir, '--staged');
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /clean/);
+});
+
+test('scan-dist-secrets: a database address with its password is caught in both git modes, and never printed (#1073)', () => {
+  for (const value of SECRET_CANARIES['postgres-url-password']) {
+    const dir = newScanRepo();
+    writeFileSync(join(dir, 'conn.txt'), `DATABASE_URL=${value}\n`);
+    gitIn(dir, 'add', 'conn.txt');
+    const staged = scanGitMode(dir, '--staged');
+    gitIn(dir, 'commit', '-q', '-m', 'plant');
+    for (const res of [staged, scanGitMode(dir, '--history')]) {
+      assert.equal(res.status, 1, res.stdout);
+      assert.match(res.stderr, /conn\.txt.*matches "postgres-url-password"/);
+      const out = res.stdout + res.stderr;
+      assert.ok(!out.includes(value) && !out.includes(value.split(/[:@]/)[2]), 'the value must never be printed');
+    }
+  }
+});
+
+test('scan-dist-secrets: a database address that is a placeholder, local or without a password passes both git modes (#1073)', () => {
+  const dir = newScanRepo();
+  writeFileSync(join(dir, 'ok.txt'), [
+    'postgres' + '://' + 'user:pass@host/db',
+    pgUrl(PG_PASSWORD, 'db.example.com'),
+    pgUrl(PG_PASSWORD, 'db.example.org:5432'),
+    pgUrl(PG_PASSWORD, 'db.internal.test'),
+    pgUrl(PG_PASSWORD, 'db.invalid'),
+    pgUrl(PG_PASSWORD, 'localhost:5432'),
+    pgUrl('${DATABASE_PASSWORD_1}', 'db.made-up.neon.tech'),
+    pgUrl('<password-123456>', 'db.made-up.neon.tech'),
+    pgUrl('{{password-123456}}', 'db.made-up.neon.tech'),
+    pgUrl('Zz9short_pw', 'db.made-up.neon.tech'), // 11 characters
+    pgUrl('NoDigitsInThisPassword', 'db.made-up.neon.tech'),
+    pgUrl('123456789012345', 'db.made-up.neon.tech'),
+    'postgres' + '://' + 'app_user@db.made-up.neon.tech/main',
+    'postgres' + '://' + 'db.made-up.neon.tech:5432/main',
+  ].join('\n') + '\n');
+  gitIn(dir, 'add', 'ok.txt');
+  const staged = scanGitMode(dir, '--staged');
+  gitIn(dir, 'commit', '-q', '-m', 'placeholders');
+  for (const res of [staged, scanGitMode(dir, '--history')]) {
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stdout, /clean/);
+  }
+});
+
+test('scan-dist-secrets --staged: catches an IP, underscore or test.com host, a $ inside the password, no user and a +driver scheme (#1073)', () => {
+  const shapes = {
+    'a $ inside the password': pgUrl('Abcd$ef12345', 'db.made-up.neon.tech'),
+    'an IPv4 host': pgUrl(PG_PASSWORD, '10.20.30.40:5432'),
+    'a host under test.com': pgUrl(PG_PASSWORD, 'db.test.com'),
+    'a host under test.net': pgUrl(PG_PASSWORD, 'db.test.net'),
+    'a host under test.org': pgUrl(PG_PASSWORD, 'db.test.org'),
+    'a host with an underscore': pgUrl(PG_PASSWORD, 'db_primary.made-up.internal'),
+    'a host that only starts like a reserved one': pgUrl(PG_PASSWORD, 'db.example.community.io'),
+    'an empty user': 'postgres' + '://:' + PG_PASSWORD + '@db.made-up.neon.tech/main',
+    'a +driver scheme': pgUrl(PG_PASSWORD, 'db.made-up.neon.tech', 'postgresql+psycopg2'),
+  };
+  const dir = newScanRepo();
+  const files = Object.keys(shapes).map((what, i) => [what, `shape${i}.txt`]);
+  for (const [what, file] of files) writeFileSync(join(dir, file), shapes[what] + '\n');
+  gitIn(dir, 'add', '-A');
+  const res = scanGitMode(dir, '--staged');
+  assert.deepEqual(files.filter(([, file]) => !res.stderr.includes(`${file} matches "postgres-url-password"`)).map(([what]) => what), []);
+});
+
+test('scan-dist-secrets --staged: passes reserved hosts in any case and encoded or %-format placeholders (#1073)', () => {
+  const shapes = {
+    'a capital in example.com': pgUrl(PG_PASSWORD, 'db.Example.com'),
+    'a trailing dot': pgUrl(PG_PASSWORD, 'db.example.com.'),
+    'an encoded placeholder': pgUrl('%3Cpassword-123456%3E', 'db.made-up.neon.tech'),
+    'a %-format placeholder': pgUrl('%(DB_PASSWORD_1)s', 'db.made-up.neon.tech'),
+    'host.docker.internal': pgUrl(PG_PASSWORD, 'host.docker.internal:5432'),
+    'a loopback address': pgUrl(PG_PASSWORD, '127.0.1.1:5432'),
+    'the any address': pgUrl(PG_PASSWORD, '0.0.0.0:5432'),
+    'a .LocalHost name': pgUrl(PG_PASSWORD, 'db.LocalHost'),
+  };
+  const dir = newScanRepo();
+  const files = Object.keys(shapes).map((what, i) => [what, `shape${i}.txt`]);
+  for (const [what, file] of files) writeFileSync(join(dir, file), shapes[what] + '\n');
+  gitIn(dir, 'add', '-A');
+  const res = scanGitMode(dir, '--staged');
+  assert.deepEqual(files.filter(([, file]) => res.stderr.includes(`${file} matches`)).map(([what]) => what), []);
+  assert.equal(res.status, 0, res.stderr);
+});
+
+test('scan-dist-secrets --staged: a megabyte of address-like text with no password scans in under 5 s of CPU (#1073)', () => {
+  const dir = newScanRepo();
+  const units = { 'list.txt': 'postgres' + '://a:b1,', 'urls.json': '"postgres' + '://localhost:5432?sslmode=require",' };
+  for (const [file, unit] of Object.entries(units)) writeFileSync(join(dir, file), unit.repeat(Math.ceil(1_000_000 / unit.length)));
+  gitIn(dir, 'add', '-A');
+  const res = spawnCpuSync(process.execPath, [SCAN_SECRETS, '--staged', `--repo=${dir}`], { encoding: 'utf8', env: GIT_TEST_ENV });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(res.cpuMs < 5000, `--staged used ${res.cpuMs} ms of CPU`);
 });
 
 test('scan-dist-secrets --staged: reads the index, not the working tree', () => {
@@ -652,8 +752,8 @@ test('scan-dist-secrets: dist mode catches every named key format and never prin
       const planted = rule === 'private-key-header' ? `${canary}\n${PEM_BODY}` : canary;
       const res = distRepo({ 'dist/js/app.js': `const k = "${planted}";` }).scan();
       assert.equal(res.status, 1, `${rule}: ${res.stdout}`);
-      // The built-in sk-ant- marker sits inside an Anthropic key and is checked first.
-      if (rule !== 'anthropic-key') assert.match(res.stderr, new RegExp(`dist/js/app\\.js matches "${rule}"`));
+      // The built-in sk-ant- and postgres markers sit inside these two and are checked first.
+      if (!['anthropic-key', 'postgres-url-password'].includes(rule)) assert.match(res.stderr, new RegExp(`dist/js/app\\.js matches "${rule}"`));
       assert.ok(!(res.stdout + res.stderr).includes(canary), `${rule}: value leaked`);
     }
   }
@@ -663,7 +763,7 @@ test('scan-dist-secrets: dist mode passes near-miss lookalikes, and the clean li
   const lookalikes = SECRET_NEAR_MISSES.filter((s) => !s.startsWith('sk-' + 'ant-')); // the sk-ant- marker takes any length
   const res = distRepo({ 'dist/app.js': lookalikes.join('\n') }).scan();
   assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stdout, /clean — 1 file\(s\), 8 rule\(s\)/);
+  assert.match(res.stdout, /clean — 1 file\(s\), 9 rule\(s\)/);
 });
 
 test('scan-dist-secrets: dist mode passes a bare private key header and catches one with key material after it (#1004)', () => {
@@ -912,7 +1012,7 @@ test('cleanup-worktree.sh: reports head-branch deletion off and hands a refused 
 // included, so the log holds what GitHub would receive. `wtName` names the worktree.
 // `repoView: 'fail'` makes `gh repo view` fail, and `apiRepo` then answers the
 // `gh api repos/{owner}/{repo}` fallback: a name, or 'fail' (a JSON body, exit 1).
-function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', listPr = 'none', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false, failIgnoredScan = false, prHead, apiHead = 'fail', apiClosed = 'fail', wtName = 'wt', repoView = 'ok', apiRepo = 'fail' } = {}) {
+function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', listPr = 'none', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false, failIgnoredScan = false, failLs = false, prHead, apiHead = 'fail', apiClosed = 'fail', wtName = 'wt', repoView = 'ok', apiRepo = 'fail' } = {}) {
   const priorHash = process.env.GIT_DEFAULT_HASH;
   if (sha256) process.env.GIT_DEFAULT_HASH = 'sha256';
   let made;
@@ -1016,6 +1116,8 @@ function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = 
     ].join('\n'), { mode: 0o755 });
     env = { ...process.env, HOUSE_CLEANUP_LOOKUP_DELAY: '0', PATH: `${bin}:${process.env.PATH}` };
   }
+  // An ls that fails and prints nothing, as on an unreadable listing.
+  if (failLs) writeFileSync(join(bin, 'ls'), '#!/usr/bin/env bash\nexit 2\n', { mode: 0o755 });
   if (gitShim || failIgnoredScan) {
     const realGit = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
     writeFileSync(join(bin, 'git'), [
@@ -1530,6 +1632,24 @@ test('cleanup-worktree.sh: a name that only ends in a rebuildable name is not re
   assert.match(res.stderr, /^ {2}x\.DS_Store$/m);
 });
 
+// An ignored directory is empty only when it was listed and the listing printed
+// nothing.
+const draftsFile = (name) => (wt) => {
+  mkdirSync(join(wt, 'drafts'));
+  writeFileSync(join(wt, 'drafts', name), 'precious\n');
+};
+
+for (const [what, opts] of [
+  ['that ls cannot list', { dirty: draftsFile('plan.md'), failLs: true }],
+  ['holding only a newline-named file', { dirty: draftsFile('\n') }],
+]) {
+  test(`cleanup-worktree.sh: an ignored directory ${what} is not read as empty`, () => {
+    const res = runCleanupWithFakeGh({ commit: commitIgnore, ...opts });
+    assertKept(res, /ignored files that exist nowhere else/);
+    assert.match(res.stderr, /^ {2}drafts\/$/m);
+  });
+}
+
 // #861: a repo names extra rebuildable folders (exact last-path-segment names) in
 // house.json's github worktreeRebuildableFolders slot, read from the main checkout.
 const commitSecondBuild = (wt) => {
@@ -1636,6 +1756,57 @@ test('cleanup-worktree.sh: without a worktreeRebuildableFolders slot an unlisted
   assertKept(res, /ignored files that exist nowhere else/);
   assert.match(res.stderr, /^ {2}dist-web\/$/m);
   assert.doesNotMatch(res.stderr, /worktreeRebuildableFolders in house\.json/);
+});
+
+// #1075: a repo can keep hand-saved files in out/, so it is not a built-in
+// rebuildable name; a repo whose out/ is build output lists it in the slot.
+const commitOutIgnore = (wt) => {
+  writeFileSync(join(wt, '.gitignore'), `${IGNORE_RULES}out/\n`);
+  execFileSync('git', ['-C', wt, 'add', '.gitignore']);
+  execFileSync('git', ['-C', wt, 'commit', '-q', '-m', 'ignore']);
+};
+const outNotes = (wt) => {
+  mkdirSync(join(wt, 'out'));
+  writeFileSync(join(wt, 'out', 'notes.md'), 'precious\n');
+};
+
+test('cleanup-worktree.sh: a file that exists only in an ignored out/ is refused and kept', () => {
+  const res = runCleanupWithFakeGh({ commit: commitOutIgnore, dirty: outNotes });
+  assertKept(res, /ignored files that exist nowhere else/);
+  assert.match(res.stderr, /^ {2}out\/$/m);
+  assert.ok(existsSync(join(res.wt, 'out', 'notes.md')), 'the file must still exist');
+});
+
+test('cleanup-worktree.sh: out listed in worktreeRebuildableFolders is deleted and cleanup proceeds', needsJq, () => {
+  const res = runCleanupWithFakeGh({
+    commit: commitOutIgnore,
+    dirty: outNotes,
+    beforeWorktree: ({ work }) => writeFileSync(join(work, 'house.json'), JSON.stringify({
+      modules: { github: { config: { worktreeRebuildableFolders: ['out'] } } },
+    })),
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: a dist/ with files and an empty ignored out/ do not refuse', () => {
+  const res = runCleanupWithFakeGh({
+    commit: commitOutIgnore,
+    dirty: (wt) => {
+      mkdirSync(join(wt, 'dist'));
+      writeFileSync(join(wt, 'dist', 'b.js'), '2\n');
+      mkdirSync(join(wt, 'out'));
+    },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: --delete-ignored removes a worktree with a file in out/ and lists out/', () => {
+  const res = runCleanupWithFakeGh({ commit: commitOutIgnore, dirty: outNotes, args: ['--delete-ignored'] });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /these ignored files will be deleted[^]*out\//);
+  assert.ok(!existsSync(res.wt));
 });
 
 test('cleanup-worktree.sh: an ignored file byte-identical to the main checkout copy does not refuse', () => {
