@@ -49,6 +49,32 @@ test('a failure beside a pending run is fail', () => {
   assert.equal(classify(runs(done('failure'), { status: 'queued', conclusion: null })).out, 'fail');
 });
 
+// #1067: the wait reads one page, so a total_count above the runs returned means
+// some were not read.
+const page = (total, ...rs) => JSON.stringify({ total_count: total, workflow_runs: rs });
+const passing = (n) => Array.from({ length: n }, () => done('success'));
+
+test('a cut-short list of passing runs is pending', () => {
+  assert.equal(classify(page(101, ...passing(100))).out, 'pending');
+});
+
+test('a cut-short list with a failed run is fail', () => {
+  assert.equal(classify(page(101, ...passing(99), done('failure'))).out, 'fail');
+});
+
+test('a full page that is the whole list is green', () => {
+  assert.equal(classify(page(100, ...passing(100))).out, 'green');
+});
+
+test('no runs returned out of a counted one is pending, not none', () => {
+  assert.equal(classify(page(1)).out, 'pending');
+});
+
+test('a list with no total_count is classified by its runs', () => {
+  assert.equal(classify(JSON.stringify({ workflow_runs: [done('success')] })).out, 'green');
+  assert.equal(classify(JSON.stringify({ workflow_runs: [] })).out, 'none');
+});
+
 test('malformed JSON exits non-zero with no verdict', () => {
   const r = classify('{not json');
   assert.notEqual(r.code, 0);

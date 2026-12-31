@@ -40,8 +40,9 @@
 #      paths under `node_modules/`; an unreadable status, or a skip-worktree
 #      or assume-unchanged entry (which status cannot see), also refuses.
 #      An ignored entry is safe to delete when its last path segment is a
-#      rebuildable name (node_modules, dist, out, .astro, .wrangler, .vercel,
-#      __pycache__, .DS_Store) or one that house.json's github
+#      rebuildable name (node_modules, dist, .astro, .wrangler, .vercel,
+#      __pycache__, .DS_Store; not out, where a repo can keep hand-saved
+#      files) or one that house.json's github
 #      worktreeRebuildableFolders slot names (exact names matched like the
 #      built-in ones, against a folder or file's last segment, read from the
 #      main checkout), or it is a symlink (the target stays), or an
@@ -556,7 +557,7 @@ else
     ignored_name="${ignored_path%/}"
     ignored_name="${ignored_name##*/}"
     case "$ignored_name" in
-      node_modules|dist|out|.astro|.wrangler|.vercel|__pycache__|.DS_Store) continue ;;
+      node_modules|dist|.astro|.wrangler|.vercel|__pycache__|.DS_Store) continue ;;
     esac
     # Whole-name comparison only: an empty name or one holding a newline never
     # matches, since it could equal several listed names glued together.

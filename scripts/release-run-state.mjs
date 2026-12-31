@@ -6,7 +6,8 @@
 //
 //   none     no run registered for the commit
 //   fail     a completed run did not end success, skipped, or neutral
-//   pending  no run failed, but one has not completed
+//   pending  no run failed, but one has not completed, or total_count says
+//            there are more runs than the response holds
 //   green    every run completed success, skipped, or neutral
 //
 // Exit 1, printing nothing, when stdin is not an actions-runs response.
@@ -19,8 +20,10 @@ const PASSING = new Set(['success', 'skipped', 'neutral']);
 export function classifyRuns(body) {
   const runs = body && body.workflow_runs;
   if (!Array.isArray(runs)) throw new Error('no workflow_runs array');
-  if (runs.length === 0) return 'none';
   if (runs.some((r) => r.status === 'completed' && !PASSING.has(r.conclusion))) return 'fail';
+  // An unread run could have failed, so a cut-short list is never none or green.
+  if (body.total_count > runs.length) return 'pending';
+  if (runs.length === 0) return 'none';
   if (runs.some((r) => r.status !== 'completed')) return 'pending';
   return 'green';
 }

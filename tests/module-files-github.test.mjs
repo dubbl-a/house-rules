@@ -1638,6 +1638,57 @@ test('cleanup-worktree.sh: without a worktreeRebuildableFolders slot an unlisted
   assert.doesNotMatch(res.stderr, /worktreeRebuildableFolders in house\.json/);
 });
 
+// #1075: a repo can keep hand-saved files in out/, so it is not a built-in
+// rebuildable name; a repo whose out/ is build output lists it in the slot.
+const commitOutIgnore = (wt) => {
+  writeFileSync(join(wt, '.gitignore'), `${IGNORE_RULES}out/\n`);
+  execFileSync('git', ['-C', wt, 'add', '.gitignore']);
+  execFileSync('git', ['-C', wt, 'commit', '-q', '-m', 'ignore']);
+};
+const outNotes = (wt) => {
+  mkdirSync(join(wt, 'out'));
+  writeFileSync(join(wt, 'out', 'notes.md'), 'precious\n');
+};
+
+test('cleanup-worktree.sh: a file that exists only in an ignored out/ is refused and kept', () => {
+  const res = runCleanupWithFakeGh({ commit: commitOutIgnore, dirty: outNotes });
+  assertKept(res, /ignored files that exist nowhere else/);
+  assert.match(res.stderr, /^ {2}out\/$/m);
+  assert.ok(existsSync(join(res.wt, 'out', 'notes.md')), 'the file must still exist');
+});
+
+test('cleanup-worktree.sh: out listed in worktreeRebuildableFolders is deleted and cleanup proceeds', needsJq, () => {
+  const res = runCleanupWithFakeGh({
+    commit: commitOutIgnore,
+    dirty: outNotes,
+    beforeWorktree: ({ work }) => writeFileSync(join(work, 'house.json'), JSON.stringify({
+      modules: { github: { config: { worktreeRebuildableFolders: ['out'] } } },
+    })),
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: a dist/ with files and an empty ignored out/ do not refuse', () => {
+  const res = runCleanupWithFakeGh({
+    commit: commitOutIgnore,
+    dirty: (wt) => {
+      mkdirSync(join(wt, 'dist'));
+      writeFileSync(join(wt, 'dist', 'b.js'), '2\n');
+      mkdirSync(join(wt, 'out'));
+    },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(res.wt));
+});
+
+test('cleanup-worktree.sh: --delete-ignored removes a worktree with a file in out/ and lists out/', () => {
+  const res = runCleanupWithFakeGh({ commit: commitOutIgnore, dirty: outNotes, args: ['--delete-ignored'] });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /these ignored files will be deleted[^]*out\//);
+  assert.ok(!existsSync(res.wt));
+});
+
 test('cleanup-worktree.sh: an ignored file byte-identical to the main checkout copy does not refuse', () => {
   const res = runCleanupWithFakeGh({
     commit: commitIgnore,
