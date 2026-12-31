@@ -146,6 +146,58 @@ exec_counted() {
   fi
 }
 
+# A guard grown twice as slow still ends inside the limit on a fast machine, so a case
+# can also be held to a reference: a fixed amount of the guard's kinds of work (processes,
+# jq and sed over the payload, bash matching and splitting a long command), run on this
+# machine beside it. CPU time and the least of several runs, so load counts for little.
+# Retune the rounds, not REL_PCT, if the guard's share of each kind changes much.
+REL_PCT=150
+cat >"$TMP_ROOT/reference.sh" <<'EOF'
+set -f
+payload=$(cat)
+for ((i = 0; i < 4; i++)); do
+  cmd=$(printf '%s' "$payload" | jq -r .tool_input.command)
+  printf '%s\n' "$cmd" | LC_ALL=C tr ';' '\n' | LC_ALL=C sed -E 's/(^| )x+/ /g' >/dev/null
+  git -C "$1" rev-parse HEAD >/dev/null
+done
+for ((i = 0; i < 8; i++)); do
+  case "$cmd" in *zz*|*[hH][oO][oO][kK]*) ;; esac
+  words=($cmd)
+done
+EOF
+# cpu_least <var> <payload file> <script> [arg]: lowers <var> to the user and system CPU
+# of one run and all it waits for, in ms.
+cpu_least() {
+  local t u s TIMEFORMAT='%3U %3S'
+  t=$({ time bash "$3" "${4:-}" <"$2" >/dev/null 2>&1; } 2>&1)
+  u="${t% *}"; s="${t#* }"
+  t=$((10#${u//[.,]/} + 10#${s//[.,]/}))
+  [[ "$t" -ge "${!1}" ]] || printf -v "$1" '%s' "$t"
+}
+# proportion <label> <repo> <payload>: on bash 3.2 alone, the bash whose slowness with
+# long texts this is about and the one the reference was sized on.
+proportion() {
+  local label="$1: CPU time beside the reference's" i guard=999999 ref=999999
+  # shellcheck disable=SC2016 # the hook's bash expands it, not this one
+  if [[ "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" != 3 ]]; then
+    printf '  skip  %s -- not bash 3.2; CI runs it in the macOS job\n' "$label"
+    return 0
+  fi
+  # One locale for both sides, whatever the caller's: bash's own speed turns on it.
+  local LC_ALL=en_US.UTF-8
+  export LC_ALL
+  printf '%s' "$3" >"$TMP_ROOT/proportion.json"
+  for ((i = 0; i < 5; i++)); do
+    cpu_least guard "$TMP_ROOT/proportion.json" "$HOOK"
+    cpu_least ref "$TMP_ROOT/proportion.json" "$TMP_ROOT/reference.sh" "$2"
+  done
+  if [[ $((guard * 100)) -le $((ref * REL_PCT)) ]]; then
+    pass "$label: $guard ms to $ref ms (limit $REL_PCT%)"
+  else
+    fail "$label: $guard ms to $ref ms, over $REL_PCT%: the guard has grown slower for this input"
+  fi
+}
+
 echo "=== guard wall-clock: decides inside ${_timeout_s} s less ${MARGIN_MS} ms (serial, never beside another suite) ==="
 
 ex="$TMP_ROOT/execs"; new_repo "$ex" feat/ex "$ex/.githooks"
@@ -192,8 +244,9 @@ timed "5000 short words, then a commit on master" deny \
 # One 200 KB clause, once quadratic in its length (#467).
 _w=$(printf '%010000d' 0 | tr 0 Q); _words=''
 for ((i = 0; i < 20; i++)); do _words+=" $_w"; done
-timed "200 KB clause, then a commit on master" deny \
-  "$(mk_payload "$_g status$_words; $_g com""mit -m x" "$sc")"
+_long=$(mk_payload "$_g status$_words; $_g com""mit -m x" "$sc")
+timed "200 KB clause, then a commit on master" deny "$_long"
+proportion "200 KB clause" "$sc" "$_long"
 # Backslashes, whose reading was quadratic too, and a skipped hook spelled with one.
 _esc=$(printf '%040000d' 0 | tr 0 Q | sed 's/\(.\{70\}\)/\1 \\"/g')
 timed "40 KB clause with an escaped quote every 70 bytes" deny \
