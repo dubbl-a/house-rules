@@ -21,6 +21,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 - **`assertCiGreen` and `evaluateCiGreen` are gone from `deploy-guards.mjs` (#1056),** with `findMergedPrForTip` and the check-run lookup only they used. `assertCiGreen` was deprecated in 0.34.4 in favour of `assertChecksPass`, which runs the repo's own checks on the checkout that ships. A deploy script or test that still imports any of the three by name fails to load once the file is re-rendered, so call `assertChecksPass` with the pull request gate's checks first. The guards no longer call `gh api` for check runs, Actions runs or commit trees. It reaches a repo at the next release and `/house-rules:sync`.
 
+### Fixed
+
+- **A move out of a protected path into a carve-out path no longer passes as a carve-out-only change (#1094).** Git's rename detection printed only the new path, so in a repo with `carveOuts` the file could leave a protected path without a pull request. The three git hooks and the branch guard now refuse it. Their `git diff` calls gain `--no-renames`, so an adopter's stand-in for `git` may need to accept it. The hooks reach a repo at the next release and `/house-rules:sync`; the guard comes with the plugin update.
+
 ## [0.35.0] - 2026-12-31
 
 A minor release under ADR 0012, because the pre-push guard now denies a push it used to pass over: one to a protected branch whose source was typed with a space (#1073). No rule heading or config slot changes. The key scan now catches a Postgres address with its password in it (#1073), `cleanup-worktree.sh` refuses to delete files in an ignored `out/` (#1075), and the retrieval rule, for a repo that has turned it on, says more about judging a search. Upgrading from 0.34.4: update the plugin, then run `/house-rules:sync`. Two things can newly stop work. A repo's history scan fails on a database address it already holds: rotate a real password, and waive a known false positive in `.house/secret-allow`. And a repo whose `out/` is build output adds `out` to `worktreeRebuildableFolders`, or its worktrees are refused at cleanup.

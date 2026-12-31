@@ -31,7 +31,8 @@ branch=$(house_branch) || exit 0
 house_is_protected "$branch" || exit 0
 
 # D and R too: a commit that only deletes or renames is still a commit here.
-staged=$(git --no-replace-objects diff --cached --name-only --diff-filter=ACMDR 2>/dev/null || printf '')
+# --no-renames, so a move lists the path it left as well as the one it took.
+staged=$(git --no-replace-objects diff --cached --name-only --no-renames --diff-filter=ACMDR 2>/dev/null || printf '')
 house_carve_out_satisfied "$staged" && exit 0
 
 house_refuse "pre-commit" \

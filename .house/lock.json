@@ -94,19 +94,19 @@
       "path": ".githooks/pre-commit.d/10-house-branch",
       "module": "github",
       "source": "modules/github/files/githooks/pre-commit.d/10-house-branch",
-      "bodySha256": "dad5ddd3ad6f48040f306a399eed066a9f9e62c941ea8836389b285cd436b637"
+      "bodySha256": "3bc31817d6233edd0c40a0635538231711689896e45c9af65356960be242a82a"
     },
     {
       "path": ".githooks/pre-push.d/10-house-branch",
       "module": "github",
       "source": "modules/github/files/githooks/pre-push.d/10-house-branch",
-      "bodySha256": "fad50cf5a6c959af9506efc6741b3c3a574f11abb393471fd3cc3bc0b3038a84"
+      "bodySha256": "0e533a64ed58d32f43b0cda6a6325ef561503607ea226347fd9504dc6835ce3f"
     },
     {
       "path": ".githooks/reference-transaction.d/10-house-branch",
       "module": "github",
       "source": "modules/github/files/githooks/reference-transaction.d/10-house-branch",
-      "bodySha256": "5780d01cb9be4ce5d643030440a4d71fe3515f5e0d15e661e3d2cf6653d8c869"
+      "bodySha256": "91eec9becbe199009ee76470dd86bfe1ffed62da99e5cba84a8375cf947ab1a9"
     },
     {
       "path": ".claude/rules/house/security.md",
