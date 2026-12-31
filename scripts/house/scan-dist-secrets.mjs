@@ -41,7 +41,8 @@
 //   Binary blobs and blobs over MAX_BLOB_BYTES are skipped and counted. A git
 //   error or unreadable blob is an error, never a pass.
 //   What it misses against a broad scanner: any key format not in RULES, a
-//   secret with no recognisable prefix, base64 or otherwise encoded content
+//   database password with no digit or shorter than 12 characters, a secret
+//   with no recognisable prefix, base64 or otherwise encoded content
 //   (URL-encoded and \n-escaped keys are matched), a key split across lines,
 //   and (known gap) a tag on a tree; a tag chain is followed only as far as
 //   the installed git's %(*objecttype) peels it.
@@ -132,6 +133,13 @@ export const RULES = [
   rule('private-key-header', PEM_HEADER),
   rule('anthropic-key', String.raw`<S>sk-ant-[a-z]{2,6}\d{2}-[A-Za-z0-9_-]{40,}`),
   rule('openai-key', String.raw`<S>sk-proj-[A-Za-z0-9_-]{40,}`),
+  // An address with its password: 12 or more characters with a letter and a
+  // digit and no $, < or { of a placeholder, at a dotted host that is not
+  // localhost or a reserved example name. \x60 is a backtick.
+  rule('postgres-url-password', String.raw`<S>postgres(?:ql)?://[^\s:@/"'\x60]+:`
+    + String.raw`(?=[^\s@/]*[0-9])(?=[^\s@/]*[A-Za-z])(?![^\s@]*[$<{])[^\s@/"'\x60]{12,}@`
+    + String.raw`(?!(?:[A-Za-z0-9-]+\.)*(?:example|test|invalid|localhost)(?:\.(?:com|net|org))?(?![A-Za-z0-9.-]))`
+    + String.raw`(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}`),
 ];
 
 // The 200 characters leave room for an escaped newline or a Proc-Type line
@@ -574,6 +582,10 @@ const CANARIES = {
   ],
   'anthropic-key': [['sk-', 'ant-', 'api03-', 'x'.repeat(40)].join('')],
   'openai-key': [['sk-', 'proj-', 'y'.repeat(40)].join('')],
+  'postgres-url-password': [
+    ['postgres', 'ql://app:', 'npg_', 'a1'.repeat(6), '@ep-selftest.us-east-2.aws.neon.tech/main'].join(''),
+    ['postgres', '://app.selftest:', 'a1'.repeat(8), '@pooler.selftest.supabase.com:6543/main'].join(''),
+  ],
 };
 
 function selfTestFail(message) {

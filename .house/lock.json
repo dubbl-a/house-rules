@@ -52,7 +52,7 @@
       "path": "scripts/house/scan-dist-secrets.mjs",
       "module": "github",
       "source": "modules/github/files/scan-dist-secrets.mjs",
-      "bodySha256": "b94435ebfbb97706f3179d7f839c456d5bb1ebd429ce35a9a3061b3399abf53e"
+      "bodySha256": "0c82dd993f97dfcdd5aa77b3a59c7ede6b6d6981867be695a808a78441badacc"
     },
     {
       "path": "scripts/house/cleanup-worktree.sh",
@@ -100,7 +100,7 @@
       "path": ".githooks/pre-push.d/10-house-branch",
       "module": "github",
       "source": "modules/github/files/githooks/pre-push.d/10-house-branch",
-      "bodySha256": "089ba0a26b159d14cd807ea681a4b95d2a2be3a4d8fa388388560f2f3712af52"
+      "bodySha256": "fad50cf5a6c959af9506efc6741b3c3a574f11abb393471fd3cc3bc0b3038a84"
     },
     {
       "path": ".githooks/reference-transaction.d/10-house-branch",

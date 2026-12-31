@@ -101,6 +101,9 @@ test('scan-dist-secrets: --patterns extends detection with a project-specific ma
 // literal that push protection or the scanner itself would flag.
 // ---------------------------------------------------------------------------
 
+const pgUrl = (password, host, scheme = 'postgresql') => scheme + '://' + 'app_user:' + password + '@' + host + '/main';
+const PG_PASSWORD = 'Zz9made' + 'upPassw0rd';
+
 const SECRET_CANARIES = {
   'aws-access-key-id': ['AK' + 'IA' + 'ZZTESTKEY0000000'],
   'github-token': ['gh' + 'p_' + 'a'.repeat(36), 'gh' + 'o_' + 'a'.repeat(36), 'gh' + 'u_' + 'a'.repeat(36),
@@ -115,6 +118,10 @@ const SECRET_CANARIES = {
   'private-key-header': ['-----BEGIN ' + 'RSA PRIVATE' + ' KEY-----', '-----BEGIN ' + 'OPENSSH PRIVATE' + ' KEY-----'],
   'anthropic-key': ['sk-' + 'ant-' + 'api03-' + 'x'.repeat(40)],
   'openai-key': ['sk-' + 'proj-' + 'y'.repeat(40)],
+  'postgres-url-password': [
+    pgUrl('npg_' + 'Ab3'.repeat(4), 'ep-made-up-000000.us-east-2.aws.neon.tech'),
+    pgUrl(PG_PASSWORD, 'ep-made-up-000000-pooler.us-east-2.aws.neon.tech:6543', 'postgres'),
+  ],
 };
 
 // One-character-short or wrong-prefix lookalikes: the rules anchor on prefix and length.
@@ -160,7 +167,7 @@ test('scan-dist-secrets: --self-test covers every rule, --staged, --history, --r
   const res = spawnSync(process.execPath, [SCAN_SECRETS, '--self-test'], { encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /self-test OK/);
-  assert.match(res.stdout, /8 rules, --staged, --history, --rev, allowlist/);
+  assert.match(res.stdout, /9 rules, --staged, --history, --rev, allowlist/);
 });
 
 for (const [rule, values] of Object.entries(SECRET_CANARIES)) {
@@ -184,6 +191,49 @@ test('scan-dist-secrets --staged: clean content and near-miss lookalikes pass (n
   const res = scanGitMode(dir, '--staged');
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /clean/);
+});
+
+test('scan-dist-secrets: a database address with its password is caught in both git modes, and never printed (#1073)', () => {
+  for (const value of SECRET_CANARIES['postgres-url-password']) {
+    const dir = newScanRepo();
+    writeFileSync(join(dir, 'conn.txt'), `DATABASE_URL=${value}\n`);
+    gitIn(dir, 'add', 'conn.txt');
+    const staged = scanGitMode(dir, '--staged');
+    gitIn(dir, 'commit', '-q', '-m', 'plant');
+    for (const res of [staged, scanGitMode(dir, '--history')]) {
+      assert.equal(res.status, 1, res.stdout);
+      assert.match(res.stderr, /conn\.txt.*matches "postgres-url-password"/);
+      const out = res.stdout + res.stderr;
+      assert.ok(!out.includes(value) && !out.includes(value.split(/[:@]/)[2]), 'the value must never be printed');
+    }
+  }
+});
+
+test('scan-dist-secrets: a database address that is a placeholder, local or without a password passes both git modes (#1073)', () => {
+  const dir = newScanRepo();
+  writeFileSync(join(dir, 'ok.txt'), [
+    'postgres' + '://' + 'user:pass@host/db',
+    pgUrl(PG_PASSWORD, 'db.example.com'),
+    pgUrl(PG_PASSWORD, 'db.example.org:5432'),
+    pgUrl(PG_PASSWORD, 'db.internal.test'),
+    pgUrl(PG_PASSWORD, 'db.invalid'),
+    pgUrl(PG_PASSWORD, 'localhost:5432'),
+    pgUrl('${DATABASE_PASSWORD_1}', 'db.made-up.neon.tech'),
+    pgUrl('<password-123456>', 'db.made-up.neon.tech'),
+    pgUrl('{password-123456}', 'db.made-up.neon.tech'),
+    pgUrl('Zz9short_pw', 'db.made-up.neon.tech'), // 11 characters
+    pgUrl('NoDigitsInThisPassword', 'db.made-up.neon.tech'),
+    pgUrl('123456789012345', 'db.made-up.neon.tech'),
+    'postgres' + '://' + 'app_user@db.made-up.neon.tech/main',
+    'postgres' + '://' + 'db.made-up.neon.tech:5432/main',
+  ].join('\n') + '\n');
+  gitIn(dir, 'add', 'ok.txt');
+  const staged = scanGitMode(dir, '--staged');
+  gitIn(dir, 'commit', '-q', '-m', 'placeholders');
+  for (const res of [staged, scanGitMode(dir, '--history')]) {
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stdout, /clean/);
+  }
 });
 
 test('scan-dist-secrets --staged: reads the index, not the working tree', () => {
@@ -652,8 +702,8 @@ test('scan-dist-secrets: dist mode catches every named key format and never prin
       const planted = rule === 'private-key-header' ? `${canary}\n${PEM_BODY}` : canary;
       const res = distRepo({ 'dist/js/app.js': `const k = "${planted}";` }).scan();
       assert.equal(res.status, 1, `${rule}: ${res.stdout}`);
-      // The built-in sk-ant- marker sits inside an Anthropic key and is checked first.
-      if (rule !== 'anthropic-key') assert.match(res.stderr, new RegExp(`dist/js/app\\.js matches "${rule}"`));
+      // The built-in sk-ant- and postgres markers sit inside these two and are checked first.
+      if (!['anthropic-key', 'postgres-url-password'].includes(rule)) assert.match(res.stderr, new RegExp(`dist/js/app\\.js matches "${rule}"`));
       assert.ok(!(res.stdout + res.stderr).includes(canary), `${rule}: value leaked`);
     }
   }
@@ -663,7 +713,7 @@ test('scan-dist-secrets: dist mode passes near-miss lookalikes, and the clean li
   const lookalikes = SECRET_NEAR_MISSES.filter((s) => !s.startsWith('sk-' + 'ant-')); // the sk-ant- marker takes any length
   const res = distRepo({ 'dist/app.js': lookalikes.join('\n') }).scan();
   assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stdout, /clean — 1 file\(s\), 8 rule\(s\)/);
+  assert.match(res.stdout, /clean — 1 file\(s\), 9 rule\(s\)/);
 });
 
 test('scan-dist-secrets: dist mode passes a bare private key header and catches one with key material after it (#1004)', () => {
