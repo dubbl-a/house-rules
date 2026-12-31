@@ -220,7 +220,7 @@ test('scan-dist-secrets: a database address that is a placeholder, local or with
     pgUrl(PG_PASSWORD, 'localhost:5432'),
     pgUrl('${DATABASE_PASSWORD_1}', 'db.made-up.neon.tech'),
     pgUrl('<password-123456>', 'db.made-up.neon.tech'),
-    pgUrl('{password-123456}', 'db.made-up.neon.tech'),
+    pgUrl('{{password-123456}}', 'db.made-up.neon.tech'),
     pgUrl('Zz9short_pw', 'db.made-up.neon.tech'), // 11 characters
     pgUrl('NoDigitsInThisPassword', 'db.made-up.neon.tech'),
     pgUrl('123456789012345', 'db.made-up.neon.tech'),
@@ -234,6 +234,56 @@ test('scan-dist-secrets: a database address that is a placeholder, local or with
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stdout, /clean/);
   }
+});
+
+test('scan-dist-secrets --staged: catches an IP, underscore or test.com host, a $ inside the password, no user and a +driver scheme (#1073)', () => {
+  const shapes = {
+    'a $ inside the password': pgUrl('Abcd$ef12345', 'db.made-up.neon.tech'),
+    'an IPv4 host': pgUrl(PG_PASSWORD, '10.20.30.40:5432'),
+    'a host under test.com': pgUrl(PG_PASSWORD, 'db.test.com'),
+    'a host under test.net': pgUrl(PG_PASSWORD, 'db.test.net'),
+    'a host under test.org': pgUrl(PG_PASSWORD, 'db.test.org'),
+    'a host with an underscore': pgUrl(PG_PASSWORD, 'db_primary.made-up.internal'),
+    'a host that only starts like a reserved one': pgUrl(PG_PASSWORD, 'db.example.community.io'),
+    'an empty user': 'postgres' + '://:' + PG_PASSWORD + '@db.made-up.neon.tech/main',
+    'a +driver scheme': pgUrl(PG_PASSWORD, 'db.made-up.neon.tech', 'postgresql+psycopg2'),
+  };
+  const dir = newScanRepo();
+  const files = Object.keys(shapes).map((what, i) => [what, `shape${i}.txt`]);
+  for (const [what, file] of files) writeFileSync(join(dir, file), shapes[what] + '\n');
+  gitIn(dir, 'add', '-A');
+  const res = scanGitMode(dir, '--staged');
+  assert.deepEqual(files.filter(([, file]) => !res.stderr.includes(`${file} matches "postgres-url-password"`)).map(([what]) => what), []);
+});
+
+test('scan-dist-secrets --staged: passes reserved hosts in any case and encoded or %-format placeholders (#1073)', () => {
+  const shapes = {
+    'a capital in example.com': pgUrl(PG_PASSWORD, 'db.Example.com'),
+    'a trailing dot': pgUrl(PG_PASSWORD, 'db.example.com.'),
+    'an encoded placeholder': pgUrl('%3Cpassword-123456%3E', 'db.made-up.neon.tech'),
+    'a %-format placeholder': pgUrl('%(DB_PASSWORD_1)s', 'db.made-up.neon.tech'),
+    'host.docker.internal': pgUrl(PG_PASSWORD, 'host.docker.internal:5432'),
+    'a loopback address': pgUrl(PG_PASSWORD, '127.0.1.1:5432'),
+    'the any address': pgUrl(PG_PASSWORD, '0.0.0.0:5432'),
+    'a .LocalHost name': pgUrl(PG_PASSWORD, 'db.LocalHost'),
+  };
+  const dir = newScanRepo();
+  const files = Object.keys(shapes).map((what, i) => [what, `shape${i}.txt`]);
+  for (const [what, file] of files) writeFileSync(join(dir, file), shapes[what] + '\n');
+  gitIn(dir, 'add', '-A');
+  const res = scanGitMode(dir, '--staged');
+  assert.deepEqual(files.filter(([, file]) => res.stderr.includes(`${file} matches`)).map(([what]) => what), []);
+  assert.equal(res.status, 0, res.stderr);
+});
+
+test('scan-dist-secrets --staged: a megabyte of address-like text with no password scans in under 5 s of CPU (#1073)', () => {
+  const dir = newScanRepo();
+  const units = { 'list.txt': 'postgres' + '://a:b1,', 'urls.json': '"postgres' + '://localhost:5432?sslmode=require",' };
+  for (const [file, unit] of Object.entries(units)) writeFileSync(join(dir, file), unit.repeat(Math.ceil(1_000_000 / unit.length)));
+  gitIn(dir, 'add', '-A');
+  const res = spawnCpuSync(process.execPath, [SCAN_SECRETS, '--staged', `--repo=${dir}`], { encoding: 'utf8', env: GIT_TEST_ENV });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(res.cpuMs < 5000, `--staged used ${res.cpuMs} ms of CPU`);
 });
 
 test('scan-dist-secrets --staged: reads the index, not the working tree', () => {
