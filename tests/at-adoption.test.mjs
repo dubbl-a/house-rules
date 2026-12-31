@@ -175,6 +175,31 @@ test('#1085 a deferral under one module is replaced by a decision under the othe
   assert.deepEqual(readHouse(repo).deviations.map((d) => `${d.kind} ${d.module}`), ['declined-step github']);
 });
 
+// disable exits with the checker's status, which reports this bare repo's other gaps.
+function disableSecurity(repo) {
+  const { out } = house(repo, ['disable', 'security', '--why', 'x', '--apply']);
+  assert.match(out, /^Next: commit the change/m, 'disable ran to its end');
+  assert.equal(readHouse(repo).modules.security.enabled, false);
+  return out;
+}
+
+test('#1085 turning off the module that holds the record keeps the decision', () => {
+  for (const args of [['confirm', 'security', 'branch-protection'], ['decline', 'security', 'branch-protection', '--why', 'no plan']]) {
+    const repo = adopted(['github', 'security']);
+    assert.equal(house(repo, args).code, 0, args[0]);
+    disableSecurity(repo);
+    const out = doctor(repo);
+    assert.ok(openFor(out, 'github').includes('multi-factor'), 'positive control: github still lists its open steps');
+    assert.ok(!openFor(out, 'github').includes('branch-protection'), args[0]);
+    assert.match(house(repo, ['defer', 'github', 'branch-protection', '--why', 'x', '--until', '2099-01-01']).err, /already (confirmed|declined).*recorded under security/);
+  }
+});
+
+test('#1084 disable --apply prints no checklist', () => {
+  const repo = adopted(['github', 'security']);
+  assert.doesNotMatch(disableSecurity(repo), CHECKLIST);
+});
+
 test('#1085 with github off, security lists branch protection and settles it', () => {
   const repo = adopted(['security']);
   assert.ok(openFor(doctor(repo), 'security').includes('branch-protection'));
@@ -208,7 +233,7 @@ test('#1086 doctor tells on, off, refused by the plan and unknown apart for bran
   for (const [name, protection, rules, want] of cases) {
     const got = liveState(repo, gh(protection, rules, NOT_FOUND));
     assert.equal(got.branch, want, name);
-    assert.equal(got.open.includes('branch-protection'), want !== 'on', name);
+    assert.ok(got.open.includes('branch-protection'), `${name}: the step also asks for required checks, so no reading settles it`);
   }
   assert.equal(liveState(repo, fakeGh()).branch, 'unknown', 'gh not signed in');
   assert.equal(liveState(repo, '/nonexistent').branch, 'unknown', 'no gh');

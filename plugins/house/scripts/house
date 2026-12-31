@@ -2549,14 +2549,17 @@ function deferredSteps(houseData, name, today) {
   return out;
 }
 
-// #1085: enabled modules declaring a step id with identical text describe one
-// repository setting. `name` alone when no other does; the first owns the step.
+// #1085: modules declaring a step id with identical text describe one repository
+// setting. Enabled ones come first, and the first owns the step; a disabled one is
+// kept because turning a module off must not lose the record it holds.
 function stepSharers(modules, houseData, name, id) {
   const textOf = (m) => atAdoptionSteps(m.json).find((s) => s.id === id)?.step;
-  const enabled = modules.filter((m) => !m.error && moduleEnabled(houseData, moduleName(m)));
-  const own = enabled.find((m) => moduleName(m) === name);
+  const own = modules.find((m) => !m.error && moduleName(m) === name);
   const text = own && textOf(own);
-  return text ? enabled.filter((m) => textOf(m) === text).map(moduleName) : [name];
+  if (!text) return [name];
+  const names = modules.filter((m) => !m.error && textOf(m) === text).map(moduleName);
+  const on = (n) => moduleEnabled(houseData, n);
+  return [...names.filter(on), ...names.filter((n) => !on(n))];
 }
 
 // The records of one step across its sharers, each with the module holding it.
@@ -2592,7 +2595,7 @@ function unwalkedAtAdoption(houseData, modules) {
   const today = todayIso();
   const due = modules.filter((m) => !m.error && moduleEnabled(houseData, moduleName(m)) && atAdoptionSteps(m.json).length);
   const settled = due.some((m) => atAdoptionSteps(m.json).some((s) => {
-    const r = stepRecords(houseData, [moduleName(m)], s.id, today);
+    const r = stepRecords(houseData, stepSharers(modules, houseData, moduleName(m), s.id), s.id, today);
     return r.confirmed || r.declined || r.deferred;
   }));
   return settled ? [] : due.map(moduleName);
@@ -3373,7 +3376,7 @@ function cmdDisable(args) {
   console.log(`Rendering once for ${toDisable.join(', ')}:`);
   // The plan judged unrecorded files with these modules on; tell the render the same.
   const expect = toDisable.flatMap((n) => ['--expect-module', n]);
-  const render = spawnSync(process.execPath, [__filename, 'render', '--repo', repoRoot, '--apply', ...expect], { encoding: 'utf8', env: { ...process.env, [EXPECT_MODULE_HANDOFF]: '1' } });
+  const render = spawnSync(process.execPath, [__filename, 'render', '--repo', repoRoot, '--apply', '--no-checklist', ...expect], { encoding: 'utf8', env: { ...process.env, [EXPECT_MODULE_HANDOFF]: '1' } });
   relay(render);
   if (render.status !== 0) {
     console.error(`house disable: render exited ${render.status}, after house.json was written. Fix what it printed, then \`house render --apply\`.`);
@@ -4637,12 +4640,12 @@ function dependencyAlertsState(repoRoot, view) {
 const LIVE_UNKNOWN_NEXT = 'check `gh auth status` and that the account has admin access to this repository, then re-run doctor';
 
 // `step` is null once house.json settles it, so a decision made is not asked again.
-function branchProtectionStatus(state, view, { owner, met, unsettled, syncFirst }) {
+function branchProtectionStatus(state, view, { owner, unsettled, syncFirst }) {
   const at = view && view.repo && view.branch ? `${view.repo} ${view.branch}` : 'the default branch';
   const result = (line, next) => [{ state, repo: view ? view.repo : null, line: `branch protection: ${line}` }, next];
   if (state === 'on') {
-    const line = `on (${at} requires a pull request; doctor does not read whether checks are required)`;
-    return met ? result(`${line}; the at-adoption step branch-protection counts as met by this setting`, `only if you want it on record: \`house confirm ${owner} branch-protection\``) : result(line, null);
+    return result(`on (${at} requires a pull request; doctor does not read whether checks are required)${unsettled ? '; the at-adoption step branch-protection asks for both' : ''}`,
+      unsettled ? `${syncFirst}once the passing checks are required too, record it: \`house confirm ${owner} branch-protection\`` : null);
   }
   if (state === 'off') {
     return result(`OFF for ${at}, so nothing at the remote requires a pull request before it moves`,
@@ -4941,11 +4944,8 @@ async function cmdDoctor(args) {
   let [branchProtection, protectionNext] = [null, null];
   if (protectionOwner) {
     const state = branchProtectionState(repoRoot, view);
-    const records = stepRecords(houseData, stepSharers(modules, houseData, protectionOwner, 'branch-protection'), 'branch-protection', todayIso());
-    if (state === 'on') liveMet[protectionOwner] = ['branch-protection'];
     [branchProtection, protectionNext] = branchProtectionStatus(state, view, {
       owner: protectionOwner,
-      met: !records.confirmed,
       unsettled: unsettled(protectionOwner, 'branch-protection'),
       syncFirst: vendoredCheckerSupports(repoRoot, 'decline') ? '' : `sync first: ${SYNC_FIRST}; then `,
     });
@@ -4954,7 +4954,7 @@ async function cmdDoctor(args) {
     ? dependencyAlertsStatus(dependencyAlertsState(repoRoot, view), view, { unsettled: unsettled(alertsOwner, 'code-scanning') })
     : [null, null];
   if (headBranchDeletion && headBranchDeletion.state === 'on') {
-    liveMet.github = [...arr(liveMet.github), 'head-branch-deletion'];
+    liveMet.github = ['head-branch-deletion'];
     const declared = modules.some((m) => !m.error && moduleName(m) === 'github' && atAdoptionSteps(m.json).some((x) => x.id === 'head-branch-deletion'));
     if (declared && !('head-branch-deletion' in confirmedSteps(houseData, 'github'))) {
       headBranchDeletion.line += '; the at-adoption step head-branch-deletion counts as met by this setting';
@@ -5249,7 +5249,7 @@ function parseArgs(argv) {
     else if (a === '--scaffold') out.scaffold = true;
     else if (a === '--keep-config') out.keepConfig = true;
     else if (a === '--discard-untracked-config') out.discardUntrackedConfig = true;
-    // Internal to enable's hand-off (#1084), which has already printed the list.
+    // Internal to the hand-offs from enable, which has already printed the list, and disable (#1084).
     else if (a === '--no-checklist') out.noChecklist = true;
     // --expect-module is internal to disable's hand-off (#152, #167). A missing value
     // is kept as '' for cmdRender to reject, rather than swallowing the next flag.

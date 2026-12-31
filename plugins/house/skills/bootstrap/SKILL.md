@@ -118,8 +118,9 @@ command to run in the main checkout for `core.hooksPath`.
 Walk the checklist one step at a time. Each step is a repository or account setting. `house
 doctor` reads head-branch deletion, branch protection and dependency alerts live through `gh`, so
 run it first and use what it prints: on, off, refused by the plan, or unknown. Dependency alerts
-are only half of the code-scanning step. Ask the person about everything doctor did not read as on,
-and help with the step when it is not done.
+are only half of the code-scanning step, and branch protection reads as on whether or not the
+checks are required, so ask about the other half. Ask the person about everything doctor did not
+read as on, and help with the step when it is not done.
 Before helping with a step that changes Claude Code settings, such as `credential-deny`, load the
 `house-rules:configure-claude-code` skill, which says where those settings stop working.
 When the person says a step is done, record it:

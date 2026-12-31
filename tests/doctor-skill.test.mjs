@@ -104,7 +104,7 @@ const CATALOGUE = [
   { re: /^head-branch deletion: OFF( for \S+)?, so every merged PR leaves a remote branch behind$/, next: /^the owner can turn it on with: gh repo edit \S+ --delete-branch-on-merge$/ },
   { re: /^head-branch deletion: unknown \(/, next: /^check `gh auth status`/ },
   { re: /^branch protection: on \(.+ requires a pull request; doctor does not read whether checks are required\)$/, next: false },
-  { re: /^branch protection: on \(.+\); the at-adoption step branch-protection counts as met by this setting$/, next: /^only if you want it on record: `house confirm (github|security) branch-protection`$/ },
+  { re: /^branch protection: on \(.+\); the at-adoption step branch-protection asks for both$/, next: /once the passing checks are required too, record it: `house confirm (github|security) branch-protection`$/ },
   { re: /^branch protection: OFF for .+, so nothing at the remote requires a pull request before it moves$/, next: /^the owner protects it under the repository's Settings, / },
   { re: /^branch protection: refused by the plan \(/, next: /`house decline (github|security) branch-protection --why "<reason>"`$/ },
   { re: /^branch protection: unknown \(/, next: /^check `gh auth status`/ },
