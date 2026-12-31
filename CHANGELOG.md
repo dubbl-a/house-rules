@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-30
+
+A minor release under ADR 0012, because the pre-push guard now denies a push it used to pass over: one to a protected branch whose source was typed with a space (#1073). No rule heading or config slot changes. The key scan now catches a Postgres address with its password in it (#1073), `cleanup-worktree.sh` refuses to delete files in an ignored `out/` (#1075), and the retrieval rule, for a repo that has turned it on, says more about judging a search. Upgrading from 0.34.4: update the plugin, then run `/house-rules:sync`. Two things can newly stop work. A repo's history scan fails on a database address it already holds: rotate a real password, and waive a known false positive in `.house/secret-allow`. And a repo whose `out/` is build output adds `out` to `worktreeRebuildableFolders`, or its worktrees are refused at cleanup.
+
 ### Changed
 
 - **The retrieval rule splits a "not surfaced" failure in two, and says which questions to judge a search change on.** Searching far past the cutoff shows whether a source was ranked too low, which a reranker can help, or never found, which it cannot. A question written from the passage repeats its words, so the rule asks for questions people asked themselves or that someone wrote without seeing the documents. No heading changes, so nothing a session always loads grows. It reaches only a repo that has turned `retrieval` on.
