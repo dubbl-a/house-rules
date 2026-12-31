@@ -107,6 +107,8 @@ GIT_VERBS="${GIT_VERBS//$'\n'/ }"
 #   m  the same in any one-line string or key of an MCP tool that writes, but a web
 #      link. A relative path there has an unknown base, so the cwd stands for it.
 # Paths are read as text, in any letter case, since on macOS .GITHOOKS is .githooks.
+# The first test of an m string keeps all that target can match, `~/` included since $HOME
+# goes in there, and spares the rest its sub: thousands of .gitkeep paths cost seconds.
 payload_fields=$(jq -r --arg pwd "$PWD" '((.tool_name | strings) // "") as $t
   | (((.cwd | strings) // "") | if . == "" then $pwd else . end) as $cwd
   | ((.tool_input | objects) // {}) as $in
@@ -126,7 +128,8 @@ payload_fields=$(jq -r --arg pwd "$PWD" '((.tool_name | strings) // "") as $t
       | if type != "string" or . == "" then "n" + $cwd else absolute | target("p") end
     elif $t | test("^mcp__.*(write|edit|create|move|rename|delete|remove|append|patch|save|put|upload|update|copy|replace|insert)"; "i") then
       [$in | (.. | strings), (.. | objects | keys[])
-        | select(test("(\\.|%2e)git|git/config"; "i") and (test("[\n\r]") | not))
+        | select(test("(\\.|%2e)git(hooks)?(/|%2f|$)|\\.gitconfig$|git/config$|~/"; "i")
+            and test("(\\.|%2e)git|git/config"; "i") and (test("[\n\r]") | not))
         | sub("^file:(//[^/]*)?"; ""; "i") | select(contains("://") | not) | sub("^~(?=/)"; env.HOME // "~") | target("m")]
       | unique[]
     else empty end' <<<"$payload" 2>/dev/null) || payload_fields=''
@@ -137,12 +140,19 @@ if [[ -z "$payload_fields" ]]; then
   if [[ -n "$_trim" ]] && jq -e 'type != "object"' <<<"$payload" >/dev/null 2>&1; then exit 0; fi
   payload_fields=$'t\nePreToolUse\nw'"$PWD"$'\nx'"$PWD"
 fi
-{ IFS= read -r tool_name; IFS= read -r hook_event; IFS= read -r payload_cwd; } <<<"$payload_fields"
-targets="${payload_fields#*$'\n'*$'\n'}"
-case "$targets" in *$'\n'*) targets="${targets#*$'\n'}" ;; *) exit 0 ;; esac
-tool_name="${tool_name#t}"; hook_event="${hook_event#e}"; payload_cwd="${payload_cwd#w}"
-cmd=''
-case "$targets" in c*) MODE=bash; cmd="${targets#c}" ;; *) MODE=targets ;; esac
+# On a long text bash 3.2 matches and cuts several times faster in the C locale. A function
+# sets it only where that reads the same: literal ASCII patterns and sets such as [hH], on
+# the valid UTF-8 jq prints. A range, a [[:class:]] or nocasematch would not.
+split_payload() {
+  local LC_ALL=C
+  { IFS= read -r tool_name; IFS= read -r hook_event; IFS= read -r payload_cwd; } <<<"$payload_fields"
+  targets="${payload_fields#*$'\n'*$'\n'}"
+  case "$targets" in *$'\n'*) targets="${targets#*$'\n'}" ;; *) exit 0 ;; esac
+  tool_name="${tool_name#t}"; hook_event="${hook_event#e}"; payload_cwd="${payload_cwd#w}"
+  cmd=''
+  case "$targets" in c*) MODE=bash; cmd="${targets#c}" ;; *) MODE=targets ;; esac
+}
+split_payload
 
 # On stdin, because Linux refuses an argument over 128 KB. The hand-written denies say
 # PreToolUse, which blocks a skill's command too.
@@ -191,7 +201,7 @@ crashed_on_exit() {
 # One sed over one line, newlines as SOH: `${cmd//...}` is quadratic on bash 3.2.
 SPACE=$'\x03'
 prepare_text() {
-  local nl=$'\x01' end=$'\x02' b='[[:space:]]' w='[^[:space:];|&' f here text dir p
+  local nl=$'\x01' end=$'\x02' b='[[:space:]]' w='[^[:space:];|&' f here text dir p LC_ALL=C
   w+="$nl]"
   f="(^|[[:space:]$nl])(-[aqs]*m|--message|-F|--file)=?$b*"
   here="\"\\\$\\($b*cat$b*<<-?$b*"
@@ -228,6 +238,7 @@ prepare_text() {
 if [[ "$MODE" == bash ]]; then
   # Asked before the text costs a process and again after: `gi\t` is git.
   names_git() {
+    local LC_ALL=C
     case "$cmd" in *[gG][iI][tT]*|*[hH][oO][oO][kK]*|*HUSKY*|*LEFTHOOK*) return 0 ;; esac
     return 1
   }
@@ -298,7 +309,7 @@ tokens() {
 # Returns 1 when there is no git command (GV_BAD=0) or its verb is not a literal word
 # (GV_BAD=1). git_next reads the one after it, as inside a substitution.
 git_split() {
-  local toks=() i=0 n tok
+  local toks=() i=0 n tok LC_ALL=C
   GV_VERB=''; GV_ARGS=''; GV_BAD=0; GV_DIRS=''; GV_CONF=0; GV_ENV=''
   tokens "$1"; n="${#toks[@]}"
   while [[ "$i" -lt "$n" ]]; do
@@ -431,6 +442,8 @@ read_command() {
   fi
   add_dir "${lead:-$payload_cwd}"
   if [[ -z "$lead" ]]; then CWD_APART=1; fi
+  # From here only: the regexes above name classes.
+  local LC_ALL=C
   split_clauses "$cmd"
   while IFS= read -r clause; do
     case "$clause" in *git*|*cd*|*pushd*|*popd*) ;; *) continue ;; esac
@@ -497,6 +510,16 @@ floor_deny() {
   esac
   deny "Refusing '$1': it disables or moves the git-hook floor that enforces the branch policy in house.json. Commit on a feature branch and open a PR. This check reads the command's text and cannot tell data or a read from a write; if the command only carries text (a PR or issue body, a printf label), write that text to a file with the Write tool and pass the path (for example --body-file <path>); a command meant for the user goes in a fenced block for them to copy, not to the clipboard; anything else, give it to the user to run. Do not rephrase a real write.$armed_hint"
 }
+# Where a clause names no hooks key or floor path, disable_scan acts only on a word that
+# holds one of these, so it passes over the words of a long clause that holds none. A new
+# word there needs its text here.
+names_refused_word() {
+  local LC_ALL=C
+  case "$1" in
+    *--no-veri*|*--config-env*|*--exec-path*|*GIT_*|*HUSKY=0*|*LEFTHOOK=0*|*commit*) return 0 ;;
+  esac
+  return 1
+}
 # Fast feedback only: floor_is_armed reads the floor itself, so a disable this misses
 # shows up there.
 disable_scan() {
@@ -508,6 +531,7 @@ disable_scan() {
   case "$clause" in *.githooks*|*.git/config*|*.git/hooks*) floorish=1 ;; esac
   case "$clause" in *hookspath*|*include.path*|*includeif*) keyed=1 ;; esac
   shopt -u nocasematch
+  [[ "$keyed" -eq 1 || "$floorish" -eq 1 ]] || names_refused_word "$clause" || return 0
   tokens "$clause"
   n="${#toks[@]}"
   if [[ "$keyed" -eq 1 ]]; then
@@ -884,14 +908,18 @@ push_decision() {
 # Refused whatever branchPolicy says: a repo on `direct` today is one merged PR away from
 # `pr`. A heredoc is hundreds of clauses that name no git, so the loop passes over one
 # that lacks every text its scans act on: that test must stay wider than the scans.
+worth_scanning() {
+  local LC_ALL=C
+  case "$1" in
+    *git*|*--no-veri*|*--config-env*|*--exec-path*|*GIT_*|*HUSKY=0*|*LEFTHOOK=0*|*commit*|\
+    *[hH][oO][oO][kK]*|*[iI][nN][cC][lL][uU][dD][eE]*|*.[gG][iI][tT]*) return 0 ;;
+  esac
+  return 1
+}
 run_early_scans() {
   local clause
   while IFS= read -r clause; do
-    case "$clause" in
-      *git*|*--no-veri*|*--config-env*|*--exec-path*|*GIT_*|*HUSKY=0*|*LEFTHOOK=0*|*commit*|\
-      *[hH][oO][oO][kK]*|*[iI][nN][cC][lL][uU][dD][eE]*|*.[gG][iI][tT]*) ;;
-      *) continue ;;
-    esac
+    worth_scanning "$clause" || continue
     audit_read "$clause" || disable_scan "$clause"
     git_scan "$clause"
   done <<<"$CLAUSES"
