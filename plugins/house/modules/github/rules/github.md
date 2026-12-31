@@ -42,7 +42,7 @@ Where a silent miss of a local scheduled job (launchd, cron) would cost you, giv
 Turn on secret scanning push protection and automatic head-branch deletion, and group dependency updates, with a cooldown and with security updates left on.
 Where the plan refuses push protection, scan content instead with the house scanner: `scripts/house/scan-dist-secrets.mjs --history --rev=HEAD` in CI over the full history the checked-out commit carries (a branch never opened as a PR is not scanned there) plus `--staged` in a pre-commit hook.
 The hook is the `25-secret-content` scaffold and the CI step is the `secret-scan` job in the pr-checks template. Both are written only where absent, so add the job by hand to an existing `pr-checks.yml`; nothing checks that it was added.
-In these two modes the scanner catches only eight key formats (AWS, GitHub, Slack, Stripe, Google, Anthropic, OpenAI, a PEM header) and, in the hook, the values in `.dev.vars`. It skips binary blobs and blobs over 2 MiB.
+In these two modes the scanner catches only nine key formats (AWS, GitHub, Slack, Stripe, Google, Anthropic, OpenAI, a PEM header, a Postgres address with its password) and, in the hook, the values in `.dev.vars`. It skips binary blobs and blobs over 2 MiB.
 <!-- Anchor: the rendered `.github/dependabot.yml` carries the grouping and a cooldown, and `node .house/check.mjs --only=workflows` warns on an update entry with no cooldown; the other two are repository settings, confirmed at adoption. -->
 
 ## Protect the default branch at the remote, and name an owner for what runs with privilege
