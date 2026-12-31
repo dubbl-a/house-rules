@@ -264,6 +264,22 @@ else
   echo "ok: a staged copy holding commands — none ran"
 fi
 
+# The layout around a list may vary, and one list never runs into the next.
+new_worktree
+sed "s/^PIIPATTERNS=(\$/PIIPATTERNS=( # Project files/" "$wt/$self" | awk '{ print } /^PIIPATTERNS=\(/ { print "  \047\\.private$\047" }' >"$wt/$self.new"
+mv "$wt/$self.new" "$wt/$self"
+echo x >"$wt/notes.private"
+git -C "$wt" add notes.private "$self"
+assert_blocked "$wt" "worktree: a comment after the opening ("
+
+for close in '  )' '# never closed'; do
+  new_worktree
+  printf "ALLOWLIST=(\n  '^db/schema\\.sql\$'\n%s\nOTHER=(\n  '\\.csv\$'\n)\n" "$close" >"$wt/$self"
+  echo "a,b" >"$wt/data.csv"
+  git -C "$wt" add data.csv "$self"
+  assert_blocked "$wt" "worktree: another array after ALLOWLIST ($close)"
+done
+
 # A list with no closing ) adds nothing.
 new_worktree
 add_schema

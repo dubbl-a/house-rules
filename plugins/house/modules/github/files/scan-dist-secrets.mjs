@@ -47,8 +47,10 @@
 //   the installed git's %(*objecttype) peels it. Of database addresses it also
 //   misses a password with no letter, no digit or under 12 characters, one that
 //   reads as a placeholder or sits in a query parameter, a user or password
-//   holding a quote, backtick, raw slash, raw @ or space, and a single-label,
-//   IPv6 or reserved host (the postgres-url-password rule lists both).
+//   holding a quote, backtick, raw slash, raw @ or space, an address that is
+//   URL-encoded as a whole, and a host that is single-label, IPv6, reserved, or
+//   does not end in letters (db.v2). The postgres-url-password rule lists the
+//   placeholders and the reserved hosts.
 //
 // Dist-mode markers:
 //   - every value in a vars file (--vars-file=<path>, default .dev.vars) that
