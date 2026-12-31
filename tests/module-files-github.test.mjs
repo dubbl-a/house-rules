@@ -912,7 +912,7 @@ test('cleanup-worktree.sh: reports head-branch deletion off and hands a refused 
 // included, so the log holds what GitHub would receive. `wtName` names the worktree.
 // `repoView: 'fail'` makes `gh repo view` fail, and `apiRepo` then answers the
 // `gh api repos/{owner}/{repo}` fallback: a name, or 'fail' (a JSON body, exit 1).
-function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', listPr = 'none', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false, failIgnoredScan = false, prHead, apiHead = 'fail', apiClosed = 'fail', wtName = 'wt', repoView = 'ok', apiRepo = 'fail' } = {}) {
+function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = false, pushRef, otherRemote = false, ghDeletes = false, pr = 'merged', commitPr = 'none', commitRef = 'readable/name', listPr = 'none', args = [], commit, dirty, noGh = false, spaceInPath = false, targetMain = false, commitEmptyFirst = 0, beforeWorktree, extraEnv = {}, script = CLEANUP_SH, gitShim = false, failIgnoredScan = false, failLs = false, prHead, apiHead = 'fail', apiClosed = 'fail', wtName = 'wt', repoView = 'ok', apiRepo = 'fail' } = {}) {
   const priorHash = process.env.GIT_DEFAULT_HASH;
   if (sha256) process.env.GIT_DEFAULT_HASH = 'sha256';
   let made;
@@ -1016,6 +1016,8 @@ function runCleanupWithFakeGh({ branch = 'feat/x', sha256 = false, pushBranch = 
     ].join('\n'), { mode: 0o755 });
     env = { ...process.env, HOUSE_CLEANUP_LOOKUP_DELAY: '0', PATH: `${bin}:${process.env.PATH}` };
   }
+  // An ls that fails and prints nothing, as on an unreadable listing.
+  if (failLs) writeFileSync(join(bin, 'ls'), '#!/usr/bin/env bash\nexit 2\n', { mode: 0o755 });
   if (gitShim || failIgnoredScan) {
     const realGit = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
     writeFileSync(join(bin, 'git'), [
@@ -1529,6 +1531,24 @@ test('cleanup-worktree.sh: a name that only ends in a rebuildable name is not re
   assert.match(res.stderr, /^ {2}mydist\/$/m);
   assert.match(res.stderr, /^ {2}x\.DS_Store$/m);
 });
+
+// An ignored directory is empty only when it was listed and the listing printed
+// nothing.
+const draftsFile = (name) => (wt) => {
+  mkdirSync(join(wt, 'drafts'));
+  writeFileSync(join(wt, 'drafts', name), 'precious\n');
+};
+
+for (const [what, opts] of [
+  ['that ls cannot list', { dirty: draftsFile('plan.md'), failLs: true }],
+  ['holding only a newline-named file', { dirty: draftsFile('\n') }],
+]) {
+  test(`cleanup-worktree.sh: an ignored directory ${what} is not read as empty`, () => {
+    const res = runCleanupWithFakeGh({ commit: commitIgnore, ...opts });
+    assertKept(res, /ignored files that exist nowhere else/);
+    assert.match(res.stderr, /^ {2}drafts\/$/m);
+  });
+}
 
 // #861: a repo names extra rebuildable folders (exact last-path-segment names) in
 // house.json's github worktreeRebuildableFolders slot, read from the main checkout.
