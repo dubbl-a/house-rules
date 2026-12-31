@@ -288,6 +288,9 @@ test('a run for another commit is skipped', () => {
 test('a run list that may be cut short is skipped', () => {
   skipped(decide(basePr(), { total_count: 150, workflow_runs: [run('completed', 'success')] }), 'runs', /cut short/);
 });
+test('a runs response with no total_count is skipped', () => {
+  skipped(decide(basePr(), { workflow_runs: [run('completed', 'success')] }), 'runs', /could not be read/);
+});
 test('a runs response without a workflow_runs array is skipped', () => {
   skipped(decide(basePr(), { message: 'Not Found' }), 'runs', /unreadable/);
 });
