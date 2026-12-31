@@ -86,7 +86,7 @@ It refuses some commands it allowed, so it is the breaking class under ADR 0011 
 **One use of the disable list is let through (#1088).** Claude Code's `/doctor prompt-audit` puts
 `-c core.hooksPath=/dev/null` on each git command it runs, so without this it ran without git history. `audit_read`
 passes a clause that is one `git log`, `git blame`, `git --version` or `git config --file` read in the audit's own
-words: its `-c` settings, global options, environment and flags, with only paths, revisions and formats free. The
+words: its `-c` settings, global options, environment and flags, with only paths, plain revisions and formats free. The
 setting ends with that one process, and none of these moves a ref. Any other word, a command inside it or a write
 leaves the clause to the disable list, as does the setting in an alias. A new Claude Code version that words its
 commands another way is refused again until the list follows it.
@@ -96,8 +96,8 @@ commands another way is refused again until the list follows it.
 * a comment behind a command, an indented one, or one that holds a quote or a backslash, and any other text
   that names something on the disable list or `send-pack`, as in `git status # not --no-verify`,
   `git grep send-pack` or a pull request title
-* a prompt-audit read in a call that also holds a backtick or `--output` anywhere, since either can be gone from
-  the clause by the time it is read
+* a prompt-audit read in a call that also holds a backtick, `&>` or `--output` anywhere, since each can be gone
+  from the clause by the time it is read
 * from the main checkout, making a branch in the same command as a computed path, as in `cd "$(mktemp -d)" &&
   git init && git checkout -b x`, and writing a script that holds both by heredoc
 * an MCP call whose one-line text holds such a path, as in a comment that says `see repo/.githooks/pre-push`:
@@ -142,8 +142,11 @@ commands another way is refused again until the list follows it.
 * a change to a floor file by a writer the disable list does not name, as in `/bin/rm .githooks/pre-push`,
   `find .githooks -delete` or `echo x >|.githooks/pre-push`; a changed floor file is no longer trusted, so the
   guard then reads the way it does where the floor is not armed
-* a redirection behind a quoted `|` in a prompt-audit read, as in `log --format='%h|%s' > file`, since the split
-  ends the clause at the `|`; it writes an ordinary file, and one into `.githooks/` is still refused
+* a redirection or a flag behind a quoted separator (`|`, `;`, `&` or a newline) in a prompt-audit read, as in
+  `log --format='%h|%s' > file`, since the split ends the clause there; it writes an ordinary file, and one into
+  `.githooks/` is still refused
+* a prompt-audit read whose verb is quoted into the value before it, so that git runs the word after it with its
+  hooks off, as in `git -c "core.hooksPath=/dev/null log" push origin x`
 * setting `core.ignorecase` to false, which turns off the case folding of protected names in the guard and the
   floor, a deliberate act (#982); and `refs/Heads/main`, since only the branch name is folded
 

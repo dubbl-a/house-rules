@@ -258,7 +258,7 @@ deny_cmds "a prompt-audit read, then a commit" "$arw" "$FLOOR" "$_off log -1 && 
   "$_off --version && $_off commit -m x" "$_config; $_off commit -m x"
 deny_cmds "a prompt-audit read with a command inside" "$arw" "$FLOOR" "$_off log -1 \$(git commit -m x)" "$_off log -1 \"\$($_off commit -m x)\"" "$_off log -1 \`git commit\`" "$_off log -1 -- \`touch x\`" "GIT_DIR=\"\$(git commit -m x)\" $_off --version" \
   "$_off log -1 $_off commit" "$_off log -1 git -c user.name=x commit" "bash -c '$_off log -1'"
-deny_cmds "a prompt-audit read that writes" "$arw" "$FLOOR" "$_off log --output=x -- a" "$_off log --output x -- a" "$_off log -F --output=x -- a" "$_off log --format='%h|%s' --output=x" "$_off log -1 > x" "$_off log -1 >x" "$_off log -1 >> x" "$_off log -1 2>x" "$_off log -1 2>/dev/null >x"
+deny_cmds "a prompt-audit read that writes" "$arw" "$FLOOR" "$_off log --output=x -- a" "$_off log --output x -- a" "$_off log -F --output=x -- a" "$_off log --format='%h|%s' --output=x" "$_off log -1 > x" "$_off log -1 >x" "$_off log -1 >> x" "$_off log -1 2>x" "$_off log -1 2>/dev/null >x" "$_off log -1 &>x" "$_off log -1 &>> x" "$_off --version &> x"
 deny_cmds "a prompt-audit read with a setting added" "$arw" "$FLOOR" "$_off -c alias.x=commit log -1" "$_off -c core.pager=x log -1" "$_off -c diff.external=x log -1" "$_off -c core.fsmonitor=x log -1" "$_off -C .. log -1" "$_off -p log -1" "$_off log --ext-diff -1" \
   "GIT_CONFIG_COUNT=1 $_off log -1" "GIT_CONFIG_GLOBAL=x $_off log -1" "$_off --config-env=core.pager=X log -1" "GIT_PAGER=x $_off log -1" "env $_off log -1"
 deny_cmds "a prompt-audit read, then a commit, not armed" "$un" "$NEEDS_PR" "$_off log -1 && git commit -m x"
@@ -455,7 +455,7 @@ deny_cmds "a command beside a message or a comment" "$unw" "$FLOOR" "# a note \\
 allow_cmds "RESIDUE, armed" "$arw" 'git -C "" replace a b' 'git -c "user.name=a log" replace a b' 'git -C "$(pwd)" replace a b' 'git >log replace a b' 'git>log replace a b' \
   "bash -c \$'ls\\ngit replace a b'" "cat > f <<EOF${NL}# \$(git replace a b)${NL}EOF" 'git checkout --ignore-other-worktrees -B master' 'git --git-di=/x commit -m x' \
   '/usr/lib/git-core/git-send-pack origin master' 'git again' 'rm -rf .githoo*' '/bin/rm .githooks/pre-push' 'find .githooks -delete' 'echo x >|.githooks/pre-push' \
-  "$_off log --format='%h|%s' > x"
+  "$_off log --format='%h|%s' > x" 'git -c "core.hooksPath=/dev/null log" push origin feat/w'
 allow_cmds "RESIDUE, not armed" "$unw" 'bash -c "$(cat s.sh)" -m git push origin master' 'git checkout - && git commit -m x' 'git checkout master && git push origin HEAD' "cd $T/bare.git && git push origin x:master"
 allow_cmds "RESIDUE, not armed, on master" "$un" 'git push origin > "my log"'
 
