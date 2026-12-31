@@ -30,8 +30,8 @@
 #   read is not seen; the head-pinned merge and CLEAN narrow that window, they
 #   do not close it.
 # - Only the repos in the matrix are covered. A new adopter is not picked
-#   up until it is added here as well as to release.yml's sync matrix. walden
-#   is in that matrix and left out here until the owner says yes.
+#   up until it is added here as well as to release.yml's sync matrix. walden and
+#   south-bay-data are in that matrix and left out here until the owner says yes.
 # - Dependabot PRs for npm or any non-workflow file are skipped, by design.
 #
 # Merging PRs that change workflow files with ADOPTER_SYNC_TOKEN is proven by
@@ -61,7 +61,7 @@ jobs:
       max-parallel: 4
       matrix:
         # Mirrors release.yml's sync matrix, minus the protect column and
-        # walden, which is left out until the owner says yes to auto-merge.
+        # walden and south-bay-data, left out until the owner says yes to auto-merge.
         include:
           - { repo: aaron-gtm, branch: master }
           - { repo: aaron-personal, branch: main }
