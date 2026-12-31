@@ -578,9 +578,11 @@ else
     if [[ -L "$ABS_WT/$ignored_path" ]]; then
       continue
     fi
-    # An unreadable directory is not known to be empty, so it falls through to refuse.
-    if [[ -d "$ABS_WT/$ignored_path" && -r "$ABS_WT/$ignored_path" && -x "$ABS_WT/$ignored_path" \
-      && -z "$(ls -A "$ABS_WT/$ignored_path" 2>/dev/null)" ]]; then
+    # An unreadable directory, or one ls fails on, is not known to be empty, so it
+    # falls through to refuse. -q prints a name made of newlines as `?`, which the
+    # command substitution cannot strip away.
+    if [[ -d "$ABS_WT/$ignored_path" && -r "$ABS_WT/$ignored_path" && -x "$ABS_WT/$ignored_path" ]] \
+      && listing="$(ls -Aq "$ABS_WT/$ignored_path" 2>/dev/null)" && [[ -z "$listing" ]]; then
       continue
     fi
     if [[ -f "$ABS_WT/$ignored_path" && -f "$MAIN_WT/$ignored_path" ]] \

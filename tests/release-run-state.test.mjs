@@ -70,9 +70,15 @@ test('no runs returned out of a counted one is pending, not none', () => {
   assert.equal(classify(page(1)).out, 'pending');
 });
 
-test('a list with no total_count is classified by its runs', () => {
-  assert.equal(classify(JSON.stringify({ workflow_runs: [done('success')] })).out, 'green');
-  assert.equal(classify(JSON.stringify({ workflow_runs: [] })).out, 'none');
+// Without a usable count, nothing says the runs returned are all of them.
+for (const [what, total] of [['missing', undefined], ['null', null], ['not a number', 'oops'], ['below the runs returned', 0]]) {
+  test(`a total_count that is ${what} gives no verdict`, () => {
+    assert.deepEqual(classify(page(total, done('success'))), { code: 1, out: '' });
+  });
+}
+
+test('a failed run is fail even with no total_count', () => {
+  assert.equal(classify(page(undefined, done('failure'))).out, 'fail');
 });
 
 test('malformed JSON exits non-zero with no verdict', () => {

@@ -10,7 +10,9 @@
 //            there are more runs than the response holds
 //   green    every run completed success, skipped, or neutral
 //
-// Exit 1, printing nothing, when stdin is not an actions-runs response.
+// Exit 1, printing nothing, when stdin is not an actions-runs response, or when
+// no run failed and total_count is not a whole number at least as large as the
+// number of runs.
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +23,9 @@ export function classifyRuns(body) {
   const runs = body && body.workflow_runs;
   if (!Array.isArray(runs)) throw new Error('no workflow_runs array');
   if (runs.some((r) => r.status === 'completed' && !PASSING.has(r.conclusion))) return 'fail';
-  // An unread run could have failed, so a cut-short list is never none or green.
+  // An unread run could have failed, so without proof that the list is whole it is
+  // never none or green.
+  if (!Number.isInteger(body.total_count) || body.total_count < runs.length) throw new Error('no usable total_count');
   if (body.total_count > runs.length) return 'pending';
   if (runs.length === 0) return 'none';
   if (runs.some((r) => r.status !== 'completed')) return 'pending';
