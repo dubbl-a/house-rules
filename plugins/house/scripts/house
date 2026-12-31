@@ -2434,6 +2434,12 @@ function cmdRender(args) {
   if (!args.json) printNarrowedRules(narrowed, true);
   recordColoadBytes(repoRoot, housePath, houseData, args.json);
 
+  const unwalked = args.json || args.noChecklist ? [] : unwalkedAtAdoption(houseData, modules);
+  if (unwalked.length) {
+    printChecklist(unwalked, new Map(modules.filter((m) => !m.error).map((m) => [moduleName(m), m])));
+    console.log(CHECKLIST_NEXT);
+  }
+
   process.exit(0);
 }
 
@@ -2503,7 +2509,7 @@ function recordColoadBytes(repoRoot, housePath, houseData, json) {
 // One run takes several modules, so the plan shows how their rules stack.
 // Nothing is written without --apply.
 
-// State the rules defer to adoption, which no checker can read.
+// State the rules defer to adoption, which the checker cannot read.
 function atAdoptionSteps(json) {
   return arr(json && json.atAdoption).filter((s) => isPlainObject(s) && isNonEmptyString(s.id) && isNonEmptyString(s.step));
 }
@@ -2543,6 +2549,58 @@ function deferredSteps(houseData, name, today) {
   return out;
 }
 
+// #1085: modules declaring a step id with identical text describe one repository
+// setting. Enabled ones come first, and the first owns the step; a disabled one is
+// kept because turning a module off must not lose the record it holds.
+function stepSharers(modules, houseData, name, id) {
+  const textOf = (m) => atAdoptionSteps(m.json).find((s) => s.id === id)?.step;
+  const own = modules.find((m) => !m.error && moduleName(m) === name);
+  const text = own && textOf(own);
+  if (!text) return [name];
+  const names = modules.filter((m) => !m.error && textOf(m) === text).map(moduleName);
+  const on = (n) => moduleEnabled(houseData, n);
+  return [...names.filter(on), ...names.filter((n) => !on(n))];
+}
+
+// The records of one step across its sharers, each with the module holding it.
+function stepRecords(houseData, names, id, today) {
+  const first = (read) => names.map((module) => ({ module, record: read(module)[id] })).find((x) => x.record);
+  const confirmed = first((n) => confirmedSteps(houseData, n));
+  const declined = first((n) => declinedSteps(houseData, n));
+  const deferrals = names.map((module) => ({ module, record: deferredSteps(houseData, module, today)[id] })).filter((x) => x.record);
+  // An unexpired deferral beats a lapsed one, then the later date.
+  deferrals.sort((a, b) => Number(a.record.expired) - Number(b.record.expired) || b.record.until.localeCompare(a.record.until));
+  return { confirmed, declined, deferred: deferrals[0] };
+}
+
+const recordedUnder = (found, name) => (found.module === name ? '' : `, recorded under ${found.module}`);
+
+// #1084: enable and a first render print one checklist, a shared step once.
+function printChecklist(names, byName) {
+  console.log('\nAt-adoption checklist (repository or account settings; `house doctor` reads some live, and the rest only you can answer):');
+  const listed = new Set();
+  for (const n of names) {
+    const steps = atAdoptionSteps(byName.get(n).json);
+    console.log(`  ${n}:${steps.length ? '' : ' none declared'}`);
+    for (const s of steps) {
+      if (!listed.has(`${s.id}\n${s.step}`)) console.log(`    [ ] ${s.id}: ${s.step}`);
+      listed.add(`${s.id}\n${s.step}`);
+    }
+  }
+}
+const CHECKLIST_NEXT = '\nNext: walk the at-adoption checklist above, recording each step done with `house confirm <module> <step-id>`; `house doctor` lists the steps not yet confirmed.';
+
+// The enabled modules with steps, when none of those steps has any record.
+function unwalkedAtAdoption(houseData, modules) {
+  const today = todayIso();
+  const due = modules.filter((m) => !m.error && moduleEnabled(houseData, moduleName(m)) && atAdoptionSteps(m.json).length);
+  const settled = due.some((m) => atAdoptionSteps(m.json).some((s) => {
+    const r = stepRecords(houseData, stepSharers(modules, houseData, moduleName(m), s.id), s.id, today);
+    return r.confirmed || r.declined || r.deferred;
+  }));
+  return settled ? [] : due.map(moduleName);
+}
+
 // Confirmed beats declined, which beats deferred; a deferral lapses the day after
 // `until`. #623: `liveMet` holds step ids a live read shows done, counted as
 // confirmed for this run only.
@@ -2557,12 +2615,21 @@ function unconfirmedAtAdoption(houseData, modules, liveMet = {}) {
     const no = declinedSteps(houseData, name);
     const later = deferredSteps(houseData, name, today);
     const declared = atAdoptionSteps(m.json).map((s) => s.id);
-    const done = { ...confirmed, ...Object.fromEntries(arr(liveMet[name]).filter((id) => declared.includes(id)).map((id) => [id, true])) };
-    const live = (id) => !(id in done) && !(id in no) && id in later && !later[id].expired;
-    const open = declared.filter((id) => !(id in done) && !(id in no) && !live(id));
-    const declined = declared.filter((id) => !(id in done) && id in no).map((id) => ({ id, ...no[id] }));
-    const deferred = declared.filter(live).map((id) => ({ id, until: later[id].until, why: later[id].why, ...('ref' in later[id] ? { ref: later[id].ref } : {}), decided: later[id].decided }));
-    const expiredDeferrals = open.filter((id) => id in later).map((id) => ({ id, until: later[id].until }));
+    const open = [];
+    const declined = [];
+    const deferred = [];
+    const expiredDeferrals = [];
+    for (const id of declared) {
+      const names = stepSharers(modules, houseData, name, id);
+      if (names[0] !== name) continue;
+      const r = stepRecords(houseData, names, id, today);
+      if (r.confirmed || names.some((n) => arr(liveMet[n]).includes(id))) continue;
+      if (r.declined) { declined.push({ id, ...r.declined.record }); continue; }
+      const d = r.deferred && r.deferred.record;
+      if (d && !d.expired) { deferred.push({ id, until: d.until, why: d.why, ...('ref' in d ? { ref: d.ref } : {}), decided: d.decided }); continue; }
+      open.push(id);
+      if (d) expiredDeferrals.push({ id, until: d.until });
+    }
     const undeclared = Object.keys(confirmed).filter((id) => !declared.includes(id));
     const undeclaredDeclined = Object.keys(no).filter((id) => !declared.includes(id));
     const undeclaredDeferred = Object.keys(later).filter((id) => !declared.includes(id));
@@ -2655,9 +2722,10 @@ function cmdConfirm(args) {
     process.exit(2);
   }
   const existing = isPlainObject(entry.confirmed) ? entry.confirmed : {};
-  const prior = confirmedSteps(houseData, name)[id];
-  if (prior) {
-    console.log(`${name} step \`${id}\` was already confirmed on ${prior}; the date is kept and nothing was written.`);
+  const names = stepSharers(findModules(), houseData, name, id);
+  const records = stepRecords(houseData, names, id, todayIso());
+  if (records.confirmed) {
+    console.log(`${name} step \`${id}\` was already confirmed on ${records.confirmed.record}${recordedUnder(records.confirmed, name)}; the date is kept and nothing was written.`);
     process.exit(0);
   }
   if (id in existing) {
@@ -2668,9 +2736,9 @@ function cmdConfirm(args) {
   entry.confirmed = { ...existing, [id]: todayIso() };
   writeFileSync(housePath, `${JSON.stringify(houseData, null, 2)}\n`, 'utf8');
   console.log(`Wrote modules.${name}.confirmed[${JSON.stringify(id)}] = "${entry.confirmed[id]}" to ${housePath}`);
-  const earlier = declinedSteps(houseData, name)[id];
+  const earlier = records.declined && records.declined.record;
   if (earlier) console.log(`  the earlier decline of this step (${earlier.decided}: ${earlier.why}) stays in deviations as history; doctor now counts the step as confirmed`);
-  const planned = deferredSteps(houseData, name, todayIso())[id];
+  const planned = records.deferred && records.deferred.record;
   if (planned) console.log(`  the earlier deferral of this step (until ${planned.until}: ${planned.why}) stays in deviations as history; doctor now counts the step as confirmed`);
   for (const [other, v] of Object.entries(existing)) {
     if (!isDate(v)) console.log(`  left \`${other}\` as it was (${JSON.stringify(v)}); the checker reports it until it is a date or removed`);
@@ -2717,14 +2785,15 @@ function cmdDecline(args) {
     console.error(`house decline: \`${id}\` is not an at-adoption step of \`${name}\`, so nothing was written. Its steps: ${declared.length ? declared.join(', ') : '(none declared)'}.`);
     process.exit(2);
   }
-  const confirmed = confirmedSteps(houseData, name)[id];
-  if (confirmed) {
-    console.error(`house decline: ${name} step \`${id}\` was already confirmed on ${confirmed}, so nothing was written.`);
+  const names = stepSharers(findModules(), houseData, name, id);
+  const records = stepRecords(houseData, names, id, todayIso());
+  if (records.confirmed) {
+    console.error(`house decline: ${name} step \`${id}\` was already confirmed on ${records.confirmed.record}${recordedUnder(records.confirmed, name)}, so nothing was written.`);
     process.exit(2);
   }
-  const prior = declinedSteps(houseData, name)[id];
-  if (prior) {
-    console.log(`${name} step \`${id}\` was already declined on ${prior.decided} (${prior.why}); the first record is kept and nothing was written.`);
+  if (records.declined) {
+    const prior = records.declined.record;
+    console.log(`${name} step \`${id}\` was already declined on ${prior.decided} (${prior.why})${recordedUnder(records.declined, name)}; the first record is kept and nothing was written.`);
     process.exit(0);
   }
   if ('deviations' in houseData && !Array.isArray(houseData.deviations)) {
@@ -2734,7 +2803,7 @@ function cmdDecline(args) {
   refuseIfCheckerStale('decline', repoRoot, 'rejects the `declined-step` deviation kind');
   const record = { kind: 'declined-step', module: name, step: id, what: `Declined at-adoption step \`${id}\`: ${step.step}`, why: args.why, decided: todayIso() };
   // #448: a decision replaces a deferral.
-  const isDeferral = (d) => isPlainObject(d) && d.kind === 'deferred-step' && d.module === name && d.step === id;
+  const isDeferral = (d) => isPlainObject(d) && d.kind === 'deferred-step' && names.includes(d.module) && d.step === id;
   const replaced = arr(houseData.deviations).some(isDeferral);
   houseData.deviations = [...arr(houseData.deviations).filter((d) => !isDeferral(d)), record];
   writeFileSync(housePath, `${JSON.stringify(houseData, null, 2)}\n`, 'utf8');
@@ -2795,21 +2864,22 @@ function cmdDefer(args) {
     console.error(`house defer: \`${id}\` is not an at-adoption step of \`${name}\`, so nothing was written. Its steps: ${declared.length ? declared.join(', ') : '(none declared)'}.`);
     process.exit(2);
   }
-  const confirmed = confirmedSteps(houseData, name)[id];
-  if (confirmed) {
-    console.error(`house defer: ${name} step \`${id}\` was already confirmed on ${confirmed}, so nothing was written.`);
+  const names = stepSharers(findModules(), houseData, name, id);
+  const records = stepRecords(houseData, names, id, today);
+  if (records.confirmed) {
+    console.error(`house defer: ${name} step \`${id}\` was already confirmed on ${records.confirmed.record}${recordedUnder(records.confirmed, name)}, so nothing was written.`);
     process.exit(2);
   }
-  const declined = declinedSteps(houseData, name)[id];
-  if (declined) {
-    console.error(`house defer: ${name} step \`${id}\` was already declined on ${declined.decided} (${declined.why}), so nothing was written.`);
+  if (records.declined) {
+    const no = records.declined.record;
+    console.error(`house defer: ${name} step \`${id}\` was already declined on ${no.decided} (${no.why})${recordedUnder(records.declined, name)}, so nothing was written.`);
     process.exit(2);
   }
-  const prior = deferredSteps(houseData, name, today)[id];
-  const isDeferral = (d) => isPlainObject(d) && d.kind === 'deferred-step' && d.module === name && d.step === id;
+  const prior = records.deferred && records.deferred.record;
+  const isDeferral = (d) => isPlainObject(d) && d.kind === 'deferred-step' && names.includes(d.module) && d.step === id;
   const hasInvalid = !prior && arr(houseData.deviations).some(isDeferral);
   if (prior && !prior.expired) {
-    console.log(`${name} step \`${id}\` was already deferred until ${prior.until} (${prior.why}); the first record is kept and nothing was written.`);
+    console.log(`${name} step \`${id}\` was already deferred until ${prior.until} (${prior.why})${recordedUnder(records.deferred, name)}; the first record is kept and nothing was written.`);
     process.exit(0);
   }
   if ('deviations' in houseData && !Array.isArray(houseData.deviations)) {
@@ -3045,12 +3115,7 @@ function cmdEnable(args) {
   for (const s of after.skips.filter((x) => toEnable.includes(x.module))) console.log(`${'skip'.padEnd(15)} ${s.path}  (module: ${s.module}) -- ${s.reason}`);
   console.log('  and .house/lock.json and .house/INDEX.md, rewritten from the plan');
 
-  console.log('\nAt-adoption checklist (repository or account settings no checker can read; confirm each by hand):');
-  for (const n of toEnable) {
-    const steps = atAdoptionSteps(byName.get(n).json);
-    console.log(`  ${n}:${steps.length ? '' : ' none declared'}`);
-    for (const s of steps) console.log(`    [ ] ${s.id}: ${s.step}`);
-  }
+  printChecklist(toEnable, byName);
 
   console.log('');
   for (const line of loadCostLines(repoRoot, before.plan, after.plan, toEnable, coloadCeiling(proposed))) console.log(line);
@@ -3075,7 +3140,7 @@ function cmdEnable(args) {
   // Captured, not inherited, to keep output in order on a pipe.
   const relay = (res) => { process.stdout.write(res.stdout || ''); process.stderr.write(res.stderr || ''); };
   console.log(`Rendering once for ${toEnable.join(', ')}:`);
-  const render = spawnSync(process.execPath, [__filename, 'render', '--repo', repoRoot, '--apply'], { encoding: 'utf8' });
+  const render = spawnSync(process.execPath, [__filename, 'render', '--repo', repoRoot, '--apply', '--no-checklist'], { encoding: 'utf8' });
   relay(render);
   if (render.status !== 0) {
     console.error(`house enable: render exited ${render.status}, after house.json was written. Fix what it printed, then \`house render --apply\`.`);
@@ -3086,7 +3151,7 @@ function cmdEnable(args) {
   console.log('\nChecker (.house/check.mjs, as CI runs it):');
   const check = spawnSync(process.execPath, [path.join(repoRoot, '.house', 'check.mjs'), '--repo', repoRoot], { encoding: 'utf8' });
   relay(check);
-  console.log('\nNext: walk the at-adoption checklist above, recording each step done with `house confirm <module> <step-id>`; `house doctor` lists the steps not yet confirmed.');
+  console.log(CHECKLIST_NEXT);
   process.exit(check.status === null ? 1 : check.status);
 }
 
@@ -3311,7 +3376,7 @@ function cmdDisable(args) {
   console.log(`Rendering once for ${toDisable.join(', ')}:`);
   // The plan judged unrecorded files with these modules on; tell the render the same.
   const expect = toDisable.flatMap((n) => ['--expect-module', n]);
-  const render = spawnSync(process.execPath, [__filename, 'render', '--repo', repoRoot, '--apply', ...expect], { encoding: 'utf8', env: { ...process.env, [EXPECT_MODULE_HANDOFF]: '1' } });
+  const render = spawnSync(process.execPath, [__filename, 'render', '--repo', repoRoot, '--apply', '--no-checklist', ...expect], { encoding: 'utf8', env: { ...process.env, [EXPECT_MODULE_HANDOFF]: '1' } });
   relay(render);
   if (render.status !== 0) {
     console.error(`house disable: render exited ${render.status}, after house.json was written. Fix what it printed, then \`house render --apply\`.`);
@@ -4512,21 +4577,95 @@ async function autoCompactDoctorStatus(repoRoot) {
   return [{ ...s, line }, next];
 }
 
-// #617: a platform setting no repo file shows. Reported, never changed.
-function headBranchDeletionStatus(repoRoot, houseData) {
-  if (!moduleEnabled(houseData, 'github')) return null;
-  const res = spawnSync('gh', ['repo', 'view', '--json', 'deleteBranchOnMerge,nameWithOwner'], { cwd: repoRoot, encoding: 'utf8', timeout: 15000 });
+// The repository `gh` resolves here, or null when it cannot say.
+function ghRepoView(repoRoot) {
+  const res = spawnSync('gh', ['repo', 'view', '--json', 'deleteBranchOnMerge,nameWithOwner,defaultBranchRef'], { cwd: repoRoot, encoding: 'utf8', timeout: 15000 });
+  if (res.error || res.status !== 0) return null;
   let info = null;
-  if (!res.error && res.status === 0) {
-    try { info = JSON.parse(res.stdout); } catch { /* reported below as unknown */ }
-  }
-  if (!isPlainObject(info) || typeof info.deleteBranchOnMerge !== 'boolean') {
+  try { info = JSON.parse(res.stdout); } catch { return null; }
+  if (!isPlainObject(info)) return null;
+  const repo = typeof info.nameWithOwner === 'string' && /^[\w.-]+\/[\w.-]+$/.test(info.nameWithOwner) ? info.nameWithOwner : null;
+  const branch = isPlainObject(info.defaultBranchRef) && isNonEmptyString(info.defaultBranchRef.name) ? info.defaultBranchRef.name : null;
+  return { repo, branch, deleteBranchOnMerge: info.deleteBranchOnMerge };
+}
+
+// #617: a platform setting no repo file shows. Reported, never changed.
+function headBranchDeletionStatus(view) {
+  if (!view || typeof view.deleteBranchOnMerge !== 'boolean') {
     return [{ state: 'unknown', repo: null, line: 'head-branch deletion: unknown (gh is not installed, not signed in, or could not read this repository)' }, 'check `gh auth status`, then re-run doctor'];
   }
-  const repo = typeof info.nameWithOwner === 'string' && /^[\w.-]+\/[\w.-]+$/.test(info.nameWithOwner) ? info.nameWithOwner : null;
-  if (info.deleteBranchOnMerge) return [{ state: 'on', repo, line: `head-branch deletion: on${repo ? ` (${repo})` : ''}` }, null];
+  const { repo } = view;
+  if (view.deleteBranchOnMerge) return [{ state: 'on', repo, line: `head-branch deletion: on${repo ? ` (${repo})` : ''}` }, null];
   return [{ state: 'off', repo, line: `head-branch deletion: OFF${repo ? ` for ${repo}` : ''}, so every merged PR leaves a remote branch behind` },
     `the owner can turn it on with: gh repo edit ${repo || '<owner/repo>'} --delete-branch-on-merge`];
+}
+
+// #1086: one `gh api` read. `plan` is only GitHub's 403 asking for an upgrade, so
+// a token without access is never read as a missing setting.
+function ghApiGet(repoRoot, endpoint) {
+  const res = spawnSync('gh', ['api', endpoint], { cwd: repoRoot, encoding: 'utf8', timeout: 15000 });
+  let body = null;
+  try { body = JSON.parse(res.stdout); } catch { /* a 204 has no body */ }
+  if (!res.error && res.status === 0) return { ok: true, body };
+  const code = /\(HTTP (\d{3})\)/.exec(res.stderr || '');
+  const status = code ? Number(code[1]) : null;
+  const message = isPlainObject(body) && typeof body.message === 'string' ? body.message : '';
+  return { ok: false, body, status, message, plan: status === 403 && /\bupgrade\b/i.test(message) };
+}
+
+// Classic protection, then the active ruleset rules on the branch. Either one
+// requiring a pull request is "on"; "off" needs classic to have answered too.
+function branchProtectionState(repoRoot, view) {
+  if (!view || !view.repo || !view.branch) return 'unknown';
+  const branch = encodeURIComponent(view.branch);
+  const classic = ghApiGet(repoRoot, `repos/${view.repo}/branches/${branch}/protection`);
+  if (classic.ok && isPlainObject(classic.body) && isPlainObject(classic.body.required_pull_request_reviews)) return 'on';
+  // Lists only the rules of active rulesets that apply to this branch.
+  const rules = ghApiGet(repoRoot, `repos/${view.repo}/rules/branches/${branch}?per_page=100`);
+  const listed = rules.ok && Array.isArray(rules.body);
+  if (listed && rules.body.some((r) => isPlainObject(r) && r.type === 'pull_request')) return 'on';
+  if (!listed && !rules.plan) return 'unknown';
+  if (classic.ok ? isPlainObject(classic.body) : classic.status === 404 && classic.message === 'Branch not protected') return 'off';
+  return classic.plan ? 'plan' : 'unknown';
+}
+
+function dependencyAlertsState(repoRoot, view) {
+  if (!view || !view.repo) return 'unknown';
+  const res = ghApiGet(repoRoot, `repos/${view.repo}/vulnerability-alerts`);
+  if (res.ok) return 'on';
+  if (res.plan) return 'plan';
+  return res.status === 404 && /alerts are disabled/i.test(res.message) ? 'off' : 'unknown';
+}
+
+const LIVE_UNKNOWN_NEXT = 'check `gh auth status` and that the account has admin access to this repository, then re-run doctor';
+
+// `unsettled` is false once house.json settles the step, so a decision made is not asked again.
+function branchProtectionStatus(state, view, { owner, unsettled, syncFirst }) {
+  const at = view && view.repo && view.branch ? `${view.repo} ${view.branch}` : 'the default branch';
+  const result = (line, next) => [{ state, repo: view ? view.repo : null, line: `branch protection: ${line}` }, next];
+  if (state === 'on') {
+    return result(`on (${at} requires a pull request; doctor does not read whether checks are required)${unsettled ? '; the at-adoption step branch-protection asks for both' : ''}`,
+      unsettled ? `${syncFirst}once the passing checks are required too, record it: \`house confirm ${owner} branch-protection\`` : null);
+  }
+  if (state === 'off') {
+    return result(`OFF for ${at}, so nothing at the remote requires a pull request before it moves`,
+      unsettled ? 'the owner protects it under the repository\'s Settings, requiring a pull request and the passing required checks' : null);
+  }
+  if (state === 'plan') {
+    return result(`refused by the plan (GitHub says to upgrade before ${at} can be protected)`,
+      unsettled ? `${syncFirst}the plan does not offer it, so decide and record it, giving your own reason: \`house decline ${owner} branch-protection --why "<reason>"\`` : null);
+  }
+  return result('unknown (gh is not installed, not signed in, or could not read it)', LIVE_UNKNOWN_NEXT);
+}
+
+// Half of the code-scanning step, so it never counts that step as met.
+function dependencyAlertsStatus(state, view, { unsettled }) {
+  const repo = view && view.repo;
+  const result = (line, next) => [{ state, repo, line: `dependency alerts: ${line}` }, next];
+  if (state === 'on') return result(`on (${repo}); the at-adoption step code-scanning also covers code scanning, which doctor does not read`, null);
+  if (state === 'off') return result(`OFF for ${repo}`, unsettled ? `the owner can turn them on with: gh api -X PUT repos/${repo}/vulnerability-alerts` : null);
+  if (state === 'plan') return result(`refused by the plan (GitHub says to upgrade before ${repo} can have them)`, unsettled ? 'the plan does not offer them; decide the code-scanning step with what else covers it' : null);
+  return result('unknown (gh is not installed, not signed in, or could not read them)', LIVE_UNKNOWN_NEXT);
 }
 
 // #711: advice only, never changes doctor's exit; the checker never reads the
@@ -4786,8 +4925,34 @@ async function cmdDoctor(args) {
   const ignoredDests = probeIgnoredHouseDests(repoRoot, [...moduleFileDests(modules), ...loadPriorLock(repoRoot).keys()]);
   // #623: the live head-branch setting is read first, so an `on` answer counts
   // the github module's head-branch-deletion step as met in the list below.
-  let [headBranchDeletion, headNext] = headBranchDeletionStatus(repoRoot, houseData) || [null, null];
+  // #1086: the first enabled module declaring a step, which is where doctor lists it.
+  const stepOwner = (id) => {
+    const m = modules.find((x) => !x.error && moduleEnabled(houseData, moduleName(x)) && atAdoptionSteps(x.json).some((y) => y.id === id));
+    return m ? moduleName(m) : null;
+  };
+  const protectionOwner = stepOwner('branch-protection');
+  const alertsOwner = stepOwner('code-scanning');
+  const headWanted = moduleEnabled(houseData, 'github');
+  const view = headWanted || protectionOwner || alertsOwner ? ghRepoView(repoRoot) : null;
+  let [headBranchDeletion, headNext] = headWanted ? headBranchDeletionStatus(view) : [null, null];
   const liveMet = {};
+  // Unsettled: no confirmation, decline or running deferral.
+  const unsettled = (owner, id) => {
+    const r = stepRecords(houseData, stepSharers(modules, houseData, owner, id), id, todayIso());
+    return !r.confirmed && !r.declined && !(r.deferred && !r.deferred.record.expired);
+  };
+  let [branchProtection, protectionNext] = [null, null];
+  if (protectionOwner) {
+    const state = branchProtectionState(repoRoot, view);
+    [branchProtection, protectionNext] = branchProtectionStatus(state, view, {
+      owner: protectionOwner,
+      unsettled: unsettled(protectionOwner, 'branch-protection'),
+      syncFirst: vendoredCheckerSupports(repoRoot, 'decline') ? '' : `sync first: ${SYNC_FIRST}; then `,
+    });
+  }
+  const [dependencyAlerts, alertsNext] = alertsOwner
+    ? dependencyAlertsStatus(dependencyAlertsState(repoRoot, view), view, { unsettled: unsettled(alertsOwner, 'code-scanning') })
+    : [null, null];
   if (headBranchDeletion && headBranchDeletion.state === 'on') {
     liveMet.github = ['head-branch-deletion'];
     const declared = modules.some((m) => !m.error && moduleName(m) === 'github' && atAdoptionSteps(m.json).some((x) => x.id === 'head-branch-deletion'));
@@ -4837,7 +5002,7 @@ async function cmdDoctor(args) {
   const result = {
     effectiveBranchGuard: guard, guardPolicyNote, guardRecorded, caveat, stubGuardScript, jqOnPath, pluginVersion,
     housePin: houseData && houseData.version ? houseData.version : null,
-    pinStatus, latestRelease, claudeFloor, autoCompact, deepResearchFork, headBranchDeletion, recommendedPackages, npmWiring, settingsLocalExists, ruleLoadProbe, ignoredDests, gitHookFloor, targets,
+    pinStatus, latestRelease, claudeFloor, autoCompact, deepResearchFork, headBranchDeletion, branchProtection, dependencyAlerts, recommendedPackages, npmWiring, settingsLocalExists, ruleLoadProbe, ignoredDests, gitHookFloor, targets,
     atAdoption, houseJsonPresent: houseExists, houseJsonParseError: houseParseError,
   };
 
@@ -4870,6 +5035,8 @@ async function cmdDoctor(args) {
   say(autoCompact.line, autoCompactNext);
   if (deepResearchFork) say(deepResearchFork.line, forkNext);
   if (headBranchDeletion) say(headBranchDeletion.line, headNext);
+  if (branchProtection) say(branchProtection.line, protectionNext);
+  if (dependencyAlerts) say(dependencyAlerts.line, alertsNext);
   for (const [row, action] of packageRows || []) say(row.line, action);
   const unwired = [['check:docs', 'node .house/check.mjs --only=drift,todo'], ['check:house', 'node .house/check.mjs']].filter(([name]) => !npmWiring.includes(name));
   // With no house.json here or at HEAD there is no checker to wire.
@@ -5064,7 +5231,7 @@ function cmdHookAdd(args) {
 // ── CLI / main ───────────────────────────────────────────────────────────
 
 function parseArgs(argv) {
-  const out = { repo: null, apply: false, forceManaged: [], fromSource: false, json: false, scaffold: false, why: null, until: null, ref: null, keepConfig: false, discardUntrackedConfig: false, expectModules: [], names: [], name: null, stage: null };
+  const out = { repo: null, apply: false, forceManaged: [], fromSource: false, json: false, scaffold: false, why: null, until: null, ref: null, keepConfig: false, discardUntrackedConfig: false, noChecklist: false, expectModules: [], names: [], name: null, stage: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--repo') out.repo = argv[++i];
@@ -5082,6 +5249,8 @@ function parseArgs(argv) {
     else if (a === '--scaffold') out.scaffold = true;
     else if (a === '--keep-config') out.keepConfig = true;
     else if (a === '--discard-untracked-config') out.discardUntrackedConfig = true;
+    // Internal to the hand-offs from enable, which has already printed the list, and disable (#1084).
+    else if (a === '--no-checklist') out.noChecklist = true;
     // --expect-module is internal to disable's hand-off (#152, #167). A missing value
     // is kept as '' for cmdRender to reject, rather than swallowing the next flag.
     else if (a === '--expect-module') out.expectModules.push((argv[i + 1] === undefined || argv[i + 1].startsWith('-')) ? '' : argv[++i]);

@@ -31,7 +31,7 @@ Limit attempts on a credential, offer a second factor where the platform has one
 
 ## Fail closed, and tell an outside caller little
 
-Deny when a security decision errors, return a generic message to an untrusted caller, and log the detail on the server. engineering.md's teach-the-fix rule is for an operator reading a tool's output, not for a response crossing the trust boundary.
+Deny when a security decision errors, return a generic message to an untrusted caller, and log the detail on the server. The teach-the-fix rule (engineering.md, if enabled) is for an operator reading a tool's output, not for a response crossing the trust boundary.
 Enforced by a test that forces each error path and asserts a denial and a response body with no stack trace, file path, or query text.
 Log sign-ins, denials, and validation failures with who and when. Log ids, amounts, and outcomes, never a whole customer, charge, or row object. Keep secrets and personal data out of logs, addresses, caches, and responses, and collect and return only what the feature needs.
 <!-- Anchor: that test. -->

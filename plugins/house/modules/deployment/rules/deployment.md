@@ -37,7 +37,7 @@ Grep the value out of the built file and out of a cache-busted fetch of the live
 A query-string buster is not always enough, so when pages disagree with each other, fetch the origin that has no cache in front of it.
 Where a platform setting can override a file the repo ships, read the served file first.
 List in the runbook the success markers a run must print, and before shipping, grep the built output for what must not ship and require that to come back empty.
-Never hardcode a staging or preview URL in a canonical tag or a meta tag, and grep the built file for the preview host as part of this check. The full rule on reading config from the environment lives in engineering.md.
+Never hardcode a staging or preview URL in a canonical tag or a meta tag, and grep the built file for the preview host as part of this check. The full rule on reading config from the environment is in engineering.md, if enabled.
 <!-- Anchor: none (because the URLs worth smoke-testing change with each release). -->
 
 ## Repoint and deploy the consumer before dropping the producer's column

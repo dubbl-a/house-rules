@@ -527,7 +527,8 @@ test('security: a house.json written before the module existed gets nothing abou
   const out = house(repo, 'render', '--apply').toString();
   // #176: the one line render may say is the `available` notice that the module exists.
   assert.match(out, /^available {3}not enabled here: .*\bsecurity\b.* \(enable with: house enable <name>\)$/m);
-  const rest = out.split('\n').filter((l) => !l.startsWith('available ')).join('\n');
+  // #1084: the checklist prints other modules' steps, and github's names a security policy.
+  const rest = out.split('\n').filter((l) => !l.startsWith('available ') && !l.startsWith('    [ ] ')).join('\n');
   assert.doesNotMatch(rest, /security/i, `render says nothing else about security:\n${out}`);
   assert.ok(!existsSync(join(repo, '.claude/rules/house/security.md')), 'no security rule is vendored');
   assert.doesNotMatch(readFileSync(join(repo, '.house/INDEX.md'), 'utf8'), /security\.md/, 'the index names no security rule');

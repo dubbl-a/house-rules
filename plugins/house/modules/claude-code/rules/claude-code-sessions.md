@@ -49,7 +49,7 @@ After a branch is pushed and the tree is clean, run `git fetch`, then start the 
 Never create a branch in the main checkout, not even for a one-commit change; leave it on the default branch for reading, merging, and cleanup.
 Read the current branch immediately before every commit and push.
 Squash-merge another session's branch, not rebase it, and never force-clean a checkout you do not own.
-<!-- Anchor: the pre-tool branch guard at `plugins/house/hooks/no-direct-master.sh`, which refuses a `checkout -b` or `switch -c` in a main checkout. A cloud session runs the guard only for an account that added the plugin on claude.ai; github.md's branch-policy rule says what holds there without it. -->
+<!-- Anchor: the pre-tool branch guard at `plugins/house/hooks/no-direct-master.sh`, which refuses a `checkout -b` or `switch -c` in a main checkout. A cloud session runs the guard only for an account that added the plugin on claude.ai; github.md's branch-policy rule, if enabled, says what holds there without it. -->
 
 ## Hand off through the repo, not a standing issue
 

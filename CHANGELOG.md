@@ -6,6 +6,14 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **`house render --apply` prints the at-adoption checklist until a step is recorded (#1084).** Only `house enable` printed it, so a new adoption learned of its steps from `house doctor`. Render prints it while no step of an enabled module has been confirmed, declined or deferred, and the bootstrap skill walks it on both paths.
+- **Branch protection is settled once (#1085).** `github` and `security` declare the same step, so with both on, one record under either module settles it, even after that module is turned off, and doctor lists it under `github`. Records already under `security` stay valid.
+- **Doctor reads branch protection and dependency alerts live (#1086),** and tells on, off, refused by the plan and unknown apart. Neither reading settles a step: doctor does not read whether checks are required, or whether code scanning is on. The plugin's `scripts/house`, which is not vendored, now calls `gh repo view --json deleteBranchOnMerge,nameWithOwner,defaultBranchRef`, `gh api repos/<owner>/<repo>/branches/<branch>/protection`, `gh api repos/<owner>/<repo>/rules/branches/<branch>?per_page=100` and `gh api repos/<owner>/<repo>/vulnerability-alerts`. No vendored script makes a new call.
+- **A rule that names another module's rule file says when that file is there (#1087).** `engineering.md` and `testing.md` pointed every adopter to `evals.md`, which most do not have; `retrieval.md`, `deployment.md`, `security.md`, `security-server.md` and `claude-code-sessions.md` had the same kind of pointer.
+- **The doctor skill says `/doctor prompt-audit` runs without git history in an adopted repo (#1088).** The branch guard is unchanged.
+
 ## [0.35.0] - 2026-12-31
 
 A minor release under ADR 0012, because the pre-push guard now denies a push it used to pass over: one to a protected branch whose source was typed with a space (#1073). No rule heading or config slot changes. The key scan now catches a Postgres address with its password in it (#1073), `cleanup-worktree.sh` refuses to delete files in an ignored `out/` (#1075), and the retrieval rule, for a repo that has turned it on, says more about judging a search. Upgrading from 0.34.4: update the plugin, then run `/house-rules:sync`. Two things can newly stop work. A repo's history scan fails on a database address it already holds: rotate a real password, and waive a known false positive in `.house/secret-allow`. And a repo whose `out/` is build output adds `out` to `worktreeRebuildableFolders`, or its worktrees are refused at cleanup.

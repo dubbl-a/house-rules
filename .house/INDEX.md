@@ -178,7 +178,7 @@
 - Use vetted mechanisms for crypto, sessions, and transport
   Use the platform or a vetted library with its defaults for password hashing, tokens, and encryption, never a hand-rolled scheme, a fast general-purpose hash for a password, or a non-cryptographic random source for a secret.
 - Fail closed, and tell an outside caller little
-  Deny when a security decision errors, return a generic message to an untrusted caller, and log the detail on the server. engineering.md's teach-the-fix rule is for an operator reading a tool's output, not for a response crossing the trust boundary.
+  Deny when a security decision errors, return a generic message to an untrusted caller, and log the detail on the server. The teach-the-fix rule (engineering.md, if enabled) is for an operator reading a tool's output, not for a response crossing the trust boundary.
 - Ship secure defaults, and bound what one caller can consume
   Ship with debug off, no default credential, nothing exposed that the feature does not need, and the framework's browser protections on (a content security policy, cookie flags, a cross-site request forgery defence). Limit request size, rate, and time per caller and any loop or allocation that input controls.
 

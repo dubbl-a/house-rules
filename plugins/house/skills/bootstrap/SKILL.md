@@ -53,43 +53,7 @@ Show all of it and wait for the person to say apply it. On approval, run the sam
 `--apply`: it writes `house.json`, renders once, and runs `.house/check.mjs`. Report the
 checker's summary as printed, findings included.
 
-Then walk the checklist one step at a time. Each step is a repository or account setting no
-checker can read, so ask the person whether it is done, and help with the step when it is not.
-Before helping with a step that changes Claude Code settings, such as `credential-deny`, load the
-`house-rules:configure-claude-code` skill, which says where those settings stop working.
-When the person says a step is done, record it:
-
-```
-node ${CLAUDE_PLUGIN_ROOT}/scripts/house confirm <module> <step-id> --repo <path>
-```
-
-It writes the step id and today's date beside the module's entry in `house.json`, and keeps the
-first date if the step was already confirmed. It refuses while `.house/check.mjs` is not this
-plugin's copy, since an older checker fails CI on the record: run `/house-rules:sync` first. Do not confirm a step on the person's behalf. A
-step left open is fine: `house doctor` lists every step of an enabled module not yet confirmed.
-
-When the person decides a step is not for this repo, record the decision and its reason, never
-a confirmation:
-
-```
-node ${CLAUDE_PLUGIN_ROOT}/scripts/house decline <module> <step-id> --why "<reason>" --repo <path>
-```
-
-It writes a dated `declined-step` deviation (the same sync-first refusal applies), and `house
-doctor` then lists the step as declined rather than not confirmed. Confirming it later still
-works and wins; the decline stays in `deviations` as history. Ask for the reason; do not invent one.
-
-When the person plans to do a step later, and tracks it somewhere, record that as a deferral with
-an expiry, so it does not read as an unexamined step and does not go stale unnoticed:
-
-```
-node ${CLAUDE_PLUGIN_ROOT}/scripts/house defer <module> <step-id> --why "<reason>" --until <YYYY-MM-DD> [--ref <url>] --repo <path>
-```
-
-It writes a dated `deferred-step` deviation (the same sync-first refusal applies; `--until` must be
-a future date, `--ref` is optional). `house doctor` lists the step as deferred until that date, then
-as not confirmed again, annotated `(deferral expired <date>)`. Confirming it works and wins;
-declining it replaces the deferral. Ask for the date and the reason; do not invent either.
+Then walk the checklist, as "Walk the at-adoption checklist" below says.
 
 ## Disable modules in an adopted repo
 
@@ -148,6 +112,50 @@ follow them. Then walk the leftovers with the person, one group at a time: each 
 listed (remove it in the same pull request, or CI fails once the checker is gone), and each
 scaffold and file not managed (theirs to keep or delete). In a linked worktree the plan names the
 command to run in the main checkout for `core.hooksPath`.
+
+## Walk the at-adoption checklist
+
+Walk the checklist one step at a time. Each step is a repository or account setting. `house
+doctor` reads head-branch deletion, branch protection and dependency alerts live through `gh`, so
+run it first and use what it prints: on, off, refused by the plan, or unknown. Dependency alerts
+are only half of the code-scanning step, and branch protection reads as on whether or not the
+checks are required, so ask about the other half. Ask the person about everything doctor did not
+read as on, and help with the step when it is not done.
+Before helping with a step that changes Claude Code settings, such as `credential-deny`, load the
+`house-rules:configure-claude-code` skill, which says where those settings stop working.
+When the person says a step is done, record it:
+
+```
+node ${CLAUDE_PLUGIN_ROOT}/scripts/house confirm <module> <step-id> --repo <path>
+```
+
+It writes the step id and today's date beside the module's entry in `house.json`, and keeps the
+first date if the step was already confirmed. It refuses while `.house/check.mjs` is not this
+plugin's copy, since an older checker fails CI on the record: run `/house-rules:sync` first. Do not confirm a step on the person's behalf. A
+step left open is fine: `house doctor` lists every step of an enabled module not yet confirmed.
+
+When the person decides a step is not for this repo, record the decision and its reason, never
+a confirmation:
+
+```
+node ${CLAUDE_PLUGIN_ROOT}/scripts/house decline <module> <step-id> --why "<reason>" --repo <path>
+```
+
+It writes a dated `declined-step` deviation (the same sync-first refusal applies), and `house
+doctor` then lists the step as declined rather than not confirmed. Confirming it later still
+works and wins; the decline stays in `deviations` as history. Ask for the reason; do not invent one.
+
+When the person plans to do a step later, and tracks it somewhere, record that as a deferral with
+an expiry, so it does not read as an unexamined step and does not go stale unnoticed:
+
+```
+node ${CLAUDE_PLUGIN_ROOT}/scripts/house defer <module> <step-id> --why "<reason>" --until <YYYY-MM-DD> [--ref <url>] --repo <path>
+```
+
+It writes a dated `deferred-step` deviation (the same sync-first refusal applies; `--until` must be
+a future date, `--ref` is optional). `house doctor` lists the step as deferred until that date, then
+as not confirmed again, annotated `(deferral expired <date>)`. Confirming it works and wins;
+declining it replaces the deferral. Ask for the date and the reason; do not invent either.
 
 ## Probe the repo
 
@@ -263,6 +271,9 @@ where a per-repo opt-out of a house module or hook would live, and its absence m
 is running on defaults only.
 
 ## After bootstrap
+
+`render --apply` printed the at-adoption checklist of the enabled modules. Walk it now, as "Walk
+the at-adoption checklist" says, so the records land in the adoption pull request.
 
 Tell the person what is not yet done: the skeleton still needs merging into CLAUDE.md by hand
 and then deleting (it will not be written again),
