@@ -834,7 +834,7 @@ unreadable_deny() {
 }
 commit_decision() {
   local staged exempt=''
-  staged=$(trap - ERR; git "${git_dir_arg[@]}" diff --cached --name-only 2>/dev/null || true)
+  staged=$(trap - ERR; git "${git_dir_arg[@]}" diff --cached --name-only --no-renames 2>/dev/null || true)
   if carve_out_satisfied "$staged"; then return 0; fi
   if [[ -n "$carve_outs" ]]; then
     exempt="${carve_outs%$'\n'}"

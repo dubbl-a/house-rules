@@ -396,6 +396,26 @@ new_repo c03 pr '["docs/*"]'
 expect_refused "carve-out: an empty commit on master is refused" "needs a PR" \
   "$r" commit --allow-empty -m "empty"
 
+# A move is a delete and an add, so the path it left has to be carved out too. `copies`
+# is the widest rename detection a person's own config can ask for.
+new_repo c1094 pr '["docs/*"]'
+git -C "$r" config diff.renames copies
+git -C "$r" mv docs/seed.md docs/moved.md
+expect_ok "carve-out: a commit moving a file inside docs/ passes" "$r" commit -m "move inside docs"
+expect_ok "carve-out: a push of that move passes" "$r" push -q origin master
+git -C "$r" mv src/seed.js docs/seed.js
+expect_refused "carve-out: pre-commit refuses a move from src/ into docs/" \
+  "house pre-commit: refusing" "$r" commit -m "move into docs"
+if [[ "$RT_SUPPORTED" -eq 1 ]]; then
+  expect_refused "carve-out: reference-transaction refuses that move with pre-commit skipped" \
+    "house reference-transaction: refusing" "$r" commit --no-verify -m "move into docs"
+else
+  skip "carve-out: reference-transaction refuses a move from src/ into docs/" "$RT_WHY"
+fi
+unguarded "$r" commit -m "move into docs"
+expect_refused "carve-out: pre-push refuses a move from src/ into docs/" \
+  "house pre-push: refusing" "$r" push origin master
+
 # --- 3. pre-push ------------------------------------------------------------
 echo "-- pre-push --"
 

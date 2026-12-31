@@ -205,6 +205,13 @@ mkdir -p "$p/issues/a"; echo 1 >"$p/issues/a/1.json"; git -C "$p" add issues
 allow_cmds "carve-out: only matching paths staged" "$p" 'git commit -m x'
 echo 1 >"$p/other"; git -C "$p" add other
 deny_cmds "carve-out: another path staged too" "$p" "$NEEDS_PR" 'git commit -m x'
+# A move is a delete and an add, whatever rename detection the person's config asks for.
+p="$T/carve-move"; new_repo "$p" '{"carveOuts":["docs/*"]}'; other_hooks "$p"
+git -C "$p" config diff.renames copies
+mkdir "$p/docs"; git -C "$p" mv seed docs/seed
+deny_cmds "carve-out: a move into a carved path" "$p" "$NEEDS_PR" 'git commit -m x'
+git -C "$p" commit -q -m move; git -C "$p" mv docs/seed docs/moved
+allow_cmds "carve-out: a move inside a carved path" "$p" 'git commit -m x'
 
 # ── what turns the floor off ─────────────────────────────────────────────
 # From the armed worktree on a feature branch, so nothing else can refuse a row.
@@ -456,6 +463,9 @@ allow_cmds "RESIDUE, armed" "$arw" 'git -C "" replace a b' 'git -c "user.name=a 
   "bash -c \$'ls\\ngit replace a b'" "cat > f <<EOF${NL}# \$(git replace a b)${NL}EOF" 'git checkout --ignore-other-worktrees -B master' 'git --git-di=/x commit -m x' \
   '/usr/lib/git-core/git-send-pack origin master' 'git again' 'rm -rf .githoo*' '/bin/rm .githooks/pre-push' 'find .githooks -delete' 'echo x >|.githooks/pre-push' \
   "$_off log --format='%h|%s' > x" 'git -c "core.hooksPath=/dev/null log" push origin feat/w'
+# #1081. What is refused after such a write: the "floor is not intact" rows above.
+allow_cmds "RESIDUE, a hook file's path is not beside the writer" "$arw" 'f=.githooks/pre-push; cp new $f' 'f=.githooks/pre-push; echo x > "$f"' \
+  'f=.githooks/pre-push; sed -i s/a/b/ ${f}' 'for f in .githooks/*; do cp new $f; done' 'cd .githooks && cp new pre-push'
 allow_cmds "RESIDUE, not armed" "$unw" 'bash -c "$(cat s.sh)" -m git push origin master' 'git checkout - && git commit -m x' 'git checkout master && git push origin HEAD' "cd $T/bare.git && git push origin x:master"
 allow_cmds "RESIDUE, not armed, on master" "$un" 'git push origin > "my log"'
 
