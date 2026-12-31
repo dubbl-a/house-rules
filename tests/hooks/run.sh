@@ -205,6 +205,13 @@ mkdir -p "$p/issues/a"; echo 1 >"$p/issues/a/1.json"; git -C "$p" add issues
 allow_cmds "carve-out: only matching paths staged" "$p" 'git commit -m x'
 echo 1 >"$p/other"; git -C "$p" add other
 deny_cmds "carve-out: another path staged too" "$p" "$NEEDS_PR" 'git commit -m x'
+# A move is a delete and an add, whatever rename detection the person's config asks for.
+p="$T/carve-move"; new_repo "$p" '{"carveOuts":["docs/*"]}'; other_hooks "$p"
+git -C "$p" config diff.renames copies
+mkdir "$p/docs"; git -C "$p" mv seed docs/seed
+deny_cmds "carve-out: a move into a carved path" "$p" "$NEEDS_PR" 'git commit -m x'
+git -C "$p" commit -q -m move; git -C "$p" mv docs/seed docs/moved
+allow_cmds "carve-out: a move inside a carved path" "$p" 'git commit -m x'
 
 # ── what turns the floor off ─────────────────────────────────────────────
 # From the armed worktree on a feature branch, so nothing else can refuse a row.
