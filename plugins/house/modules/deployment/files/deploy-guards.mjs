@@ -19,10 +19,10 @@
  *   assertPrProvenance — origin/<branch>'s tip commit must belong to a
  *     pull request merged into that branch; one merged into another branch
  *     does not count. Always checked, also where the remote requires a pull
- *     request, because an admin can bypass that requirement. Commits that
- *     touch only house.json carveOuts paths, which may be pushed straight to
- *     the branch, are passed over unless they are merges, and the first commit
- *     below them that is not passed over must belong to one.
+ *     request, because an admin can bypass that requirement. Where the tip has
+ *     none, commits that touch only house.json carveOuts paths, which may be
+ *     pushed straight to the branch, are passed over unless they are merges,
+ *     and the first commit that is not passed over must belong to one.
  *
  * Configure branch protection or a ruleset too where the plan offers it: it
  * stops a direct push before it lands, and this guard only refuses the deploy.
@@ -138,13 +138,13 @@ const matchesCarveOut = (path, globs) =>
   globs.length > 0 && spawnSync('bash', ['-p', '-c', CASE_SCRIPT, 'bash', path, ...globs], { stdio: 'ignore' }).status === 0;
 
 /**
- * The commit that must belong to a merged pull request for `sha` to deploy:
- * walking down first parents from it, the first that is a merge, changes nothing
+ * The commit that must belong to a merged pull request for `sha`, which has none
+ * of its own, to deploy: walking down first parents from it, the first that is a merge, changes nothing
  * against its parent, or changes a path no carveOuts glob matches. The globs are those
  * in house.json at that parent, so a push that widens the list cannot excuse
  * itself. The walk also stops at a commit with no parent, and where git cannot
- * read what the next step needs; `fetch` is then the command that would let it
- * go on, and empty otherwise.
+ * read what the next step needs; `fetch` is then a fetch to try, and empty
+ * otherwise.
  *
  * @returns {{ commit: string, fetch: string }}
  */
@@ -206,9 +206,9 @@ function commitNeedingPr(scriptName, sha, branch) {
 
 /**
  * assertPrProvenance — require a commit (origin/<branch>'s tip by default) to
- * belong to a pull request merged into <branch>. A commit that touches only
- * carveOuts paths needs none, so the one commitNeedingPr finds below it is
- * asked about instead.
+ * belong to a pull request merged into <branch>. Where it has none, the commit
+ * commitNeedingPr finds, below any that touch only carveOuts paths, is asked
+ * about instead.
  *
  * GitHub can take a few seconds after a squash merge to link the commit to its
  * pull request, so an answer with no merged pull request is asked again
@@ -222,16 +222,23 @@ export function assertPrProvenance(scriptName, opts = {}) {
   if (requireEscapeHatchReason(scriptName)) return;
 
   const branch = opts.branch ?? resolveDefaultBranch();
-  const { commit: sha, fetch } = commitNeedingPr(scriptName, opts.sha ?? remoteTipSha(scriptName, branch), branch);
+  const tip = opts.sha ?? remoteTipSha(scriptName, branch);
   const repo = opts.repo ?? resolveRepoSlug(scriptName);
   const retries = opts.retries ?? 6;
   const retryDelayMs = opts.retryDelayMs ?? 5000;
+  let sha = tip;
+  let fetch = '';
   let pulls;
   const lookup = () => {
     pulls = ghApiJson(scriptName, `repos/${repo}/commits/${sha}/pulls`, 'PR provenance');
     return evaluatePrProvenance(pulls, branch);
   };
   let result = lookup();
+  // A tip with a pull request of its own needs no walk, whatever is below it.
+  if (!result.ok) {
+    ({ commit: sha, fetch } = commitNeedingPr(scriptName, tip, branch));
+    if (sha !== tip) result = lookup();
+  }
   let attempts = 1;
   while (!result.ok && attempts <= retries) {
     if (attempts === 1) {
@@ -248,7 +255,7 @@ export function assertPrProvenance(scriptName, opts = {}) {
       `refuses: ${sha.slice(0, 8)} does not belong to a merged pull request, after ${attempts} checks over ${Math.round(((attempts - 1) * retryDelayMs) / 1000)}s.`,
       ``,
       ...(elsewhere ? [`PR #${elsewhere.number} was merged into ${elsewhere.base?.ref ?? 'an unknown branch'}, not ${branch}.`] : []),
-      ...(fetch ? [`The carve-out check could not run here, for want of history. Run \`${fetch}\`, then deploy again.`] : []),
+      ...(fetch ? [`The carve-out check could not run here: git could not read what it needed. Try \`${fetch}\`, then deploy again.`] : []),
       `A fresh merge can take a moment to register with GitHub; if you just merged, run this again.`,
       `Merge into ${branch} via a PR, or use the escape hatch below only when you know`,
       `the state is right.`,
@@ -306,6 +313,9 @@ export function assertChecksPass(scriptName, commands, opts = {}) {
   /** @type {import('node:child_process').ExecFileSyncOptionsWithStringEncoding} */
   const gitOpts = { env: { ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] };
   pass(opts.passEnv ?? []);
+  // A misspelled name would otherwise pass unnoticed, and a check that skips without it looks green.
+  const unset = (opts.passEnv ?? []).filter((name) => process.env[name] === undefined);
+  if (unset.length > 0) process.stderr.write(`${scriptName}: passEnv names ${unset.join(', ')}, not set, so no check gets it\n`);
   const root = execFileSync('git', ['rev-parse', '--show-toplevel'], gitOpts).trim();
   const before = checkoutState(root, gitOpts);
   if (acceptedHeadSha && before.head !== acceptedHeadSha) {

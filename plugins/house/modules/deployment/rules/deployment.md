@@ -9,13 +9,13 @@ State in the repo whether a merge deploys, and name every surface where merged i
 
 ## Chain the deploy guards before building anything, and give them one named escape hatch
 
-First in the deploy script, before the build, call `assertMainAtOrigin`, `assertPrProvenance` and `assertChecksPass` from `scripts/house/deploy-guards.mjs`, each with the script's name: they require a clean checkout level with the remote, that tip merged into the deploy branch by pull request, and the repo's checks passing here. Provenance passes over commits touching only `carveOuts` paths. That file is a library; run as a command it checks nothing.
+First in the deploy script, before the build, call `assertMainAtOrigin`, `assertPrProvenance` and then `assertChecksPass` from `scripts/house/deploy-guards.mjs`, each with the script's name: they require a clean checkout level with the remote, that tip merged into the deploy branch by pull request, and the repo's checks passing here. Provenance passes over commits touching only `carveOuts` paths. That file is a library; run as a command it checks nothing.
 Give `assertChecksPass` the pull request gate's checks, adding any the gate gains: a hosted run tested another checkout than this one. Leave out steps that prepare or clean up its runner, such as writing or deleting a settings file: here they overwrite and delete the real, git-ignored one, unnoticed. The guard withholds the deploy's variables, but a test loading a settings file from the checkout can still reach a live system.
 It installs nothing, so run `npm ci` first: a stale `node_modules` can pass. It withholds proxy variables, so a cloud-session check that downloads through one fails until `passEnv` names it, credential in it included.
 Data a retro covers can ship broken: where a deploy publishes it, run the repo's retro script after the checks, over only the published domains (an unrelated failure would block), in a second `assertChecksPass` call whose `passEnv` names only the database variable, because `passEnv` reaches every command in a call.
-Before merging wiring that runs the secret scan's `--history`, try it with `--vars-file=<main checkout>/.dev.vars`: the deploy reads it and can refuse what CI and a worktree pass.
+Before merging the secret scan's `--history` wiring, try it with `--vars-file=<main checkout>/.dev.vars`: the deploy reads it and can refuse what CI and a worktree pass.
 Ask what else wrote to the shared state the build reads, because a deploy publishes it as is.
-Give the chain one escape hatch, `DEPLOY_FROM=any`, described at every call site as rare and deliberate, with its reason in `DEPLOY_FROM_REASON`.
+Give the chain one escape hatch, `DEPLOY_FROM=any`, described at every call site as rare and deliberate, with an optional reason in `DEPLOY_FROM_REASON`.
 <!-- Anchor: `scripts/house/deploy-guards.mjs`. -->
 
 ## Migrate before deploying the code that reads the schema

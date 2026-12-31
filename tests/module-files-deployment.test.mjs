@@ -536,6 +536,17 @@ test('deploy-guards: assertPrProvenance refuses a direct push that is not all ca
   }
 });
 
+test('deploy-guards: assertPrProvenance accepts a carve-out tip with a merged pull request of its own, whatever is below (#1083)', () => {
+  const { work, merged } = carveRepo();
+  const direct = commitFiles(work, { 'src/app.js': 'two\n' });
+  const tip = commitFiles(work, { 'docs/a.md': '1\n' });
+  const own = judge(work, tip, [tip]);
+  assert.equal(own.status, 0, own.stderr);
+  const none = judge(work, tip, [merged]);
+  assert.equal(none.status, 1, none.stderr);
+  assert.match(none.stderr, refusal(direct));
+});
+
 // The list that judges a commit is its first parent's, or a direct push could widen it and excuse itself.
 test('deploy-guards: assertPrProvenance refuses a direct push that widens carveOuts, and what follows it (#1083)', () => {
   const { work, merged } = carveRepo();
@@ -718,6 +729,7 @@ test('deploy-guards: assertChecksPass gives a check an allowlisted environment, 
   assert.equal(env.TZ, 'UTC');
   assert.equal(env.CHECK_WANTED, 'yes');
   assert.equal('CHECK_NOT_SET' in env, false);
+  assert.match(res.stderr, /^deploy: passEnv names CHECK_NOT_SET, not set, so no check gets it$/m);
   assert.equal(env.CI, 'true');
   assert.equal(nullStdin, true);
 });
