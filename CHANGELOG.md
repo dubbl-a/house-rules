@@ -12,6 +12,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Fixed
 
+- **Correction to 0.36.0: `/doctor prompt-audit` still runs without git history in an adopted repo (#1102).** The branch guard lets its git commands through, but the shipped `settings.json` denies `Bash(git -c *)`, which covers every one of them. A real audit on 0.36.0 finished and reported that it had no history. The deny rule stays, because `git -c` can run any command through an alias, and the doctor skill now says what to expect. It comes with the plugin update.
 - **The `minutes` check no longer counts a commented-out cron (#1100).** Turning a schedule off by commenting it out, as the github rule asks, left a warning that only deleting the line could clear. It reaches a repo at the next release and `/house-rules:sync`.
 
 ## [0.36.0] - 2026-12-31
