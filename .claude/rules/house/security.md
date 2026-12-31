@@ -6,7 +6,7 @@ paths:
   - "plugins/house/scripts/**"
   - "research/*/scripts/**"
 ---
-<!-- house-managed v0.35.0 module=security source=modules/security/rules/security.md body-sha256=22bee0ca8e6432eba0e5da82fdd9bd547c973fd92e876a3a7e3ded6443f86dd9 DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
+<!-- house-managed v0.36.0 module=security source=modules/security/rules/security.md body-sha256=22bee0ca8e6432eba0e5da82fdd9bd547c973fd92e876a3a7e3ded6443f86dd9 DO NOT EDIT: propose upstream (dubbl-a/house-rules), or copy your edit out and house render --apply --force-managed <path> -->
 <!-- Source vendored by /house-rules:sync. Background and evidence: the same heading in the house-rules package's `docs/handbook/security.md`. -->
 # Security: agents and the supply chain
 
