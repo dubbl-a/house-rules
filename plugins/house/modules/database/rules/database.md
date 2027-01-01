@@ -54,7 +54,8 @@ State where a rule's inverse does not generalize: a new relation can auto-grant 
 
 ## Never let a write script pick its target from a dotfile
 
-Read the connection string for any write path from the exported environment, never from a dotfile some tool loads on your behalf, and put no dotfile loader flag on any script that writes. A read-only build may load a dotfile.
+Read the connection string for any write path from the exported environment, never from a dotfile some tool loads on your behalf: when the string is left off the command, the file's value silently decides which database the write lands in.
+A script that writes may load a dotfile for other values, such as a vendor key, as long as the target cannot come from it: keep the connection string out of that file, or have the script check that the string is set before it loads the file itself. A loader flag such as `--env-file` loads the file before the script runs, so the script cannot tell where a value came from. A read-only build may load a dotfile.
 Fail fast when the variable is unset rather than falling back to a default, and write a test asserting the write path throws when it is absent.
 Make a destructive test against a live resource refuse to start unless it positively identifies the protected system of record and proves its target differs. Compare normalized identity (host with the pooler suffix folded, database name) rather than raw strings, and treat an unknown identity as a refusal. The test may parse the app's env file to learn the protected target, without exporting it into the environment. Ship a negative control pointing at the protected resource's alias.
 <!-- Anchor: that test. -->
