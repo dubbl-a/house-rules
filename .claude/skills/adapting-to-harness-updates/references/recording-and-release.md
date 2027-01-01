@@ -36,7 +36,7 @@ Release, per the repo's version rules:
    everything else the patch. Rule prose with no heading renamed and no change to the guard's
    deny set is a patch.
 2. Bump `plugins/house/.claude-plugin/plugin.json` and `plugins/house/.codex-plugin/plugin.json` (same version; `tests/codex-plugin.test.mjs` fails until they match), the pin in `house.json`, and every release tag
-   in `README.md`'s install section (`tests/readme-pin.test.mjs` fails until they match).
+   in `README.md`'s install section and in `SECURITY.md` (`tests/readme-pin.test.mjs` fails until they match).
 3. Cut the CHANGELOG section. Its summary sentence names the class and the ADR it follows.
    When pull requests landed on main after the release branch was cut, merge `origin/main` into
    the branch rather than rebasing it: a rebase re-conflicts on `CHANGELOG.md` at every commit,
