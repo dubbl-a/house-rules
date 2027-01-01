@@ -69,7 +69,7 @@ jobs:
           - { repo: sb-takeover, branch: master }
           - { repo: arohi-workshop, branch: main }
           - { repo: secondarrow, branch: main }
-          - { repo: resume-tailor, branch: main }
+          - { repo: aaron-career, branch: main }
     env:
       REPO: dubbl-a/${{ matrix.repo }}
       BASE: ${{ matrix.branch }}
