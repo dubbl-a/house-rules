@@ -214,7 +214,7 @@ jobs:
           - { repo: sb-takeover, branch: master, protect: '' }
           - { repo: arohi-workshop, branch: main, protect: '' }
           - { repo: secondarrow, branch: main, protect: '' }
-          - { repo: resume-tailor, branch: main, protect: '' }
+          - { repo: aaron-career, branch: main, protect: '' }
           - { repo: walden, branch: main, protect: '' }
           - { repo: south-bay-data, branch: main, protect: '' }
     env:
