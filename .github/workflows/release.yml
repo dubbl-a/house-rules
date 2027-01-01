@@ -279,7 +279,7 @@ jobs:
           case "$VERDICT" in
             active) ;;
             inactive)
-              MSG="${REPO}: no activity in the last ${ACTIVE_DAYS} days on ${BASE}, so ${VERSION} was not synced. Once it has a commit of its own, the next release syncs it, or run: gh workflow run release.yml --ref main -f version=<latest>"
+              MSG="${REPO}: no activity in the last ${ACTIVE_DAYS} days on ${BASE}, so ${VERSION} was not synced. Once it has a commit of its own, the next release syncs it, or run: gh workflow run release.yml --ref main -f version=X.Y.Z (the latest release)"
               echo "::notice::${MSG}"
               echo "${MSG}" >> "$GITHUB_STEP_SUMMARY" ;;
             *)

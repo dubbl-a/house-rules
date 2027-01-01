@@ -238,9 +238,8 @@ test('a skipped leg checks out, renders, commits, pushes and merges nothing', ()
     assert.match(stepWith(text), active, text);
   }
   // The later steps hang off the commit step, whose output is empty when it skips.
-  for (const text of ['- name: Push and open the pull request\n', '- name: Wait for checks, then merge\n']) {
-    assert.match(stepWith(text), /^        if: steps\.commit\.outputs\.changed == 'true'/m, text);
-  }
+  assert.match(stepWith('- name: Push and open the pull request\n'), /^        if: steps\.commit\.outputs\.changed == 'true'$/m);
+  assert.match(stepWith('- name: Wait for checks, then merge\n'), /^        if: steps\.commit\.outputs\.changed == 'true' && steps\.pr\.outputs\.url != ''$/m);
   const after = STEPS.slice(STEPS.indexOf(stepWith(`- name: ${STEP_NAME}\n`)) + 1);
   assert.equal(after.length, 5, 'a new step after the check needs its own gate and a line here');
 });
