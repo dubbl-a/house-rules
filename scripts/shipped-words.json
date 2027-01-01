@@ -5,6 +5,20 @@
     {
       "text": "rules",
       "from": 16447,
+      "to": 16809,
+      "why": "On top of the 16748 raise below. #1109: the database rule banned every dotfile on a script that writes and gave no reason, so a repo whose target came from the command line had to record a deviation. The new words give the reason and the two ways to keep the target out of the file, and say to save the string, because a review showed that a loader which overrides set variables gets past a mere check. Only a repo with the database module receives them.",
+      "decided": "2027-01-01"
+    },
+    {
+      "text": "orchestration",
+      "from": 1330,
+      "to": 1345,
+      "why": "#1108: the text asked a session to enter a worktree and to run writers in parallel, and in the wrong order the first cuts off the second; it happened twice. One sentence gives the order and the reason.",
+      "decided": "2027-01-01"
+    },
+    {
+      "text": "rules",
+      "from": 16447,
       "to": 16748,
       "why": "On top of the 16697 raise below. #1068: the deploy rule told a session to run the checks and not that the guard installs nothing, so a stale install could pass and ship, nor that a check which downloads through a proxy fails in a cloud session; three deploy scripts hit one or the other while switching. #1073: the github rule names the new format, since a reader uses that list to judge what the scan misses.",
       "decided": "2026-12-30"

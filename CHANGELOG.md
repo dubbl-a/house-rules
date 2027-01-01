@@ -9,7 +9,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 ### Changed
 
 - **The database rule no longer bans every dotfile on a script that writes (#1109).** It now gives its reason, that a connection string left off the command would silently come from the file, and lets such a script load a dotfile for other values, such as a vendor key, as long as the target cannot come from it. A repo that recorded a deviation for this case can drop it. It reaches a repo with the `database` module at the next release and `/house-rules:sync`.
-- **The orchestration text says that entering a worktree cuts off agents already running outside it (#1108).** Their shell commands are refused from then on, so the session enters first or waits for them to report. It comes with the plugin update.
+- **The orchestration text says that entering a worktree cuts off agents already running outside it (#1108).** Their shell commands are refused until the session leaves it, so the session enters before it dispatches them. It comes with the plugin update.
 
 ## [0.36.1] - 2026-12-31
 
