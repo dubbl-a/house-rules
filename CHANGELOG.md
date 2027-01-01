@@ -6,6 +6,11 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **The database rule no longer bans every dotfile on a script that writes (#1109).** It now gives its reason, that a connection string left off the command would silently come from the file, and lets such a script load a dotfile for other values, such as a vendor key, as long as the target cannot come from it. A repo that recorded a deviation for this case can drop it. It reaches a repo with the `database` module at the next release and `/house-rules:sync`.
+- **The orchestration text says that entering a worktree cuts off agents already running outside it (#1108).** Their shell commands are refused until the session leaves it, so the session enters before it dispatches them. It comes with the plugin update.
+
 ## [0.36.1] - 2026-12-31
 
 A patch release under ADR 0012: no rule text, rule heading, config slot or guard decision changes. The agent files keep a reviewer's test scripts out of the real checkout (#1103), the `minutes` check skips a commented-out cron (#1100), and the docs no longer claim that `/doctor prompt-audit` gets git history (#1102). Upgrading from 0.36.0: update the plugin, then run `/house-rules:sync`. Nothing should newly stop work.

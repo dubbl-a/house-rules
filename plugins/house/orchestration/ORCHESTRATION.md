@@ -18,6 +18,7 @@ finding.
   only when the tool cannot reach the branch. Once pushed and clean, `git fetch`, then
   `git switch -c <branch> origin/<default>` in the same worktree. If refused, use the tool; never
   retry another way.
+  Enter before dispatching agents: entering cuts off the shell of those already running outside it.
   Keep the main checkout for reading, merging, and cleanup; never branch there.
 - Before handing the user a command, put the session where it must run (leave the worktree) and
   name the directory; one that writes shared state names its expected output. Anything to copy
