@@ -222,6 +222,9 @@ jobs:
       REPO: dubbl-a/${{ matrix.repo }}
       BASE: ${{ matrix.branch }}
       PROTECT: ${{ matrix.protect }}
+      # A sync squash-merges into the adopter's default branch, so one with no
+      # commit of its own in this many days is not merged into.
+      ACTIVE_DAYS: 30
     steps:
       # A manual sync only goes to the latest release: render has no downgrade
       # guard, so syncing an older tag would roll every adopter back.
@@ -254,18 +257,48 @@ jobs:
           ref: v${{ env.VERSION }}
           path: house-rules
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: house-rules/.nvmrc }
+      # A quiet adopter skips green: every step below hangs off this verdict. A
+      # lookup that fails or cannot be read fails the leg, so nothing is skipped
+      # or synced on a guess. `since` only trims the answer; the script checks
+      # the dates itself. gh is not piped, so its failure is seen.
+      - name: Check the adopter for recent activity
+        id: activity
+        env:
+          GH_TOKEN: ${{ secrets.ADOPTER_SYNC_TOKEN }}
+        run: |
+          SINCE=$(jq -rn --argjson days "$ACTIVE_DAYS" 'now - $days * 86400 | floor | todateiso8601')
+          if ! COMMITS=$(gh api "repos/${REPO}/commits?sha=${BASE}&since=${SINCE}&per_page=100" --paginate --slurp); then
+            echo "::error::${REPO}: could not read the commits on ${BASE}; not syncing"
+            exit 1
+          fi
+          if ! VERDICT=$(printf '%s' "$COMMITS" | node house-rules/scripts/adopter-activity.mjs "$ACTIVE_DAYS"); then
+            VERDICT=
+          fi
+          case "$VERDICT" in
+            active) ;;
+            inactive)
+              MSG="${REPO}: no activity in the last ${ACTIVE_DAYS} days on ${BASE}, so ${VERSION} was not synced. Once it has a commit of its own, the next release syncs it, or run: gh workflow run release.yml --ref main -f version=<latest>"
+              echo "::notice::${MSG}"
+              echo "${MSG}" >> "$GITHUB_STEP_SUMMARY" ;;
+            *)
+              echo "::error::${REPO}: could not decide whether the repo is active; not syncing"
+              exit 1 ;;
+          esac
+          echo "verdict=${VERDICT}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.activity.outputs.verdict == 'active'
         with:
           repository: dubbl-a/${{ matrix.repo }}
           ref: ${{ matrix.branch }}
           token: ${{ secrets.ADOPTER_SYNC_TOKEN }}
           path: adopter
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version-file: house-rules/.nvmrc }
       # The sync branch exists before render, because render arms the adopter's
       # vendored .githooks floor, and the floor refuses commits on the default
       # branch.
       - name: Render and check
+        if: steps.activity.outputs.verdict == 'active'
         working-directory: adopter
         run: |
           git config user.name 'github-actions[bot]'
@@ -297,6 +330,7 @@ jobs:
       # what git sees as changed, path by path.
       - name: Commit the changed paths
         id: commit
+        if: steps.activity.outputs.verdict == 'active'
         working-directory: adopter
         run: |
           { git diff --name-only -z; git ls-files --others --exclude-standard -z; } > "$RUNNER_TEMP/paths"
@@ -465,5 +499,5 @@ jobs:
         run: |
           TITLE="Adopter sync held for v${VERSION}"
           for N in $(gh issue list --repo "$REPO" --state open --search "\"${TITLE}\" in:title" --json number,title | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number'); do
-            gh issue close "$N" --repo "$REPO" --comment "The manual sync run for v${VERSION} finished: ${GITHUB_SERVER_URL}/${REPO}/actions/runs/${GITHUB_RUN_ID}. Legs skip when a newer release exists; see the run summary." || echo "could not close #${N}"
+            gh issue close "$N" --repo "$REPO" --comment "The manual sync run for v${VERSION} finished: ${GITHUB_SERVER_URL}/${REPO}/actions/runs/${GITHUB_RUN_ID}. Legs skip when a newer release exists; see the run summary. A leg also skips an adopter with no recent activity." || echo "could not close #${N}"
           done

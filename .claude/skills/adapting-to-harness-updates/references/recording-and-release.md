@@ -52,11 +52,26 @@ Release, per the repo's version rules:
 5. The maintainer squash-merges on green CI.
 6. `.github/workflows/release.yml` does the rest on that push to main: it tags the merge commit,
    creates the GitHub release from the CHANGELOG section, then opens a `render --apply` pull
-   request in each adopting repo and squash-merges it once its checks pass (it reads their
+   request in each adopting repo with recent activity (see "Skipping a quiet adopter") and
+   squash-merges it once its checks pass (it reads their
    Actions runs; the sync token needs Contents rw, Pull requests rw, and Actions read). When a sync leg fails,
    fix the cause and use "Re-run failed jobs" on that run, not "Re-run all jobs". The installed
    plugin follows the marketplace when its auto-update is on (it is on for the maintainer's
    machine); otherwise run `claude plugin update house-rules@house-rules`.
+
+### Skipping a quiet adopter
+
+Each sync leg first reads the adopter's default branch, and syncs only if a commit there in the
+last `ACTIVE_DAYS` days (set in `release.yml`) is real work. The sync's own `chore: sync
+house-rules X.Y.Z` commits and commits by `dependabot[bot]` or `github-actions[bot]` do not count,
+and any other author does. `scripts/adopter-activity.mjs` decides. A quiet adopter's leg passes
+without checking the repo out, and says so in a notice and the run summary. A lookup that fails or
+cannot be read fails the leg.
+
+A skipped adopter needs nothing until it has a real commit again. The next release's sync then
+covers it, or run the manual sync below for the latest release; the threshold applies to both. A
+manual run takes the script from the release tag, so it fails every leg for a release tagged before
+the script existed.
 
 ### Holding the adopter sync
 

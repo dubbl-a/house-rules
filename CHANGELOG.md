@@ -6,6 +6,10 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ## [Unreleased]
 
+### Changed
+
+- **The adopter sync leaves a quiet repo alone.** A sync leg now passes without syncing an adopter whose default branch has no real commit in the last 30 days, and says so in the run summary. The sync's own commits and commits by Dependabot or a workflow's token do not count. It makes a new call, `gh api repos/<owner>/<repo>/commits`. This is this repo's release workflow only, so nothing changes in an adopted repo except that a quiet one stops receiving sync pull requests.
+
 ## [0.36.1] - 2026-12-31
 
 A patch release under ADR 0012: no rule text, rule heading, config slot or guard decision changes. The agent files keep a reviewer's test scripts out of the real checkout (#1103), the `minutes` check skips a commented-out cron (#1100), and the docs no longer claim that `/doctor prompt-audit` gets git history (#1102). Upgrading from 0.36.0: update the plugin, then run `/house-rules:sync`. Nothing should newly stop work.
