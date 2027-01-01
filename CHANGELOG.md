@@ -8,6 +8,7 @@ Issue and PR numbers in sections below 0.5.0 refer to this package's predecessor
 
 ### Changed
 
+- **The adopter sync leaves a quiet repo alone.** A sync leg now passes without syncing an adopter whose default branch has no real commit in the last 30 days, and says so in the run summary. The sync's own commits and commits by Dependabot or a workflow's token do not count. It makes a new call, `gh api repos/<owner>/<repo>/commits`. This is this repo's release workflow only, so nothing changes in an adopted repo except that a quiet one stops receiving sync pull requests.
 - **The database rule no longer bans every dotfile on a script that writes (#1109).** It now gives its reason, that a connection string left off the command would silently come from the file, and lets such a script load a dotfile for other values, such as a vendor key, as long as the target cannot come from it. A repo that recorded a deviation for this case can drop it. It reaches a repo with the `database` module at the next release and `/house-rules:sync`.
 - **The orchestration text says that entering a worktree cuts off agents already running outside it (#1108).** Their shell commands are refused until the session leaves it, so the session enters before it dispatches them. It comes with the plugin update.
 

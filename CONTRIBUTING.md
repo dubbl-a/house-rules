@@ -141,7 +141,7 @@ or a silent fix; those live in git history instead.
    sync. To hold it, put the `hold-sync` label on the PR before the merge.
 3. Merge it. The merge is the release: `.github/workflows/release.yml` pushes the annotated, unsigned
    tag, publishes the GitHub release with the changelog section as its notes, and, unless held, opens
-   and merges the sync PR in each adopter. Do not tag or publish by hand.
+   and merges the sync PR in each adopter with recent activity. Do not tag or publish by hand.
 4. Read that run: the `release` job and every `sync` job must be green. After a failure, use "Re-run
    failed jobs" on the same run. To sync after a hold, run the workflow by hand with the version.
 
